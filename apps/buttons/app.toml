@@ -1,6 +1,6 @@
 id = "eros.buttons"
 name = "Buttons"
-version = "0.1.0"
+version = "0.2.0"
 description = "Remap the page, home and power keys, and test what each press does."
 author = "eros"
 exec = "bin/buttons"

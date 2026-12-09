@@ -1,6 +1,6 @@
 id = "eros.files"
 name = "Files"
-version = "0.1.0"
+version = "0.2.0"
 description = "Browse, copy, move, rename and delete files on internal storage and the SD card."
 author = "eros"
 exec = "bin/files"
