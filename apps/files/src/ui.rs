@@ -19,6 +19,11 @@ use std::time::{Duration, SystemTime};
 
 const PER_PAGE: usize = 9;
 
+/// A named Heroicon, or `fallback` if this Rosie does not have it.
+fn hero(name: &str, fallback: Icon) -> Icon {
+    Icon::named(name).unwrap_or(fallback)
+}
+
 /// Internal storage root: `ROSIE_BOOKS` (in the sim, when unset: `<ROSIE_SIM_ROOT>/books`).
 pub fn internal_root(env: &AppEnv) -> PathBuf {
     match (&env.sim_root, env.books == Path::new("/mnt/ext1")) {
@@ -338,7 +343,7 @@ impl FilesApp {
                 (true, Err(_)) => "Space unknown".into(),
                 _ => "Not present".into(),
             };
-            let mut row = list_row(&r.label).no_divider().title_style(HEADLINE).subtitle(sub).leading(icon(Icon::Library).el());
+            let mut row = list_row(&r.label).no_divider().title_style(HEADLINE).subtitle(sub).leading(icon(hero("folder", Icon::Library)).el());
             if present {
                 row = row.trailing(Trailing::Chevron).on_tap(Msg::OpenRoot(i));
             }
@@ -400,11 +405,11 @@ impl FilesApp {
                 };
                 let sub = if self.clip.is_cut(&e.path) { format!("{sub}   (cut)") } else { sub };
                 let ic = match (e.kind, e.class) {
-                    (crate::listing::EntryKind::Dir, _) => Icon::Library,
+                    (crate::listing::EntryKind::Dir, _) => hero("folder", Icon::Library),
                     (_, FileClass::Book) => Icon::Book,
-                    (_, FileClass::Image) => Icon::Grid,
-                    (_, FileClass::Text) => Icon::List,
-                    _ => Icon::More,
+                    (_, FileClass::Image) => hero("photo", Icon::Grid),
+                    (_, FileClass::Text) => hero("document-text", Icon::List),
+                    _ => hero("document", Icon::More),
                 };
                 let sel = self.selected.contains(&e.path);
                 let mut r = list_row(&e.name)

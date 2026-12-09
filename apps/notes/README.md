@@ -60,4 +60,4 @@ row. Call `set_width`/`set_measure`/`set_viewport_rows` on layout or font change
 full redraw). Save with `store.save(path, &editor.text())` then `editor.mark_saved()`.
 Cursor x for drawing: `layout().pos_x(...)` or measure the row text up to `cursor_col`.
 
-Icon: `cargo run -p rosie-notes --example gen_icon`.
+Icon: `icon.svg`.

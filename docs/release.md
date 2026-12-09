@@ -20,7 +20,7 @@ cargo run -p xtask --release -- verify --pubkey keys/rosie-release.pub dist/inde
 
 ## Package layout
 
-`dist/<id>-<version>.tar.gz`, a gzip tar built by Rosie's `store::pack` (files at the top level, sorted, mtime 0; the exec is 0755). Layout, per `rosie/docs/apps.md`: `app.toml` (`id` like `eros.<name>`, `exec = "bin/<name>"`), `icon.png`, and the binary at the `exec` path. `xtask package` stages each app and packs it:
+`dist/<id>-<version>.tar.gz`, a gzip tar built by Rosie's `store::pack` (files at the top level, sorted, mtime 0; the exec is 0755). Layout, per `rosie/docs/apps.md`: `app.toml` (`id` like `eros.<name>`, `exec = "bin/<name>"`), `icon.svg` (or `.png`), and the binary at the `exec` path. `xtask package` stages each app and packs it:
 
 Each package is signed as `<file>.minisig` (trusted comment `file:<name>`, untrusted comment `signature from rosie-update`).
 
@@ -30,10 +30,10 @@ Each package is signed as `<file>.minisig` (trusted comment `file:<name>`, untru
 {"format":1,"generated":"2026-12-09T10:00:00Z",
  "apps":[{"id":"eros.notes","name":"Notes","version":"0.1.0","description":"...","author":"...",
           "min_rosie":"0.2.0","permissions":["wifi"],
-          "url":"<base-url>/eros.notes-0.1.0.tar.gz","sha256":"<hex>","size":123,"icon_png":"<base64 PNG>"}]}
+          "url":"<base-url>/eros.notes-0.1.0.tar.gz","sha256":"<hex>","size":123,"icon_png":"<base64 PNG>","icon_svg":"<base64 SVG>"}]}
 ```
 
-These are Rosie's `store::Index` / `IndexEntry` types. `generated` is RFC 3339 UTC; `icon_png` is the base64 of the package's icon. `size` and `sha256` describe the package file. `url` is the base URL plus the file name; the signature is at `url + ".minisig"`. Apps are sorted by file name.
+These are Rosie's `store::Index` / `IndexEntry` types. `generated` is RFC 3339 UTC. For a PNG icon, `icon_png` is its base64. For an SVG icon, `icon_svg` is the base64 of the SVG and `icon_png` is a 128x128 greyscale PNG rasterised from it at packaging time, for older Rosie releases that only read `icon_png`. `size` and `sha256` describe the package file. `url` is the base URL plus the file name; the signature is at `url + ".minisig"`. Apps are sorted by file name.
 
 ## How Rosie verifies
 

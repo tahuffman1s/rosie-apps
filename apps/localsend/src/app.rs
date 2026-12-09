@@ -461,7 +461,7 @@ impl LocalSend {
         for s in sessions.iter().rev().take(3) {
             col = col.push(session_row(s).on_tap(Msg::OpenSession(s.id.clone())).el());
         }
-        col = col.spacer().push(padding(Insets::new(0, MARGIN, XL, MARGIN), primary("Send files", Msg::OpenNearby).icon(Icon::Forward).el()).el());
+        col = col.spacer().push(padding(Insets::new(0, MARGIN, XL, MARGIN), primary("Send files", Msg::OpenNearby).icon(hero("paper-airplane", Icon::Forward)).el()).el());
         col.el()
     }
 
@@ -516,9 +516,9 @@ impl LocalSend {
             let e = &self.entries[i];
             let sel = self.selected.contains(&e.path);
             let r = if e.is_dir {
-                list_row(&e.name).subtitle("Folder").leading(icon(Icon::Library).el()).trailing(Trailing::Chevron)
+                list_row(&e.name).subtitle("Folder").leading(icon(hero("folder", Icon::Library)).el()).trailing(Trailing::Chevron)
             } else {
-                list_row(&e.name).subtitle(fmt_size(e.size)).leading(icon(Icon::Book).el()).trailing(Trailing::Toggle(sel))
+                list_row(&e.name).subtitle(fmt_size(e.size)).leading(icon(hero("document", Icon::Book)).el()).trailing(Trailing::Toggle(sel))
             };
             col = col.push(r.on_tap(Msg::Entry(i)).el());
         }
@@ -596,7 +596,7 @@ impl LocalSend {
         let mut list = column(vec![]);
         let cnt = range.len();
         for (i, f) in o.files[range].iter().enumerate() {
-            let mut r = list_row(crate::sanitize::sanitize_file_name(&f.file_name)).subtitle(fmt_size(f.size)).leading(icon(Icon::Book).el());
+            let mut r = list_row(crate::sanitize::sanitize_file_name(&f.file_name)).subtitle(fmt_size(f.size)).leading(icon(hero("document", Icon::Book)).el());
             if i + 1 == cnt {
                 r = r.no_divider();
             }
@@ -627,6 +627,11 @@ impl LocalSend {
             .push(keyboard(self.kb, Msg::Key).enter_label(if setting { "Save" } else { "Send" }).el())
             .el()
     }
+}
+
+/// A named Heroicon, or `fallback` if this Rosie does not have it.
+fn hero(name: &str, fallback: Icon) -> Icon {
+    Icon::named(name).unwrap_or(fallback)
 }
 
 fn status_text(s: &Session) -> String {

@@ -45,5 +45,4 @@ shown by `tests/flow.rs::test_view_detects_long_and_double` (screenshot
 ## Design notes
 
 `rosie_buttons::{keymap, format, press}` are UI-free; `app` holds the Rosie UI;
-`code_for` maps a platform `Key` to a synthetic evdev code. `cargo run -p rosie-buttons
---example make_icon` (in apps/buttons) rebuilds icon.png.
+`code_for` maps a platform `Key` to a synthetic evdev code. The icon is `icon.svg`.

@@ -18,7 +18,7 @@ Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
 ## Layout
 
 - `apps/<name>/`: one crate per app. The core logic is a UI-free library with unit tests; the UI
-  (`src/main.rs` and its modules) is built on the `rosie-app` SDK. Each has `app.toml`, `icon.png`,
+  (`src/main.rs` and its modules) is built on the `rosie-app` SDK. Each has `app.toml`, `icon.svg`,
   `sim/` scripts and a README.
 - `xtask/`: packaging, index and signing tool (`cargo run -p xtask -- <command>`).
 - `.github/workflows/release.yml`: builds every app static for `armv7-unknown-linux-musleabihf`,

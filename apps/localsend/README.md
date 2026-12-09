@@ -72,4 +72,4 @@ Reads/writes: `cert.pem`, `key.pem` in the app data dir; received files in the l
 Download API (reverse transfer / web share), text-message offers (preview-only files), HTTP (non-TLS) mode
 for receiving, multi-interface multicast join.
 
-Regenerate the icon: `cargo test -p rosie-localsend --test icon -- --ignored`.
+The icon is `icon.svg`.

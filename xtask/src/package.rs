@@ -118,6 +118,28 @@ fn read_package(pkg: &Path) -> Result<(Manifest, Option<Vec<u8>>)> {
     Ok((mf, icon))
 }
 
+/// Rasterise an SVG to a `size`x`size` greyscale PNG on a white background.
+fn rasterise_svg(svg: &[u8], size: u32) -> Result<Vec<u8>> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).map_err(|x| format!("icon svg: {x}"))?;
+    let mut pm = tiny_skia::Pixmap::new(size, size).ok_or("icon svg: bad size")?;
+    pm.fill(tiny_skia::Color::WHITE);
+    let ts = tiny_skia::Transform::from_scale(size as f32 / tree.size().width(), size as f32 / tree.size().height());
+    resvg::render(&tree, ts, &mut pm.as_mut());
+    // Opaque after the white fill, so premultiplied == straight.
+    let luma: Vec<u8> = pm
+        .data()
+        .chunks_exact(4)
+        .map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8)
+        .collect();
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, size, size);
+    enc.set_color(png::ColorType::Grayscale);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().map_err(e)?.write_image_data(&luma).map_err(e)?;
+    Ok(out)
+}
+
 pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
     let mut pkgs: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(e)?
@@ -129,6 +151,13 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
     let mut apps = Vec::new();
     for p in pkgs {
         let (mf, icon) = read_package(&p)?;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let is_svg = mf.icon.as_deref().is_some_and(|i| i.to_ascii_lowercase().ends_with(".svg"));
+        let (icon_png, icon_svg) = match icon {
+            Some(i) if is_svg => (Some(b64(&rasterise_svg(&i, 128)?)), Some(b64(&i))),
+            Some(i) => (Some(b64(&i)), None),
+            None => (None, None),
+        };
         let bytes = fs::read(&p).map_err(e)?;
         let file = p.file_name().unwrap().to_string_lossy().into_owned();
         let permissions = mf
@@ -147,7 +176,8 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
             url: format!("{base}/{file}"),
             sha256: store::sha256_hex(&bytes),
             size: bytes.len() as u64,
-            icon_png: icon.map(|i| base64::engine::general_purpose::STANDARD.encode(i)),
+            icon_png,
+            icon_svg,
         });
     }
     Ok(Index { format: store::INDEX_FORMAT, generated: rfc3339_utc(now), apps })
@@ -218,6 +248,7 @@ mod tests {
         assert_eq!(a.permissions, vec!["wifi"]);
         assert_eq!(a.url, "https://x.test/dl/eros.demo-1.2.3.tar.gz");
         assert_eq!(a.icon_bytes().unwrap(), b"png");
+        assert!(a.icon_svg.is_none());
         assert_eq!(a.size, fs::metadata(&pkgs[0]).unwrap().len());
 
         // sign, verify (index via Rosie's verify_index), tamper
@@ -231,6 +262,29 @@ mod tests {
         assert!(verify(&pkgs[0], &pk_text).is_err());
         fs::write(&ip, [json.clone(), b" ".to_vec()].concat()).unwrap();
         assert!(verify(&ip, &pk_text).is_err());
+    }
+
+    #[test]
+    fn svg_icon_gives_svg_and_greyscale_png() {
+        const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\"><rect width=\"96\" height=\"96\" fill=\"black\"/></svg>";
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let app = d.path().join("apps/demo");
+        fs::remove_file(app.join("icon.png")).unwrap();
+        fs::write(app.join("icon.svg"), SVG).unwrap();
+        fs::write(app.join("app.toml"), TOML.replace("icon.png", "icon.svg")).unwrap();
+        let out = d.path().join("dist");
+        package_all(d.path(), "t", &out).unwrap();
+        let idx = build_index(&out, "https://x.test", 0).unwrap();
+        let a = &idx.apps[0];
+        let b64 = base64::engine::general_purpose::STANDARD;
+        assert_eq!(base64::Engine::decode(&b64, a.icon_svg.as_ref().unwrap()).unwrap(), SVG.as_bytes());
+        let dec = png::Decoder::new(std::io::Cursor::new(a.icon_bytes().unwrap()));
+        let mut rd = dec.read_info().unwrap();
+        let mut buf = vec![0; rd.output_buffer_size().unwrap()];
+        let info = rd.next_frame(&mut buf).unwrap();
+        assert_eq!((info.width, info.height, info.color_type), (128, 128, png::ColorType::Grayscale));
+        assert!(buf[..128 * 128].iter().all(|&v| v == 0));
     }
 
     #[test]
