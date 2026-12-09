@@ -1,0 +1,3 @@
+# tap a book: details, with "Open in Rosie" marked unavailable
+tap 400 175
+tap 400 713

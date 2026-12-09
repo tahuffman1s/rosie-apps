@@ -1,0 +1,9 @@
+id = "eros.files"
+name = "Files"
+version = "0.1.0"
+description = "Browse, copy, move, rename and delete files on internal storage and the SD card."
+author = "eros"
+exec = "bin/files"
+icon = "icon.png"
+min_rosie = "0.1.0"
+permissions = ["books-read", "books-write"]

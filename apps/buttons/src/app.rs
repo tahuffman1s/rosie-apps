@@ -1,0 +1,448 @@
+//! Rosie UI for the button remapper: keys x contexts list, per-key press editor,
+//! action picker, settings, "press a key" test view.
+
+use crate::keymap::*;
+use crate::press::{RawKey, TestView};
+use crate::{format, KEYMAP_PATH};
+use rosie_app::rosie_platform::Key;
+use rosie_app::rosie_ui::icons::Icon;
+use rosie_app::rosie_ui::refresh::Change;
+use rosie_app::rosie_ui::theme::*;
+use rosie_app::rosie_ui::widget::*;
+use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp};
+use std::path::PathBuf;
+use std::time::Instant;
+
+const PER_PAGE: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Main,
+    Key(LogicalKey),
+    Picker { key: LogicalKey, kind: PressKind, page: usize },
+    Settings,
+    Test,
+    Confirm,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Msg {
+    /// Close button or Home key: up one level, or leave.
+    Up,
+    Ctx(usize),
+    OpenKey(LogicalKey),
+    Pick(PressKind),
+    Choose(Action),
+    Page(i32),
+    OpenSettings,
+    LongDelta(i32),
+    DoubleDelta(i32),
+    Reset,
+    Save,
+    SaveExit,
+    Discard,
+    Cancel,
+    OpenTest,
+    TestKey(Key),
+    TestCtx(usize),
+    TestExit,
+}
+
+pub struct Buttons {
+    pub path: PathBuf,
+    pub map: Keymap,
+    saved: Keymap,
+    pub ctx: Context,
+    pub screen: Screen,
+    pub warnings: Vec<String>,
+    pub status: String,
+    test: TestView,
+    started: Instant,
+}
+
+/// Synthetic evdev code for a platform key (the SDK delivers `Key`, not raw codes).
+pub fn code_for(key: Key) -> u16 {
+    match key {
+        Key::PageBack => LogicalKey::PageBack.codes()[0],
+        Key::PageForward => LogicalKey::PageForward.codes()[0],
+        Key::Home => LogicalKey::Home.codes()[0],
+        Key::Menu => LogicalKey::Menu.codes()[0],
+        Key::Back => LogicalKey::Back.codes()[0],
+        Key::Enter => LogicalKey::Enter.codes()[0],
+        Key::Power => LogicalKey::Power.codes()[0],
+        Key::Other(c) => c,
+    }
+}
+
+pub fn keymap_path(env: &AppEnv) -> PathBuf {
+    match &env.sim_root {
+        Some(r) => r.join("eros/keymap.toml"),
+        None => PathBuf::from(KEYMAP_PATH),
+    }
+}
+
+impl Buttons {
+    pub fn new(path: PathBuf) -> Self {
+        let loaded = format::load(&path);
+        Buttons {
+            path,
+            saved: loaded.keymap.clone(),
+            test: TestView::new(loaded.keymap.clone(), Context::Reader),
+            map: loaded.keymap,
+            ctx: Context::Reader,
+            screen: Screen::Main,
+            warnings: loaded.warnings,
+            status: String::new(),
+            started: Instant::now(),
+        }
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.map != self.saved
+    }
+
+    fn save(&mut self) -> bool {
+        match format::save(&self.path, &self.map) {
+            Ok(()) => {
+                self.saved = self.map.clone();
+                self.status = "Saved".into();
+                true
+            }
+            Err(e) => {
+                self.status = format!("Could not save: {e}");
+                false
+            }
+        }
+    }
+
+    fn summary(&self, key: LogicalKey) -> String {
+        let mut parts = Vec::new();
+        for kind in PressKind::ALL {
+            let a = self.map.action(self.ctx, key, kind);
+            if kind == PressKind::Short || a != Action::None {
+                parts.push(format!("{}: {}", kind.label(), a.label()));
+            }
+        }
+        parts.join("  ")
+    }
+
+    fn ctx_bar(&self, on: impl Fn(usize) -> Msg + 'static) -> El<Msg> {
+        let labels = Context::ALL.iter().map(|c| c.label().to_string()).collect();
+        let sel = Context::ALL.iter().position(|c| *c == self.ctx).unwrap_or(0);
+        segmented(labels, sel, on).el()
+    }
+
+    fn body(&mut self) -> (String, El<Msg>) {
+        match self.screen {
+            Screen::Main => {
+                let pad = |e: El<Msg>| padding(Insets::xy(MARGIN, 0), e).el();
+                let mut list = column(vec![]);
+                for key in LogicalKey::ALL {
+                    list = list.push(
+                        list_row(key.label())
+                            .subtitle(self.summary(key))
+                            .trailing(Trailing::Chevron)
+                            .on_tap(Msg::OpenKey(key))
+                            .el(),
+                    );
+                }
+                let mut note = String::new();
+                if self.dirty() {
+                    note.push_str("Unsaved changes. ");
+                }
+                note.push_str(&self.status);
+                if !self.warnings.is_empty() {
+                    note.push_str(&format!(" {} warning(s) reading keymap.toml.", self.warnings.len()));
+                }
+                let rows = vec![
+                    pad(self.ctx_bar(Msg::Ctx)),
+                    list.el(),
+                    pad(label(note, CAPTION).lines(2).el()),
+                    pad(row(vec![])
+                        .gap(L)
+                        .flex(1, secondary("Settings", Msg::OpenSettings).el())
+                        .flex(1, secondary("Test keys", Msg::OpenTest).el())
+                        .el()),
+                    pad(row(vec![])
+                        .gap(L)
+                        .flex(1, quiet("Reset", Msg::Reset).el())
+                        .flex(1, primary("Save", Msg::Save).el())
+                        .el()),
+                ];
+                ("Buttons".into(), column(rows).gap(M).padding(Insets::xy(0, M)).el())
+            }
+            Screen::Key(key) => {
+                let mut list = column(vec![]);
+                for kind in PressKind::ALL {
+                    let a = self.map.action(self.ctx, key, kind);
+                    list = list.push(
+                        list_row(kind.label())
+                            .subtitle(match kind {
+                                PressKind::Long => format!("Hold {} ms", self.map.long_press_ms),
+                                PressKind::Double if self.map.double_press_ms == 0 => {
+                                    "Off: turn on in Settings".into()
+                                }
+                                PressKind::Double => format!("Within {} ms", self.map.double_press_ms),
+                                PressKind::Short => "Quick tap".into(),
+                            })
+                            .trailing(Trailing::Text(a.label().into()))
+                            .on_tap(Msg::Pick(kind))
+                            .el(),
+                    );
+                }
+                let body = column(vec![
+                    column(vec![]).padding(Insets::xy(MARGIN, 0)).push(self.ctx_bar(Msg::Ctx)).el(),
+                    list.el(),
+                ])
+                .gap(M)
+                .padding(Insets::xy(0, M));
+                (key.label().to_string(), body.el())
+            }
+            Screen::Picker { key, kind, page } => {
+                let cur = self.map.action(self.ctx, key, kind);
+                let (range, pages) = page_range(Action::ALL.len(), PER_PAGE, page);
+                let mut list = column(vec![]);
+                for a in &Action::ALL[range] {
+                    let mut r = list_row(a.label()).on_tap(Msg::Choose(*a));
+                    if *a == cur {
+                        r = r.trailing(Trailing::Text("current".into()));
+                    }
+                    list = list.push(r.el());
+                }
+                let body = column(vec![]).gap(M).padding(Insets::xy(0, M)).push(list.el()).push(
+                    padding(
+                        Insets::xy(MARGIN, 0),
+                        pager(page.min(pages - 1), pages, Msg::Page(-1), Msg::Page(1)).el(),
+                    )
+                    .el(),
+                );
+                (format!("{}: {}", key.label(), kind.label()), body.el())
+            }
+            Screen::Settings => {
+                let stepper = |title: &str, value: String, dec: Msg, inc: Msg| -> El<Msg> {
+                    column(vec![
+                        label(title, LABEL).el(),
+                        row(vec![])
+                            .gap(L)
+                            .cross(Cross::Center)
+                            .fixed(TARGET, secondary("", dec).icon(Icon::Minus).el())
+                            .flex(1, label(value, HEADLINE).center().el())
+                            .fixed(TARGET, secondary("", inc).icon(Icon::Plus).el())
+                            .el(),
+                    ])
+                    .gap(S)
+                    .el()
+                };
+                let dbl = if self.map.double_press_ms == 0 {
+                    "Off".to_string()
+                } else {
+                    format!("{} ms", self.map.double_press_ms)
+                };
+                let body = column(vec![
+                    stepper(
+                        "Long press time",
+                        format!("{} ms", self.map.long_press_ms),
+                        Msg::LongDelta(-1),
+                        Msg::LongDelta(1),
+                    ),
+                    stepper("Double press window", dbl, Msg::DoubleDelta(-1), Msg::DoubleDelta(1)),
+                    label(
+                        "With double press on, a short press of a key that has a double-press action waits for the window.",
+                        CAPTION,
+                    )
+                    .lines(3)
+                    .el(),
+                ])
+                .gap(XL)
+                .padding(Insets::xy(MARGIN, XXL));
+                ("Settings".into(), body.el())
+            }
+            Screen::Test => {
+                let head = self.test.headline();
+                let mut hist = column(vec![]).gap(S);
+                for o in self.test.history().iter().rev().take(6) {
+                    let l = TestView::describe(o);
+                    hist = hist.push(label(format!("{}: {}", l.title, l.detail), BODY).lines(1).el());
+                }
+                let body = column(vec![
+                    self.ctx_bar(Msg::TestCtx),
+                    label(head.title, HEADLINE).center().lines(2).el(),
+                    label(head.detail, BODY).center().el(),
+                    hist.el(),
+                    label(
+                        "Every key, including Home and Power, is captured here. Long and double presses need key-release events, which Rosie does not pass on yet.",
+                        CAPTION,
+                    )
+                    .lines(4)
+                    .el(),
+                    primary("Exit test", Msg::TestExit).el(),
+                ])
+                .gap(XL)
+                .padding(Insets::xy(MARGIN, XXL));
+                ("Press a key".into(), body.el())
+            }
+            Screen::Confirm => {
+                let body = column(vec![
+                    label("Save your changes before leaving?", HEADLINE).center().lines(3).el(),
+                    primary("Save and leave", Msg::SaveExit).el(),
+                    secondary("Leave without saving", Msg::Discard).el(),
+                    quiet("Keep editing", Msg::Cancel).el(),
+                ])
+                .gap(XL)
+                .padding(Insets::xy(MARGIN, XXL));
+                ("Unsaved changes".into(), body.el())
+            }
+        }
+    }
+
+    fn set_ctx(&mut self, i: usize) {
+        if let Some(c) = Context::ALL.get(i) {
+            self.ctx = *c;
+        }
+    }
+}
+
+fn step(values: &[u32], cur: u32, delta: i32) -> u32 {
+    let i = values.iter().position(|v| *v >= cur).unwrap_or(values.len() - 1) as i32;
+    values[(i + delta).clamp(0, values.len() as i32 - 1) as usize]
+}
+
+impl RosieApp for Buttons {
+    type Msg = Msg;
+
+    fn view(&mut self, cx: &Ctx) -> El<Msg> {
+        let (title, body) = self.body();
+        app_frame(cx, &title, Msg::Up, body)
+    }
+
+    fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {
+        match (self.screen, key) {
+            (Screen::Test, k) => Some(Msg::TestKey(k)),
+            (_, Key::Home) => Some(Msg::Up),
+            (Screen::Picker { .. }, Key::PageForward) => Some(Msg::Page(1)),
+            (Screen::Picker { .. }, Key::PageBack) => Some(Msg::Page(-1)),
+            _ => None,
+        }
+    }
+
+    fn update(&mut self, msg: Msg, _cx: &mut Ctx) -> Flow {
+        let screen = Flow::Redraw(Change::Screen);
+        let content = Flow::Redraw(Change::Content);
+        match msg {
+            Msg::Up => match self.screen {
+                Screen::Main if self.dirty() => {
+                    self.screen = Screen::Confirm;
+                    screen
+                }
+                Screen::Main => Flow::Exit(0),
+                Screen::Key(_) | Screen::Settings | Screen::Test => {
+                    self.screen = Screen::Main;
+                    screen
+                }
+                Screen::Picker { key, .. } => {
+                    self.screen = Screen::Key(key);
+                    screen
+                }
+                Screen::Confirm => {
+                    self.screen = Screen::Main;
+                    screen
+                }
+            },
+            Msg::Ctx(i) => {
+                self.set_ctx(i);
+                content
+            }
+            Msg::OpenKey(k) => {
+                self.screen = Screen::Key(k);
+                screen
+            }
+            Msg::Pick(kind) => {
+                if let Screen::Key(key) = self.screen {
+                    self.screen = Screen::Picker { key, kind, page: 0 };
+                }
+                screen
+            }
+            Msg::Choose(a) => {
+                if let Screen::Picker { key, kind, .. } = self.screen {
+                    self.map.set(self.ctx, key, kind, a);
+                    self.status.clear();
+                    self.screen = Screen::Key(key);
+                }
+                screen
+            }
+            Msg::Page(d) => {
+                if let Screen::Picker { key, kind, page } = self.screen {
+                    let pages = Action::ALL.len().div_ceil(PER_PAGE);
+                    let np = (page as i32 + d).clamp(0, pages as i32 - 1) as usize;
+                    self.screen = Screen::Picker { key, kind, page: np };
+                }
+                content
+            }
+            Msg::OpenSettings => {
+                self.screen = Screen::Settings;
+                screen
+            }
+            Msg::LongDelta(d) => {
+                let vals: Vec<u32> = (3..=15).map(|v| v * 100).collect();
+                let v = step(&vals, self.map.long_press_ms, d);
+                let _ = self.map.set_long_press_ms(v);
+                content
+            }
+            Msg::DoubleDelta(d) => {
+                let v = step(&[0, 200, 300, 400, 500, 600], self.map.double_press_ms, d);
+                let _ = self.map.set_double_press_ms(v);
+                content
+            }
+            Msg::Reset => {
+                self.map = Keymap::defaults();
+                self.status = "Defaults restored; save to keep them.".into();
+                content
+            }
+            Msg::Save => {
+                self.save();
+                content
+            }
+            Msg::SaveExit => {
+                if self.save() {
+                    Flow::Exit(0)
+                } else {
+                    self.screen = Screen::Main;
+                    screen
+                }
+            }
+            Msg::Discard => Flow::Exit(0),
+            Msg::Cancel => {
+                self.screen = Screen::Main;
+                screen
+            }
+            Msg::OpenTest => {
+                self.test = TestView::new(self.map.clone(), self.ctx);
+                self.screen = Screen::Test;
+                screen
+            }
+            Msg::TestCtx(i) => {
+                self.set_ctx(i);
+                self.test.resolver_mut().set_context(self.ctx);
+                content
+            }
+            Msg::TestKey(k) => {
+                // The SDK reports key-downs only, so every press resolves as short.
+                let code = code_for(k);
+                let t = self.started.elapsed().as_millis() as u64;
+                self.test.feed(RawKey { code, down: true, time_ms: t });
+                self.test.feed(RawKey { code, down: false, time_ms: t + 1 });
+                content
+            }
+            Msg::TestExit => {
+                self.screen = Screen::Main;
+                screen
+            }
+        }
+    }
+}
+
+pub fn main() {
+    let env = AppEnv::from_env();
+    let path = keymap_path(&env);
+    rosie_app::run(Buttons::new(path))
+}

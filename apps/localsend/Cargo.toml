@@ -1,0 +1,28 @@
+[package]
+name = "rosie-localsend"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "LocalSend protocol v2 core (discovery, HTTPS server, client) for Rosie"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "localsend"
+path = "src/main.rs"
+
+[dependencies]
+rosie-app.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = { version = "0.6", features = ["all"] }
+
+[dev-dependencies]
+png = "0.17"
+tempfile = "3"

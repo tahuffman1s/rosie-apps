@@ -1,0 +1,4 @@
+# Banner: run with ROSIE_APP_DATA containing last-check = 1796719260 (one hour before the sim clock).
+# Any input triggers the first clock sync; page keys step the month back and forth.
+key pageforward
+key pageback

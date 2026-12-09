@@ -1,0 +1,4 @@
+# long-press a book, tap another: select mode with the action bar
+tap 400 175
+long 400 713
+tap 400 808

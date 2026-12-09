@@ -1,0 +1,2 @@
+# Day view: tap Dec 10 in the month grid.
+tap 412 560

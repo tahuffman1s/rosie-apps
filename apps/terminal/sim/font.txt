@@ -1,0 +1,5 @@
+# bigger font, Ctrl then c, Esc
+tap 211 700
+tap 211 700
+tap 295 764
+tap 53 922

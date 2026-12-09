@@ -1,0 +1,3 @@
+# open Page forward, pick Long press, choose Next chapter
+tap 400 340
+tap 400 330

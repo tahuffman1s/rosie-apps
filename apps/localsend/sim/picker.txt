@@ -1,0 +1,3 @@
+# Peers -> picker: select two files (LOCALSEND_DEMO=picker)
+tap 400 349
+tap 400 444

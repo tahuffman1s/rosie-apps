@@ -1,0 +1,2 @@
+# Week view: tap the Week segment.
+tap 411 148

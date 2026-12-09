@@ -1,0 +1,13 @@
+# type seq 1 80 + Enter, hide the keyboard (bigger grid), page back through the scrollback
+tap 147 1000
+tap 213 922
+tap 53 922
+tap 393 1156
+tap 53 844
+tap 393 1156
+tap 612 844
+tap 772 844
+tap 750 1156
+tap 685 700
+tap 415 700
+key pageback

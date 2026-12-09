@@ -1,0 +1,13 @@
+# New event on Dec 10: type "dent", hide the keyboard, bump the start by 1 h and set a reminder.
+tap 412 560
+tap 412 1150
+tap 249 1000
+tap 229 922
+tap 522 1078
+tap 376 922
+tap 182 1155
+tap 470 521
+tap 470 743
+tap 470 743
+tap 470 743
+tap 470 669

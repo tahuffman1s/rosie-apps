@@ -1,0 +1,9 @@
+id = "eros.localsend"
+name = "LocalSend"
+version = "0.1.0"
+description = "Send and receive files over Wi-Fi with LocalSend (protocol v2)"
+exec = "bin/localsend"
+icon = "icon.png"
+min_rosie = "0.1.0"
+author = "eros"
+permissions = ["wifi", "network", "books-write"]

@@ -1,0 +1,4 @@
+# Open "Task 1" on Dec 10 and ask to delete it.
+tap 412 560
+tap 300 300
+tap 411 1150

@@ -1,0 +1,2 @@
+# LOCALSEND_DEMO=nearby: static scene
+tap 1 1

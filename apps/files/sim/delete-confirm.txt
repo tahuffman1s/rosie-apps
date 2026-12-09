@@ -1,0 +1,5 @@
+# select a folder and a file, delete: confirmation
+tap 400 175
+long 400 238
+tap 400 618
+tap 663 1143

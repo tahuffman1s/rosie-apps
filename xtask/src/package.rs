@@ -1,0 +1,268 @@
+//! Package apps into <id>-<version>.tar.gz and build index.json, using Rosie's store format.
+
+use crate::Result;
+use base64::Engine;
+use rosie_app::store::{self, Index, IndexEntry};
+use rosie_app::Manifest;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn e<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+/// Crate version from apps/<dir>/Cargo.toml (literal or workspace-inherited).
+fn crate_version(root: &Path, dir: &Path) -> Result<String> {
+    let p = dir.join("Cargo.toml");
+    let t: toml::Table = fs::read_to_string(&p).map_err(|x| format!("{}: {x}", p.display()))?.parse().map_err(e)?;
+    match t.get("package").and_then(|p| p.get("version")) {
+        Some(toml::Value::String(s)) => Ok(s.clone()),
+        Some(v) if v.get("workspace").is_some() => {
+            let w: toml::Table = fs::read_to_string(root.join("Cargo.toml")).map_err(e)?.parse().map_err(e)?;
+            w.get("workspace")
+                .and_then(|w| w.get("package"))
+                .and_then(|p| p.get("version"))
+                .and_then(|v| v.as_str())
+                .map(String::from)
+                .ok_or(format!("{}: workspace version not set", p.display()))
+        }
+        _ => Err(format!("{}: no package.version", p.display())),
+    }
+}
+
+fn app_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut v: Vec<PathBuf> = fs::read_dir(root.join("apps"))
+        .map_err(|x| format!("apps/: {x}"))?
+        .filter_map(|d| d.ok().map(|d| d.path()))
+        .filter(|p| p.join("app.toml").is_file())
+        .collect();
+    v.sort();
+    Ok(v)
+}
+
+/// Build one package; returns its path.
+pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<PathBuf> {
+    let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+    let mf = Manifest::load(dir).map_err(|x| format!("apps/{name}/app.toml: {x}"))?;
+    let cv = crate_version(root, dir)?;
+    if cv != mf.version {
+        return Err(format!("{name}: app.toml version {} != crate version {cv}", mf.version));
+    }
+    let icon_rel = mf.icon.clone().unwrap_or_else(|| "icon.png".into());
+    let icon = dir.join(&icon_rel);
+    if !icon.is_file() {
+        return Err(format!("{name}: missing icon {}", icon.display()));
+    }
+    let bin_name = Path::new(&mf.exec).file_name().ok_or(format!("{name}: bad exec"))?;
+    let bin = root.join("target").join(target).join("release").join(bin_name);
+    if !bin.is_file() {
+        return Err(format!("{name}: release binary not found: {}", bin.display()));
+    }
+    fs::create_dir_all(out).map_err(e)?;
+    let stage = out.join(format!(".stage-{}", mf.id));
+    let _ = fs::remove_dir_all(&stage);
+    let exec_dst = stage.join(&mf.exec);
+    fs::create_dir_all(exec_dst.parent().unwrap()).map_err(e)?;
+    fs::copy(dir.join("app.toml"), stage.join("app.toml")).map_err(e)?;
+    if let Some(p) = icon_rel.rfind('/') {
+        fs::create_dir_all(stage.join(&icon_rel[..p])).map_err(e)?;
+    }
+    fs::copy(&icon, stage.join(&icon_rel)).map_err(e)?;
+    fs::copy(&bin, &exec_dst).map_err(e)?;
+    let path = out.join(format!("{}-{}.tar.gz", mf.id, mf.version));
+    let r = store::pack(&stage, &path).map_err(e);
+    let _ = fs::remove_dir_all(&stage);
+    r?;
+    Ok(path)
+}
+
+pub fn package_all(root: &Path, target: &str, out: &Path) -> Result<Vec<PathBuf>> {
+    let dirs = app_dirs(root)?;
+    if dirs.is_empty() {
+        return Err("no apps/*/app.toml found".into());
+    }
+    dirs.iter().map(|d| package_app(root, d, target, out)).collect()
+}
+
+fn rfc3339_utc(secs: u64) -> String {
+    let (days, rem) = ((secs / 86400) as i64, secs % 86400);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + (m <= 2) as i64;
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// app.toml text and icon bytes from a package.
+fn read_package(pkg: &Path) -> Result<(Manifest, Option<Vec<u8>>)> {
+    let gz = flate2::read::GzDecoder::new(fs::File::open(pkg).map_err(e)?);
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for ent in tar::Archive::new(gz).entries().map_err(e)? {
+        let mut ent = ent.map_err(e)?;
+        let n = ent.path().map_err(e)?.to_string_lossy().into_owned();
+        let mut b = Vec::new();
+        ent.read_to_end(&mut b).map_err(e)?;
+        files.push((n, b));
+    }
+    let find = |n: &str| files.iter().find(|(f, _)| f == n).map(|(_, b)| b.clone());
+    let text = String::from_utf8(find("app.toml").ok_or(format!("{}: no app.toml inside", pkg.display()))?).map_err(e)?;
+    let mf = Manifest::parse(&text).map_err(e)?;
+    let icon = mf.icon.as_deref().and_then(find);
+    Ok((mf, icon))
+}
+
+pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
+    let mut pkgs: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(e)?
+        .filter_map(|d| d.ok().map(|d| d.path()))
+        .filter(|p| p.to_string_lossy().ends_with(".tar.gz"))
+        .collect();
+    pkgs.sort();
+    let base = base_url.trim_end_matches('/');
+    let mut apps = Vec::new();
+    for p in pkgs {
+        let (mf, icon) = read_package(&p)?;
+        let bytes = fs::read(&p).map_err(e)?;
+        let file = p.file_name().unwrap().to_string_lossy().into_owned();
+        let permissions = mf
+            .permissions
+            .iter()
+            .map(|x| serde_json::to_value(x).map_err(e).map(|v| v.as_str().unwrap_or("unknown").to_string()))
+            .collect::<Result<Vec<_>>>()?;
+        apps.push(IndexEntry {
+            id: mf.id,
+            name: mf.name,
+            version: mf.version,
+            description: mf.description,
+            author: mf.author,
+            min_rosie: mf.min_rosie,
+            permissions,
+            url: format!("{base}/{file}"),
+            sha256: store::sha256_hex(&bytes),
+            size: bytes.len() as u64,
+            icon_png: icon.map(|i| base64::engine::general_purpose::STANDARD.encode(i)),
+        });
+    }
+    Ok(Index { format: store::INDEX_FORMAT, generated: rfc3339_utc(now), apps })
+}
+
+pub fn write_index(dir: &Path, base_url: &str) -> Result<PathBuf> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(e)?.as_secs();
+    let idx = build_index(dir, base_url, now)?;
+    let path = dir.join("index.json");
+    fs::write(&path, serde_json::to_string_pretty(&idx).map_err(e)? + "\n").map_err(e)?;
+    Ok(path)
+}
+
+pub fn sign(key: &Path, file: &Path) -> Result<PathBuf> {
+    rosie_update::sign_file(key, file).map_err(e)
+}
+
+fn sig_path(f: &Path) -> PathBuf {
+    let mut s = f.as_os_str().to_owned();
+    s.push(".minisig");
+    PathBuf::from(s)
+}
+
+/// Verify `file` against `<file>.minisig`; index.json goes through Rosie's own index check.
+pub fn verify(file: &Path, pubkey: &str) -> Result<()> {
+    let sig = sig_path(file);
+    if file.file_name().is_some_and(|n| n == "index.json") {
+        let json = fs::read(file).map_err(e)?;
+        store::verify_index(&json, &fs::read_to_string(&sig).map_err(e)?, pubkey).map(|_| ()).map_err(e)
+    } else {
+        rosie_update::verify_file(file, &sig, pubkey).map_err(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOML: &str = "id=\"eros.demo\"\nname=\"Demo\"\nversion=\"1.2.3\"\nexec=\"bin/demo\"\nicon=\"icon.png\"\nmin_rosie=\"0.1.0\"\ndescription=\"d\"\nauthor=\"me\"\npermissions=[\"wifi\"]\n";
+
+    fn fixture(root: &Path) {
+        let app = root.join("apps/demo");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("Cargo.toml"), "[package]\nname=\"rosie-demo\"\nversion=\"1.2.3\"\n").unwrap();
+        fs::write(app.join("app.toml"), TOML).unwrap();
+        fs::write(app.join("icon.png"), b"png").unwrap();
+        let rel = root.join("target/t/release");
+        fs::create_dir_all(&rel).unwrap();
+        fs::write(rel.join("demo"), b"ELF").unwrap();
+    }
+
+    #[test]
+    fn package_index_sign_install() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let out = d.path().join("dist");
+        let pkgs = package_all(d.path(), "t", &out).unwrap();
+        assert_eq!(pkgs, vec![out.join("eros.demo-1.2.3.tar.gz")]);
+        assert!(fs::read_dir(&out).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().starts_with(".stage")));
+
+        let ip = write_index(&out, "https://x.test/dl/").unwrap();
+        let json = fs::read(&ip).unwrap();
+        let idx: Index = serde_json::from_slice(&json).unwrap();
+        assert_eq!(idx.format, 1);
+        assert!(idx.generated.ends_with('Z'));
+        let a = &idx.apps[0];
+        assert_eq!((a.id.as_str(), a.version.as_str(), a.author.as_str()), ("eros.demo", "1.2.3", "me"));
+        assert_eq!(a.permissions, vec!["wifi"]);
+        assert_eq!(a.url, "https://x.test/dl/eros.demo-1.2.3.tar.gz");
+        assert_eq!(a.icon_bytes().unwrap(), b"png");
+        assert_eq!(a.size, fs::metadata(&pkgs[0]).unwrap().len());
+
+        // sign, verify (index via Rosie's verify_index), tamper
+        let (pk, sk) = rosie_update::keygen(&d.path().join("k")).unwrap();
+        let pk_text = fs::read_to_string(pk).unwrap();
+        sign(&sk, &ip).unwrap();
+        sign(&sk, &pkgs[0]).unwrap();
+        verify(&ip, &pk_text).unwrap();
+        verify(&pkgs[0], &pk_text).unwrap();
+        fs::write(&pkgs[0], b"tampered").unwrap();
+        assert!(verify(&pkgs[0], &pk_text).is_err());
+        fs::write(&ip, [json.clone(), b" ".to_vec()].concat()).unwrap();
+        assert!(verify(&ip, &pk_text).is_err());
+    }
+
+    #[test]
+    fn rosie_installs_our_package() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let out = d.path().join("dist");
+        let pkgs = package_all(d.path(), "t", &out).unwrap();
+        let idx = build_index(&out, "https://x.test", 0).unwrap();
+        let (apps, data) = (d.path().join("apps-root"), d.path().join("data"));
+        let m = store::install(&idx.apps[0], &fs::read(&pkgs[0]).unwrap(), &apps, &data, "0.1.0").unwrap();
+        assert_eq!(m.id, "eros.demo");
+        assert_eq!(fs::read(apps.join("eros.demo/bin/demo")).unwrap(), b"ELF");
+        assert!(apps.join("eros.demo/icon.png").is_file());
+        assert_eq!(store::installed(&apps).len(), 1);
+    }
+
+    #[test]
+    fn version_mismatch_and_missing_icon() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let out = d.path().join("dist");
+        fs::remove_file(d.path().join("apps/demo/icon.png")).unwrap();
+        assert!(package_all(d.path(), "t", &out).unwrap_err().contains("missing icon"));
+        fs::write(d.path().join("apps/demo/icon.png"), b"p").unwrap();
+        fs::write(d.path().join("apps/demo/Cargo.toml"), "[package]\nname=\"x\"\nversion=\"9.9.9\"\n").unwrap();
+        assert!(package_all(d.path(), "t", &out).unwrap_err().contains("!= crate version"));
+    }
+
+    #[test]
+    fn rfc3339() {
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_781_000_000), "2026-06-09T10:13:20Z");
+    }
+}

@@ -1,0 +1,8 @@
+# select two books, copy, go up, open the SD card, paste: confirmation
+tap 400 175
+long 400 713
+tap 400 808
+tap 150 1143
+tap 60 152
+tap 400 337
+tap 412 1143

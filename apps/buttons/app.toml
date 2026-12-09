@@ -1,0 +1,9 @@
+id = "eros.buttons"
+name = "Buttons"
+version = "0.1.0"
+description = "Remap the page, home and power keys, and test what each press does."
+author = "eros"
+exec = "bin/buttons"
+icon = "icon.png"
+min_rosie = "0.1.0"
+permissions = []

@@ -1,0 +1,6 @@
+# type "ls /" and Enter on the on-screen keyboard
+tap 767 1000
+tap 147 1000
+tap 393 1156
+tap 700 1156
+tap 415 700

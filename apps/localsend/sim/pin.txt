@@ -1,0 +1,2 @@
+# Home -> PIN editor (LOCALSEND_DEMO=home)
+tap 400 432

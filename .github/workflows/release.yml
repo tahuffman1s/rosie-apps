@@ -1,0 +1,133 @@
+# Builds every app static for the device, packages it, writes the signed index and,
+# on a v* tag, publishes a GitHub release. See docs/release.md.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TARGET: armv7-unknown-linux-musleabihf
+  TC_NAME: armv7-eabihf--musl--stable-2026.08-1
+  TC_SHA256: 9147bafae4aa272321a3c6440d04d83b7e23411b2d344f875541d84c4444ba9b
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # gh release create (only used on tags)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$TARGET"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/toolchain
+          key: bootlin-${{ env.TC_NAME }}
+
+      - name: Bootlin armv7 musl toolchain
+        run: |
+          set -eu
+          if [ ! -x "$HOME/toolchain/$TC_NAME/bin/arm-linux-gcc" ]; then
+            mkdir -p "$HOME/toolchain"
+            curl -fsSL -o /tmp/tc.tar.xz \
+              "https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/$TC_NAME.tar.xz"
+            echo "$TC_SHA256  /tmp/tc.tar.xz" | sha256sum -c -
+            tar -xJf /tmp/tc.tar.xz -C "$HOME/toolchain"
+            "$HOME/toolchain/$TC_NAME/relocate-sdk.sh" || true
+          fi
+          bin="$HOME/toolchain/$TC_NAME/bin"
+          # These override the repository's .cargo/config.toml, which points at ../eros.
+          {
+            echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=$bin/arm-linux-gcc"
+            echo "CC_armv7_unknown_linux_musleabihf=$bin/arm-linux-gcc"
+            echo "CXX_armv7_unknown_linux_musleabihf=$bin/arm-linux-g++"
+            echo "AR_armv7_unknown_linux_musleabihf=$bin/arm-linux-ar"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Host tests
+        run: cargo test --workspace --locked
+
+      - name: Build apps for the device
+        run: |
+          set -eu
+          args=""
+          for m in apps/*/Cargo.toml; do
+            pkg=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -n1)
+            args="$args -p $pkg"
+          done
+          # shellcheck disable=SC2086
+          cargo build --release --locked --target "$TARGET" $args
+
+      - name: Check the binaries are static
+        run: |
+          set -eu
+          for t in apps/*/app.toml; do
+            exe=$(basename "$(sed -n 's/^exec *= *"\(.*\)"/\1/p' "$t")")
+            f="target/$TARGET/release/$exe"
+            file "$f"
+            if ! file "$f" | grep -q "statically linked"; then
+              echo "::error::$f is not statically linked"
+              exit 1
+            fi
+          done
+
+      - name: Package and index
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          cargo run --locked -p xtask -- package --target "$TARGET" --out dist
+          cargo run --locked -p xtask -- index --out dist \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
+          cat dist/index.json
+
+      - name: Sign
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ROSIE_SIGNING_KEY: ${{ secrets.ROSIE_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "${ROSIE_SIGNING_KEY:-}" ]; then
+            echo "::error::Repository secret ROSIE_SIGNING_KEY is missing. Add the full text of the minisign secret key file (unencrypted) under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/rosie.key"
+          (umask 077; printf '%s\n' "$ROSIE_SIGNING_KEY" > "$key")
+          cargo run --locked -p xtask -- sign --key "$key" dist/index.json dist/*.tar.gz
+          rm -f "$key"
+          if ! cargo run --locked -p xtask -- verify --pubkey keys/rosie-release.pub dist/index.json dist/*.tar.gz; then
+            echo "::error::The signatures do not verify with keys/rosie-release.pub: ROSIE_SIGNING_KEY is not the Rosie release key."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "rosie-apps $TAG" --generate-notes dist/*

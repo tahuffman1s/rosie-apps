@@ -1,0 +1,9 @@
+id = "eros.notes"
+name = "Notes"
+version = "0.1.0"
+description = "Plain-text and Markdown notes with search and an on-screen-keyboard editor."
+author = "eros"
+exec = "bin/notes"
+icon = "icon.png"
+min_rosie = "0.1.0"
+permissions = []

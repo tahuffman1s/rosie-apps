@@ -1,0 +1,2 @@
+# Month view of the sample data (sim/data/*.ics copied to $ROSIE_SIM_ROOT/eros/calendar).
+wait 100

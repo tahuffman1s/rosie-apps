@@ -1,0 +1,4 @@
+# select one file and rename it: the keyboard
+tap 400 175
+long 400 713
+tap 510 1143

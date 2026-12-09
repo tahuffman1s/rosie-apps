@@ -1,0 +1,21 @@
+[package]
+name = "rosie-files"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "files"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2.191"
+rosie-app.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+png = "0.18"
