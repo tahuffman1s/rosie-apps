@@ -122,5 +122,5 @@ power.long = "sleep"
 ## Test view
 
 The Buttons app has a "press a key to test" screen: feed raw `(code, down, time)`
-events, show the logical key, press kind and the action it would run in the chosen
+events (and call `tick` with the time while waiting, so a long press shows while the key is still held), show the logical key, press kind and the action it would run in the chosen
 context (`TestView`, `Resolver` in the crate).

@@ -11,7 +11,7 @@ Core logic (46 unit tests) and the Rosie UI (4 sim flow tests in `tests/flow.rs`
 
 - List: Recent / A-Z toggle (remembered in `ROSIE_APP_DATA/sort`), search, + for a new note, tap
   a note to open; page keys or swipes page the list; X exits.
-- Editor: tap text to place the cursor (opens the keyboard); Undo, Redo, arrow buttons, More
+- Editor: tap text to place the cursor (opens the keyboard, which has left/right cursor keys); Undo, Redo, up/down buttons, More
   (Save, Rename, Delete with confirmation); keyboard Hide key; page keys scroll by a page.
   X, Back, Home and Power save first. A new note starts as `# ` and is only created on disk
   (named from its first line) once something is typed.
@@ -25,8 +25,9 @@ Notes dir: `$EROS_NOTES_DIR`, else `$ROSIE_SIM_ROOT/notes` in the sim, else `$RO
 ## Screenshots
 
 `docs/screenshots/notes-{list,edit,search,delete-confirm}.png`, from `sim/*.txt` with sample
-data from `sim/make-sample.sh DIR` (`ROSIE_SIM_ROOT=DIR`). Do not use `wait` in sim scripts: it
-ends the run.
+data from `sim/make-sample.sh DIR` (`ROSIE_SIM_ROOT=DIR`)..
+
+Build against the local Rosie SDK (cursor keys, `apply_at`, `text_field.cursor`) until its git pin moves.
 
 ## Files
 

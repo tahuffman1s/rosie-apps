@@ -26,8 +26,6 @@ Reads/writes none. Spawns `/bin/sh` with `TERM=xterm`. `EROS_TERM_CMD` (sim/test
 
 `docs/screenshots/terminal-ls.png`, `terminal-scrollback.png`, `terminal-font.png`.
 
-Note: in the sim a script `wait` line ends the run, so scripts here have none.
-
 ## Modules
 
 - `screen::Screen` implements `vte::Perform`: cell grid (bold/inverse/underline; colours are
@@ -42,8 +40,10 @@ Note: in the sim a script `wait` line ends the run, so scripts here have none.
 
 ## UI design notes
 
-- The bundled fonts are proportional (Inter), so each cell is drawn centred in a fixed cell
-  (width 0.58 em, height 1.2 em). Cells with non-blank text cost one text draw each.
+- Cells use JetBrains Mono NL (`Family::Mono`); the cell size comes from measuring the font
+  (`cell_size`). Each non-blank cell costs one text draw.
+- The keyboard has `cursor_keys(true)`: its Left/Right send arrow sequences; the control row
+  keeps Esc, Tab, Ctrl and all four arrows.
 - `tick` (100 ms) pumps the pty; after a keypress the app waits up to 120 ms for the echo so
   it lands in the same refresh. No damage on a tick means `Flow::Stay`.
 - Content updates use `Change::Content` (the SDK planner diffs the frame into partial

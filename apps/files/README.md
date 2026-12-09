@@ -3,7 +3,7 @@
 File manager for eros/Rosie: browse internal storage and the SD card; copy, move, rename,
 delete, make folders; open books in Rosie.
 
-Status: core logic and Rosie UI done (27 tests, armv7 static build). App id `eros.files`,
+Status: core logic and Rosie UI done (26 tests, armv7 static build). App id `eros.files`,
 permissions `books-read`, `books-write`.
 
 ## Controls
@@ -25,17 +25,17 @@ Screenshots (`docs/screenshots/`): [roots](../../docs/screenshots/files-roots.pn
 [delete confirm](../../docs/screenshots/files-delete-confirm.png),
 [progress](../../docs/screenshots/files-progress.png),
 [rename](../../docs/screenshots/files-rename.png), [details](../../docs/screenshots/files-details.png).
-Scripts in `sim/*.txt`; run with `ROSIE_PLATFORM=sim ROSIE_SIM_ROOT=<dir with books/ and sd/>
-ROSIE_SIM_SCRIPT=sim/browse.txt ROSIE_SIM_OUT=out.png cargo run -p rosie-files`. Note: a `wait`
-line in a sim script ends the run when no gesture is pending, so scripts use none.
+Scripts in `sim/*.txt` (progress.txt needs a large file, e.g. a 1.2 GB sparse `books/Atlas.cbz`); run with `ROSIE_PLATFORM=sim ROSIE_SIM_ROOT=<dir with books/ and sd/>
+ROSIE_SIM_SCRIPT=sim/browse.txt ROSIE_SIM_OUT=out.png cargo run -p rosie-files`.
 
 ## Roots
 
-Internal storage: `ROSIE_BOOKS` (default `/mnt/ext1`; `<ROSIE_SIM_ROOT>/books` in the sim when
-unset). SD card: `EROS_SD_ROOT` (default `/mnt/ext2`; `<ROSIE_SIM_ROOT>/sd` in the sim).
-(The core's `Roots::from_env` still reads `EROS_DATA_ROOT`; the app uses `ui::roots_for`.)
-Rosie/eros do not name an SD mount yet, so `/mnt/ext2` is a guess; note that on eros
-`/mnt/ext1` is itself the SD card's FAT partition. Build `Roots::new([...])` for other layouts.
+Internal storage: `ROSIE_BOOKS` (the eMMC data partition, `/mnt/ext1` on eros). Other storage:
+whatever `rosie_platform::storage::mounts()` reports besides it (SD card, USB drive), re-read
+each time the roots screen shows; with none, the screen says so. Nothing mounts `/mnt/ext2` on
+eros, so there is no such default. In the sim: `<ROSIE_SIM_ROOT>/books` and, if it exists,
+`<ROSIE_SIM_ROOT>/sd`. The core `Roots` is just a list you build (`ui::internal_root`,
+`ui::extra_roots`).
 Nothing outside the roots can be read as a source, written, or deleted (`..` and symlinked
 parents are resolved first); a root itself cannot be moved/renamed/deleted.
 
@@ -62,14 +62,10 @@ Reads and writes only what the user operates on. No config or state files.
 - `classify(path)` -> Book/Image/Text/Other; `rosie_format_ext(path)` says whether Rosie can
   read it (mirrors `rosie-library`'s `Format::from_path`).
 
-## Open in Rosie (gap)
+## Open in Rosie
 
-The SDK has no open-in-reader call. The details screen of a Rosie-readable file shows an
-"Open in Rosie" button wired to `Opener::open_in_reader`; the shipped `NoOpener` returns
-"Not available yet", shown under the button. Needed from the SDK: something like
-`Ctx::open_in_reader(&Path)` that makes Rosie open the file in the reader after this app
-exits (e.g. an exit request carrying a path). Then implement `Opener` on it and pass it to
-`FilesApp::with_opener`.
+The details screen of a Rosie-readable file (`rosie_format_ext`) has "Open in Rosie", which
+calls `Ctx::open_in_reader(path)`: Rosie opens the book after this app exits.
 
 ## UI notes (original design)
 

@@ -14,6 +14,7 @@ pub enum Focus {
     None,
     Title,
     Location,
+    Description,
 }
 
 #[derive(Clone, Debug)]
@@ -22,6 +23,9 @@ pub struct Editor {
     pub base: Option<Event>,
     pub title: String,
     pub location: String,
+    pub description: String,
+    /// Cursor (char index) in the focused field.
+    pub cursor: usize,
     pub date: Date,
     /// Minutes since local midnight.
     pub start_min: i32,
@@ -66,6 +70,8 @@ impl Editor {
             base: None,
             title: String::new(),
             location: String::new(),
+            description: String::new(),
+            cursor: 0,
             date,
             start_min: hour * 60,
             dur_min: 60,
@@ -103,6 +109,8 @@ impl Editor {
             base: Some(ev.clone()),
             title: ev.summary.clone(),
             location: ev.location.clone(),
+            description: ev.description.clone(),
+            cursor: 0,
             date: local.date(),
             start_min: (local.secs_of_day() / 60) as i32,
             dur_min: (span / 60) as i32,
@@ -176,11 +184,20 @@ impl Editor {
         self.reminders[self.reminder_idx]
     }
 
+    /// Focus a field with the cursor at `pos` (None = end of text).
+    pub fn focus_at(&mut self, f: Focus, pos: Option<usize>) {
+        self.focus = f;
+        self.cursor = pos.unwrap_or(usize::MAX);
+        let n = self.focused_text().map(|t| t.chars().count()).unwrap_or(0);
+        self.cursor = self.cursor.min(n);
+    }
+
     /// The text of the focused field, if any.
     pub fn focused_text(&mut self) -> Option<&mut String> {
         match self.focus {
             Focus::Title => Some(&mut self.title),
             Focus::Location => Some(&mut self.location),
+            Focus::Description => Some(&mut self.description),
             Focus::None => None,
         }
     }
@@ -199,6 +216,7 @@ impl Editor {
         let mut ev = self.base.clone().unwrap_or_else(|| Event::new("", When::Date(self.date), None));
         ev.summary = self.title.trim().to_string();
         ev.location = self.location.trim().to_string();
+        ev.description = self.description.trim().to_string();
         ev.duration = None;
         if self.all_day {
             ev.start = When::Date(self.date);
@@ -291,5 +309,25 @@ RRULE:FREQ=WEEKLY;BYDAY=TH,FR;COUNT=4\nCATEGORIES:A\nBEGIN:VALARM\nACTION:DISPLA
         e.step_length(-9);
         assert_eq!(e.days, 1);
         assert_eq!(e.to_event().end, None);
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    #[test]
+    fn mid_text_editing() {
+        use rosie_app::rosie_ui::widget::KeyPress;
+        let mut e = Editor::new_event(Date::ymd(2026, 12, 9), 9, &ViewConfig::default());
+        e.title = "Dentst".into();
+        e.focus_at(Focus::Title, Some(4));
+        e.title = "Dentst".into();
+        let mut kb = e.kb;
+        let mut cur = e.cursor;
+        kb.apply_at(KeyPress::Char('i'), e.focused_text().unwrap(), &mut cur);
+        assert_eq!((e.title.as_str(), cur), ("Dentist", 5));
+        e.focus_at(Focus::Description, None);
+        assert_eq!(e.cursor, 0);
     }
 }

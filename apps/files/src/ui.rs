@@ -1,10 +1,11 @@
 //! The Files app on the Rosie SDK. State and actions live in [`FilesApp`]; `view` only reads it.
 
-use crate::classify::{rosie_format_ext, FileClass, OpenError, Opener};
+use crate::classify::{rosie_format_ext, FileClass};
 use crate::clipboard::{ClipMode, Clipboard};
 use crate::listing::{human_size, list_dir, Entry, SortKey, SortSpec};
 use crate::op::{CancelToken, ConflictPolicy, Operation, Plan, Report};
 use crate::roots::{space, Roots};
+use rosie_app::rosie_platform::storage::{self, Medium};
 use rosie_app::rosie_platform::Key;
 use rosie_app::rosie_ui::gesture::Dir;
 use rosie_app::rosie_ui::icons::Icon;
@@ -18,26 +19,38 @@ use std::time::{Duration, SystemTime};
 
 const PER_PAGE: usize = 9;
 
-/// Roots from the app environment: `ROSIE_BOOKS` (else `<sim root>/books` in the sim, else
-/// `/mnt/ext1`) and `EROS_SD_ROOT` (else `<sim root>/sd`, else `/mnt/ext2`).
-pub fn roots_for(env: &AppEnv, get: impl Fn(&str) -> Option<String>) -> Roots {
-    let books_default = env.books == Path::new("/mnt/ext1");
-    let internal = match (&env.sim_root, books_default) {
+/// Internal storage root: `ROSIE_BOOKS` (in the sim, when unset: `<ROSIE_SIM_ROOT>/books`).
+pub fn internal_root(env: &AppEnv) -> PathBuf {
+    match (&env.sim_root, env.books == Path::new("/mnt/ext1")) {
         (Some(r), true) => r.join("books"),
         _ => env.books.clone(),
-    };
-    let sd = get("EROS_SD_ROOT").map(PathBuf::from).unwrap_or_else(|| match &env.sim_root {
-        Some(r) => r.join("sd"),
-        None => PathBuf::from("/mnt/ext2"),
-    });
-    Roots::new([("Internal storage", internal), ("SD card", sd)])
+    }
 }
 
-/// "Open in Rosie" is not possible yet: the SDK has no open-in-reader call.
-struct NoOpener;
-impl Opener for NoOpener {
-    fn open_in_reader(&mut self, _: &Path) -> Result<(), OpenError> {
-        Err(OpenError("Not available yet: the Rosie SDK has no open-in-reader call.".into()))
+/// Other storage, asked again whenever the roots screen shows: what
+/// `rosie_platform::storage::mounts()` reports besides the internal volume (SD card, USB
+/// stick); in the sim, `<ROSIE_SIM_ROOT>/sd` when it exists.
+pub fn extra_roots(env: &AppEnv) -> Box<dyn Fn() -> Vec<(String, PathBuf)>> {
+    let internal = internal_root(env);
+    match env.sim_root.clone() {
+        Some(r) => Box::new(move || {
+            let sd = r.join("sd");
+            if sd.is_dir() { vec![("SD card".to_string(), sd)] } else { vec![] }
+        }),
+        None => Box::new(move || {
+            storage::mounts()
+                .into_iter()
+                .filter(|m| m.path != internal)
+                .map(|m| {
+                    let l = match m.medium {
+                        Medium::Sd => "SD card",
+                        Medium::Usb => "USB drive",
+                        _ => "Storage",
+                    };
+                    (l.to_string(), m.path)
+                })
+                .collect()
+        }),
     }
 }
 
@@ -101,14 +114,16 @@ pub struct FilesApp {
     clip: Clipboard,
     kb: KeyboardState,
     run: Option<Running>,
-    opener: Box<dyn Opener>,
+    internal: PathBuf,
+    extra: Box<dyn Fn() -> Vec<(String, PathBuf)>>,
     note: Option<String>,
 }
 
 impl FilesApp {
-    pub fn new(roots: Roots) -> Self {
-        FilesApp {
-            roots,
+    /// `internal` is the books root; `extra` lists other mounted storage (see [`extra_roots`]).
+    pub fn new(internal: PathBuf, extra: Box<dyn Fn() -> Vec<(String, PathBuf)>>) -> Self {
+        let mut app = FilesApp {
+            roots: Roots::default(),
             screen: Screen::Roots,
             dir: None,
             entries: vec![],
@@ -119,19 +134,29 @@ impl FilesApp {
             clip: Clipboard::new(),
             kb: KeyboardState::default(),
             run: None,
-            opener: Box::new(NoOpener),
+            internal,
+            extra,
             note: None,
-        }
+        };
+        app.refresh_roots();
+        app
     }
 
     pub fn from_env(env: &AppEnv) -> Self {
-        Self::new(roots_for(env, |k| std::env::var(k).ok()))
+        Self::new(internal_root(env), extra_roots(env))
     }
 
-    /// Replace the reader hand-off once the SDK has one.
-    pub fn with_opener(mut self, o: Box<dyn Opener>) -> Self {
-        self.opener = o;
-        self
+    /// Re-read the mounts: an SD card may have come or gone.
+    fn refresh_roots(&mut self) {
+        let mut v = vec![("Internal storage".to_string(), self.internal.clone())];
+        v.extend((self.extra)());
+        self.roots = Roots::new(v);
+    }
+
+    fn go_roots(&mut self) {
+        self.refresh_roots();
+        self.dir = None;
+        self.screen = Screen::Roots;
     }
 
     fn load(&mut self, dir: PathBuf) {
@@ -226,10 +251,7 @@ impl FilesApp {
         let parent = self.dir.as_ref().and_then(|d| self.roots.parent(d));
         match parent {
             Some(p) => self.load(p),
-            None => {
-                self.screen = Screen::Roots;
-                self.dir = None;
-            }
+            None => self.go_roots(),
         }
     }
 
@@ -249,8 +271,8 @@ impl FilesApp {
                     r.cancel.cancel();
                 }
             }
-            Screen::Notice(_) if self.dir.is_none() => self.screen = Screen::Roots,
-            _ => self.screen = if self.dir.is_some() { Screen::Browse } else { Screen::Roots },
+            _ if self.dir.is_none() => self.go_roots(),
+            _ => self.screen = Screen::Browse,
         }
     }
 
@@ -327,6 +349,9 @@ impl FilesApp {
                     padding(Insets::new(0, MARGIN, L, MARGIN), progress(f).label(format!("{}% used", (f * 100.0).round() as u32)).el()).el(),
                 );
             }
+        }
+        if self.roots.all().len() == 1 {
+            col = col.push(padding(Insets::xy(MARGIN, L), label("No SD card or USB drive is mounted.", CAPTION).el()).el());
         }
         col.el()
     }
@@ -436,7 +461,7 @@ impl FilesApp {
             col = col.push(primary("Open in Rosie", Msg::OpenInRosie).el());
             col = col.push(
                 label(
-                    self.note.clone().unwrap_or_else(|| "Not available yet: the Rosie SDK has no open-in-reader call.".into()),
+                    self.note.clone().unwrap_or_else(|| "Rosie opens it and this app closes.".into()),
                     CAPTION,
                 )
                 .lines(3)
@@ -564,7 +589,7 @@ impl RosieApp for FilesApp {
         app_frame(cx, &title, Msg::Close, body)
     }
 
-    fn update(&mut self, msg: Msg, _cx: &mut Ctx) -> Flow {
+    fn update(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
         let content = Flow::Redraw(Change::Content);
         let screen = Flow::Redraw(Change::Screen);
         match msg {
@@ -675,16 +700,20 @@ impl RosieApp for FilesApp {
                 return screen;
             }
             Msg::Ok => {
-                self.screen = if self.dir.is_some() { Screen::Browse } else { Screen::Roots };
+                if self.dir.is_some() {
+                    self.screen = Screen::Browse;
+                } else {
+                    self.go_roots();
+                }
                 return screen;
             }
             Msg::OpenInRosie => {
                 if let Screen::Details(e) = &self.screen {
-                    let p = e.path.clone();
-                    self.note = Some(match self.opener.open_in_reader(&p) {
-                        Ok(()) => return Flow::Exit(0),
-                        Err(e) => e.to_string(),
-                    });
+                    let f = cx.open_in_reader(&e.path);
+                    if f != Flow::Stay {
+                        return f;
+                    }
+                    self.note = Some("Could not ask Rosie to open this file.".into());
                 }
             }
             Msg::Poll => {
@@ -739,7 +768,7 @@ mod tests {
         use rosie_app::rosie_platform::sim::headless_in;
         let root = std::env::temp_dir().join("rosie-files-progress-test");
         let (p, h) = headless_in(&root);
-        let mut app = FilesApp::new(Roots::new([("a", "/nonexistent")]));
+        let mut app = FilesApp::new("/nonexistent".into(), Box::new(Vec::new));
         app.run = Some(Running {
             progress: Arc::new(Mutex::new(crate::op::Progress {
                 bytes_done: 1_400_000,
@@ -769,11 +798,9 @@ mod tests {
     #[test]
     fn roots_from_env() {
         let env = AppEnv::from_lookup(|k| (k == "ROSIE_SIM_ROOT").then(|| "/s".to_string()));
-        let r = roots_for(&env, |_| None);
-        assert_eq!(r.all()[0].path, PathBuf::from("/s/books"));
-        assert_eq!(r.all()[1].path, PathBuf::from("/s/sd"));
+        assert_eq!(internal_root(&env), PathBuf::from("/s/books"));
+        assert!(extra_roots(&env)().is_empty(), "no sd folder in the sim root");
         let env = AppEnv::from_lookup(|k| (k == "ROSIE_BOOKS").then(|| "/b".to_string()));
-        assert_eq!(roots_for(&env, |_| None).all()[0].path, PathBuf::from("/b"));
-        assert_eq!(roots_for(&env, |_| None).all()[1].path, PathBuf::from("/mnt/ext2"));
+        assert_eq!(internal_root(&env), PathBuf::from("/b"));
     }
 }

@@ -152,13 +152,14 @@ pub struct TestView {
     last: Option<Output>,
     history: Vec<Output>,
     raw: Option<RawKey>,
+    count: usize,
 }
 
 const HISTORY: usize = 8;
 
 impl TestView {
     pub fn new(map: Keymap, ctx: Context) -> Self {
-        TestView { res: Resolver::new(map, ctx), last: None, history: Vec::new(), raw: None }
+        TestView { res: Resolver::new(map, ctx), last: None, history: Vec::new(), raw: None, count: 0 }
     }
 
     pub fn resolver_mut(&mut self) -> &mut Resolver {
@@ -182,12 +183,18 @@ impl TestView {
 
     fn record(&mut self, outs: Vec<Output>) {
         for o in outs {
+            self.count += 1;
             self.last = Some(o);
             self.history.push(o);
             if self.history.len() > HISTORY {
                 self.history.remove(0);
             }
         }
+    }
+
+    /// Total results recorded; changes whenever the view needs a redraw.
+    pub fn count(&self) -> usize {
+        self.count
     }
 
     pub fn last(&self) -> Option<Output> {

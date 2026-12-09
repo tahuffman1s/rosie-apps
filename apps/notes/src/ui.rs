@@ -36,6 +36,7 @@ pub enum Msg {
     Search,
     Page(isize),
     Key(KeyPress),
+    FieldTap(usize),
     ShowKeyboard,
     Tap(usize, i32),
     Undo,
@@ -85,6 +86,8 @@ pub struct Notes {
     page: usize,
     status: Option<String>,
     query: String,
+    query_cur: usize,
+    rename_cur: usize,
     hits: Vec<Hit>,
     kb: KeyboardState,
     kb_open: bool,
@@ -141,6 +144,8 @@ impl Notes {
             page: 0,
             status: None,
             query: String::new(),
+            query_cur: 0,
+            rename_cur: 0,
             hits: Vec::new(),
             kb: KeyboardState::default(),
             kb_open: true,
@@ -390,6 +395,7 @@ impl RosieApp for Notes {
             Msg::Search => {
                 self.screen = Screen::Search;
                 self.query.clear();
+                self.query_cur = 0;
                 self.hits.clear();
                 self.kb = KeyboardState::default();
                 self.kb_open = true;
@@ -415,6 +421,13 @@ impl RosieApp for Notes {
                 return Flow::Redraw(Change::Content);
             }
             Msg::Key(k) => return self.on_key(k, cx),
+            Msg::FieldTap(i) => {
+                self.kb_open = true;
+                match self.screen {
+                    Screen::Rename => self.rename_cur = i,
+                    _ => self.query_cur = i,
+                }
+            }
             Msg::Tap(row, x) => {
                 let opened = !self.kb_open;
                 if opened {
@@ -469,6 +482,7 @@ impl RosieApp for Notes {
                 };
                 let name = p.rsplit('/').next().unwrap_or(&p);
                 self.rename_text = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name).to_string();
+                self.rename_cur = self.rename_text.chars().count();
                 self.kb = KeyboardState::default();
                 self.screen = Screen::Rename;
             }
@@ -516,6 +530,11 @@ impl RosieApp for Notes {
 
 impl Notes {
     fn on_key(&mut self, k: KeyPress, cx: &mut Ctx) -> Flow {
+        match self.screen {
+            Screen::Search => return self.field_key(k, true),
+            Screen::Rename => return self.field_key(k, false),
+            _ => {}
+        }
         let (typed, ctl) = self.key_text(k);
         match self.screen {
             Screen::Edit => {
@@ -539,6 +558,16 @@ impl Notes {
                             e.backspace()
                         }
                     }
+                    (KeyPress::Left, _) => {
+                        if let Some(e) = self.ed() {
+                            e.move_left(false)
+                        }
+                    }
+                    (KeyPress::Right, _) => {
+                        if let Some(e) = self.ed() {
+                            e.move_right(false)
+                        }
+                    }
                     (KeyPress::Shift | KeyPress::Symbols | KeyPress::Letters, _) => return Flow::Redraw(Change::Content),
                     _ => {
                         if let Some(e) = self.ed() {
@@ -549,39 +578,33 @@ impl Notes {
                 self.status = None;
                 self.editor_changed(cx)
             }
-            Screen::Search => {
-                match ctl {
-                    Some(_) => self.kb_open = false,
-                    None => match k {
-                        KeyPress::Backspace => {
-                            self.query.pop();
-                            self.run_search();
-                        }
-                        KeyPress::Shift | KeyPress::Symbols | KeyPress::Letters => {}
-                        _ => {
-                            self.query.push_str(&typed);
-                            self.run_search();
-                        }
-                    },
-                }
-                Flow::Redraw(Change::Content)
-            }
-            Screen::Rename => {
-                match ctl {
-                    Some(KeyPress::Enter) => return self.finish_rename(),
-                    Some(_) => self.kb_open = false,
-                    None => match k {
-                        KeyPress::Backspace => {
-                            self.rename_text.pop();
-                        }
-                        KeyPress::Shift | KeyPress::Symbols | KeyPress::Letters => {}
-                        _ => self.rename_text.push_str(&typed),
-                    },
-                }
-                Flow::Redraw(Change::Content)
-            }
             _ => Flow::Stay,
         }
+    }
+
+    /// Key into the search query or the rename field, edited at its cursor.
+    fn field_key(&mut self, k: KeyPress, search: bool) -> Flow {
+        let (mut text, mut cur) = if search {
+            (std::mem::take(&mut self.query), self.query_cur)
+        } else {
+            (std::mem::take(&mut self.rename_text), self.rename_cur)
+        };
+        let before = text.clone();
+        let ctl = self.kb.apply_at(k, &mut text, &mut cur);
+        if search {
+            self.query = text;
+            self.query_cur = cur;
+        } else {
+            self.rename_text = text;
+            self.rename_cur = cur;
+        }
+        match ctl {
+            Some(KeyPress::Enter) if !search => return self.finish_rename(),
+            Some(_) => self.kb_open = false,
+            None if search && self.query != before => self.run_search(),
+            None => {}
+        }
+        Flow::Redraw(Change::Content)
     }
 
     fn finish_rename(&mut self) -> Flow {
@@ -643,7 +666,7 @@ impl Notes {
         let per = if self.kb_open { PER_PAGE_KB } else { PER_PAGE };
         let (range, pages) = page_range(self.hits.len(), per, self.page);
         self.page = self.page.min(pages - 1);
-        let field = text_field(&self.query, "Search notes").focused(self.kb_open).on_tap(Msg::ShowKeyboard);
+        let field = text_field(&self.query, "Search notes").focused(self.kb_open).cursor(self.query_cur).on_tap_at(Msg::FieldTap);
         let top = row(vec![]).flex(1, field.el()).gap(S).padding((S, MARGIN, S, MARGIN));
         let q = self.query.trim().to_string();
         let content: El<Msg> = if q.is_empty() {
@@ -668,7 +691,7 @@ impl Notes {
             body = body.push(pager_row(self.page, pages));
         }
         if self.kb_open {
-            body = body.push(keyboard(self.kb, Msg::Key).el());
+            body = body.push(keyboard(self.kb, Msg::Key).cursor_keys(true).el());
         }
         app_frame(cx, "Search", Msg::Close, body.el())
     }
@@ -685,20 +708,18 @@ impl Notes {
         let tools = row(vec![])
             .flex(2, btn("Undo", Msg::Undo))
             .flex(2, btn("Redo", Msg::Redo))
-            .flex(1, btn("\u{2190}", Msg::Left))
-            .flex(1, btn("\u{2192}", Msg::Right))
             .flex(1, btn("\u{2191}", Msg::Up))
             .flex(1, btn("\u{2193}", Msg::Down))
-            .flex(2, btn("More", Msg::Menu))
+            .flex(3, btn("More", Msg::Menu))
             .gap(S)
-            .padding((0, MARGIN, 0, MARGIN));
+            .padding((4, MARGIN, 4, MARGIN));
         let view = EditorView { rows, row_h: Self::row_h(), r: Rect::new(0, 0, 0, 0) };
-        let mut body = column(vec![]).fixed(72, center_v(tools.el())).flex(1, view.el());
+        let mut body = column(vec![]).fixed(72, tools.el()).flex(1, view.el());
         if let Some(s) = &self.status {
             body = body.fixed(32, row(vec![]).padding((0, MARGIN, 0, MARGIN)).flex(1, label(s.clone(), CAPTION).lines(1).el()).el());
         }
         if self.kb_open {
-            body = body.push(keyboard(self.kb, Msg::Key).enter_label("Enter").el());
+            body = body.push(keyboard(self.kb, Msg::Key).enter_label("Enter").cursor_keys(true).el());
         }
         app_frame(cx, &title, Msg::Close, body.el())
     }
@@ -717,13 +738,13 @@ impl Notes {
     }
 
     fn view_rename(&mut self, cx: &Ctx) -> El<Msg> {
-        let field = text_field(&self.rename_text, "File name").focused(self.kb_open).on_tap(Msg::ShowKeyboard);
+        let field = text_field(&self.rename_text, "File name").focused(self.kb_open).cursor(self.rename_cur).on_tap_at(Msg::FieldTap);
         let mut body = column(vec![])
             .push(row(vec![]).flex(1, field.el()).padding((M, MARGIN, S, MARGIN)).el())
             .push(row(vec![]).flex(1, label(format!("Saved as \u{201c}{}\u{201d}", safe_filename(&self.rename_text)), CAPTION).lines(1).el()).padding((0, MARGIN, 0, MARGIN)).el())
             .spacer();
         if self.kb_open {
-            body = body.push(keyboard(self.kb, Msg::Key).enter_label("Rename").el());
+            body = body.push(keyboard(self.kb, Msg::Key).enter_label("Rename").cursor_keys(true).el());
         }
         app_frame(cx, "Rename note", Msg::Cancel, body.el())
     }
@@ -746,9 +767,6 @@ fn pager_row(page: usize, pages: usize) -> El<Msg> {
     row(vec![]).flex(1, pager(page, pages, Msg::Page(-1), Msg::Page(1)).el()).padding((S, MARGIN, S, MARGIN)).el()
 }
 
-fn center_v(el: El<Msg>) -> El<Msg> {
-    Align::new(Pos::Start, Pos::Center, el).el()
-}
 
 // ---------------------------------------------------------------- editor widget
 

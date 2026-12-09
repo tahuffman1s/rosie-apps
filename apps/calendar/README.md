@@ -12,13 +12,14 @@ reminders. App id `eros.calendar`, permissions none.
   up to three dots (one per event) or a count.
 - Day view: tap an event to edit it; Add event creates one on that day (the list is
   paged with the pager when it has more than six entries).
-- Editor: tap Title or Location for the on-screen keyboard (Next / Done on the enter
-  key). Steppers set date, month, start time (1 h / 15 min), length (30 min; days for
+- Editor: tap Title, Location or Description for the on-screen keyboard (Next / Done on
+  the enter key); tapping inside the text or the keyboard's arrow keys moves the cursor, so
+  text can be edited mid-line. Steppers set date, month, start time (1 h / 15 min), length (30 min; days for
   all-day events). Repeat and Remind cycle through their choices on tap. Save, Delete
   (asks for confirmation; a repeating event is deleted entirely) and Cancel.
 - Reminders: due alarms appear as black banners at the top ("Reminder: Call Mum
-  (09:45)"); tap one to dismiss it. They are checked at start, on every input and every
-  30 s while the app waits.
+  (09:45)"); tap one to dismiss it. They are checked from `tick` (1 s after start, then every
+  30 s) and on the first input.
 
 ## Files
 
@@ -55,7 +56,6 @@ Regenerate: copy `sim/data/*.ics` to `$ROSIE_SIM_ROOT/eros/calendar`, then
   single-occurrence overrides are read and shown but not created. Repeat choices are
   plain Daily/Weekly/Monthly/Yearly; untouched complex rules (BYDAY, COUNT, UNTIL) are kept.
 - Only one reminder per event is editable; other alarms are preserved if untouched.
-- Sim: `tick` does not fire, so the sync runs on the first input instead.
 
 ## Core library (UI-free)
 

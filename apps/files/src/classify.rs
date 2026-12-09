@@ -52,26 +52,6 @@ pub fn classify(path: &Path) -> FileClass {
     }
 }
 
-#[derive(Debug)]
-pub struct OpenError(pub String);
-
-impl std::fmt::Display for OpenError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for OpenError {}
-
-/// Hand a file to Rosie's reader.
-///
-/// GAP: the SDK (`rosie-app`) has no open-in-reader call yet. The UI layer implements this
-/// trait on top of whatever the SDK provides (likely "exit and ask Rosie to open path"); until
-/// then the app can only show the action disabled. Use [`rosie_format_ext`] to decide whether
-/// to offer it.
-pub trait Opener {
-    fn open_in_reader(&mut self, path: &Path) -> Result<(), OpenError>;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

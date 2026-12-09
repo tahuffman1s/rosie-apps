@@ -2,7 +2,10 @@
 //! action picker, settings, "press a key" test view.
 
 use crate::keymap::*;
-use crate::press::{RawKey, TestView};
+use crate::press::{Output, RawKey, TestView};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
 use crate::{format, KEYMAP_PATH};
 use rosie_app::rosie_platform::Key;
 use rosie_app::rosie_ui::icons::Icon;
@@ -43,7 +46,10 @@ pub enum Msg {
     Discard,
     Cancel,
     OpenTest,
-    TestKey(Key),
+    /// Raw key event for the test view: key, down, time in ms.
+    KeyEv(Key, bool, u64),
+    /// Resolver deadline check.
+    Tick,
     TestCtx(usize),
     TestExit,
 }
@@ -57,10 +63,13 @@ pub struct Buttons {
     pub warnings: Vec<String>,
     pub status: String,
     test: TestView,
-    started: Instant,
+    /// Test-view results so far (shared so tests can inspect them after the run).
+    pub results: Rc<RefCell<Vec<Output>>>,
+    /// Last key event time and when we saw it, to estimate "now" in ticks.
+    clock: (u64, Instant),
 }
 
-/// Synthetic evdev code for a platform key (the SDK delivers `Key`, not raw codes).
+/// A representative evdev code for a platform key (the SDK delivers `Key`, not raw codes).
 pub fn code_for(key: Key) -> u16 {
     match key {
         Key::PageBack => LogicalKey::PageBack.codes()[0],
@@ -93,7 +102,8 @@ impl Buttons {
             screen: Screen::Main,
             warnings: loaded.warnings,
             status: String::new(),
-            started: Instant::now(),
+            results: Rc::default(),
+            clock: (0, Instant::now()),
         }
     }
 
@@ -270,7 +280,7 @@ impl Buttons {
                     label(head.detail, BODY).center().el(),
                     hist.el(),
                     label(
-                        "Every key, including Home and Power, is captured here. Long and double presses need key-release events, which Rosie does not pass on yet.",
+                        "Every key, including Home and Power, is captured here. Hold a key for a long press; press twice quickly for a double press (turn it on in Settings).",
                         CAPTION,
                     )
                     .lines(4)
@@ -317,12 +327,31 @@ impl RosieApp for Buttons {
 
     fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {
         match (self.screen, key) {
-            (Screen::Test, k) => Some(Msg::TestKey(k)),
+            (Screen::Test, _) => None, // handled in key_event
             (_, Key::Home) => Some(Msg::Up),
             (Screen::Picker { .. }, Key::PageForward) => Some(Msg::Page(1)),
             (Screen::Picker { .. }, Key::PageBack) => Some(Msg::Page(-1)),
             _ => None,
         }
+    }
+
+    fn key_event(&mut self, key: Key, down: bool, time_ms: u64, cx: &mut Ctx) -> Option<Msg> {
+        if self.screen == Screen::Test {
+            return Some(Msg::KeyEv(key, down, time_ms));
+        }
+        if down {
+            self.key(key, cx)
+        } else {
+            None
+        }
+    }
+
+    fn tick_every(&self) -> Option<Duration> {
+        (self.screen == Screen::Test).then_some(Duration::from_millis(50))
+    }
+
+    fn tick(&mut self, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Tick)
     }
 
     fn update(&mut self, msg: Msg, _cx: &mut Ctx) -> Flow {
@@ -425,13 +454,27 @@ impl RosieApp for Buttons {
                 self.test.resolver_mut().set_context(self.ctx);
                 content
             }
-            Msg::TestKey(k) => {
-                // The SDK reports key-downs only, so every press resolves as short.
-                let code = code_for(k);
-                let t = self.started.elapsed().as_millis() as u64;
-                self.test.feed(RawKey { code, down: true, time_ms: t });
-                self.test.feed(RawKey { code, down: false, time_ms: t + 1 });
-                content
+            Msg::KeyEv(k, down, t) => {
+                self.clock = (t, Instant::now());
+                let before = self.test.count();
+                self.test.feed(RawKey { code: code_for(k), down, time_ms: t });
+                if self.test.count() != before {
+                    *self.results.borrow_mut() = self.test.history().to_vec();
+                    content
+                } else {
+                    Flow::Stay
+                }
+            }
+            Msg::Tick => {
+                let now = self.clock.0 + self.clock.1.elapsed().as_millis() as u64;
+                let before = self.test.count();
+                self.test.tick(now);
+                if self.test.count() != before {
+                    *self.results.borrow_mut() = self.test.history().to_vec();
+                    content
+                } else {
+                    Flow::Stay
+                }
             }
             Msg::TestExit => {
                 self.screen = Screen::Main;

@@ -2,7 +2,7 @@ use rosie_app::rosie_platform::sim::headless_in;
 use rosie_app::rosie_platform::{Event, Key, TouchPhase};
 use rosie_app::{run_with, AppEnv};
 use rosie_buttons::app::Buttons;
-use rosie_buttons::{load, Action, Context, LogicalKey, PressKind};
+use rosie_buttons::{load, Output, Action, Context, LogicalKey, PressKind};
 
 fn tap(x: i32, y: i32, t: u64) -> Vec<Vec<Event>> {
     let e = |phase, time_ms| vec![Event::Touch { id: 0, phase, x, y, time_ms }];
@@ -77,4 +77,55 @@ fn code_mapping_uses_known_codes() {
     assert_eq!(LogicalKey::from_code(code_for(Key::PageBack)), Some(LogicalKey::PageBack));
     assert_eq!(LogicalKey::from_code(code_for(Key::Power)), Some(LogicalKey::Power));
     assert_eq!(code_for(Key::Other(77)), 77);
+}
+
+fn key_ev(k: Key, down: bool, t: u64) -> Vec<Vec<Event>> {
+    vec![vec![Event::Key { key: k, down, time_ms: t }]]
+}
+
+/// A saved keymap with a long press on page forward and a double press on back, then
+/// the test view: hold page forward (down 1000, up 1900) and double-tap back.
+#[test]
+fn test_view_detects_long_and_double() {
+    use rosie_buttons::{serialize, Keymap};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("keymap.toml");
+    let mut km = Keymap::defaults();
+    km.set(Context::Reader, LogicalKey::PageForward, PressKind::Long, Action::NextChapter);
+    km.set(Context::Reader, LogicalKey::Back, PressKind::Double, Action::RefreshScreen);
+    km.set_double_press_ms(300).unwrap();
+    std::fs::write(&path, serialize(&km)).unwrap();
+
+    let root = tempfile::tempdir().unwrap();
+    let (p, h) = headless_in(root.path());
+    let mut s = Vec::new();
+    s.extend(tap(600, 955, 1000)); // Test keys
+    s.extend(key_ev(Key::PageForward, true, 3000));
+    s.extend(key_ev(Key::PageForward, false, 3900));
+    s.extend(key_ev(Key::Back, true, 5000));
+    s.extend(key_ev(Key::Back, false, 5060));
+    s.extend(key_ev(Key::Back, true, 5200));
+    s.extend(key_ev(Key::Back, false, 5260));
+    h.borrow_mut().script = s.into();
+    let app = Buttons::new(path);
+    let results = app.results.clone();
+    run_with(app, p, AppEnv::from_lookup(|_| None)).unwrap();
+    let got: Vec<_> = results
+        .borrow()
+        .iter()
+        .map(|o| match o {
+            Output::Press { key, kind, action, .. } => (*key, *kind, *action),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (LogicalKey::PageForward, PressKind::Long, Action::NextChapter),
+            (LogicalKey::Back, PressKind::Double, Action::RefreshScreen),
+        ]
+    );
+    if let Ok(out) = std::env::var("BUTTONS_SHOT") {
+        h.borrow().save_png(std::path::Path::new(&out)).unwrap();
+    }
 }

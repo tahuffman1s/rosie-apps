@@ -1,13 +1,16 @@
-# New event on Dec 10: type "dent", hide the keyboard, bump the start by 1 h and set a reminder.
+# New event on Dec 10: type "dnt", move the cursor back two places and insert "e"
+# (mid-text editing), hide the keyboard, start 1 h later, repeat daily, reminder 15 min.
 tap 412 560
 tap 412 1150
 tap 249 1000
-tap 229 922
 tap 522 1078
 tap 376 922
-tap 182 1155
-tap 470 521
+tap 237 1155
+tap 237 1155
+tap 229 922
+tap 174 1155
+tap 470 595
 tap 470 743
-tap 470 743
-tap 470 743
-tap 470 669
+tap 470 817
+tap 470 817
+tap 470 817

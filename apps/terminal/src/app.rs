@@ -8,6 +8,7 @@ use crate::{grid_size, Session};
 use rosie_app::rosie_platform::Key as HwKey;
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::refresh::Change;
+use rosie_app::rosie_ui::text::Text;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::{self, *};
 use rosie_app::rosie_ui::Rect;
@@ -23,10 +24,16 @@ const FRAME_H: u32 = STATUS_H + 72;
 const FULL_EVERY: u32 = 40;
 const SCROLLBACK: usize = 1000;
 
-/// Fixed cell size in px for a font size in pt.
-pub fn cell_size(pt: f32) -> (u32, u32) {
-    let px = pt * DPI / 72.0;
-    ((px * 0.58).round() as u32, (px * 1.2).ceil() as u32)
+fn mono(pt: f32) -> TextStyle {
+    TextStyle::new(Family::Mono, pt, 400, 1.2)
+}
+
+/// Cell size in px for a font size in pt, from the real advance of the monospace font.
+pub fn cell_size(text: &mut Text, pt: f32) -> (u32, u32) {
+    let st = mono(pt);
+    let w = text.width(&"M".repeat(10), &st);
+    let h = (st.px() * st.line_height).ceil() as u32;
+    (((w as f32 / 10.0).round() as u32).max(1), h)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,6 +60,8 @@ pub struct TerminalApp {
     /// Lines scrolled back from the live screen.
     offset: usize,
     size: (u32, u32),
+    text: Text,
+    cells: [(u32, u32); 6],
     redraws: u32,
     /// Set while handling a poll: no damage means nothing to redraw.
     idle_ok: bool,
@@ -61,7 +70,10 @@ pub struct TerminalApp {
 impl TerminalApp {
     /// `argv` None: /bin/sh. `size` is the screen size in px.
     pub fn new(size: (u32, u32), argv: Option<Vec<String>>) -> TerminalApp {
-        let mut app = TerminalApp { session: None, kb: KeyboardState::default(), show_kb: true, ctrl: false, font: DEFAULT_FONT, offset: 0, size, redraws: 0, idle_ok: false };
+        let mut app = TerminalApp { session: None, kb: KeyboardState::default(), show_kb: true, ctrl: false, font: DEFAULT_FONT, offset: 0, size, text: Text::new(), cells: [(0, 0); 6], redraws: 0, idle_ok: false };
+        for (i, c) in app.cells.iter_mut().enumerate() {
+            *c = cell_size(&mut app.text, FONT_PT[i]);
+        }
         let (cols, rows) = app.grid();
         let argv = argv.unwrap_or_else(|| vec!["/bin/sh".into()]);
         let refs: Vec<&str> = argv.iter().map(|s| s.as_str()).collect();
@@ -75,7 +87,7 @@ impl TerminalApp {
     }
 
     pub fn grid(&self) -> (u16, u16) {
-        let (cw, ch) = cell_size(FONT_PT[self.font]);
+        let (cw, ch) = self.cells[self.font];
         let kb = if self.show_kb { KB_H } else { 0 };
         let h = self.size.1.saturating_sub(FRAME_H + 2 * (CTRL_H + S as u32) + kb + 2 * TERM_PAD as u32);
         let w = self.size.0.saturating_sub(2 * TERM_PAD as u32);
@@ -158,7 +170,7 @@ impl RosieApp for TerminalApp {
     fn view(&mut self, cx: &Ctx) -> El<Msg> {
         let (rows, cursor) = self.snapshot();
         let pt = FONT_PT[self.font];
-        let term = TermView { rows, cursor, pt, r: Rect::new(0, 0, 0, 0) };
+        let term = TermView { rows, cursor, pt, cell: self.cells[self.font], r: Rect::new(0, 0, 0, 0) };
         let b = |label: &str, m: Msg, on: bool| -> El<Msg> {
             if on { primary(label, m).el() } else { secondary(label, m).el() }
         };
@@ -181,7 +193,7 @@ impl RosieApp for TerminalApp {
             .fixed(CTRL_H, controls.el())
             .fixed(CTRL_H, keys.el());
         if self.show_kb {
-            body = body.fixed(KB_H, keyboard(self.kb, Msg::Kb).el());
+            body = body.fixed(KB_H, keyboard(self.kb, Msg::Kb).cursor_keys(true).el());
         }
         let title = if self.offset > 0 { format!("Terminal  [-{}]", self.offset) } else { "Terminal".to_string() };
         app_frame(cx, &title, Msg::Close, body.el())
@@ -214,6 +226,8 @@ impl RosieApp for TerminalApp {
                     KeyPress::Space => self.send(Key::Char(' ')),
                     KeyPress::Backspace => self.send(Key::Backspace),
                     KeyPress::Enter => self.send(Key::Enter),
+                    KeyPress::Left => self.send(Key::Left),
+                    KeyPress::Right => self.send(Key::Right),
                     KeyPress::Hide => {
                         self.show_kb = false;
                         self.resize();
@@ -291,6 +305,7 @@ struct TermView {
     rows: Vec<Vec<Cell>>,
     cursor: Option<(u16, u16)>,
     pt: f32,
+    cell: (u32, u32),
     r: Rect,
 }
 
@@ -302,13 +317,13 @@ impl<M> widget::Widget<M> for TermView {
         self.r = r;
     }
     fn draw(&self, cx: &mut widget::Ctx, c: &mut Canvas) {
-        let (cw, ch) = cell_size(self.pt);
+        let (cw, ch) = self.cell;
         let cols = self.rows.first().map_or(0, |l| l.len()) as u32;
         let (gw, gh) = (cols * cw, self.rows.len() as u32 * ch);
         let ox = self.r.x + (self.r.w.saturating_sub(gw) / 2) as i32;
         let oy = self.r.y;
         c.stroke_rounded(Rect::new(self.r.x, self.r.y, self.r.w, (gh + 4).min(self.r.h)), 2.0, 1.0, LINE);
-        let style = |a: Attr, grey: u8| TextStyle::new(Family::Sans, self.pt, if a.bold { 700 } else { 400 }, 1.2).color(grey);
+        let style = |a: Attr, grey: u8| { let mut m = mono(self.pt).color(grey); m.weight = if a.bold { 700 } else { 400 }; m };
         for (ri, line) in self.rows.iter().enumerate() {
             let y = oy + 2 + (ri as u32 * ch) as i32;
             for (ci, cell) in line.iter().enumerate() {
@@ -323,7 +338,7 @@ impl<M> widget::Widget<M> for TermView {
                     let grey = if inv { PAPER } else { INK };
                     let mut buf = [0u8; 4];
                     let s = cell.ch.encode_utf8(&mut buf);
-                    cx.text.draw(c, s, &style(cell.attr, grey), Rect::new(x - 3, y, cw + 6, ch), TextAlign::Center, Some(1));
+                    cx.text.draw(c, s, &style(cell.attr, grey), Rect::new(x, y, cw + 2, ch), TextAlign::Left, Some(1));
                 }
                 if cell.attr.underline {
                     c.fill_rect(Rect::new(x, y + ch as i32 - 2, cw, 1), if inv { PAPER } else { INK });

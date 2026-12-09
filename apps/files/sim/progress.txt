@@ -1,0 +1,10 @@
+# copy a large file to the SD card; the progress view while it runs
+# (sample data: books/Atlas.cbz, a large sparse file)
+tap 400 175
+long 400 238
+tap 160 1143
+tap 60 152
+tap 400 337
+tap 412 1143
+tap 600 1120
+wait 1200

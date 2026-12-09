@@ -11,7 +11,7 @@ elsewhere) and press kind (short, long, double), and test what each press does.
   list (page keys flip pages there).
 - Settings: long-press time (300 to 1500 ms), double-press window (off, 200 to 600 ms).
 - Test keys: press any hardware key, including Home and Power (both are captured here);
-  shows the logical key, press kind and the action it would run. Exit with the on-screen
+  shows the logical key, press kind (short, long, double) and the action it would run. Exit with the on-screen
   button or the X.
 - Home or the X goes up one level; leaving the main screen with unsaved changes asks
   first.
@@ -30,16 +30,17 @@ home = 114 (lradc; also 102), menu 139, back 158, enter 28, power 116; as in
 
 ## Screenshots
 
-`docs/screenshots/buttons-{main,key,picker,settings,test}.png`; scripts in `sim/`.
+`docs/screenshots/buttons-{main,key,picker,settings,test,test-long-double}.png`; scripts in `sim/`.
 
 ## Status
 
-Core logic (`keymap`, `format`, `press`) and the UI (`app`) are done; 21 tests.
+Core logic (`keymap`, `format`, `press`) and the UI (`app`) are done; 22 tests.
 
-SDK gap: `RosieApp::key` delivers key-downs only. The test view therefore feeds the
-resolver a synthetic down and up per press, so it always reports short presses. Long
-and double press detection needs key-up events (and timestamps) from the SDK. The same
-gap applies to Rosie itself if it adopts `Resolver`.
+The test view is driven by `RosieApp::key_event` (down and up with timestamps) plus a
+50 ms `tick` while it is open, so long and double presses are detected for real; Home and
+Power are captured there. The sim script `key` step is a 50 ms tap, so long presses are
+shown by `tests/flow.rs::test_view_detects_long_and_double` (screenshot
+`buttons-test-long-double.png`, written when `BUTTONS_SHOT=<png>` is set).
 
 ## Design notes
 

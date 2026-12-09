@@ -57,11 +57,11 @@ fn create_edit_and_delete_events() {
     let mut s = vec![];
     s.extend(tap(DEC10.0, DEC10.1, &mut t)); // day view
     s.extend(tap(412, 1150, &mut t)); // Add event (keyboard opens on the title)
-    for (x, y) in [(249, 1000), (229, 922), (522, 1078), (376, 922)] {
-        s.extend(tap(x, y, &mut t)); // d e n t
+    for (x, y) in [(249, 1000), (522, 1078), (376, 922), (237, 1155), (237, 1155), (229, 922)] {
+        s.extend(tap(x, y, &mut t)); // d n t, cursor left twice, e
     }
-    s.extend(tap(182, 1155, &mut t)); // hide keyboard
-    s.extend(tap(470, 521, &mut t)); // +1h
+    s.extend(tap(174, 1155, &mut t)); // hide keyboard
+    s.extend(tap(470, 595, &mut t)); // +1h
     s.extend(tap(220, 1150, &mut t)); // Save
     s.extend(key(Key::Home, &mut t));
     let (code, _) = run(root.path(), s);
@@ -113,8 +113,8 @@ fn due_reminder_shows_a_banner() {
     fs::write(root.path().join("data/last-check"), "1796719260\n").unwrap(); // one hour earlier
     let mut t = 1000;
     let mut s = vec![];
-    s.extend(key(Key::PageForward, &mut t));
-    s.extend(key(Key::PageBack, &mut t));
+    t += 1500;
+    s.extend(tap(5, 700, &mut t)); // dead spot; virtual time passes the first tick
     let (_, h) = run(root.path(), s);
     // The banner is a black button at the top of the body.
     assert_eq!(h.borrow().screen[150 * 825 + 770], 0);

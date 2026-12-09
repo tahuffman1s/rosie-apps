@@ -66,7 +66,7 @@ pub enum Msg {
     PageNext,
     NewEvent,
     OpenEvent(String),
-    Focus(Focus),
+    Focus(Focus, usize),
     Key(KeyPress),
     DayStep(i64),
     MonthStep(i64),
@@ -348,18 +348,28 @@ impl CalApp {
     }
 
     fn edit_view(&self, cx: &Ctx, ed: &Editor) -> El<Msg> {
-        let title_f = text_field(&ed.title, "Title").focused(ed.focus == Focus::Title).on_tap(Msg::Focus(Focus::Title));
-        let loc_f = text_field(&ed.location, "Location").focused(ed.focus == Focus::Location).on_tap(Msg::Focus(Focus::Location));
+        let field = |f: Focus, value: &str, ph: &str| {
+            let on = ed.focus == f;
+            let mut t = text_field(value, ph).focused(on).on_tap_at(move |i| Msg::Focus(f, i));
+            if on {
+                t = t.cursor(ed.cursor);
+            }
+            t
+        };
+        let title_f = field(Focus::Title, &ed.title, "Title");
+        let loc_f = field(Focus::Location, &ed.location, "Location");
+        let desc_f = field(Focus::Description, &ed.description, "Description");
         let head = if ed.base.is_some() { "Edit event" } else { "New event" };
         if ed.focus != Focus::None {
-            let label_txt = if ed.focus == Focus::Title { "Next" } else { "Done" };
+            let label_txt = if ed.focus == Focus::Description { "Done" } else { "Next" };
             let col = column(vec![])
                 .gap(S)
                 .padding(Insets::new(S, MARGIN, 0, MARGIN))
                 .fixed(FIELD_H, title_f.el())
                 .fixed(FIELD_H, loc_f.el())
+                .fixed(FIELD_H, desc_f.el())
                 .spacer()
-                .push(keyboard(ed.kb, Msg::Key).enter_label(label_txt).el());
+                .push(keyboard(ed.kb, Msg::Key).cursor_keys(true).enter_label(label_txt).el());
             return app_frame(cx, head, Msg::CancelEdit, col.el());
         }
         let step = |name: &str, value: String, btns: Vec<(&str, Msg)>| -> El<Msg> {
@@ -373,7 +383,8 @@ impl CalApp {
             .gap(10)
             .padding(Insets::new(S, MARGIN, M, MARGIN))
             .fixed(FIELD_H, title_f.el())
-            .fixed(FIELD_H, loc_f.el());
+            .fixed(FIELD_H, loc_f.el())
+            .fixed(FIELD_H, desc_f.el());
         rows = rows.fixed(
             BUTTON_H,
             row(vec![])
@@ -497,11 +508,9 @@ impl RosieApp for CalApp {
     }
 
     fn update(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
-        let before_banner = self.banner.len();
-        if !self.synced {
+        if !self.synced && msg != Msg::Poll {
             self.sync(cx);
         }
-        let _ = before_banner;
         self.notice = None;
         let content = Flow::Redraw(Change::Content);
         let screen = Flow::Redraw(Change::Screen);
@@ -583,16 +592,22 @@ impl RosieApp for CalApp {
         // Editor messages.
         let Screen::Edit(ed) = &mut self.screen else { return Flow::Stay };
         match msg {
-            Msg::Focus(f) => ed.focus = f,
+            Msg::Focus(f, i) => ed.focus_at(f, Some(i)),
             Msg::Key(k) => {
                 let mut kb = ed.kb;
+                let mut cur = ed.cursor;
                 let out = match ed.focused_text() {
-                    Some(t) => kb.apply(k, t),
+                    Some(t) => kb.apply_at(k, t, &mut cur),
                     None => None,
                 };
                 ed.kb = kb;
+                ed.cursor = cur;
                 match out {
-                    Some(KeyPress::Enter) => ed.focus = if ed.focus == Focus::Title { Focus::Location } else { Focus::None },
+                    Some(KeyPress::Enter) => match ed.focus {
+                        Focus::Title => ed.focus_at(Focus::Location, None),
+                        Focus::Location => ed.focus_at(Focus::Description, None),
+                        _ => ed.focus = Focus::None,
+                    },
                     Some(KeyPress::Hide) => ed.focus = Focus::None,
                     _ => {}
                 }

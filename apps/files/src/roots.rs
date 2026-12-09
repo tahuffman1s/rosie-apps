@@ -1,9 +1,8 @@
 //! Storage roots, path confinement and free/total space.
 //!
-//! Defaults: internal storage `/mnt/ext1` (eros: `EROS_DATA_ROOT`, the books partition) and the
-//! SD card `/mnt/ext2` (`EROS_SD_ROOT`). Neither the eros rootfs nor Rosie names an SD mount
-//! yet, so `/mnt/ext2` is a PocketBook-convention guess; override it via the environment or
-//! build [`Roots`] explicitly.
+//! The roots are supplied by the caller: the books root (`ROSIE_BOOKS`) plus whatever
+//! `rosie_platform::storage::mounts()` reports (see `ui::extra_roots`). Nothing is assumed
+//! about `/mnt/ext2`.
 
 use std::ffi::CString;
 use std::io;
@@ -38,17 +37,6 @@ impl Roots {
                 })
                 .collect(),
         }
-    }
-
-    /// Internal storage and SD card from the environment (see module docs).
-    pub fn from_env() -> Roots {
-        Roots::from_lookup(|k| std::env::var(k).ok())
-    }
-
-    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Roots {
-        let internal = get("EROS_DATA_ROOT").unwrap_or_else(|| "/mnt/ext1".into());
-        let sd = get("EROS_SD_ROOT").unwrap_or_else(|| "/mnt/ext2".into());
-        Roots::new([("Internal storage", internal), ("SD card", sd)])
     }
 
     /// All configured roots.
@@ -184,15 +172,6 @@ pub fn space(path: &Path) -> io::Result<Space> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn env_defaults_and_override() {
-        let r = Roots::from_lookup(|_| None);
-        assert_eq!(r.all()[0].path, PathBuf::from("/mnt/ext1"));
-        assert_eq!(r.all()[1].path, PathBuf::from("/mnt/ext2"));
-        let r = Roots::from_lookup(|k| (k == "EROS_SD_ROOT").then(|| "/x/sd".to_string()));
-        assert_eq!(r.all()[1].path, PathBuf::from("/x/sd"));
-    }
 
     #[test]
     fn confinement() {

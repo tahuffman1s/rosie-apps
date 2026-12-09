@@ -1,6 +1,5 @@
 use rosie_app::rosie_platform::sim::headless_in;
 use rosie_app::{parse_script, run_with, AppEnv};
-use rosie_files::roots::Roots;
 use rosie_files::ui::FilesApp;
 use std::fs;
 use std::path::PathBuf;
@@ -27,7 +26,8 @@ fn fx() -> Fx {
 fn play(f: &Fx, script: &str) -> i32 {
     let (p, h) = headless_in(f.sim.path());
     h.borrow_mut().script = parse_script(script).unwrap();
-    let app = FilesApp::new(Roots::new([("Internal storage", f.books.clone()), ("SD card", f.sd.clone())]));
+    let sd = f.sd.clone();
+    let app = FilesApp::new(f.books.clone(), Box::new(move || vec![("SD card".to_string(), sd.clone())]));
     run_with(app, p, AppEnv::from_lookup(|_| None)).unwrap()
 }
 
@@ -80,10 +80,18 @@ fn new_folder_and_rename_with_the_keyboard() {
 }
 
 #[test]
-fn details_of_a_book_and_the_missing_open_call() {
+fn open_in_rosie_writes_the_request_and_exits() {
     let f = fx();
-    // a.epub details; Open in Rosie is offered but reports unavailable; app still running.
-    assert_eq!(play(&f, &format!("{ROOT0}tap {ROW1}\ntap 412 520\nkey home\n")), 0);
+    let data = tempfile::tempdir().unwrap();
+    let (p, h) = headless_in(f.sim.path());
+    h.borrow_mut().script = parse_script(&format!("{ROOT0}tap {ROW1}\ntap 412 330\n")).unwrap();
+    let sd = f.sd.clone();
+    let app = FilesApp::new(f.books.clone(), Box::new(move || vec![("SD card".to_string(), sd.clone())]));
+    let d = data.path().to_path_buf();
+    let env = AppEnv::from_lookup(|k| (k == "ROSIE_APP_DATA").then(|| d.display().to_string()));
+    assert_eq!(run_with(app, p, env).unwrap(), 0);
+    let req = fs::read_to_string(data.path().join("request.toml")).unwrap();
+    assert!(req.contains("open") && req.contains("a.epub"), "{req}");
 }
 
 #[test]
