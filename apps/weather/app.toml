@@ -1,0 +1,9 @@
+id          = "eros.weather"
+name        = "Weather"
+version     = "0.1.0"
+exec        = "bin/weather"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "Forecast for saved places: now, next 24 hours and 10 days. Data by Open-Meteo.com (CC BY 4.0)."
+author      = "eros"
+permissions = ["wifi", "network"]

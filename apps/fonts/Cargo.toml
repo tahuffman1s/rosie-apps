@@ -1,0 +1,31 @@
+[package]
+name = "rosie-fonts"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Fonts: download freely licensed fonts into Rosie's user fonts folder (core library)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "fonts"
+path = "src/main.rs"
+
+[dependencies]
+rosie-app.workspace = true
+rosie-update.workspace = true
+ureq = { version = "2", default-features = false, features = ["tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+libc = "0.2"
+memmap2 = "0.9"
+ttf-parser = "0.25"
+cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
+base64 = "0.22"
+png = "0.17"
+
+[dev-dependencies]
+tempfile = "3"

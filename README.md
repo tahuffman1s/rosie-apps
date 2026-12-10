@@ -7,11 +7,14 @@ apps from this repository's signed release index and installs the ones you pick.
 | App | Id | What it does |
 |---|---|---|
 | [Terminal](apps/terminal/README.md) | `eros.terminal` | VT100/xterm terminal on a pty running `/bin/sh`, on-screen keyboard, partial e-ink refresh, font size |
-| [Calendar](apps/calendar/README.md) | `eros.calendar` | Month, week and day views over local iCalendar files in `/mnt/ext1/eros/calendar/`, reminders while open |
+| [Calendar](apps/calendar/README.md) | `eros.calendar` | Month, week, day and agenda views over local iCalendar files in `/mnt/ext1/eros/calendar/` and CalDAV accounts (iCloud, Fastmail, Nextcloud, Radicale, ...; not Google), two-way sync with offline edits, reminders while open |
 | [Notes](apps/notes/README.md) | `eros.notes` | Plain-text and Markdown notes in `/mnt/ext1/notes/`, list, editor, search |
 | [Files](apps/files/README.md) | `eros.files` | Browse internal storage and the SD card; copy, move, rename, delete with confirmation; sizes and free space |
 | [LocalSend](apps/localsend/README.md) | `eros.localsend` | Send and receive files with the official LocalSend apps (protocol v2); books land in the library |
+| [Fonts](apps/fonts/README.md) | `eros.fonts` | Download freely licensed reading fonts (checksum-pinned, signed list) into `/mnt/ext1/fonts` for the reader |
+| [Dictionaries](apps/dictionaries/README.md) | `eros.dictionaries` | Download freely licensed dictionaries (WordNet, GCIDE, 300+ FreeDict/Wiktionary pairs; checksum-pinned, signed list) into `/mnt/ext1/dictionaries` for the reader's word lookup |
 | [Buttons](apps/buttons/README.md) | `eros.buttons` | Remap the device keys (writes `/mnt/ext1/eros/keymap.toml`, see [docs/keymap.md](docs/keymap.md)); key test view |
+| [Weather](apps/weather/README.md) | `eros.weather` | Current conditions, next 24 h and 10 days for saved places (Open-Meteo, no account), cached for offline use |
 
 Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
 

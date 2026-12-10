@@ -1,5 +1,6 @@
 //! Custom tiles for the month grid and the week list.
 
+use super::marks::Mark;
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::{Ctx as WCx, TextAlign, Widget};
@@ -12,6 +13,8 @@ pub struct MonthTile<M> {
     pub today: bool,
     pub selected: bool,
     pub events: usize,
+    /// Marks of the first events (at most three are drawn).
+    pub marks: Vec<Mark>,
     pub on_tap: M,
     pub r: Rect,
 }
@@ -41,8 +44,10 @@ impl<M: Clone> Widget<M> for MonthTile<M> {
             0 => {}
             1..=3 => {
                 let n = self.events as f32;
+                let bg = if self.today { INK } else { PAPER };
                 for i in 0..self.events {
-                    c.fill_circle(mid + (i as f32 - (n - 1.0) / 2.0) * 18.0, cy, 6.0, fg);
+                    let m = self.marks.get(i).copied().unwrap_or(Mark::Dot);
+                    m.draw(c, mid + (i as f32 - (n - 1.0) / 2.0) * 18.0, cy, 6.0, fg, bg);
                 }
             }
             n => {
@@ -66,7 +71,7 @@ pub struct WeekRow<M> {
     pub today: bool,
     pub selected: bool,
     /// Pre-formatted lines (already limited to what fits, last may be "+N more").
-    pub lines: Vec<String>,
+    pub lines: Vec<(Option<Mark>, String)>,
     pub on_tap: M,
     pub r: Rect,
 }
@@ -97,9 +102,15 @@ impl<M: Clone> Widget<M> for WeekRow<M> {
         if self.lines.is_empty() {
             cx.text.draw(c, "Nothing planned", &BODY.color(INK_3), Rect::new(tx, y + 22, tw, 34), TextAlign::Left, Some(1));
         }
-        for (i, l) in self.lines.iter().enumerate() {
+        for (i, (mark, l)) in self.lines.iter().enumerate() {
             let st = if l.starts_with('+') && i > 0 { CAPTION } else { BODY };
-            cx.text.draw(c, l, &st, Rect::new(tx, y, tw, 34), TextAlign::Left, Some(1));
+            let (mut x, mut w) = (tx, tw);
+            if let Some(m) = mark {
+                m.draw(c, tx as f32 + 9.0, y as f32 + 17.0, 7.0, INK, PAPER);
+                x += 26;
+                w = w.saturating_sub(26);
+            }
+            cx.text.draw(c, l, &st, Rect::new(x, y, w, 34), TextAlign::Left, Some(1));
             y += 34;
         }
         c.fill_rect(Rect::new(r.x, r.bottom() - 1, r.w, 1), LINE);

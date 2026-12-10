@@ -1,5 +1,6 @@
 //! Release tooling: package, index, sign, verify, keygen.
 
+mod fonts;
 mod package;
 
 use std::path::PathBuf;
@@ -12,7 +13,9 @@ const USAGE: &str = "usage:
   xtask index --out <dir> --base-url <url>
   xtask sign --key <secret key file> <files...>
   xtask verify --pubkey <pub file> <files...>
-  xtask keygen <dir>";
+  xtask keygen <dir>
+  xtask fonts-catalogue [--cache <dir>] [--root <repo>]
+  xtask fonts-verify [--cache <dir>] [--root <repo>]";
 
 /// Split args into `--flag value` pairs and positionals.
 type Flags = Vec<(String, String)>;
@@ -83,6 +86,8 @@ fn run(args: Vec<String>) -> Result<()> {
             let (p, s) = rosie_update::keygen(&PathBuf::from(d)).map_err(|e| e.to_string())?;
             println!("{}\n{}", p.display(), s.display());
         }
+        "fonts-catalogue" => fonts::catalogue(&root, &fonts::cache_dir(&root, &flags))?,
+        "fonts-verify" => fonts::verify(&root, &fonts::cache_dir(&root, &flags))?,
         _ => return Err(USAGE.into()),
     }
     Ok(())

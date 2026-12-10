@@ -9,6 +9,7 @@ use crate::civil::Ndt;
 use crate::error::{Error, Result};
 use crate::event::{generate_uid, Calendar, Event, Item};
 use crate::expand::{expand_all, Occurrence};
+use crate::tz::Tz;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -93,7 +94,7 @@ impl Store {
         for p in paths {
             match fs::read(&p) {
                 Err(e) => self.warnings.push((p, e.to_string())),
-                Ok(bytes) => match Calendar::parse(&String::from_utf8_lossy(&bytes)) {
+                Ok(bytes) => match Calendar::parse_bytes(&bytes) {
                     Err(e) => self.warnings.push((p, e.to_string())),
                     Ok(cal) => {
                         if cal.events().next().is_some() {
@@ -121,8 +122,31 @@ impl Store {
         f.cal.events().find(|e| e.uid == uid && e.recurrence_id.is_none()).or_else(|| f.cal.events().find(|e| e.uid == uid)).cloned()
     }
 
+    /// Register every VTIMEZONE of the loaded files with `tz` (call after `open` and
+    /// `refresh` so TZIDs defined only by their file resolve).
+    pub fn register_timezones(&self, tz: &Tz) {
+        for f in &self.files {
+            f.cal.register_timezones(tz);
+        }
+    }
+
+    /// `create`, then make sure the new file defines the VTIMEZONEs it uses
+    /// (generated from `tz`'s rules for IANA zones).
+    pub fn create_with_tz(&mut self, ev: Event, tz: &Tz) -> Result<String> {
+        self.create_inner(ev, Some(tz))
+    }
+
+    /// `update` that also adds missing VTIMEZONEs for the file's zones.
+    pub fn update_with_tz(&mut self, ev: &Event, tz: &Tz) -> Result<()> {
+        self.update_inner(ev, Some(tz))
+    }
+
     /// Add a new event. An empty UID is replaced by a fresh one. Returns the UID.
-    pub fn create(&mut self, mut ev: Event) -> Result<String> {
+    pub fn create(&mut self, ev: Event) -> Result<String> {
+        self.create_inner(ev, None)
+    }
+
+    fn create_inner(&mut self, mut ev: Event, tz: Option<&Tz>) -> Result<String> {
         if ev.uid.is_empty() {
             ev.uid = generate_uid();
         }
@@ -137,6 +161,9 @@ impl Store {
         let uid = ev.uid.clone();
         let mut cal = Calendar::new();
         cal.items.push(Item::Event(Box::new(ev)));
+        if let Some(tz) = tz {
+            cal.ensure_timezones(tz);
+        }
         write_atomic(&path, cal.to_ics().as_bytes())?;
         self.files.push(Loaded { path, cal });
         Ok(uid)
@@ -144,6 +171,10 @@ impl Store {
 
     /// Replace the stored event with the same UID (and RECURRENCE-ID).
     pub fn update(&mut self, ev: &Event) -> Result<()> {
+        self.update_inner(ev, None)
+    }
+
+    fn update_inner(&mut self, ev: &Event, tz: Option<&Tz>) -> Result<()> {
         let i = self.find(&ev.uid).ok_or_else(|| Error::NotFound(ev.uid.clone()))?;
         let mut cal = self.files[i].cal.clone();
         let slot = cal
@@ -154,6 +185,9 @@ impl Store {
         let mut new = ev.clone();
         new.dtstamp = Some(now_utc());
         *slot = Item::Event(Box::new(new));
+        if let Some(tz) = tz {
+            cal.ensure_timezones(tz);
+        }
         write_atomic(&self.files[i].path, cal.to_ics().as_bytes())?;
         self.files[i].cal = cal;
         Ok(())
@@ -168,8 +202,8 @@ impl Store {
     }
 
     /// Occurrences overlapping the local range [rs, re).
-    pub fn occurrences(&self, rs: Ndt, re: Ndt, utc_offset_secs: i32) -> Vec<Occurrence> {
-        expand_all(&self.events(), rs, re, utc_offset_secs)
+    pub fn occurrences(&self, rs: Ndt, re: Ndt, tz: &Tz) -> Vec<Occurrence> {
+        expand_all(&self.events(), rs, re, tz)
     }
 }
 
@@ -262,7 +296,7 @@ END:VCALENDAR\r\n";
         let mut s = Store::open(&dir).unwrap();
         assert_eq!(s.events().len(), 2);
         let (rs, re) = (Date::ymd(2026, 12, 1).midnight(), Date::ymd(2026, 12, 10).midnight());
-        let occ = s.occurrences(rs, re, 0);
+        let occ = s.occurrences(rs, re, &Tz::fixed(0));
         assert_eq!(occ.len(), 3);
         assert_eq!(occ[1].summary, "o");
 
@@ -284,8 +318,40 @@ END:VCALENDAR\r\n";
         r.count = Some(3);
         e.rrule = Some(r);
         s.create(e).unwrap();
-        let occ = s.occurrences(Date::ymd(2026, 12, 1).midnight(), Date::ymd(2027, 1, 31).midnight(), 0);
+        let occ = s.occurrences(Date::ymd(2026, 12, 1).midnight(), Date::ymd(2027, 1, 31).midnight(), &Tz::fixed(0));
         assert_eq!(occ.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writes_zoned_events_with_a_vtimezone_once() {
+        let dir = tmp("vtz");
+        let mut s = Store::open(&dir).unwrap();
+        let tz = Tz::iana_in("Europe/Paris", None).unwrap();
+        let local = Ndt::from_parts(Date::ymd(2026, 7, 1), 9, 0, 0);
+        let start = tz.when_for_local(local, None, false);
+        let mut e = Event::new("Zoned", start, None);
+        let uid = s.create_with_tz(e.clone(), &tz).unwrap();
+        let path = dir.join(uid_to_filename(&uid).unwrap());
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("DTSTART;TZID=Europe/Paris:20260701T090000"), "{text}");
+        assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1);
+        assert!(text.contains("BEGIN:STANDARD") && text.contains("BEGIN:DAYLIGHT"));
+        // updating does not duplicate it
+        e = s.get(&uid).unwrap();
+        e.summary = "Zoned 2".into();
+        s.update_with_tz(&e, &tz).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap().matches("BEGIN:VTIMEZONE").count(), 1);
+        // a plain create/update never adds one; a zone without DST gets STANDARD only
+        let mut cal = Calendar::new();
+        assert!(cal.ensure_vtimezone(&tz, "Asia/Tokyo"));
+        assert!(!cal.ensure_vtimezone(&tz, "Asia/Tokyo"));
+        assert!(!cal.ensure_vtimezone(&tz, "Not/AZone"));
+        assert!(!cal.to_ics().contains("DAYLIGHT"));
+        // zones defined in the file register with the resolver
+        let fresh = Tz::fixed(0);
+        Store::open(&dir).unwrap().register_timezones(&fresh);
+        assert!(fresh.is_known("Europe/Paris"));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -1,0 +1,123 @@
+# Source list for the Dictionaries app catalogue. Edit this file, not catalogue.json.
+#
+#   cargo run -p rosie-dictionaries --release --bin dict-catalogue -- build
+#
+# downloads every file once, checks it against the publisher's own checksum, unpacks it with
+# the app's own code, opens it with the reader's StarDict code, looks up a sample word, and
+# writes catalogue.json (URL, size, SHA-256, installed size, headwords, licence). Bump
+# `version` for every change: the app takes a refreshed catalogue only if its version is higher.
+#
+# Rules for adding a source: freely licensed with redistribution allowed, plain HTTPS without
+# accounts or keys, versioned file names (so a SHA-256 can be pinned), and terms that allow
+# automated download. We only point at the publisher's files; nothing is re-hosted.
+version = 1
+
+# FreeDict (https://freedict.org): official StarDict builds, versioned, GPL or CC BY-SA.
+# Includes WikDict (Wiktionary-derived, CC BY-SA 4.0) and JMdict-derived Japanese (EDRDG,
+# CC BY-SA). The database lists a SHA-512 per file, which the builder checks.
+[freedict]
+database = "https://freedict.org/freedict-database.json"
+min_words = 5000
+# Status values the FreeDict maintainers use for dictionaries not worth offering.
+exclude_status = ["too small", "low quality", "unstable", "small"]
+# Individual dictionaries to leave out (none so far).
+exclude = []
+
+# Corrections where the licence cannot be read off the files reliably, and attributions a
+# licence requires beyond what the dictionary states.
+[freedict.override.deu-eng]
+licence = "GPL-3.0-only AND AGPL-3.0-only"
+licence_url = "https://www.gnu.org/licenses/gpl-3.0.html"
+
+[freedict.override.eng-deu]
+licence = "GPL-3.0-only AND AGPL-3.0-only"
+licence_url = "https://www.gnu.org/licenses/gpl-3.0.html"
+
+# JMdict-derived: the EDRDG licence (https://www.edrdg.org/edrdg/licence.html) asks that the
+# source be acknowledged in these words.
+[freedict.override.jpn-eng]
+attribution_prefix = "This publication has included material from the JMdict (EDICT, etc.) dictionary files in accordance with the licence provisions of the Electronic Dictionaries Research Group. See https://www.edrdg.org/"
+
+[freedict.override.jpn-deu]
+attribution_prefix = "This publication has included material from the JMdict (EDICT, etc.) dictionary files in accordance with the licence provisions of the Electronic Dictionaries Research Group. See https://www.edrdg.org/"
+
+[freedict.override.jpn-fra]
+attribution_prefix = "This publication has included material from the JMdict (EDICT, etc.) dictionary files in accordance with the licence provisions of the Electronic Dictionaries Research Group. See https://www.edrdg.org/"
+
+# Monolingual English: Debian's dictd packages (trixie, the current stable release), converted
+# to StarDict on the device (the dictd text and its dictzip data file are used unchanged; only
+# the index is rewritten). `sha256` is the value from Debian's signed Packages index.
+[[debian]]
+id = "wordnet"
+name = "WordNet 3.0"
+description = "Princeton WordNet: definitions, synonyms and related words"
+from = "eng"
+to = "eng"
+edition = "3.0-39"
+url = "https://deb.debian.org/debian/pool/main/w/wordnet/dict-wn_3.0-39_all.deb"
+sha256 = "bb4f2b19b6130443c432ccb3eb44d4888d440aae6f8b5ac5d196c13ae66207b2"
+licence = "WordNet-3.0"
+licence_url = "https://wordnet.princeton.edu/license-and-commercial-use"
+attribution = "WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved. Packaged by Debian (dict-wn)."
+homepage = "https://wordnet.princeton.edu/"
+sample = "house"
+
+[[debian]]
+id = "gcide"
+name = "GNU Collaborative International Dictionary of English"
+description = "GCIDE 0.48: Webster's 1913 with additions, the largest free English dictionary"
+from = "eng"
+to = "eng"
+edition = "0.48.5+nmu4"
+url = "https://deb.debian.org/debian/pool/main/d/dict-gcide/dict-gcide_0.48.5+nmu4_all.deb"
+sha256 = "7d6c11be209ca67fb4425b1e4d600e9dc9c5c67d919482e51b99b0cca179601b"
+licence = "GPL-2.0-or-later"
+licence_url = "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
+attribution = "GCIDE, Copyright (C) Free Software Foundation, based on Webster's Revised Unabridged Dictionary (1913) and WordNet. Packaged by Debian (dict-gcide)."
+homepage = "https://gcide.gnu.org.ua/"
+sample = "house"
+
+[[debian]]
+id = "foldoc"
+name = "The Free On-line Dictionary of Computing"
+description = "FOLDOC: computing terms, 2025-02-11"
+from = "eng"
+to = "eng"
+edition = "20250211-1"
+url = "https://deb.debian.org/debian/pool/main/d/dict-foldoc/dict-foldoc_20250211-1_all.deb"
+sha256 = "136ba51701058a645d9d96a268b4f5646335555649c04b68ac4a17324a54afd3"
+licence = "GFDL-1.1-or-later"
+licence_url = "https://www.gnu.org/licenses/old-licenses/fdl-1.1.html"
+attribution = "The Free On-line Dictionary of Computing, https://foldoc.org/, Editor Denis Howe. Copyright 1993 by Denis Howe. Packaged by Debian (dict-foldoc)."
+homepage = "https://foldoc.org/"
+sample = "kernel"
+
+[[debian]]
+id = "jargon"
+name = "The Jargon File"
+description = "The Jargon File 4.4.7: hacker slang"
+from = "eng"
+to = "eng"
+edition = "4.4.7-3.1"
+url = "https://deb.debian.org/debian/pool/main/d/dict-jargon/dict-jargon_4.4.7-3.1_all.deb"
+sha256 = "405f8168d7994ed2cb71407bb95493daec2e9aa66fc0461dafa74a9d6728a8c1"
+licence = "public-domain"
+licence_url = "http://www.catb.org/jargon/"
+attribution = "The Jargon File, edited by Eric S. Raymond; in the public domain. Packaged by Debian (dict-jargon)."
+homepage = "http://www.catb.org/jargon/"
+sample = "hacker"
+
+[[debian]]
+id = "devils-dictionary"
+name = "The Devil's Dictionary"
+description = "Ambrose Bierce, 1911"
+from = "eng"
+to = "eng"
+edition = "1.0-13.1"
+url = "https://deb.debian.org/debian/pool/main/d/dict-devil/dict-devil_1.0-13.1_all.deb"
+sha256 = "6a535684def2a1f70cd42da16d12d43f0e9dc3e54e4a329178eebab3170e3154"
+licence = "public-domain"
+licence_url = "https://www.gutenberg.org/ebooks/972"
+attribution = "The Devil's Dictionary by Ambrose Bierce (1911), in the public domain. Packaged by Debian (dict-devil)."
+homepage = "https://packages.debian.org/trixie/dict-devil"
+sample = "lawyer"

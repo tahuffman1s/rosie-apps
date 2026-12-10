@@ -1,4 +1,7 @@
 //! Calendar app entry point. See `ui` for the screens and `README.md` for the controls.
+//!
+//! Local calendar = the events folder (`ROSIE_CALENDAR_DIR`, default
+//! `/mnt/ext1/eros/calendar`); CalDAV accounts live in `$ROSIE_APP_DATA/caldav`.
 
 use rosie_app::AppEnv;
 use rosie_calendar::store::Store;

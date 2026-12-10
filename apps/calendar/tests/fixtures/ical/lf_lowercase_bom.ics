@@ -1,0 +1,15 @@
+﻿begin:vcalendar
+version:2.0
+prodid:-//Example//Calendar//EN
+begin:vevent
+uid:lower1@example.org
+dtstamp:20261001T000000Z
+dtstart;tzid=Europe/London:20261209T120000
+dtend;tzid=Europe/London:20261209T130000
+summary:Lowercase
+ folded with space
+description:Tab continuation:
+	second part
+x-lower;x-param=1:kept
+end:vevent
+end:vcalendar

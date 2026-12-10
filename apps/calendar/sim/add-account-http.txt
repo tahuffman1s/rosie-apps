@@ -1,0 +1,4 @@
+# Add-account form with "Allow plain http" switched on: the warning text appears.
+tap 757 148
+tap 412 1150
+tap 752 458

@@ -1,0 +1,2 @@
+# Agenda view: tap the Agenda segment (needs sim/data copied to $ROSIE_SIM_ROOT/eros/calendar).
+tap 635 148

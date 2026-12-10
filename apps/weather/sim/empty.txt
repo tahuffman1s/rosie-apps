@@ -1,0 +1,3 @@
+# WEATHER_DEMO=empty
+tap 1 1
+wait 1500

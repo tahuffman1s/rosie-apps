@@ -6,7 +6,10 @@ members = [
     "apps/notes",
     "apps/files",
     "apps/localsend",
+    "apps/fonts",
     "apps/buttons",
+    "apps/dictionaries",
+    "apps/weather",
     "xtask",
 ]
 
@@ -20,6 +23,7 @@ repository = "https://github.com/tahuffman1s/rosie-apps"
 [workspace.dependencies]
 rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "1442b98" }
 rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "1442b98" }
+rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "1442b98" }
 # rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 # rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 

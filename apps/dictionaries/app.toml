@@ -1,0 +1,9 @@
+id = "eros.dictionaries"
+name = "Dictionaries"
+version = "0.1.0"
+description = "Download freely licensed dictionaries (English, bilingual pairs) for word lookup in the reader."
+exec = "bin/dictionaries"
+icon = "icon.svg"
+min_rosie = "0.1.0"
+author = "eros"
+permissions = ["wifi", "network", "books-write"]

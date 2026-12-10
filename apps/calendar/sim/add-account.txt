@@ -1,0 +1,3 @@
+# Add-account form: cloud button, Add account, then the empty form with the help texts.
+tap 757 148
+tap 412 1150

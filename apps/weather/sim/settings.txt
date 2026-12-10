@@ -1,0 +1,3 @@
+# WEATHER_DEMO=settings
+tap 1 1
+wait 1500

@@ -1,16 +1,34 @@
-//! Occurrence expansion: turns events (with RRULE, EXDATE and RECURRENCE-ID
-//! overrides) into concrete occurrences in local wall time.
+//! Occurrence expansion: turns events (with RRULE, RDATE, EXDATE and RECURRENCE-ID
+//! overrides) into concrete occurrences in device-local wall time.
+//!
+//! Recurrence is expanded in the event's own frame: wall time in its TZID (so a
+//! weekly 09:00 Europe/Paris meeting stays at 09:00 Paris across DST), UTC for `Z`
+//! rules, plain wall time for floating and all-day events. Every instance is then
+//! converted to device-local time. EXDATE and RECURRENCE-ID match by UTC instant
+//! for timed values and by date for DATE values. `STATUS:CANCELLED` masters show
+//! nothing and cancelled overrides remove their instance.
+//!
+//! Bounds: at most `MAX_PERIODS` rule periods are walked and `MAX_INSTANCES`
+//! instances emitted per event per query; rules that cannot be expanded (BYWEEKNO,
+//! BYYEARDAY) show their first instance only.
 
 use crate::civil::{Date, Ndt};
 use crate::event::{Event, When};
 use crate::rrule::Rrule;
-use std::collections::BTreeMap;
+use crate::tz::{Tz, Zone};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 /// Safety cap on candidate periods walked for one rule.
 const MAX_PERIODS: i64 = 200_000;
+/// Safety cap on instances emitted for one event in one query.
+const MAX_INSTANCES: usize = 5_000;
+/// Slack (seconds) when mapping a device-local range into an event's own frame:
+/// larger than any zone offset difference.
+const FRAME_SLACK: i64 = 2 * 86_400;
 
-/// One concrete instance of an event. All times are local wall time; for all-day
-/// events `start` is local midnight and `end` is the (exclusive) end midnight.
+/// One concrete instance of an event. All times are device-local wall time; for
+/// all-day events `start` is local midnight and `end` is the (exclusive) end midnight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Occurrence {
     pub uid: String,
@@ -20,8 +38,10 @@ pub struct Occurrence {
     pub end: Ndt,
     pub all_day: bool,
     pub recurring: bool,
-    /// Original start of this instance in the master's series.
+    /// Original start of this instance in the master's series (device-local).
     pub recurrence_start: Ndt,
+    /// The calendar the event belongs to (`Event::cal`).
+    pub cal: u32,
 }
 
 impl Occurrence {
@@ -52,63 +72,133 @@ fn overlaps(s: Ndt, e: Ndt, rs: Ndt, re: Ndt) -> bool {
     }
 }
 
-fn make_occ(ev: &Event, start: Ndt, off: i32, recurring: bool, rec_start: Ndt) -> Occurrence {
+/// The frame an event's wall times live in.
+enum Frame {
+    /// All-day dates.
+    Date,
+    /// Floating (or unresolvable TZID): wall time is device-local time.
+    Wall,
+    Utc,
+    Zone(Arc<Zone>),
+}
+
+/// A resolved instance: where it falls on the device clock and how to match it.
+struct Inst {
+    local: Ndt,
+    /// UTC instant; `None` for all-day dates.
+    utc: Option<Ndt>,
+    /// Frame wall date (what DATE-valued EXDATE/RECURRENCE-ID are compared to).
+    date: Date,
+    /// Elapsed-time durations apply (instants), not wall-clock ones.
+    abs: bool,
+}
+
+impl Frame {
+    fn of(w: &When, tz: &Tz) -> Frame {
+        match w {
+            When::Date(_) => Frame::Date,
+            When::Floating(_) => Frame::Wall,
+            When::Utc(_) => Frame::Utc,
+            When::Zoned(_, z) => tz.zone(z).map(Frame::Zone).unwrap_or(Frame::Wall),
+        }
+    }
+
+    /// The instance for a wall time in this frame.
+    fn inst(&self, w: Ndt, tz: &Tz) -> Inst {
+        let date = w.date();
+        match self {
+            Frame::Date => Inst { local: date.midnight(), utc: None, date, abs: false },
+            Frame::Wall => Inst { local: w, utc: Some(tz.local_to_utc(w)), date, abs: false },
+            Frame::Utc => Inst { local: tz.utc_to_local(w), utc: Some(w), date, abs: true },
+            Frame::Zone(z) => {
+                let u = z.wall_to_utc(w);
+                Inst { local: tz.utc_to_local(u), utc: Some(u), date, abs: true }
+            }
+        }
+    }
+
+    fn start_wall(w: &When) -> Ndt {
+        match w {
+            When::Date(d) => d.midnight(),
+            When::Floating(t) | When::Utc(t) | When::Zoned(t, _) => *t,
+        }
+    }
+}
+
+fn inst_of(w: &When, tz: &Tz) -> Inst {
+    Frame::of(w, tz).inst(Frame::start_wall(w), tz)
+}
+
+fn end_of(inst: &Inst, span: i64, tz: &Tz) -> Ndt {
+    match (inst.abs, inst.utc) {
+        (true, Some(u)) => tz.utc_to_local(u.add_secs(span)),
+        _ => inst.local.add_secs(span),
+    }
+}
+
+/// Instants and dates to exclude (EXDATE) or to replace (RECURRENCE-ID).
+#[derive(Default)]
+struct KeySet {
+    instants: HashSet<i64>,
+    dates: HashSet<Date>,
+}
+
+impl KeySet {
+    fn add(&mut self, w: &When, master_is_date: bool, tz: &Tz) {
+        match w {
+            When::Date(d) => {
+                self.dates.insert(*d);
+            }
+            _ => {
+                if let Some(u) = w.instant(tz) {
+                    self.instants.insert(u.0);
+                }
+                if master_is_date {
+                    self.dates.insert(w.to_local(tz).date());
+                }
+            }
+        }
+    }
+    fn contains(&self, i: &Inst) -> bool {
+        i.utc.is_some_and(|u| self.instants.contains(&u.0)) || self.dates.contains(&i.date)
+    }
+}
+
+fn make_occ(ev: &Event, local: Ndt, end: Ndt, recurring: bool, rec_start: Ndt) -> Occurrence {
     Occurrence {
         uid: ev.uid.clone(),
         summary: ev.summary.clone(),
         location: ev.location.clone(),
-        start,
-        end: start.add_secs(ev.span_secs(off)),
+        start: local,
+        end,
         all_day: ev.is_all_day(),
         recurring,
         recurrence_start: rec_start,
-    }
-}
-
-fn when_matches(w: &When, local_start: Ndt, off: i32) -> bool {
-    match w {
-        When::Date(d) => *d == local_start.date(),
-        _ => w.to_local(off) == local_start,
+        cal: ev.cal,
     }
 }
 
 /// Expand one master event over the local range [rs, re). Overrides are
 /// RECURRENCE-ID instances belonging to the same UID.
-pub fn expand_event(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, off: i32) -> Vec<Occurrence> {
-    expand_with_source(master, overrides, rs, re, off).into_iter().map(|(o, _)| o).collect()
+pub fn expand_event(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<Occurrence> {
+    expand_with_source(master, overrides, rs, re, tz).into_iter().map(|(o, _)| o).collect()
 }
 
 /// Like `expand_event`, with the index of the event that supplied each
 /// occurrence: 0 = master, i+1 = overrides[i].
-pub fn expand_with_source(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, off: i32) -> Vec<(Occurrence, usize)> {
+pub fn expand_with_source(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<(Occurrence, usize)> {
     let mut out = Vec::new();
-    let dtstart = master.start.to_local(off);
-    let is_override_target = |t: Ndt| {
-        overrides
-            .iter()
-            .any(|o| o.recurrence_id.as_ref().is_some_and(|r| when_matches(r, t, off)))
-    };
-    match &master.rrule {
-        None => {
-            let o = make_occ(master, dtstart, off, false, dtstart);
-            if o.overlaps(rs, re) && !is_override_target(dtstart) {
-                out.push((o, 0));
-            }
-        }
-        Some(rule) => expand_rule(master, rule, rs, re, off, &mut |start| {
-            if master.exdates.iter().any(|x| when_matches(x, start, off)) || is_override_target(start) {
-                return;
-            }
-            let o = make_occ(master, start, off, true, start);
-            if o.overlaps(rs, re) {
-                out.push((o, 0));
-            }
-        }),
+    if !master.is_cancelled() {
+        expand_master(master, overrides, rs, re, tz, &mut out);
     }
     for (i, ov) in overrides.iter().enumerate() {
-        let st = ov.start.to_local(off);
-        let rec_start = ov.recurrence_id.as_ref().map(|r| r.to_local(off)).unwrap_or(st);
-        let o = make_occ(ov, st, off, true, rec_start);
+        if ov.is_cancelled() {
+            continue;
+        }
+        let inst = inst_of(&ov.start, tz);
+        let end = end_of(&inst, ov.span_secs(tz), tz);
+        let rec_start = ov.recurrence_id.as_ref().map(|r| r.to_local(tz)).unwrap_or(inst.local);
+        let o = make_occ(ov, inst.local, end, true, rec_start);
         if o.overlaps(rs, re) {
             out.push((o, i + 1));
         }
@@ -117,17 +207,104 @@ pub fn expand_with_source(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt
     out
 }
 
-/// Walk the rule, calling `emit(start)` for every generated instance
-/// (COUNT/UNTIL applied; EXDATE not) until past `re`.
-fn expand_rule(master: &Event, rule: &Rrule, rs: Ndt, re: Ndt, off: i32, emit: &mut dyn FnMut(Ndt)) {
-    let dtstart = master.start.to_local(off);
-    let start_date = dtstart.date();
-    let tod = dtstart.secs_of_day();
-    let until: Option<(Ndt, bool)> = rule.until.as_ref().map(|u| (u.to_local(off), u.is_date()));
+fn expand_master(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz, out: &mut Vec<(Occurrence, usize)>) {
+    let frame = Frame::of(&master.start, tz);
+    let span = master.span_secs(tz);
+    let rule = master.rrule.as_ref().filter(|r| r.supported());
+    let recurring = master.rrule.is_some() || !master.rdates.is_empty();
+    let first = frame.inst(Frame::start_wall(&master.start), tz);
+
+    if rule.is_none() && master.rdates.is_empty() {
+        // Plain event (or a rule we cannot expand): its first instance only.
+        let end = end_of(&first, span, tz);
+        if !overlaps(first.local, end, rs, re) {
+            return;
+        }
+        let mut rep = KeySet::default();
+        for o in overrides {
+            if let Some(r) = &o.recurrence_id {
+                rep.add(r, master.is_all_day(), tz);
+            }
+        }
+        if !rep.contains(&first) {
+            out.push((make_occ(master, first.local, end, recurring, first.local), 0));
+        }
+        return;
+    }
+
+    let mut ex = KeySet::default();
+    for x in &master.exdates {
+        ex.add(x, master.is_all_day(), tz);
+    }
+    for o in overrides {
+        if let Some(r) = &o.recurrence_id {
+            ex.add(r, master.is_all_day(), tz);
+        }
+    }
+    let mut seen: HashSet<(bool, i64)> = HashSet::new();
+    let mut emitted = 0usize;
+    let mut emit = |inst: Inst, out: &mut Vec<(Occurrence, usize)>| -> bool {
+        if !master.rdates.is_empty() {
+            let key = inst.utc.map(|u| (true, u.0)).unwrap_or((false, inst.date.days()));
+            if !seen.insert(key) {
+                return true;
+            }
+        }
+        if ex.contains(&inst) {
+            return true;
+        }
+        let end = end_of(&inst, span, tz);
+        if overlaps(inst.local, end, rs, re) {
+            out.push((make_occ(master, inst.local, end, true, inst.local), 0));
+            emitted += 1;
+        }
+        emitted < MAX_INSTANCES
+    };
+
+    match rule {
+        Some(rule) => {
+            if !walk_rule(master, rule, &frame, span, rs, re, tz, &mut |inst| emit(inst, out)) {
+                return;
+            }
+        }
+        None => {
+            if !emit(first, out) {
+                return;
+            }
+        }
+    }
+    for r in &master.rdates {
+        if !emit(inst_of(&r.when, tz), out) {
+            return;
+        }
+    }
+}
+
+/// Is the instance still inside the rule's UNTIL?
+fn within_until(until: &When, inst: &Inst, w: Ndt, tz: &Tz) -> bool {
+    match until {
+        When::Date(u) => inst.date <= *u,
+        When::Floating(u) => w <= *u,
+        _ => match (until.instant(tz), inst.utc) {
+            (Some(u), Some(i)) => i <= u,
+            _ => w.date() <= until.to_local(tz).date(),
+        },
+    }
+}
+
+/// Walk the rule, calling `emit(instance)` for every generated instance (COUNT and
+/// UNTIL applied; EXDATE not) until past `re`. `emit` returns false to stop; the
+/// result is false if it did.
+#[allow(clippy::too_many_arguments)]
+fn walk_rule(master: &Event, rule: &Rrule, frame: &Frame, span: i64, rs: Ndt, re: Ndt, tz: &Tz, emit: &mut dyn FnMut(Inst) -> bool) -> bool {
+    let sw = Frame::start_wall(&master.start);
+    let start_date = sw.date();
+    let tod = sw.secs_of_day();
+    let re_frame = re.add_secs(FRAME_SLACK);
     let mut k = 0i64;
     if rule.count.is_none() {
-        let span_days = master.span_secs(off) / 86400 + 1;
-        k = rule.period_floor(start_date, rs.date().add_days(-span_days - 1));
+        let span_days = span / 86400 + 1;
+        k = rule.period_floor(start_date, rs.add_secs(-FRAME_SLACK).date().add_days(-span_days - 1));
     }
     let mut n = 0u32;
     let end_k = k + MAX_PERIODS;
@@ -136,39 +313,41 @@ fn expand_rule(master: &Event, rule: &Rrule, rs: Ndt, re: Ndt, off: i32, emit: &
             if d < start_date {
                 continue;
             }
-            let st = Ndt(d.days() * 86400 + tod);
-            if let Some((u, date_only)) = until {
-                if (date_only && d > u.date()) || (!date_only && st > u) {
-                    return;
+            let w = Ndt(d.days() * 86400 + tod);
+            if w >= re_frame {
+                return true;
+            }
+            let inst = frame.inst(w, tz);
+            if let Some(u) = &rule.until {
+                if !within_until(u, &inst, w, tz) {
+                    return true;
                 }
             }
             n += 1;
-            if let Some(c) = rule.count {
-                if n > c {
-                    return;
-                }
+            if rule.count.is_some_and(|c| n > c) {
+                return true;
             }
-            if st >= re {
-                return;
+            if !emit(inst) {
+                return false;
             }
-            emit(st);
         }
         k += 1;
     }
+    true
 }
 
 /// Expand every event over the local range [rs, re), grouping RECURRENCE-ID
 /// overrides with their master by UID. Sorted by start.
-pub fn expand_all(events: &[Event], rs: Ndt, re: Ndt, off: i32) -> Vec<Occurrence> {
-    expand_all_with_events(events, rs, re, off).into_iter().map(|(o, _)| o).collect()
+pub fn expand_all(events: &[Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<Occurrence> {
+    expand_all_with_events(events, rs, re, tz).into_iter().map(|(o, _)| o).collect()
 }
 
 /// Same, but also yields the event each occurrence came from.
-pub fn expand_all_with_events(events: &[Event], rs: Ndt, re: Ndt, off: i32) -> Vec<(Occurrence, &Event)> {
-    let mut groups: BTreeMap<&str, (Option<&Event>, Vec<&Event>)> = BTreeMap::new();
+pub fn expand_all_with_events<'a>(events: &'a [Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<(Occurrence, &'a Event)> {
+    let mut groups: BTreeMap<(u32, &str), (Option<&Event>, Vec<&Event>)> = BTreeMap::new();
     let mut orphans: Vec<&Event> = Vec::new();
     for e in events {
-        let g = groups.entry(e.uid.as_str()).or_default();
+        let g = groups.entry((e.cal, e.uid.as_str())).or_default();
         if e.recurrence_id.is_some() {
             g.1.push(e);
         } else if g.0.is_none() {
@@ -181,7 +360,7 @@ pub fn expand_all_with_events(events: &[Event], rs: Ndt, re: Ndt, off: i32) -> V
     for (_, (master, ovs)) in groups {
         match master {
             Some(m) => {
-                for (o, src) in expand_with_source(m, &ovs, rs, re, off) {
+                for (o, src) in expand_with_source(m, &ovs, rs, re, tz) {
                     out.push((o, if src == 0 { m } else { ovs[src - 1] }));
                 }
             }
@@ -189,7 +368,7 @@ pub fn expand_all_with_events(events: &[Event], rs: Ndt, re: Ndt, off: i32) -> V
         }
     }
     for e in orphans {
-        for (o, _) in expand_with_source(e, &[], rs, re, off) {
+        for (o, _) in expand_with_source(e, &[], rs, re, tz) {
             out.push((o, e));
         }
     }
@@ -222,9 +401,9 @@ mod tests {
     fn single_event_range() {
         let e = ev("a", When::Floating(dt(2026, 12, 9, 10, 0)), Some(When::Floating(dt(2026, 12, 9, 11, 0))));
         let (rs, re) = range(Date::ymd(2026, 12, 9), Date::ymd(2026, 12, 10));
-        assert_eq!(expand_all(std::slice::from_ref(&e), rs, re, 0).len(), 1);
+        assert_eq!(expand_all(std::slice::from_ref(&e), rs, re, &Tz::fixed(0)).len(), 1);
         let (rs, re) = range(Date::ymd(2026, 12, 10), Date::ymd(2026, 12, 11));
-        assert!(expand_all(&[e], rs, re, 0).is_empty());
+        assert!(expand_all(&[e], rs, re, &Tz::fixed(0)).is_empty());
     }
 
     #[test]
@@ -235,7 +414,7 @@ mod tests {
         r.count = Some(4);
         e.rrule = Some(r);
         let (rs, re) = range(Date::ymd(2026, 1, 1), Date::ymd(2026, 2, 1));
-        let o = expand_all(&[e], rs, re, 0);
+        let o = expand_all(&[e], rs, re, &Tz::fixed(0));
         assert_eq!(starts(&o), vec![Date::ymd(2026, 1, 1), Date::ymd(2026, 1, 3), Date::ymd(2026, 1, 5), Date::ymd(2026, 1, 7)]);
     }
 
@@ -248,7 +427,7 @@ mod tests {
         e.rrule = Some(r);
         e.exdates = vec![When::Floating(dt(2026, 12, 9, 9, 0))];
         let (rs, re) = range(Date::ymd(2026, 12, 1), Date::ymd(2027, 1, 31));
-        let o = expand_all(&[e], rs, re, 0);
+        let o = expand_all(&[e], rs, re, &Tz::fixed(0));
         assert_eq!(starts(&o), vec![Date::ymd(2026, 12, 7), Date::ymd(2026, 12, 14), Date::ymd(2026, 12, 16)]);
     }
 
@@ -260,7 +439,7 @@ mod tests {
         e.rrule = Some(r);
         e.exdates = vec![When::Floating(dt(2026, 1, 2, 9, 0))];
         let (rs, re) = range(Date::ymd(2026, 1, 1), Date::ymd(2026, 2, 1));
-        assert_eq!(expand_all(&[e], rs, re, 0).len(), 2);
+        assert_eq!(expand_all(&[e], rs, re, &Tz::fixed(0)).len(), 2);
     }
 
     #[test]
@@ -270,7 +449,7 @@ mod tests {
         r.byday = vec![(Some(2), Weekday::Tue)];
         e.rrule = Some(r);
         let (rs, re) = range(Date::ymd(2026, 12, 1), Date::ymd(2027, 1, 1));
-        let o = expand_all(&[e], rs, re, 0);
+        let o = expand_all(&[e], rs, re, &Tz::fixed(0));
         assert_eq!(starts(&o), vec![Date::ymd(2026, 12, 8)]);
     }
 
@@ -279,7 +458,7 @@ mod tests {
         let mut e = ev("b", When::Date(Date::ymd(2000, 2, 29)), None);
         e.rrule = Some(Rrule::new(Freq::Yearly));
         let (rs, re) = range(Date::ymd(2026, 1, 1), Date::ymd(2029, 1, 1));
-        let o = expand_all(&[e], rs, re, 0);
+        let o = expand_all(&[e], rs, re, &Tz::fixed(0));
         assert_eq!(starts(&o), vec![Date::ymd(2028, 2, 29)]);
         assert!(o[0].all_day);
     }
@@ -292,7 +471,7 @@ mod tests {
         o.recurrence_id = Some(When::Floating(dt(2026, 1, 2, 9, 0)));
         o.summary = "moved".into();
         let (rs, re) = range(Date::ymd(2026, 1, 1), Date::ymd(2026, 1, 4));
-        let v = expand_all(&[m, o], rs, re, 0);
+        let v = expand_all(&[m, o], rs, re, &Tz::fixed(0));
         assert_eq!(v.len(), 3);
         assert_eq!(v[1].summary, "moved");
         assert_eq!(v[1].start, dt(2026, 1, 2, 15, 0));
@@ -303,7 +482,7 @@ mod tests {
     fn multi_day_all_day_and_utc_shift() {
         let e = ev("t", When::Date(Date::ymd(2026, 12, 24)), Some(When::Date(Date::ymd(2026, 12, 27))));
         let (rs, re) = range(Date::ymd(2026, 12, 26), Date::ymd(2026, 12, 28));
-        let o = expand_all(&[e], rs, re, 0);
+        let o = expand_all(&[e], rs, re, &Tz::fixed(0));
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].last_day(), Date::ymd(2026, 12, 26));
         assert!(o[0].covers(Date::ymd(2026, 12, 26)) && !o[0].covers(Date::ymd(2026, 12, 27)));
@@ -311,6 +490,6 @@ mod tests {
         let (t, _) = Ndt::parse_ical("20261209T233000Z").unwrap();
         let u = ev("u", When::Utc(t), None);
         let (rs, re) = range(Date::ymd(2026, 12, 10), Date::ymd(2026, 12, 11));
-        assert_eq!(expand_all(&[u], rs, re, 7200).len(), 1);
+        assert_eq!(expand_all(&[u], rs, re, &Tz::fixed(7200)).len(), 1);
     }
 }

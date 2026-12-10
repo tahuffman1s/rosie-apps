@@ -3,7 +3,7 @@
 use crate::civil::{Date, Ndt};
 use crate::event::{Alarm, Event, Trigger, When};
 use crate::rrule::{Freq, Rrule};
-use crate::views::ViewConfig;
+use crate::tz::Tz;
 use rosie_app::rosie_ui::widget::KeyboardState;
 
 /// Reminder choices, seconds before start (None = no reminder).
@@ -40,8 +40,14 @@ pub struct Editor {
     pub reminder_touched: bool,
     pub focus: Focus,
     pub kb: KeyboardState,
-    was_utc: bool,
-    off: i32,
+    /// Calendar the event is (or will be) saved in; 0 = Local.
+    pub cal: u32,
+    /// Calendar it was loaded from (a different `cal` on save means a move).
+    pub orig_cal: u32,
+    /// Calendars the picker cycles through (empty or one entry hides the row).
+    pub targets: Vec<u32>,
+    /// (date, start minute, length minutes) as loaded, to keep an untouched time exactly.
+    orig: Option<(Date, i32, i32)>,
 }
 
 pub fn reminder_text(r: Option<i64>) -> String {
@@ -65,7 +71,7 @@ pub fn repeat_text(f: Option<Freq>) -> &'static str {
 }
 
 impl Editor {
-    pub fn new_event(date: Date, hour: i32, cfg: &ViewConfig) -> Editor {
+    pub fn new_event(date: Date, hour: i32, _tz: &Tz) -> Editor {
         Editor {
             base: None,
             title: String::new(),
@@ -84,15 +90,16 @@ impl Editor {
             reminder_touched: false,
             focus: Focus::Title,
             kb: KeyboardState::default(),
-            was_utc: false,
-            off: cfg.utc_offset_secs,
+            cal: 0,
+            orig_cal: 0,
+            targets: vec![],
+            orig: None,
         }
     }
 
-    pub fn from_event(ev: &Event, cfg: &ViewConfig) -> Editor {
-        let off = cfg.utc_offset_secs;
-        let local = ev.start.to_local(off);
-        let span = ev.span_secs(off);
+    pub fn from_event(ev: &Event, tz: &Tz) -> Editor {
+        let local = ev.start.to_local(tz);
+        let span = ev.span_secs(tz);
         let mut reminders = REMINDERS.to_vec();
         let mut idx = 0;
         let first = ev.alarms.iter().find_map(|a| match a.trigger {
@@ -123,9 +130,29 @@ impl Editor {
             reminder_touched: false,
             focus: Focus::None,
             kb: KeyboardState::default(),
-            was_utc: matches!(ev.start, When::Utc(_)),
-            off,
+            cal: ev.cal,
+            orig_cal: ev.cal,
+            targets: vec![],
+            orig: Some((local.date(), (local.secs_of_day() / 60) as i32, (span / 60) as i32)),
         }
+    }
+
+    /// Set the calendar choices and the current one.
+    pub fn set_calendars(&mut self, targets: Vec<u32>, cal: u32) {
+        self.targets = targets;
+        self.cal = cal;
+        if self.base.is_none() {
+            self.orig_cal = cal;
+        }
+    }
+
+    /// Next writable calendar (wraps).
+    pub fn cycle_calendar(&mut self) {
+        if self.targets.is_empty() {
+            return;
+        }
+        let at = self.targets.iter().position(|c| *c == self.cal);
+        self.cal = self.targets[at.map_or(0, |i| (i + 1) % self.targets.len())];
     }
 
     pub fn start_text(&self) -> String {
@@ -202,29 +229,46 @@ impl Editor {
         }
     }
 
-    fn wrap(&self, local: Ndt) -> When {
-        if self.was_utc {
-            When::Utc(local.shift(-self.off))
-        } else {
-            When::Floating(local)
-        }
-    }
-
     /// Build the event to store. Untouched repeat/reminder settings keep the
-    /// original rule and alarms.
-    pub fn to_event(&self) -> Event {
+    /// original rule and alarms; an untouched time keeps its original value and
+    /// zone, an edited one is converted from device-local time back into the
+    /// event's own zone (new events: the device zone, else UTC / floating).
+    pub fn to_event(&self, tz: &Tz) -> Event {
         let mut ev = self.base.clone().unwrap_or_else(|| Event::new("", When::Date(self.date), None));
         ev.summary = self.title.trim().to_string();
         ev.location = self.location.trim().to_string();
         ev.description = self.description.trim().to_string();
-        ev.duration = None;
-        if self.all_day {
+        let recurring = if self.repeat_touched { self.repeat.is_some() } else { ev.rrule.is_some() || self.repeat.is_some() };
+        let unchanged = self.orig == Some((self.date, self.start_min, self.dur_min))
+            && self.base.as_ref().is_some_and(|b| !b.is_all_day())
+            && !self.all_day;
+        if unchanged {
+            // keep start, end and duration as stored
+        } else if self.all_day {
+            ev.duration = None;
             ev.start = When::Date(self.date);
             ev.end = (self.days > 1).then(|| When::Date(self.date.add_days(self.days as i64)));
         } else {
+            ev.duration = None;
             let start = Ndt(self.date.midnight().0 + self.start_min as i64 * 60);
-            ev.start = self.wrap(start);
-            ev.end = (self.dur_min > 0).then(|| self.wrap(start.add_secs(self.dur_min as i64 * 60)));
+            let end = start.add_secs(self.dur_min as i64 * 60);
+            let pref = match self.base.as_ref().map(|b| &b.start) {
+                Some(When::Zoned(_, z)) => Some(z.to_string()),
+                _ => None,
+            };
+            let was_floating = matches!(self.base.as_ref().map(|b| &b.start), Some(When::Floating(_)));
+            let was_utc = matches!(self.base.as_ref().map(|b| &b.start), Some(When::Utc(_)));
+            let make = |t: Ndt| {
+                if was_floating {
+                    When::Floating(t)
+                } else if was_utc {
+                    When::Utc(tz.local_to_utc(t))
+                } else {
+                    tz.when_for_local(t, pref.as_deref(), recurring)
+                }
+            };
+            ev.start = make(start);
+            ev.end = (self.dur_min > 0).then(|| make(end));
         }
         if self.repeat_touched {
             ev.rrule = self.repeat.map(Rrule::new);
@@ -250,8 +294,8 @@ mod tests {
 
     #[test]
     fn new_event_builds_timed_event() {
-        let cfg = ViewConfig::default();
-        let mut e = Editor::new_event(Date::ymd(2026, 12, 9), 9, &cfg);
+        let tz = Tz::fixed(0);
+        let mut e = Editor::new_event(Date::ymd(2026, 12, 9), 9, &tz);
         e.title = "  Dentist ".into();
         e.step_start(90);
         e.step_length(30);
@@ -260,17 +304,28 @@ mod tests {
         e.cycle_reminder();
         e.cycle_reminder();
         e.cycle_reminder();
-        let ev = e.to_event();
+        let ev = e.to_event(&tz);
         assert_eq!(ev.summary, "Dentist");
         assert_eq!(ev.start, When::Floating(Ndt::from_parts(Date::ymd(2026, 12, 9), 10, 30, 0)));
-        assert_eq!(ev.span_secs(0), 5400);
+        assert_eq!(ev.span_secs(&tz), 5400);
         assert_eq!(ev.rrule.unwrap().freq, Freq::Weekly);
         assert_eq!(ev.alarms[0].trigger, Trigger::Relative { secs: -900, from_end: false });
     }
 
     #[test]
+    fn calendar_picker_cycles_and_wraps() {
+        let mut e = Editor::new_event(Date::ymd(2026, 12, 9), 9, &Tz::fixed(0));
+        e.set_calendars(vec![0, 2, 3], 0);
+        e.cycle_calendar();
+        assert_eq!(e.cal, 2);
+        e.cycle_calendar();
+        e.cycle_calendar();
+        assert_eq!(e.cal, 0);
+    }
+
+    #[test]
     fn start_carries_into_date() {
-        let mut e = Editor::new_event(Date::ymd(2026, 12, 31), 23, &ViewConfig::default());
+        let mut e = Editor::new_event(Date::ymd(2026, 12, 31), 23, &Tz::fixed(0));
         e.step_start(120);
         assert_eq!((e.date, e.start_min), (Date::ymd(2027, 1, 1), 60));
         e.step_start(-120);
@@ -282,33 +337,63 @@ mod tests {
         let text = "BEGIN:VEVENT\nUID:x\nDTSTART:20261210T090000Z\nDTEND:20261210T100000Z\nSUMMARY:S\n\
 RRULE:FREQ=WEEKLY;BYDAY=TH,FR;COUNT=4\nCATEGORIES:A\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT10M\nEND:VALARM\nEND:VEVENT\n";
         let ev = crate::event::Calendar::parse(text).unwrap().events().next().unwrap().clone();
-        let cfg = ViewConfig { utc_offset_secs: 3600, ..Default::default() };
-        let mut e = Editor::from_event(&ev, &cfg);
+        let tz = Tz::fixed(3600);
+        let mut e = Editor::from_event(&ev, &tz);
         assert_eq!(e.start_text(), "10:00");
         assert_eq!(reminder_text(e.reminder()), "10 min before");
         e.title = "T".into();
         e.step_start(60);
-        let out = e.to_event();
+        let out = e.to_event(&tz);
         assert_eq!(out.rrule, ev.rrule);
         assert_eq!(out.alarms, ev.alarms);
         assert_eq!(out.extra, ev.extra);
         // stays UTC: local 11:00 at +1h is 10:00Z
-        assert_eq!(out.start.to_local(3600).hms(), (11, 0, 0));
+        assert_eq!(out.start.to_local(&tz).hms(), (11, 0, 0));
         assert!(matches!(out.start, When::Utc(_)));
     }
 
     #[test]
+    fn new_events_use_the_device_zone_or_utc() {
+        let paris = Tz::iana_in("Europe/Paris", None).unwrap();
+        let mut e = Editor::new_event(Date::ymd(2026, 7, 1), 9, &paris);
+        e.title = "x".into();
+        let ev = e.to_event(&paris);
+        assert_eq!(ev.start, When::Zoned(Ndt::from_parts(Date::ymd(2026, 7, 1), 9, 0, 0), "Europe/Paris".into()));
+        assert_eq!(ev.end.as_ref().and_then(|w| w.tzid()), Some("Europe/Paris"));
+        // fixed offset: non-recurring -> UTC
+        let fixed = Tz::fixed(7200);
+        let ev = Editor::new_event(Date::ymd(2026, 7, 1), 9, &fixed).to_event(&fixed);
+        assert_eq!(ev.start, When::Utc(Ndt::from_parts(Date::ymd(2026, 7, 1), 7, 0, 0)));
+    }
+
+    #[test]
+    fn editing_keeps_the_original_zone() {
+        let text = "BEGIN:VEVENT\nUID:z\nDTSTART;TZID=America/New_York:20261210T090000\nDTEND;TZID=America/New_York:20261210T100000\nSUMMARY:S\nEND:VEVENT\n";
+        let ev = crate::event::Calendar::parse(text).unwrap().events().next().unwrap().clone();
+        let paris = Tz::iana_in("Europe/Paris", None).unwrap();
+        let mut e = Editor::from_event(&ev, &paris);
+        assert_eq!(e.start_text(), "15:00"); // 09:00 New York shown in Paris time
+        // untouched time is written back exactly
+        assert_eq!(e.to_event(&paris).start, ev.start);
+        e.step_start(60); // 16:00 Paris = 10:00 New York
+        let out = e.to_event(&paris);
+        assert_eq!(out.start, When::Zoned(Ndt::from_parts(Date::ymd(2026, 12, 10), 10, 0, 0), "America/New_York".into()));
+        assert_eq!(out.end.unwrap().tzid(), Some("America/New_York"));
+    }
+
+    #[test]
     fn all_day_conversion() {
-        let mut e = Editor::new_event(Date::ymd(2026, 12, 24), 9, &ViewConfig::default());
+        let tz = Tz::fixed(0);
+        let mut e = Editor::new_event(Date::ymd(2026, 12, 24), 9, &tz);
         e.toggle_all_day();
         e.step_length(2);
-        let ev = e.to_event();
+        let ev = e.to_event(&tz);
         assert_eq!(ev.start, When::Date(Date::ymd(2026, 12, 24)));
         assert_eq!(ev.end, Some(When::Date(Date::ymd(2026, 12, 27))));
         assert_eq!(e.length_text(), "3 days");
         e.step_length(-9);
         assert_eq!(e.days, 1);
-        assert_eq!(e.to_event().end, None);
+        assert_eq!(e.to_event(&tz).end, None);
     }
 }
 
@@ -319,7 +404,7 @@ mod cursor_tests {
     #[test]
     fn mid_text_editing() {
         use rosie_app::rosie_ui::widget::KeyPress;
-        let mut e = Editor::new_event(Date::ymd(2026, 12, 9), 9, &ViewConfig::default());
+        let mut e = Editor::new_event(Date::ymd(2026, 12, 9), 9, &Tz::fixed(0));
         e.title = "Dentst".into();
         e.focus_at(Focus::Title, Some(4));
         e.title = "Dentst".into();

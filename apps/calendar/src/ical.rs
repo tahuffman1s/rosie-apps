@@ -6,7 +6,8 @@ use crate::error::{Error, Result};
 pub struct Prop {
     /// Upper-cased property name.
     pub name: String,
-    /// Parameters in file order; names upper-cased, values unquoted.
+    /// Parameters in file order; names upper-cased, values in wire form (quotes and
+    /// RFC 6868 escapes untouched, so they round-trip exactly; use `param()` to read).
     pub params: Vec<(String, String)>,
     /// Raw value (still escaped if it is a TEXT value).
     pub value: String,
@@ -16,13 +17,69 @@ impl Prop {
     pub fn new(name: &str, value: impl Into<String>) -> Prop {
         Prop { name: name.to_ascii_uppercase(), params: vec![], value: value.into() }
     }
+    /// Add a parameter from its plain value: RFC 6868 caret escapes are applied and
+    /// the value is quoted when it contains `:`, `;` or `,`.
     pub fn with_param(mut self, k: &str, v: &str) -> Prop {
-        self.params.push((k.to_ascii_uppercase(), v.to_string()));
+        self.params.push((k.to_ascii_uppercase(), encode_param(v)));
         self
     }
-    pub fn param(&self, k: &str) -> Option<&str> {
-        self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str())
+    /// Decoded value of the first parameter called `k` (quotes removed, caret
+    /// escapes resolved).
+    pub fn param(&self, k: &str) -> Option<String> {
+        self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| decode_param(v))
     }
+}
+
+/// Plain parameter value -> wire form (RFC 6868 carets, quoted when needed).
+pub fn encode_param(v: &str) -> String {
+    let mut s = String::with_capacity(v.len() + 2);
+    for ch in v.chars() {
+        match ch {
+            '^' => s.push_str("^^"),
+            '\n' => s.push_str("^n"),
+            '\r' => {}
+            '"' => s.push_str("^'"),
+            c => s.push(c),
+        }
+    }
+    if s.contains([':', ';', ',']) {
+        format!("\"{s}\"")
+    } else {
+        s
+    }
+}
+
+/// Wire form of a parameter value -> plain value. A single quoted string loses its
+/// quotes; a quoted list (`"a","b"`) keeps them. `^n`, `^^` and `^'` are resolved.
+pub fn decode_param(raw: &str) -> String {
+    let inner = match raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
+        Some(i) if !i.contains('"') => i,
+        _ => raw,
+    };
+    let mut o = String::with_capacity(inner.len());
+    let mut it = inner.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '^' {
+            match it.peek() {
+                Some('n') | Some('N') => {
+                    o.push('\n');
+                    it.next();
+                }
+                Some('^') => {
+                    o.push('^');
+                    it.next();
+                }
+                Some('\'') => {
+                    o.push('"');
+                    it.next();
+                }
+                _ => o.push('^'),
+            }
+        } else {
+            o.push(c);
+        }
+    }
+    o
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,19 +98,36 @@ impl Component {
     }
 }
 
-/// Undo line folding (CRLF or LF followed by space/tab) and split into logical lines.
-pub fn unfold(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for raw in text.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if (line.starts_with(' ') || line.starts_with('\t')) && !out.is_empty() {
-            out.last_mut().unwrap().push_str(&line[1..]);
-        } else {
-            out.push(line.to_string());
+/// Undo line folding (CRLF or LF followed by space/tab) on raw bytes, then decode each
+/// logical line. Unfolding first keeps multi-byte characters that a producer split
+/// across physical lines intact. A leading BOM is dropped; empty lines are skipped.
+pub fn unfold_bytes(data: &[u8]) -> Vec<String> {
+    let data = data.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(data);
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    for raw in data.split(|b| *b == b'\n') {
+        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
+        match line.first() {
+            Some(b' ') | Some(b'\t') if !lines.is_empty() => {
+                if let Some(last) = lines.last_mut() {
+                    last.extend_from_slice(&line[1..]);
+                }
+            }
+            _ => lines.push(line.to_vec()),
         }
     }
-    out.retain(|l| !l.is_empty());
-    out
+    lines
+        .into_iter()
+        .filter(|l| !l.is_empty())
+        .map(|l| match String::from_utf8(l) {
+            Ok(s) => s,
+            Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+        })
+        .collect()
+}
+
+/// Undo line folding on text; see `unfold_bytes`.
+pub fn unfold(text: &str) -> Vec<String> {
+    unfold_bytes(text.as_bytes())
 }
 
 /// Fold a logical line to at most 75 octets per physical line, never splitting a
@@ -109,7 +183,7 @@ pub fn parse_prop(line: &str) -> Option<Prop> {
             if i >= b.len() {
                 return None;
             }
-            pval = line[vs..i].replace('"', "");
+            pval = line[vs..i].to_string();
         }
         params.push((pname, pval));
         if i >= b.len() {
@@ -126,13 +200,7 @@ pub fn prop_to_line(p: &Prop) -> String {
         s.push(';');
         s.push_str(k);
         s.push('=');
-        if v.contains([':', ';', ',']) {
-            s.push('"');
-            s.push_str(v);
-            s.push('"');
-        } else {
-            s.push_str(v);
-        }
+        s.push_str(v);
     }
     s.push(':');
     s.push_str(&p.value);
@@ -142,10 +210,14 @@ pub fn prop_to_line(p: &Prop) -> String {
 /// Parse text into top-level components. Tolerant: unknown lines outside any
 /// component are ignored and components left open at EOF are closed.
 pub fn parse_components(text: &str) -> Result<Vec<Component>> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    parse_components_bytes(text.as_bytes())
+}
+
+/// Like `parse_components` on raw bytes (unfolds before decoding UTF-8).
+pub fn parse_components_bytes(data: &[u8]) -> Result<Vec<Component>> {
     let mut top: Vec<Component> = Vec::new();
     let mut stack: Vec<Component> = Vec::new();
-    for line in unfold(text) {
+    for line in unfold_bytes(data) {
         let Some(p) = parse_prop(&line) else { continue };
         match p.name.as_str() {
             "BEGIN" => stack.push(Component::new(p.value.trim())),
@@ -312,7 +384,7 @@ mod tests {
     fn prop_params_and_quotes() {
         let p = parse_prop("DTSTART;TZID=\"Europe/Paris;x\";VALUE=DATE-TIME:20260101T100000").unwrap();
         assert_eq!(p.name, "DTSTART");
-        assert_eq!(p.param("tzid"), Some("Europe/Paris;x"));
+        assert_eq!(p.param("tzid").as_deref(), Some("Europe/Paris;x"));
         assert_eq!(p.value, "20260101T100000");
         assert_eq!(parse_prop(&prop_to_line(&p)).unwrap(), p);
         let q = parse_prop("ATTENDEE;CN=\"A: B\":mailto:a@b").unwrap();
@@ -326,6 +398,41 @@ mod tests {
         assert_eq!(escape_text(s), "a\\,b\\;c\\\\d\\nline2");
         assert_eq!(unescape_text(&escape_text(s)), s);
         assert_eq!(unescape_text("x\\Ny"), "x\ny");
+    }
+
+    #[test]
+    fn rfc6868_and_quoting_round_trip() {
+        let p = Prop::new("ATTENDEE", "mailto:a@b").with_param("CN", "Say \"hi\"\nthere ^ ok, then");
+        let line = prop_to_line(&p);
+        assert_eq!(line, "ATTENDEE;CN=\"Say ^'hi^'^nthere ^^ ok, then\":mailto:a@b");
+        let back = parse_prop(&line).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(back.param("cn").as_deref(), Some("Say \"hi\"\nthere ^ ok, then"));
+        assert_eq!(decode_param("\"a\",\"b\""), "\"a\",\"b\""); // lists keep their quotes
+        let e = parse_prop("X-A;P=:v").unwrap();
+        assert_eq!(e.param("P").as_deref(), Some(""));
+        assert_eq!(parse_prop("X-EMPTY:").unwrap().value, "");
+    }
+
+    #[test]
+    fn folding_edge_cases() {
+        // multi-byte characters at the fold boundary, only 3-4 byte characters
+        for ch in ["\u{e9}", "\u{20ac}", "\u{1F389}"] {
+            let line = format!("SUMMARY:{}", ch.repeat(60));
+            let mut out = String::new();
+            fold_line(&line, &mut out);
+            for l in out.split("\r\n") {
+                assert!(l.len() <= 75);
+            }
+            assert_eq!(unfold(&out)[0], line);
+        }
+        // a split inside a character (bytes) is rejoined before decoding
+        let mut b = b"X:a".to_vec();
+        b.push(0xC3);
+        b.extend_from_slice(b"\n ");
+        b.push(0xA9);
+        assert_eq!(unfold_bytes(&b), vec!["X:a\u{e9}"]);
+        assert_eq!(unfold_bytes(b"\xEF\xBB\xBFA:1\r\n\r\nB:2"), vec!["A:1", "B:2"]);
     }
 
     #[test]

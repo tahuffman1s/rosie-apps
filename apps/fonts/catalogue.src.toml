@@ -1,0 +1,729 @@
+# Source list for the Fonts app catalogue. `cargo run -p xtask -- fonts-catalogue` downloads every
+# file, checks it and writes catalogue.json (sha256, size, preview). Edit this file, not the JSON.
+# Bump `version` for every change: the app takes a refreshed list only if its version is higher.
+version = 1
+
+[[family]]
+id = "andada-pro"
+name = "Andada Pro"
+category = "serif"
+scripts = ["latin", "cyrillic", "vietnamese"]
+designer = "Carolina Giovagnoli, Omnibus-Type"
+description = "A sturdy slab-influenced text serif with a warm, friendly texture."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/huertatipografica/Andada-Pro/49278d5d3e269f4ebb8b726d7cbc0fbbfa635e9a/OFL.txt"
+homepage = "https://github.com/huertatipografica/Andada-Pro"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/huertatipografica/Andada-Pro/49278d5d3e269f4ebb8b726d7cbc0fbbfa635e9a/fonts/otf/AndadaPro-Regular.otf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/huertatipografica/Andada-Pro/49278d5d3e269f4ebb8b726d7cbc0fbbfa635e9a/fonts/otf/AndadaPro-Italic.otf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/huertatipografica/Andada-Pro/49278d5d3e269f4ebb8b726d7cbc0fbbfa635e9a/fonts/otf/AndadaPro-Bold.otf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/huertatipografica/Andada-Pro/49278d5d3e269f4ebb8b726d7cbc0fbbfa635e9a/fonts/otf/AndadaPro-BoldItalic.otf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/huertatipografica/Andada-Pro/49278d5d3e269f4ebb8b726d7cbc0fbbfa635e9a/fonts/otf/AndadaPro-Medium.otf" },
+]
+
+[[family]]
+id = "charis-sil"
+name = "Charis SIL"
+category = "serif"
+scripts = ["latin", "cyrillic", "vietnamese"]
+designer = "Victor Gaultney, SIL International"
+description = "A bold, readable book face based on Bitstream Charter, with wide script coverage."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/charissil/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/charissil/CharisSIL-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/charissil/CharisSIL-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/charissil/CharisSIL-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/charissil/CharisSIL-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "crimson-pro"
+name = "Crimson Pro"
+category = "serif"
+scripts = ["latin", "greek", "cyrillic", "vietnamese"]
+designer = "Jacques Le Bailly, Sebastian Kosch"
+description = "An elegant old-style serif in the Garamond tradition, built for book text."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/Fonthausen/CrimsonPro/475ca6a0469ba2bd9c2a3bbf038957099392c04d/OFL.txt"
+homepage = "https://github.com/Fonthausen/CrimsonPro"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/Fonthausen/CrimsonPro/475ca6a0469ba2bd9c2a3bbf038957099392c04d/fonts/ttf/CrimsonPro-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/Fonthausen/CrimsonPro/475ca6a0469ba2bd9c2a3bbf038957099392c04d/fonts/ttf/CrimsonPro-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/Fonthausen/CrimsonPro/475ca6a0469ba2bd9c2a3bbf038957099392c04d/fonts/ttf/CrimsonPro-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/Fonthausen/CrimsonPro/475ca6a0469ba2bd9c2a3bbf038957099392c04d/fonts/ttf/CrimsonPro-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/Fonthausen/CrimsonPro/475ca6a0469ba2bd9c2a3bbf038957099392c04d/fonts/ttf/CrimsonPro-Medium.ttf" },
+]
+
+[[family]]
+id = "eb-garamond"
+name = "EB Garamond"
+category = "serif"
+scripts = ["latin", "greek", "cyrillic", "vietnamese"]
+designer = "Georg Duffner, Octavio Pardo"
+description = "A revival of Claude Garamont's classic old-style serif; refined and bookish."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/octaviopardo/EBGaramond12/106a4a6d377987459ae5e68673a4570f13b957fb/OFL.txt"
+homepage = "https://github.com/octaviopardo/EBGaramond12"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/octaviopardo/EBGaramond12/106a4a6d377987459ae5e68673a4570f13b957fb/fonts/ttf/EBGaramond-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/octaviopardo/EBGaramond12/106a4a6d377987459ae5e68673a4570f13b957fb/fonts/ttf/EBGaramond-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/octaviopardo/EBGaramond12/106a4a6d377987459ae5e68673a4570f13b957fb/fonts/ttf/EBGaramond-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/octaviopardo/EBGaramond12/106a4a6d377987459ae5e68673a4570f13b957fb/fonts/ttf/EBGaramond-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/octaviopardo/EBGaramond12/106a4a6d377987459ae5e68673a4570f13b957fb/fonts/ttf/EBGaramond-Medium.ttf" },
+]
+
+[[family]]
+id = "gentium-book-plus"
+name = "Gentium Book Plus"
+category = "serif"
+scripts = ["latin", "greek", "cyrillic"]
+designer = "Victor Gaultney, SIL International"
+description = "A classic, slightly heavier Gentium cut that reads well in long passages."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/gentiumbookplus/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/gentiumbookplus/GentiumBookPlus-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/gentiumbookplus/GentiumBookPlus-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/gentiumbookplus/GentiumBookPlus-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/gentiumbookplus/GentiumBookPlus-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "ibm-plex-serif"
+name = "IBM Plex Serif"
+category = "serif"
+scripts = ["latin", "cyrillic"]
+designer = "Mike Abbink, Bold Monday"
+description = "A sturdy, mechanical-flavoured serif with open counters and an even colour."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-serif/LICENSE.txt"
+homepage = "https://github.com/IBM/plex"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-serif/fonts/complete/ttf/IBMPlexSerif-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-serif/fonts/complete/ttf/IBMPlexSerif-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-serif/fonts/complete/ttf/IBMPlexSerif-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-serif/fonts/complete/ttf/IBMPlexSerif-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-serif/fonts/complete/ttf/IBMPlexSerif-Medium.ttf" },
+]
+
+[[family]]
+id = "libre-baskerville"
+name = "Libre Baskerville"
+category = "serif"
+scripts = ["latin"]
+designer = "Impallari Type"
+description = "A sturdy Baskerville tuned for body text, with a large x-height."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/impallari/Libre-Baskerville/9852edf75ece3af500a5ec61245f94788c3d4633/OFL.txt"
+homepage = "https://github.com/impallari/Libre-Baskerville"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/impallari/Libre-Baskerville/9852edf75ece3af500a5ec61245f94788c3d4633/fonts/ttf/LibreBaskerville-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/impallari/Libre-Baskerville/9852edf75ece3af500a5ec61245f94788c3d4633/fonts/ttf/LibreBaskerville-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/impallari/Libre-Baskerville/9852edf75ece3af500a5ec61245f94788c3d4633/fonts/ttf/LibreBaskerville-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/impallari/Libre-Baskerville/9852edf75ece3af500a5ec61245f94788c3d4633/fonts/ttf/LibreBaskerville-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/impallari/Libre-Baskerville/9852edf75ece3af500a5ec61245f94788c3d4633/fonts/ttf/LibreBaskerville-Medium.ttf" },
+]
+
+[[family]]
+id = "libre-caslon-text"
+name = "Libre Caslon Text"
+category = "serif"
+scripts = ["latin"]
+designer = "Impallari Type"
+description = "A faithful Caslon for text sizes; warm, traditional and very readable."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/impallari/Libre-Caslon-Text/c31e21f7e8cf91f18d90f778ce20e66c68219c74/OFL.txt"
+homepage = "https://github.com/impallari/Libre-Caslon-Text"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/impallari/Libre-Caslon-Text/c31e21f7e8cf91f18d90f778ce20e66c68219c74/fonts/TTF/LibreCaslonText-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/impallari/Libre-Caslon-Text/c31e21f7e8cf91f18d90f778ce20e66c68219c74/fonts/TTF/LibreCaslonText-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/impallari/Libre-Caslon-Text/c31e21f7e8cf91f18d90f778ce20e66c68219c74/fonts/TTF/LibreCaslonText-Bold.ttf" },
+]
+
+[[family]]
+id = "lora"
+name = "Lora"
+category = "serif"
+scripts = ["latin", "cyrillic", "vietnamese"]
+designer = "Cyreal"
+description = "A calligraphic serif with moderate contrast; comfortable for long text."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/cyrealtype/Lora-Cyrillic/2d53b449b60e185b39f671b44fded83e0910ad30/OFL.txt"
+homepage = "https://github.com/cyrealtype/Lora-Cyrillic"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/cyrealtype/Lora-Cyrillic/2d53b449b60e185b39f671b44fded83e0910ad30/fonts/ttf/Lora-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/cyrealtype/Lora-Cyrillic/2d53b449b60e185b39f671b44fded83e0910ad30/fonts/ttf/Lora-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/cyrealtype/Lora-Cyrillic/2d53b449b60e185b39f671b44fded83e0910ad30/fonts/ttf/Lora-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/cyrealtype/Lora-Cyrillic/2d53b449b60e185b39f671b44fded83e0910ad30/fonts/ttf/Lora-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/cyrealtype/Lora-Cyrillic/2d53b449b60e185b39f671b44fded83e0910ad30/fonts/ttf/Lora-Medium.ttf" },
+]
+
+[[family]]
+id = "merriweather"
+name = "Merriweather"
+category = "serif"
+scripts = ["latin", "cyrillic", "vietnamese"]
+designer = "Eben Sorkin, Sorkin Type"
+description = "A sturdy serif designed for on-screen reading, with a generous x-height."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/SorkinType/Merriweather/4481226b336843648b5b2ee64f75737f262ded15/OFL.txt"
+homepage = "https://github.com/SorkinType/Merriweather"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/SorkinType/Merriweather/4481226b336843648b5b2ee64f75737f262ded15/fonts/ttf/Merriweather-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/SorkinType/Merriweather/4481226b336843648b5b2ee64f75737f262ded15/fonts/ttf/Merriweather-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/SorkinType/Merriweather/4481226b336843648b5b2ee64f75737f262ded15/fonts/ttf/Merriweather-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/SorkinType/Merriweather/4481226b336843648b5b2ee64f75737f262ded15/fonts/ttf/Merriweather-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "noticia-text"
+name = "Noticia Text"
+category = "serif"
+scripts = ["latin", "vietnamese"]
+designer = "JM Sole"
+description = "A newspaper-style text serif with solid strokes for dense reading."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/noticiatext/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/noticiatext/NoticiaText-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/noticiatext/NoticiaText-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/noticiatext/NoticiaText-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/noticiatext/NoticiaText-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "pt-serif"
+name = "PT Serif"
+category = "serif"
+scripts = ["latin", "cyrillic"]
+designer = "ParaType"
+description = "A transitional serif with humanist touches; clear at small sizes."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptserif/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptserif/PT_Serif-Web-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptserif/PT_Serif-Web-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptserif/PT_Serif-Web-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptserif/PT_Serif-Web-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "source-serif-4"
+name = "Source Serif 4"
+category = "serif"
+scripts = ["latin", "greek", "cyrillic", "vietnamese"]
+designer = "Frank Griesshammer, Adobe"
+description = "A transitional serif for text with sharp, even strokes; very legible."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/LICENSE.md"
+homepage = "https://github.com/adobe-fonts/source-serif"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-It.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-BoldIt.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/TTF/SourceSerif4-Semibold.ttf" },
+]
+
+[[family]]
+id = "spectral"
+name = "Spectral"
+category = "serif"
+scripts = ["latin", "cyrillic", "vietnamese"]
+designer = "Production Type"
+description = "A screen-first serif with crisp, high-contrast forms and elegant italics."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/Spectral-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/Spectral-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/Spectral-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/Spectral-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/spectral/Spectral-Medium.ttf" },
+]
+
+[[family]]
+id = "vollkorn"
+name = "Vollkorn"
+category = "serif"
+scripts = ["latin", "greek", "cyrillic"]
+designer = "Friedrich Althausen"
+description = "A dark, robust old-style serif with a strong, warm colour on the page."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/FAlthausen/Vollkorn-Typeface/38ab7a896bd6b163ac7f834ec696d6c68e5dedd6/OFL.txt"
+homepage = "https://github.com/FAlthausen/Vollkorn-Typeface"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/FAlthausen/Vollkorn-Typeface/38ab7a896bd6b163ac7f834ec696d6c68e5dedd6/fonts/ttf/Vollkorn-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/FAlthausen/Vollkorn-Typeface/38ab7a896bd6b163ac7f834ec696d6c68e5dedd6/fonts/ttf/Vollkorn-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/FAlthausen/Vollkorn-Typeface/38ab7a896bd6b163ac7f834ec696d6c68e5dedd6/fonts/ttf/Vollkorn-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/FAlthausen/Vollkorn-Typeface/38ab7a896bd6b163ac7f834ec696d6c68e5dedd6/fonts/ttf/Vollkorn-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/FAlthausen/Vollkorn-Typeface/38ab7a896bd6b163ac7f834ec696d6c68e5dedd6/fonts/ttf/Vollkorn-Medium.ttf" },
+]
+
+[[family]]
+id = "fira-sans"
+name = "Fira Sans"
+category = "sans"
+scripts = ["latin", "greek", "cyrillic"]
+designer = "Carrois Apostrophe, Erik Spiekermann"
+description = "A humanist sans with open shapes, designed for legibility on screens."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firasans/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firasans/FiraSans-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firasans/FiraSans-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firasans/FiraSans-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firasans/FiraSans-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firasans/FiraSans-Medium.ttf" },
+]
+
+[[family]]
+id = "ibm-plex-sans"
+name = "IBM Plex Sans"
+category = "sans"
+scripts = ["latin", "cyrillic"]
+designer = "Mike Abbink, Bold Monday"
+description = "A neutral grotesque with a distinct, engineered character and clear numerals."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/LICENSE.txt"
+homepage = "https://github.com/IBM/plex"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Medium.ttf" },
+]
+
+[[family]]
+id = "lato"
+name = "Lato"
+category = "sans"
+scripts = ["latin"]
+designer = "Lukasz Dziedzic, tyPoland"
+description = "A warm, semi-rounded sans with a stable, friendly feel."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/lato/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/lato/Lato-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/lato/Lato-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/lato/Lato-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/lato/Lato-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/lato/Lato-Medium.ttf" },
+]
+
+[[family]]
+id = "noto-sans"
+name = "Noto Sans"
+category = "sans"
+scripts = ["latin", "greek", "cyrillic", "vietnamese"]
+designer = "Google, Monotype"
+description = "A neutral humanist sans with very broad Latin, Greek and Cyrillic coverage."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/latin-greek-cyrillic/ffaec0a756877220dbf718ce08b8479a0be82479/OFL.txt"
+homepage = "https://github.com/notofonts/latin-greek-cyrillic"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSans/hinted/ttf/NotoSans-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSans/hinted/ttf/NotoSans-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSans/hinted/ttf/NotoSans-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSans/hinted/ttf/NotoSans-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSans/hinted/ttf/NotoSans-Medium.ttf" },
+]
+
+[[family]]
+id = "pt-sans"
+name = "PT Sans"
+category = "sans"
+scripts = ["latin", "cyrillic"]
+designer = "ParaType"
+description = "A humanist sans with calm, open forms; good for UI and body text."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptsans/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptsans/PT_Sans-Web-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptsans/PT_Sans-Web-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptsans/PT_Sans-Web-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/ptsans/PT_Sans-Web-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "source-sans-3"
+name = "Source Sans 3"
+category = "sans"
+scripts = ["latin", "greek", "cyrillic", "vietnamese"]
+designer = "Paul D. Hunt, Adobe"
+description = "A clean, open sans modelled on classic American gothics."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/LICENSE.md"
+homepage = "https://github.com/adobe-fonts/source-sans"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-It.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-BoldIt.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/adobe-fonts/source-sans/87b37a2daaed80fcb8e8ccb0085c4d72ddade12e/TTF/SourceSans3-Semibold.ttf" },
+]
+
+[[family]]
+id = "ubuntu"
+name = "Ubuntu"
+category = "sans"
+scripts = ["latin", "greek", "cyrillic"]
+designer = "Dalton Maag"
+description = "A humanist sans with a distinctive, friendly voice and sturdy strokes."
+licence = "UFL-1.0"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ufl/ubuntu/UFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ufl/ubuntu/Ubuntu-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ufl/ubuntu/Ubuntu-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ufl/ubuntu/Ubuntu-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ufl/ubuntu/Ubuntu-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ufl/ubuntu/Ubuntu-Medium.ttf" },
+]
+
+[[family]]
+id = "arvo"
+name = "Arvo"
+category = "slab"
+scripts = ["latin"]
+designer = "Anton Koovit"
+description = "A geometric slab serif with strong, even strokes."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/arvo/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/arvo/Arvo-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/arvo/Arvo-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/arvo/Arvo-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/arvo/Arvo-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "crete-round"
+name = "Crete Round"
+category = "slab"
+scripts = ["latin"]
+designer = "TypeTogether"
+description = "A soft slab serif with rounded terminals and a gentle, bookish tone."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/creteround/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/creteround/CreteRound-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/creteround/CreteRound-Italic.ttf" },
+]
+
+[[family]]
+id = "zilla-slab"
+name = "Zilla Slab"
+category = "slab"
+scripts = ["latin"]
+designer = "Typotheque, Mozilla"
+description = "A contemporary slab with warm, rounded details and sturdy strokes."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/zillaslab/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/zillaslab/ZillaSlab-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/zillaslab/ZillaSlab-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/zillaslab/ZillaSlab-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/zillaslab/ZillaSlab-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/zillaslab/ZillaSlab-Medium.ttf" },
+]
+
+[[family]]
+id = "courier-prime"
+name = "Courier Prime"
+category = "mono"
+scripts = ["latin"]
+designer = "Alan Dague-Greene, Quote-Unquote Apps"
+description = "A typewriter face with solid strokes, made for screenplays and plain text."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/7fd585a2dd4c1612c79b3308e300923d1c13df93/OFL.txt"
+homepage = "https://github.com/quoteunquoteapps/CourierPrime"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/7fd585a2dd4c1612c79b3308e300923d1c13df93/fonts/ttf/CourierPrime-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/7fd585a2dd4c1612c79b3308e300923d1c13df93/fonts/ttf/CourierPrime-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/7fd585a2dd4c1612c79b3308e300923d1c13df93/fonts/ttf/CourierPrime-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/quoteunquoteapps/CourierPrime/7fd585a2dd4c1612c79b3308e300923d1c13df93/fonts/ttf/CourierPrime-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "fira-mono"
+name = "Fira Mono"
+category = "mono"
+scripts = ["latin", "greek", "cyrillic"]
+designer = "Carrois Apostrophe, Erik Spiekermann"
+description = "The monospaced companion to Fira Sans, with open forms."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firamono/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firamono/FiraMono-Regular.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firamono/FiraMono-Bold.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/firamono/FiraMono-Medium.ttf" },
+]
+
+[[family]]
+id = "ibm-plex-mono"
+name = "IBM Plex Mono"
+category = "mono"
+scripts = ["latin", "cyrillic"]
+designer = "Mike Abbink, Bold Monday"
+description = "A monospace with an engineered feel and clear, distinct characters."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/LICENSE.txt"
+homepage = "https://github.com/IBM/plex"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Medium.ttf" },
+]
+
+[[family]]
+id = "jetbrains-mono"
+name = "JetBrains Mono"
+category = "mono"
+scripts = ["latin", "cyrillic"]
+designer = "Philipp Nurullin, JetBrains"
+description = "A monospace with tall x-height and clear letterforms, made for long code."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/OFL.txt"
+homepage = "https://github.com/JetBrains/JetBrainsMono"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/archives/ttf/JetBrainsMono-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/archives/ttf/JetBrainsMono-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/archives/ttf/JetBrainsMono-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/archives/ttf/JetBrainsMono-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/19371302b95d218af43299bce79ddbddd0bc364d/fonts/archives/ttf/JetBrainsMono-Medium.ttf" },
+]
+
+[[family]]
+id = "source-code-pro"
+name = "Source Code Pro"
+category = "mono"
+scripts = ["latin", "greek", "cyrillic", "vietnamese"]
+designer = "Paul D. Hunt, Adobe"
+description = "A monospaced companion to Source Sans, clean and legible."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/LICENSE.md"
+homepage = "https://github.com/adobe-fonts/source-code-pro"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-It.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-BoldIt.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/adobe-fonts/source-code-pro/803b7e23ec97ae58b6232ea76519a76d428ba268/TTF/SourceCodePro-Semibold.ttf" },
+]
+
+[[family]]
+id = "andika"
+name = "Andika"
+category = "accessible"
+scripts = ["latin", "cyrillic", "vietnamese"]
+designer = "SIL International"
+description = "A sans designed for literacy, with unambiguous letterforms and open shapes."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/andika/OFL.txt"
+homepage = "https://github.com/google/fonts"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/andika/Andika-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/andika/Andika-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/andika/Andika-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/google/fonts/1179807583d55291a13604e30b6affd988d08bb4/ofl/andika/Andika-BoldItalic.ttf" },
+]
+
+[[family]]
+id = "atkinson-hyperlegible-next"
+name = "Atkinson Hyperlegible Next"
+category = "accessible"
+scripts = ["latin"]
+designer = "Braille Institute, Applied Design Works"
+description = "A sans built for low vision readers with highly distinct letterforms."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/OFL.txt"
+homepage = "https://github.com/googlefonts/atkinson-hyperlegible-next"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Regular.ttf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Italic.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Bold.ttf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-BoldItalic.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/googlefonts/atkinson-hyperlegible-next/7925f50f649b3813257faf2f4c0b381011f434f1/fonts/ttf/AtkinsonHyperlegibleNext-Medium.ttf" },
+]
+
+[[family]]
+id = "lexend"
+name = "Lexend"
+category = "accessible"
+scripts = ["latin", "vietnamese"]
+designer = "Bonnie Shaver-Troup, Thomas Jockin"
+description = "A wide-set sans designed to improve reading fluency and reduce visual stress."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/googlefonts/lexend/7894f02b2e7eabc48595f1d4eff3b17b48c6e651/OFL.txt"
+homepage = "https://github.com/googlefonts/lexend"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/googlefonts/lexend/7894f02b2e7eabc48595f1d4eff3b17b48c6e651/fonts/lexend/ttf/Lexend-Regular.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/googlefonts/lexend/7894f02b2e7eabc48595f1d4eff3b17b48c6e651/fonts/lexend/ttf/Lexend-Bold.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/googlefonts/lexend/7894f02b2e7eabc48595f1d4eff3b17b48c6e651/fonts/lexend/ttf/Lexend-Medium.ttf" },
+]
+
+[[family]]
+id = "opendyslexic"
+name = "OpenDyslexic"
+category = "accessible"
+scripts = ["latin"]
+designer = "Abbie Gonzalez"
+description = "A heavy-bottomed typeface designed to ease reading for people with dyslexia."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/antijingoist/opendyslexic/1824da5c0e41dc3e13ffc7f3a636dcaf695d61b7/OFL.txt"
+homepage = "https://github.com/antijingoist/opendyslexic"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/antijingoist/opendyslexic/1824da5c0e41dc3e13ffc7f3a636dcaf695d61b7/compiled/OpenDyslexic-Regular.otf" },
+  { face = "italic", url = "https://raw.githubusercontent.com/antijingoist/opendyslexic/1824da5c0e41dc3e13ffc7f3a636dcaf695d61b7/compiled/OpenDyslexic-Italic.otf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/antijingoist/opendyslexic/1824da5c0e41dc3e13ffc7f3a636dcaf695d61b7/compiled/OpenDyslexic-Bold.otf" },
+  { face = "bold-italic", url = "https://raw.githubusercontent.com/antijingoist/opendyslexic/1824da5c0e41dc3e13ffc7f3a636dcaf695d61b7/compiled/OpenDyslexic-BoldItalic.otf" },
+]
+
+[[family]]
+id = "noto-naskh-arabic"
+sample = "اقرأ كتابًا جيدًا"              # optional: a line in the script, for previews
+name = "Noto Naskh Arabic"
+category = "world"
+scripts = ["arabic"]
+designer = "Google, Monotype"
+description = "A traditional Naskh style Arabic face suited to long reading."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/arabic/f1ba474be91d6a5d2cfcc4374bb03cc5f1011088/OFL.txt"
+homepage = "https://github.com/notofonts/arabic"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoNaskhArabic/hinted/ttf/NotoNaskhArabic-Regular.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoNaskhArabic/hinted/ttf/NotoNaskhArabic-Bold.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoNaskhArabic/hinted/ttf/NotoNaskhArabic-Medium.ttf" },
+]
+
+[[family]]
+id = "noto-serif-devanagari"
+sample = "एक अच्छी किताब पढ़ें"              # optional: a line in the script, for previews
+name = "Noto Serif Devanagari"
+category = "world"
+scripts = ["devanagari"]
+designer = "Google, Monotype"
+description = "A serif Devanagari face for Hindi, Marathi and Nepali text."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/devanagari/7810f785f3e530048852cd14c226e8b3d3b4654f/OFL.txt"
+homepage = "https://github.com/notofonts/devanagari"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifDevanagari/hinted/ttf/NotoSerifDevanagari-Regular.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifDevanagari/hinted/ttf/NotoSerifDevanagari-Bold.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifDevanagari/hinted/ttf/NotoSerifDevanagari-Medium.ttf" },
+]
+
+[[family]]
+id = "noto-serif-hebrew"
+sample = "קרא ספר טוב"              # optional: a line in the script, for previews
+name = "Noto Serif Hebrew"
+category = "world"
+scripts = ["hebrew"]
+designer = "Google, Monotype"
+description = "A serif Hebrew face with clear, balanced letterforms."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/hebrew/3d639736161377dd9acf51441dd17e44daea0da4/OFL.txt"
+homepage = "https://github.com/notofonts/hebrew"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifHebrew/hinted/ttf/NotoSerifHebrew-Regular.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifHebrew/hinted/ttf/NotoSerifHebrew-Bold.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifHebrew/hinted/ttf/NotoSerifHebrew-Medium.ttf" },
+]
+
+[[family]]
+id = "noto-serif-jp"
+sample = "良い本を読む"              # optional: a line in the script, for previews
+name = "Noto Serif JP"
+category = "world"
+scripts = ["japanese", "latin"]
+designer = "Adobe, Google"
+description = "Japanese serif (Mincho) covering kana, kanji and basic Latin."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/LICENSE"
+homepage = "https://github.com/notofonts/noto-cjk"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/JP/NotoSerifJP-Regular.otf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/JP/NotoSerifJP-Bold.otf" },
+]
+
+[[family]]
+id = "noto-serif-kr"
+sample = "좋은 책을 읽다"              # optional: a line in the script, for previews
+name = "Noto Serif KR"
+category = "world"
+scripts = ["korean", "latin"]
+designer = "Adobe, Google"
+description = "Korean serif covering hangul, hanja and basic Latin."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/LICENSE"
+homepage = "https://github.com/notofonts/noto-cjk"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/KR/NotoSerifKR-Regular.otf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/KR/NotoSerifKR-Bold.otf" },
+]
+
+[[family]]
+id = "noto-serif-sc"
+sample = "读一本好书"              # optional: a line in the script, for previews
+name = "Noto Serif SC"
+category = "world"
+scripts = ["chinese-simplified", "latin"]
+designer = "Adobe, Google"
+description = "Simplified Chinese serif (Songti) with basic Latin."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/LICENSE"
+homepage = "https://github.com/notofonts/noto-cjk"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/SC/NotoSerifSC-Bold.otf" },
+]
+
+[[family]]
+id = "noto-serif-tc"
+sample = "讀一本好書"              # optional: a line in the script, for previews
+name = "Noto Serif TC"
+category = "world"
+scripts = ["chinese-traditional", "latin"]
+designer = "Adobe, Google"
+description = "Traditional Chinese serif (Mingti) with basic Latin."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/LICENSE"
+homepage = "https://github.com/notofonts/noto-cjk"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/TC/NotoSerifTC-Regular.otf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Serif/SubsetOTF/TC/NotoSerifTC-Bold.otf" },
+]
+
+[[family]]
+id = "noto-serif-thai"
+sample = "อ่านหนังสือดีๆ"              # optional: a line in the script, for previews
+name = "Noto Serif Thai"
+category = "world"
+scripts = ["thai"]
+designer = "Google, Monotype"
+description = "A serif Thai face with looped terminals suited to book text."
+licence = "OFL-1.1"
+licence_url = "https://raw.githubusercontent.com/notofonts/thai/9ef4bbfd97e2187b5e526d123c04a0a35b91333d/OFL.txt"
+homepage = "https://github.com/notofonts/thai"
+files = [
+  { face = "regular", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifThai/hinted/ttf/NotoSerifThai-Regular.ttf" },
+  { face = "bold", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifThai/hinted/ttf/NotoSerifThai-Bold.ttf" },
+  { face = "medium", url = "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e454dbec6cefaa8ecabfbab59881a68a1af43cb9/fonts/NotoSerifThai/hinted/ttf/NotoSerifThai-Medium.ttf" },
+]

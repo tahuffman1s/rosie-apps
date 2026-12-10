@@ -1,9 +1,9 @@
 id          = "eros.calendar"
 name        = "Calendar"
-version     = "0.2.0"
+version     = "0.3.0"
 exec        = "bin/calendar"
 icon = "icon.svg"
 min_rosie   = "0.1.0"
-description = "Month, week and day calendar on local .ics files, with reminders."
+description = "Month, week, day and agenda calendar on local .ics files and CalDAV accounts (iCloud, Fastmail, Nextcloud, ...), with reminders."
 author      = "eros"
-permissions = []
+permissions = ["wifi", "network"]

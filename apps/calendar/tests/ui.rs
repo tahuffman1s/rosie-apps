@@ -20,8 +20,12 @@ fn key(k: Key, t: &mut u64) -> Vec<Vec<Event>> {
 }
 
 fn env_for(root: &Path) -> AppEnv {
+    env_with_data(root, &root.join("data"))
+}
+
+fn env_with_data(root: &Path, data: &Path) -> AppEnv {
     let r = root.to_string_lossy().to_string();
-    let d = root.join("data").to_string_lossy().to_string();
+    let d = data.to_string_lossy().to_string();
     AppEnv::from_lookup(move |k| match k {
         "ROSIE_SIM_ROOT" => Some(r.clone()),
         "ROSIE_APP_DATA" => Some(d.clone()),
@@ -35,8 +39,11 @@ fn ics(uid: &str, summary: &str, start: &str, extra: &str) -> String {
 }
 
 fn run(root: &Path, script: Vec<Vec<Event>>) -> (i32, SimHandle) {
-    let env = env_for(root);
-    fs::create_dir_all(root.join("data")).unwrap();
+    run_in(env_for(root), root, script)
+}
+
+fn run_in(env: AppEnv, root: &Path, script: Vec<Vec<Event>>) -> (i32, SimHandle) {
+    fs::create_dir_all(&env.data).unwrap();
     let store = Store::open(events_dir(&env)).unwrap();
     let (p, h) = headless_in(root);
     h.borrow_mut().script = script.into();
@@ -125,4 +132,30 @@ fn due_reminder_shows_a_banner() {
     fs::remove_file(root.path().join("data/last-check")).unwrap();
     let (_, h) = run(root.path(), vec![]);
     assert_ne!(h.borrow().screen[150 * 825 + 770], 0);
+}
+
+#[test]
+fn new_event_is_written_in_the_zone_from_the_timezone_file() {
+    // Rosie keeps the zone name at <ROSIE_APP_DATA>/../../timezone.
+    let root = tempfile::tempdir().unwrap();
+    let eros = root.path().join("eros");
+    let dir = eros.join("calendar");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(eros.join("timezone"), "Europe/Paris\n").unwrap();
+    let env = env_with_data(root.path(), &eros.join("apps/eros.calendar"));
+    let mut t = 1000;
+    let mut s = vec![];
+    s.extend(tap(DEC10.0, DEC10.1, &mut t));
+    s.extend(tap(412, 1150, &mut t));
+    s.extend(tap(249, 1000, &mut t)); // a letter
+    s.extend(tap(174, 1155, &mut t)); // hide keyboard
+    s.extend(tap(220, 1150, &mut t)); // Save
+    s.extend(key(Key::Home, &mut t));
+    let (code, _) = run_in(env, root.path(), s);
+    assert_eq!(code, 0);
+    let text = fs::read_to_string(fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path()).unwrap();
+    assert!(text.contains("DTSTART;TZID=Europe/Paris:20261210T"), "{text}");
+    assert!(text.contains("BEGIN:VTIMEZONE") && text.contains("TZID:Europe/Paris") && text.contains("BEGIN:DAYLIGHT"), "{text}");
+    let store = Store::open(&dir).unwrap();
+    assert_eq!(store.events().len(), 1);
 }

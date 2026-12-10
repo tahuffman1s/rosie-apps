@@ -1,0 +1,18 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example//Calendar//EN
+BEGIN:VEVENT
+UID:att1@example.org
+DTSTAMP:20261001T000000Z
+DTSTART:20261211T150000Z
+DTEND:20261211T160000Z
+SUMMARY:Review\, with commas\; and semicolons
+DESCRIPTION:Line one\nLine two\NLine three with backslash \\ done
+ORGANIZER;CN="Doe, Jane: Example Corp.":mailto:jane@example.com
+ATTENDEE;CN="Roe, Richard: Jr.";ROLE=CHAIR;PARTSTAT=ACCEPTED:mailto:richard@example.org
+ATTENDEE;CN=Plain Name;DELEGATED-TO="mailto:a@example.org","mailto:b@example.org":mailto:plain@example.org
+ATTENDEE;CN="Caret ^'quoted^' name^nwith newline ^^ caret":mailto:caret@example.org
+X-CUSTOM-PROP;X-PARAM="a;b:c,d";X-OTHER=simple:Value: with colons; and semicolons
+X-EMPTY:
+END:VEVENT
+END:VCALENDAR

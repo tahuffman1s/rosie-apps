@@ -1,0 +1,4 @@
+# New event on a day: with CalDAV accounts the editor shows a Calendar row (see README).
+tap 412 560
+tap 412 1150
+tap 174 1155

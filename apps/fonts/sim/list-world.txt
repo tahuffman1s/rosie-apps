@@ -1,0 +1,2 @@
+# FONTS_DEMO=list-world: static scene
+tap 1 1

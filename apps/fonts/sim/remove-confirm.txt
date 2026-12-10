@@ -1,0 +1,2 @@
+# FONTS_DEMO=remove-confirm: static scene
+tap 1 1

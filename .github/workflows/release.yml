@@ -99,6 +99,10 @@ jobs:
           cargo run --locked -p xtask -- package --target "$TARGET" --out dist
           cargo run --locked -p xtask -- index --out dist \
             --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
+          # The Fonts app's catalogue, fetched by the app from releases/latest (signed below).
+          cp apps/fonts/catalogue.json dist/fonts-catalogue.json
+          # The Dictionaries app's catalogue, likewise (apps/dictionaries/catalogue.json).
+          cp apps/dictionaries/catalogue.json dist/dictionaries-catalogue.json
           cat dist/index.json
 
       - name: Sign
@@ -113,9 +117,9 @@ jobs:
           fi
           key="$RUNNER_TEMP/rosie.key"
           (umask 077; printf '%s\n' "$ROSIE_SIGNING_KEY" > "$key")
-          cargo run --locked -p xtask -- sign --key "$key" dist/index.json dist/*.tar.gz
+          cargo run --locked -p xtask -- sign --key "$key" dist/index.json dist/fonts-catalogue.json dist/dictionaries-catalogue.json dist/*.tar.gz
           rm -f "$key"
-          if ! cargo run --locked -p xtask -- verify --pubkey keys/rosie-release.pub dist/index.json dist/*.tar.gz; then
+          if ! cargo run --locked -p xtask -- verify --pubkey keys/rosie-release.pub dist/index.json dist/fonts-catalogue.json dist/dictionaries-catalogue.json dist/*.tar.gz; then
             echo "::error::The signatures do not verify with keys/rosie-release.pub: ROSIE_SIGNING_KEY is not the Rosie release key."
             exit 1
           fi

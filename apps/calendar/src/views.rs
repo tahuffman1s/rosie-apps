@@ -3,18 +3,17 @@
 use crate::civil::{Date, Ndt, Weekday};
 use crate::event::Event;
 use crate::expand::{expand_all, Occurrence};
+use crate::tz::Tz;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewConfig {
     /// First column of month/week grids (Monday by default).
     pub week_start: Weekday,
-    /// Local offset from UTC in seconds (device has no tz database).
-    pub utc_offset_secs: i32,
 }
 
 impl Default for ViewConfig {
     fn default() -> Self {
-        ViewConfig { week_start: Weekday::Mon, utc_offset_secs: 0 }
+        ViewConfig { week_start: Weekday::Mon }
     }
 }
 
@@ -73,8 +72,8 @@ fn sort_cell(v: &mut [Occurrence]) {
     v.sort_by(|a, b| (!a.all_day, a.start, &a.uid).cmp(&(!b.all_day, b.start, &b.uid)));
 }
 
-fn cells(events: &[Event], first: Date, n: i64, today: Date, cfg: &ViewConfig, in_month: impl Fn(Date) -> bool) -> Vec<DayCell> {
-    let occ = expand_all(events, first.midnight(), first.add_days(n).midnight(), cfg.utc_offset_secs);
+fn cells(events: &[Event], first: Date, n: i64, today: Date, tz: &Tz, in_month: impl Fn(Date) -> bool) -> Vec<DayCell> {
+    let occ = expand_all(events, first.midnight(), first.add_days(n).midnight(), tz);
     (0..n)
         .map(|i| {
             let date = first.add_days(i);
@@ -90,12 +89,12 @@ pub fn week_start_of(d: Date, cfg: &ViewConfig) -> Date {
     d.add_days(-(d.weekday().index() - cfg.week_start.index()).rem_euclid(7))
 }
 
-pub fn month_view(events: &[Event], year: i32, month: u8, today: Date, cfg: &ViewConfig) -> MonthView {
+pub fn month_view(events: &[Event], year: i32, month: u8, today: Date, cfg: &ViewConfig, tz: &Tz) -> MonthView {
     let first = Date::ymd(year, month, 1);
     let grid_start = week_start_of(first, cfg);
     let lead = first.days() - grid_start.days();
     let rows = (lead + first.days_in_month() as i64 + 6) / 7;
-    let flat = cells(events, grid_start, rows * 7, today, cfg, |d| d.year == year && d.month == month);
+    let flat = cells(events, grid_start, rows * 7, today, tz, |d| d.year == year && d.month == month);
     let mut it = flat.into_iter();
     let weeks = (0..rows)
         .map(|_| std::array::from_fn(|_| it.next().unwrap()))
@@ -103,14 +102,14 @@ pub fn month_view(events: &[Event], year: i32, month: u8, today: Date, cfg: &Vie
     MonthView { year, month, headers: headers(cfg), weeks }
 }
 
-pub fn week_view(events: &[Event], date: Date, today: Date, cfg: &ViewConfig) -> WeekView {
+pub fn week_view(events: &[Event], date: Date, today: Date, cfg: &ViewConfig, tz: &Tz) -> WeekView {
     let first = week_start_of(date, cfg);
-    let mut it = cells(events, first, 7, today, cfg, |_| true).into_iter();
+    let mut it = cells(events, first, 7, today, tz, |_| true).into_iter();
     WeekView { headers: headers(cfg), days: std::array::from_fn(|_| it.next().unwrap()) }
 }
 
-pub fn day_view(events: &[Event], date: Date, today: Date, cfg: &ViewConfig) -> DayView {
-    let cell = cells(events, date, 1, today, cfg, |_| true).pop().unwrap();
+pub fn day_view(events: &[Event], date: Date, today: Date, _cfg: &ViewConfig, tz: &Tz) -> DayView {
+    let cell = cells(events, date, 1, today, tz, |_| true).pop().unwrap();
     let mut all_day = Vec::new();
     let mut timed = Vec::new();
     let (ds, de) = (date.midnight(), date.add_days(1).midnight());
@@ -132,9 +131,9 @@ pub fn shift_month(year: i32, month: u8, delta: i64) -> (i32, u8) {
     crate::civil::ym_add(year, month, delta)
 }
 
-/// Convert unix seconds to local `Ndt` for a UTC offset.
-pub fn local_now(unix_secs: i64, utc_offset_secs: i32) -> Ndt {
-    Ndt(unix_secs).shift(utc_offset_secs)
+/// Convert unix seconds to the device-local `Ndt`.
+pub fn local_now(unix_secs: i64, tz: &Tz) -> Ndt {
+    tz.utc_to_local(Ndt(unix_secs))
 }
 
 #[cfg(test)]
@@ -155,7 +154,7 @@ mod tests {
     fn month_grid_dec_2026_monday_first() {
         // Dec 1 2026 is a Tuesday: 1 leading day (Nov 30), 31 days -> 32 cells -> 5 rows.
         let today = Date::ymd(2026, 12, 9);
-        let m = month_view(&[], 2026, 12, today, &ViewConfig::default());
+        let m = month_view(&[], 2026, 12, today, &ViewConfig::default(), &Tz::fixed(0));
         assert_eq!(m.weeks.len(), 5);
         assert_eq!(m.weeks[0][0].date, Date::ymd(2026, 11, 30));
         assert!(!m.weeks[0][0].in_month && m.weeks[0][1].in_month);
@@ -166,16 +165,16 @@ mod tests {
 
     #[test]
     fn month_grid_sunday_first_and_row_counts() {
-        let sun = ViewConfig { week_start: Weekday::Sun, utc_offset_secs: 0 };
+        let sun = ViewConfig { week_start: Weekday::Sun };
         // Feb 2026 starts on Sunday and has 28 days: exactly 4 rows with Sunday-first.
-        let m = month_view(&[], 2026, 2, Date::ymd(2026, 2, 1), &sun);
+        let m = month_view(&[], 2026, 2, Date::ymd(2026, 2, 1), &sun, &Tz::fixed(0));
         assert_eq!(m.weeks.len(), 4);
         assert_eq!(m.weeks[0][0].date, Date::ymd(2026, 2, 1));
         // Monday-first: Feb 1 is the 7th column -> 5 rows.
-        let m = month_view(&[], 2026, 2, Date::ymd(2026, 2, 1), &ViewConfig::default());
+        let m = month_view(&[], 2026, 2, Date::ymd(2026, 2, 1), &ViewConfig::default(), &Tz::fixed(0));
         assert_eq!(m.weeks.len(), 5);
         // 6 rows: Aug 2026 starts Saturday, 31 days, Monday-first -> 5+31=36 -> 6 rows.
-        let m = month_view(&[], 2026, 8, Date::ymd(2026, 8, 1), &ViewConfig::default());
+        let m = month_view(&[], 2026, 8, Date::ymd(2026, 8, 1), &ViewConfig::default(), &Tz::fixed(0));
         assert_eq!(m.weeks.len(), 6);
         assert_eq!(m.headers[0], Weekday::Mon);
         assert_eq!(headers(&sun)[0], Weekday::Sun);
@@ -183,7 +182,7 @@ mod tests {
 
     #[test]
     fn year_boundary_months() {
-        let m = month_view(&[], 2027, 1, Date::ymd(2027, 1, 1), &ViewConfig::default());
+        let m = month_view(&[], 2027, 1, Date::ymd(2027, 1, 1), &ViewConfig::default(), &Tz::fixed(0));
         assert_eq!(m.weeks[0][0].date, Date::ymd(2026, 12, 28));
         assert_eq!(shift_month(2026, 12, 1), (2027, 1));
         assert_eq!(shift_month(2027, 1, -1), (2026, 12));
@@ -193,7 +192,7 @@ mod tests {
     fn events_land_in_cells_multi_day_spans() {
         let e = ev("trip", When::Date(Date::ymd(2026, 12, 9)), Some(When::Date(Date::ymd(2026, 12, 12))));
         let t = ev("t", dt(2026, 12, 10, 9), Some(dt(2026, 12, 10, 10)));
-        let m = month_view(&[e, t], 2026, 12, Date::ymd(2026, 12, 9), &ViewConfig::default());
+        let m = month_view(&[e, t], 2026, 12, Date::ymd(2026, 12, 9), &ViewConfig::default(), &Tz::fixed(0));
         let cell = |d: u8| m.weeks.iter().flatten().find(|c| c.date == Date::ymd(2026, 12, d)).unwrap();
         assert_eq!(cell(8).events.len(), 0);
         assert_eq!(cell(9).events.len(), 1);
@@ -206,7 +205,7 @@ mod tests {
 
     #[test]
     fn week_view_headers() {
-        let w = week_view(&[], Date::ymd(2026, 12, 9), Date::ymd(2026, 12, 9), &ViewConfig::default());
+        let w = week_view(&[], Date::ymd(2026, 12, 9), Date::ymd(2026, 12, 9), &ViewConfig::default(), &Tz::fixed(0));
         assert_eq!(w.days[0].date, Date::ymd(2026, 12, 7));
         assert_eq!(w.days[6].date, Date::ymd(2026, 12, 13));
         assert!(w.days[2].is_today);
@@ -218,7 +217,7 @@ mod tests {
         let a = ev("a", dt(2026, 12, 9, 14), Some(dt(2026, 12, 9, 15)));
         let b = ev("b", dt(2026, 12, 9, 8), Some(dt(2026, 12, 9, 9)));
         let night = ev("n", dt(2026, 12, 8, 22), Some(dt(2026, 12, 9, 2)));
-        let d = day_view(&[all, a, b, night], Date::ymd(2026, 12, 9), Date::ymd(2026, 12, 9), &ViewConfig::default());
+        let d = day_view(&[all, a, b, night], Date::ymd(2026, 12, 9), Date::ymd(2026, 12, 9), &ViewConfig::default(), &Tz::fixed(0));
         assert_eq!(d.all_day.len(), 1);
         let uids: Vec<&str> = d.timed.iter().map(|t| t.occ.uid.as_str()).collect();
         assert_eq!(uids, vec!["n", "b", "a"]);

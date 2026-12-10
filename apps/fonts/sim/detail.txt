@@ -1,0 +1,2 @@
+# FONTS_DEMO=detail: static scene
+tap 1 1

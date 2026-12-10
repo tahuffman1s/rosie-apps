@@ -10,8 +10,9 @@
 cargo run -p xtask --release -- package --target armv7-unknown-linux-musleabihf --out dist/
 cargo run -p xtask --release -- index --out dist/ --base-url https://github.com/<owner>/rosie-apps/releases/download/<tag>
 printf '%s' "$ROSIE_SIGNING_KEY" > "$RUNNER_TEMP/rosie.key"
-cargo run -p xtask --release -- sign --key "$RUNNER_TEMP/rosie.key" dist/index.json dist/*.tar.gz
-cargo run -p xtask --release -- verify --pubkey keys/rosie-release.pub dist/index.json dist/*.tar.gz
+cp apps/fonts/catalogue.json dist/fonts-catalogue.json
+cargo run -p xtask --release -- sign --key "$RUNNER_TEMP/rosie.key" dist/index.json dist/fonts-catalogue.json dist/*.tar.gz
+cargo run -p xtask --release -- verify --pubkey keys/rosie-release.pub dist/index.json dist/fonts-catalogue.json dist/*.tar.gz
 ```
 
    `ROSIE_SIGNING_KEY` is a repo secret holding the full text of the unencrypted minisign secret key file. `xtask` is built on `rosie-app` (feature `store`) and `rosie-update`, so packing, signing and index verification are Rosie's own code. Sign only `index.json` and the `.tar.gz` files (not the `.minisig` files). The workflow uploads everything in `dist/` to the GitHub release.
@@ -41,3 +42,16 @@ These are Rosie's `store::Index` / `IndexEntry` types. `generated` is RFC 3339 U
 2. For an app to install, check `min_rosie`, download `url`, and compare its length and SHA-256 with `size` and `sha256`.
 3. Optionally also fetch `<url>.minisig` and verify the package with `rosie_update::verify_file`.
 4. Only then `store::install`.
+
+## Fonts catalogue
+
+The Fonts app (`apps/fonts`) ships its font list built in (`apps/fonts/catalogue.json`, compiled into the
+binary) and can refresh it from `fonts-catalogue.json` + `.minisig` of the latest release, signed with the
+same Rosie release key; the app takes it only if the signature verifies and its `version` is higher.
+
+To change the list: edit `apps/fonts/catalogue.src.toml` (bump `version`), run
+`cargo run -p xtask -- fonts-catalogue` (downloads every file, checks it is a static TTF/OTF that parses,
+records sha256 and size, renders the preview images, writes `catalogue.json`), then
+`cargo run -p xtask -- fonts-verify` (re-checks every URL and checksum). Commit both files; the next `v*`
+release publishes and signs `fonts-catalogue.json`. Devices with an older app pick the new list up with
+"Update list"; a new app release also carries it built in.

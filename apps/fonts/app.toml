@@ -1,0 +1,9 @@
+id = "eros.fonts"
+name = "Fonts"
+version = "0.1.0"
+description = "Download freely licensed reading fonts (serif, sans, mono, dyslexia-friendly, CJK and more) for the reader."
+exec = "bin/fonts"
+icon = "icon.svg"
+min_rosie = "0.1.0"
+author = "eros"
+permissions = ["wifi", "network"]

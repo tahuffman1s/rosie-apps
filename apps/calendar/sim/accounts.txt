@@ -1,0 +1,2 @@
+# Accounts screen (no account yet): tap the cloud button in the header row.
+tap 757 148
