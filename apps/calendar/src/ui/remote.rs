@@ -82,6 +82,26 @@ impl Remote {
         }
     }
 
+    /// Blocking variant of `take_warm`, bounded by `timeout`: for screens that need the
+    /// calendar list (the editor's Calendar row, opening a remote event) before the
+    /// background warm-up has delivered it. Loading the caches is local disk work only.
+    pub fn wait_warm(&mut self, timeout: std::time::Duration) -> Option<Warm> {
+        let rx = self.warm.as_ref()?;
+        match rx.recv_timeout(timeout) {
+            Ok(w) => {
+                self.warm = None;
+                self.warmed = true;
+                Some(w)
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                self.warm = None;
+                self.warmed = true;
+                Some(vec![])
+            }
+        }
+    }
+
     /// Calendar number (>= 1) of a calendar id.
     pub fn cal_of(&self, id: &str) -> Option<u32> {
         self.infos.iter().position(|i| i.id == id).map(|p| p as u32 + 1)

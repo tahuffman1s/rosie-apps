@@ -180,6 +180,7 @@ impl CalApp {
         let screen = Flow::Redraw(Change::Screen);
         match msg {
             Msg::OpenAccounts => {
+                self.ensure_warm();
                 self.reload_remote();
                 self.acc_page = 0;
                 self.screen = Screen::Accounts;

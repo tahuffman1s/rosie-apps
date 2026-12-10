@@ -47,6 +47,10 @@ pub(crate) const MONTHS: [&str; 12] =
     ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_ITEMS_PER_PAGE: usize = 6;
 const POLL_SECS: u64 = 30;
+/// Longest the UI waits for the cache warm-up when a screen needs the calendar list.
+const WARM_WAIT: Duration = Duration::from_secs(10);
+/// Test hook bound for `settle` (real time).
+const SETTLE_LIMIT: Duration = Duration::from_secs(60);
 const NOTICE_SECS: i64 = 15;
 
 /// Where the events live: `ROSIE_CALENDAR_DIR`, else under `ROSIE_SIM_ROOT` in the
@@ -364,10 +368,7 @@ impl CalApp {
         let Some(svc) = self.remote.svc.clone() else { return false };
         let mut changed = false;
         if let Some(warm) = self.remote.take_warm() {
-            let infos: Vec<_> = warm.iter().map(|(i, _)| i.clone()).collect();
-            let mut pre: BTreeMap<String, _> = warm.into_iter().filter_map(|(i, s)| s.map(|s| (i.id, s))).collect();
-            self.remote.accounts = svc.accounts();
-            self.remote.set_infos(infos, &mut self.merged, self.local_n, &mut pre, &self.tz);
+            self.apply_warm(&svc, warm);
             changed = true;
         }
         for ev in svc.poll() {
@@ -433,6 +434,46 @@ impl CalApp {
         changed
     }
 
+    fn apply_warm(&mut self, svc: &CalDav, warm: remote::Warm) {
+        let infos: Vec<_> = warm.iter().map(|(i, _)| i.clone()).collect();
+        let mut pre: BTreeMap<String, _> = warm.into_iter().filter_map(|(i, s)| s.map(|s| (i.id, s))).collect();
+        self.remote.accounts = svc.accounts();
+        self.remote.set_infos(infos, &mut self.merged, self.local_n, &mut pre, &self.tz);
+    }
+
+    /// Finish the cache warm-up now if it is still running (bounded wait), so a screen
+    /// that needs the calendar list never sees it half loaded.
+    fn ensure_warm(&mut self) {
+        let Some(svc) = self.remote.svc.clone() else { return };
+        if let Some(warm) = self.remote.wait_warm(WARM_WAIT) {
+            self.apply_warm(&svc, warm);
+        }
+    }
+
+    /// Test hook (probe only): poll until no worker runs, so every queued message and
+    /// every assertion sees the finished result of the previous step whatever the speed
+    /// of the machine. Bounded by `SETTLE_LIMIT` of real time; overrunning it is recorded
+    /// in the probe and fails the test.
+    fn settle(&mut self, cx: &mut Ctx) -> bool {
+        let start = std::time::Instant::now();
+        let mut changed = self.poll(cx);
+        while self.busy() {
+            if start.elapsed() > SETTLE_LIMIT {
+                if let Some(p) = &self.probe {
+                    p.borrow_mut().timed_out = true;
+                }
+                break;
+            }
+            if self.remote.warm.is_some() {
+                self.ensure_warm();
+                changed = true;
+            }
+            changed |= self.poll_service(self.now, cx);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        changed
+    }
+
     /// A worker is running (sync, add/test) or the warm-up is not done.
     fn busy(&self) -> bool {
         let form = matches!(&self.screen, Screen::AddAccount(f) if matches!(f.status, FormStatus::Working(_)));
@@ -469,6 +510,7 @@ impl CalApp {
     }
 
     fn open_new(&mut self) {
+        self.ensure_warm();
         let hour = if self.cursor == self.today { 9.max(self.reminders_hour() + 1).min(22) } else { 9 };
         let mut ed = Editor::new_event(self.cursor, hour, &self.tz);
         let targets = self.remote.targets();
@@ -482,6 +524,7 @@ impl CalApp {
     }
 
     fn open_event(&mut self, cal: u32, uid: &str) -> bool {
+        self.ensure_warm();
         let Some(ev) = self.find_event(cal, uid) else { return false };
         let writable = cal == 0 || self.remote.info(cal).is_some_and(|i| i.writable);
         if !writable {
@@ -696,12 +739,18 @@ impl RosieApp for CalApp {
                 return content;
             }
             Msg::Poll => {
-                // Test hook: queued messages go one per tick, never while a worker runs.
-                if let Some(p) = self.probe.clone().filter(|_| !self.busy()) {
+                // Test hook: settle (no worker running), then deliver one queued message.
+                if let Some(p) = self.probe.clone() {
+                    let changed = self.settle(cx);
                     let next = p.borrow_mut().inject.pop_front();
-                    if let Some(m) = next {
-                        return self.update(m, cx);
-                    }
+                    let flow = match next {
+                        Some(m) => self.update(m, cx),
+                        None => Flow::Stay,
+                    };
+                    return match flow {
+                        Flow::Stay if changed => content,
+                        f => f,
+                    };
                 }
                 return if self.poll(cx) { content } else { Flow::Stay };
             }

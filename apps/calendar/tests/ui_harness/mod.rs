@@ -62,15 +62,26 @@ impl Rig {
         CalApp::with_caldav(store, svc, &env)
     }
 
-    /// Run the app: deliver `msgs` one per tick (never while a worker runs), then let
-    /// virtual time pass for `seconds` so background work can finish.
+    /// Run the app for `seconds` ticks of virtual time. Every tick first settles (waits,
+    /// in real time and bounded, until no warm-up, sync or account check is running), then
+    /// delivers the next of `msgs`. So the outcome does not depend on the speed of the
+    /// machine: the run fails if a message was left undelivered (budget too small) or a
+    /// worker overran the settle limit.
     pub fn run(&self, msgs: Vec<Msg>, seconds: usize) -> (Probe, SimHandle) {
+        let n = msgs.len();
         let mut app = self.app();
         let probe = app.probe();
         rosie_calendar::ui::probe::push(&probe, msgs);
         let (p, h) = headless_in(self.root.path());
+        // At least two settling ticks after the last message.
+        let seconds = seconds.max(n + 3);
         h.borrow_mut().script = parse_script(&"wait 1000\n".repeat(seconds)).unwrap();
         run_with(app, p, self.env()).unwrap();
+        {
+            let d = probe.borrow();
+            assert!(d.inject.is_empty(), "{} of {n} messages undelivered in {seconds} ticks", d.inject.len());
+            assert!(!d.timed_out, "a background worker did not finish within the settle limit");
+        }
         (probe, h)
     }
 }

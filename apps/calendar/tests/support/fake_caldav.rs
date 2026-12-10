@@ -118,6 +118,11 @@ impl Fake {
                         let st = st2.clone();
                         std::thread::spawn(move || {
                             let _ = s.set_nonblocking(false);
+                            // Stress knob: FAKE_CALDAV_DELAY_MS slows every reply, to check
+                            // that tests wait for background work instead of racing it.
+                            if let Some(ms) = std::env::var("FAKE_CALDAV_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                                std::thread::sleep(Duration::from_millis(ms));
+                            }
                             let _ = handle(s, st);
                         });
                     }

@@ -31,6 +31,8 @@ pub struct ProbeData {
     pub accounts_calendars: Vec<(String, bool)>,
     /// Messages to deliver, one per tick (the tick runs at 1 s while this is not empty).
     pub inject: VecDeque<Msg>,
+    /// A tick waited longer than the settle limit for a worker (the test must fail).
+    pub timed_out: bool,
 }
 
 pub type Probe = Rc<RefCell<ProbeData>>;
