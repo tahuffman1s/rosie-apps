@@ -78,6 +78,16 @@ jobs:
           # shellcheck disable=SC2086
           cargo build --release --locked --target "$TARGET" $args
 
+      # Not a crate: NetSurf (C) with the eros surface, see apps/netsurf/README.md. Leaves
+      # target/$TARGET/release/netsurf and netsurf.files/ for `xtask package`. The libraries it
+      # builds first stay in target/ (cached above); every download is checked by sha256.
+      - name: Build NetSurf for the device
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y -q flex bison gperf pkg-config patch
+          TC="$HOME/toolchain/$TC_NAME" RUST_TARGET="$TARGET" apps/netsurf/build.sh
+
       - name: Check the binaries are static
         run: |
           set -eu

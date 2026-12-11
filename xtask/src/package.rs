@@ -46,9 +46,12 @@ fn app_dirs(root: &Path) -> Result<Vec<PathBuf>> {
 pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<PathBuf> {
     let name = dir.file_name().unwrap().to_string_lossy().into_owned();
     let mf = Manifest::load(dir).map_err(|x| format!("apps/{name}/app.toml: {x}"))?;
-    let cv = crate_version(root, dir)?;
-    if cv != mf.version {
-        return Err(format!("{name}: app.toml version {} != crate version {cv}", mf.version));
+    // An app that is not a crate (apps/netsurf: C, built by its build.sh) has only app.toml.
+    if dir.join("Cargo.toml").is_file() {
+        let cv = crate_version(root, dir)?;
+        if cv != mf.version {
+            return Err(format!("{name}: app.toml version {} != crate version {cv}", mf.version));
+        }
     }
     let icon_rel = mf.icon.clone().unwrap_or_else(|| "icon.png".into());
     let icon = dir.join(&icon_rel);
@@ -71,11 +74,30 @@ pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<
     }
     fs::copy(&icon, stage.join(&icon_rel)).map_err(e)?;
     fs::copy(&bin, &exec_dst).map_err(e)?;
+    // What else the app's build left for its package: <binary>.files/ beside the binary.
+    let extra = bin.with_file_name(format!("{}.files", bin_name.to_string_lossy()));
+    if extra.is_dir() {
+        copy_tree(&extra, &stage)?;
+    }
     let path = out.join(format!("{}-{}.tar.gz", mf.id, mf.version));
     let r = store::pack(&stage, &path).map_err(e);
     let _ = fs::remove_dir_all(&stage);
     r?;
     Ok(path)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to).map_err(e)?;
+    for ent in fs::read_dir(from).map_err(|x| format!("{}: {x}", from.display()))? {
+        let ent = ent.map_err(e)?;
+        let dst = to.join(ent.file_name());
+        if ent.path().is_dir() {
+            copy_tree(&ent.path(), &dst)?;
+        } else {
+            fs::copy(ent.path(), &dst).map_err(|x| format!("{}: {x}", ent.path().display()))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn package_all(root: &Path, target: &str, out: &Path) -> Result<Vec<PathBuf>> {
@@ -300,6 +322,29 @@ mod tests {
         assert_eq!(fs::read(apps.join("eros.demo/bin/demo")).unwrap(), b"ELF");
         assert!(apps.join("eros.demo/icon.png").is_file());
         assert_eq!(store::installed(&apps).len(), 1);
+    }
+
+    /// apps/netsurf: no crate, and files its build left beside the binary.
+    #[test]
+    fn an_app_without_a_crate_takes_its_extra_files_along() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        fs::remove_file(d.path().join("apps/demo/Cargo.toml")).unwrap();
+        let extra = d.path().join("target/t/release/demo.files/res/fonts");
+        fs::create_dir_all(&extra).unwrap();
+        fs::write(extra.join("a.ttf"), b"font").unwrap();
+        fs::write(d.path().join("target/t/release/demo.files/res/Choices"), b"x:1\n").unwrap();
+        let out = d.path().join("dist");
+        let pkgs = package_all(d.path(), "t", &out).unwrap();
+        assert_eq!(pkgs, vec![out.join("eros.demo-1.2.3.tar.gz")]);
+        let gz = flate2::read::GzDecoder::new(fs::File::open(&pkgs[0]).unwrap());
+        let mut names: Vec<String> = tar::Archive::new(gz)
+            .entries()
+            .unwrap()
+            .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["app.toml", "bin/demo", "icon.png", "res/Choices", "res/fonts/a.ttf"]);
     }
 
     #[test]

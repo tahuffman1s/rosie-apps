@@ -1,0 +1,38 @@
+diff -ru a/libnsfb/src/surface/Makefile b/libnsfb/src/surface/Makefile
+--- a/libnsfb/src/surface/Makefile	2023-12-27 18:57:22.315338000 -0600
++++ b/libnsfb/src/surface/Makefile	2026-12-11 14:17:20.879728666 -0600
+@@ -1,7 +1,7 @@
+ # Sources
+ 
+ # Common surface code and heap based surface handler
+-SURFACE_HANDLER_yes := surface.c ram.c
++SURFACE_HANDLER_yes := surface.c ram.c eros.c
+ 
+ # optional surface handlers
+ SURFACE_HANDLER_$(NSFB_SDL_AVAILABLE) += sdl.c
+diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/gui.c
+--- a/netsurf/frontends/framebuffer/gui.c	2023-12-27 18:57:22.991320000 -0600
++++ b/netsurf/frontends/framebuffer/gui.c	2026-12-11 14:17:20.879605221 -0600
+@@ -556,6 +556,22 @@
+  */
+ static nserror set_defaults(struct nsoption_s *defaults)
+ {
++	/* eros: run by Rosie as an app, what the browser keeps goes into the app's
++	 * data folder, and the CA certificates come in the app's own folder. */
++	const char *eros_data = getenv("ROSIE_APP_DATA");
++	const char *eros_dir = getenv("ROSIE_APP_DIR");
++	char eros_path[PATH_MAX];
++
++	if (eros_data != NULL && eros_data[0] != 0) {
++		snprintf(eros_path, sizeof eros_path, "%s/Cookies", eros_data);
++		nsoption_setnull_charp(cookie_file, strdup(eros_path));
++		nsoption_setnull_charp(cookie_jar, strdup(eros_path));
++	}
++	if (eros_dir != NULL && eros_dir[0] != 0) {
++		snprintf(eros_path, sizeof eros_path, "%s/res/ca-bundle.crt", eros_dir);
++		nsoption_setnull_charp(ca_bundle, strdup(eros_path));
++	}
++
+ 	/* Set defaults for absent option strings */
+ 	nsoption_setnull_charp(cookie_file, strdup("~/.netsurf/Cookies"));
+ 	nsoption_setnull_charp(cookie_jar, strdup("~/.netsurf/Cookies"));
