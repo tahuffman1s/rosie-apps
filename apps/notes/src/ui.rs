@@ -5,7 +5,7 @@ use crate::editor::{Editor, Row};
 use crate::markdown::LineKind;
 use crate::search;
 use crate::store::{safe_filename, title_of, NoteInfo, NoteStore, Sort};
-use rosie_app::rosie_platform::Key;
+use rosie_app::rosie_platform::{nav_key, Key};
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::icons::Icon;
 use rosie_app::rosie_ui::refresh::Change;
@@ -13,7 +13,7 @@ use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::*;
 use rosie_app::rosie_ui::widget::Ctx as WCtx;
 use rosie_app::rosie_ui::Rect;
-use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -36,6 +36,10 @@ pub enum Msg {
     Search,
     Page(isize),
     Key(KeyPress),
+    /// A hardware key that moves or deletes in the editor: evdev code, Shift held.
+    HwEdit(u16, bool),
+    /// Keyboards attached.
+    Keyboards(u8),
     FieldTap(usize),
     ShowKeyboard,
     Tap(usize, i32),
@@ -91,6 +95,8 @@ pub struct Notes {
     hits: Vec<Hit>,
     kb: KeyboardState,
     kb_open: bool,
+    /// A USB keyboard is attached: the on-screen keyboard stays hidden.
+    hw: bool,
     open: Option<Open>,
     rename_text: String,
     widths: Option<Rc<HashMap<char, f32>>>,
@@ -149,6 +155,7 @@ impl Notes {
             hits: Vec::new(),
             kb: KeyboardState::default(),
             kb_open: true,
+            hw: false,
             open: None,
             rename_text: String::new(),
             widths: None,
@@ -202,6 +209,11 @@ impl Notes {
         Editor::new(text, width, rows, Box::new(move |c| w.get(&c).copied().unwrap_or(fallback)))
     }
 
+    /// The on-screen keyboard is showing: wanted, and no USB keyboard attached.
+    fn kb_shown(&self) -> bool {
+        self.kb_open && !self.hw
+    }
+
     fn row_h() -> i32 {
         (EDIT_STYLE.px() * EDIT_STYLE.line_height).ceil() as i32
     }
@@ -209,7 +221,7 @@ impl Notes {
     /// Visible editor rows for the current keyboard state.
     fn edit_rows(&self, cx: &Ctx) -> usize {
         let (_, h) = cx.size();
-        let kb = if self.kb_open { 400 } else { 0 };
+        let kb = if self.kb_shown() { 400 } else { 0 };
         let avail = h as i32 - STATUS_H as i32 - 72 - 72 - kb - 16;
         (avail / Self::row_h()).max(1) as usize
     }
@@ -309,7 +321,7 @@ impl Notes {
 
     fn page_count(&self) -> usize {
         let (n, per) = match self.screen {
-            Screen::Search => (self.hits.len(), if self.kb_open { PER_PAGE_KB } else { PER_PAGE }),
+            Screen::Search => (self.hits.len(), if self.kb_shown() { PER_PAGE_KB } else { PER_PAGE }),
             _ => (self.notes.len(), PER_PAGE),
         };
         page_range(n, per, 0).1
@@ -346,6 +358,35 @@ impl RosieApp for Notes {
             (Key::Back, _) => Some(Msg::Cancel),
             _ => None,
         }
+    }
+
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        let (ctrl, shift) = (key.mods.ctrl, key.mods.shift);
+        if key.down && matches!(self.screen, Screen::Edit) {
+            // Ctrl+S saves, Ctrl+Z / Ctrl+Y undo and redo; Home/End/Delete/PageUp/PageDown/up/down edit.
+            match (ctrl, key.code) {
+                (true, 31) => return Some(Msg::Save),
+                (true, 44) => return Some(if shift { Msg::Redo } else { Msg::Undo }),
+                (true, 21) => return Some(Msg::Redo),
+                (false, 103 | 108 | 102 | 107 | 111 | 104 | 109) if !key.mods.alt => return Some(Msg::HwEdit(key.code, shift)),
+                _ => {}
+            }
+        }
+        if matches!(self.screen, Screen::Edit | Screen::Search | Screen::Rename) {
+            if let Some(k) = key.key_press() {
+                return Some(Msg::Key(k));
+            }
+        }
+        // Anything else navigates as on the default path (Esc goes back, page keys turn pages).
+        if key.down {
+            nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+        } else {
+            None
+        }
+    }
+
+    fn devices_changed(&mut self, keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Keyboards(keyboards))
     }
 
     fn swipe(&mut self, dir: rosie_app::rosie_ui::gesture::Dir, _cx: &mut Ctx) -> Option<Msg> {
@@ -459,6 +500,33 @@ impl RosieApp for Notes {
                     }
                 }
                 return self.editor_changed(cx);
+            }
+            Msg::HwEdit(code, shift) => {
+                if let Some(e) = self.ed() {
+                    match code {
+                        103 => e.move_up(shift),
+                        108 => e.move_down(shift),
+                        102 => e.move_home(shift),
+                        107 => e.move_end(shift),
+                        111 => e.delete_forward(),
+                        104 => e.page(-1, shift),
+                        _ => e.page(1, shift),
+                    }
+                }
+                self.status = None;
+                return self.editor_changed(cx);
+            }
+            Msg::Keyboards(n) => {
+                if (n > 0) == self.hw {
+                    return Flow::Stay;
+                }
+                self.hw = n > 0;
+                let rows = self.edit_rows(cx);
+                if let Some(e) = self.ed() {
+                    e.set_viewport_rows(rows);
+                    e.invalidate();
+                }
+                return Flow::Redraw(Change::Screen);
             }
             Msg::Menu => self.screen = Screen::Menu,
             Msg::Save => {
@@ -663,7 +731,7 @@ impl Notes {
     }
 
     fn view_search(&mut self, cx: &Ctx) -> El<Msg> {
-        let per = if self.kb_open { PER_PAGE_KB } else { PER_PAGE };
+        let per = if self.kb_shown() { PER_PAGE_KB } else { PER_PAGE };
         let (range, pages) = page_range(self.hits.len(), per, self.page);
         self.page = self.page.min(pages - 1);
         let field = text_field(&self.query, "Search notes").focused(self.kb_open).cursor(self.query_cur).on_tap_at(Msg::FieldTap);
@@ -690,7 +758,7 @@ impl Notes {
         if pages > 1 {
             body = body.push(pager_row(self.page, pages));
         }
-        if self.kb_open {
+        if self.kb_shown() {
             body = body.push(keyboard(self.kb, Msg::Key).cursor_keys(true).el());
         }
         app_frame(cx, "Search", Msg::Close, body.el())
@@ -718,7 +786,7 @@ impl Notes {
         if let Some(s) = &self.status {
             body = body.fixed(32, row(vec![]).padding((0, MARGIN, 0, MARGIN)).flex(1, label(s.clone(), CAPTION).lines(1).el()).el());
         }
-        if self.kb_open {
+        if self.kb_shown() {
             body = body.push(keyboard(self.kb, Msg::Key).enter_label("Enter").cursor_keys(true).el());
         }
         app_frame(cx, &title, Msg::Close, body.el())
@@ -743,7 +811,7 @@ impl Notes {
             .push(row(vec![]).flex(1, field.el()).padding((M, MARGIN, S, MARGIN)).el())
             .push(row(vec![]).flex(1, label(format!("Saved as \u{201c}{}\u{201d}", safe_filename(&self.rename_text)), CAPTION).lines(1).el()).padding((0, MARGIN, 0, MARGIN)).el())
             .spacer();
-        if self.kb_open {
+        if self.kb_shown() {
             body = body.push(keyboard(self.kb, Msg::Key).enter_label("Rename").cursor_keys(true).el());
         }
         app_frame(cx, "Rename note", Msg::Cancel, body.el())

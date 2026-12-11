@@ -37,7 +37,7 @@ use rosie_app::rosie_platform::Key;
 use rosie_app::rosie_ui::gesture::Dir;
 use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::widget::*;
-use rosie_app::{AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use settings::Settings;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -148,6 +148,8 @@ pub enum Msg {
     FormToggleHttp,
     FormTest,
     FormAdd,
+    /// Redraw the screen as it is (a keyboard was plugged in or out).
+    Redraw,
 }
 
 pub struct CalApp {
@@ -681,6 +683,7 @@ impl RosieApp for CalApp {
         let now = Self::clock(cx).0;
         match msg {
             Msg::Close => return Flow::Exit(0),
+            Msg::Redraw => return screen,
             Msg::Back => {
                 return match self.screen {
                     Screen::Browse => Flow::Exit(0),
@@ -776,6 +779,31 @@ impl RosieApp for CalApp {
             _ => {}
         }
         self.editor_msg(msg, now)
+    }
+
+    /// A USB keyboard: text into the focused field of the event editor or the account form
+    /// (Enter, Backspace, arrows as the on-screen keyboard has them); elsewhere the default
+    /// (page keys, Esc = Back).
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        let field = match &self.screen {
+            Screen::Edit(ed) => ed.focus != Focus::None,
+            Screen::AddAccount(f) => f.focus.is_some(),
+            _ => false,
+        };
+        if field && key.down {
+            if let Some(k) = key.key_press() {
+                return Some(Msg::Key(k));
+            }
+        }
+        if !key.down {
+            return None;
+        }
+        rosie_app::rosie_platform::nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+    }
+
+    /// Keyboards come and go: redraw so the on-screen keyboard shows or hides.
+    fn devices_changed(&mut self, _keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Redraw)
     }
 
     fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {

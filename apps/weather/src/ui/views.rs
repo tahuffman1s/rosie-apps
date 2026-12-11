@@ -341,7 +341,10 @@ impl WeatherApp {
         let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, M, 0)).fixed(FIELD_H, pad(field.el()));
         let privacy = pad(label(PRIVACY, CAPTION).center().lines(2).el());
         if sr.kb_open {
-            col = col.push(privacy).spacer().push(pad(keyboard(sr.kb, Msg::Key).cursor_keys(true).enter_label("Search").el()));
+            col = col.push(privacy).spacer();
+            if !cx.has_keyboard() {
+                col = col.push(pad(keyboard(sr.kb, Msg::Key).cursor_keys(true).enter_label("Search").el()));
+            }
             return app_frame(cx, "Add place", Msg::Back, col.el());
         }
         let msg = |s: String| -> El<Msg> { column(vec![]).padding(Insets::xy(MARGIN, L)).gap(L).push(label(s, BODY).center().el()).el() };

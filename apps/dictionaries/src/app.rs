@@ -6,12 +6,12 @@ use crate::catalog::{Catalogue, Entry};
 use crate::install::{self, fmt_size, InstallError, Installed, Paths, Phase, Record};
 use crate::net::{Transport, UreqTransport};
 use crate::refresh;
-use rosie_app::rosie_platform::{Key, WifiState};
+use rosie_app::rosie_platform::{nav_key, Key, WifiState};
 use rosie_app::rosie_ui::icons::Icon;
 use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::*;
-use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +42,8 @@ pub enum Msg {
     Licence(String),
     TryWord(String),
     Key(KeyPress),
+    /// USB keyboards attached: the on-screen keyboard hides while there is one.
+    Keyboards(u8),
     CheckCatalogue,
     Dismiss,
 }
@@ -89,6 +91,7 @@ pub struct DictApp {
     lookup: Option<LookupResult>,
     query: String,
     kb: KeyboardState,
+    hw: bool,
     notice: Option<String>,
     /// Wi-Fi checks use the platform when present (not in unit tests).
     check_wifi: bool,
@@ -127,6 +130,7 @@ impl DictApp {
             lookup: None,
             query: String::new(),
             kb: KeyboardState::default(),
+            hw: false,
             notice: None,
             check_wifi,
         };
@@ -389,6 +393,13 @@ impl DictApp {
                 let f = self.go(Screen::Lookup(id.clone()));
                 self.start_lookup(&id);
                 f
+            }
+            Msg::Keyboards(n) => {
+                if (n > 0) == self.hw {
+                    return Flow::Stay;
+                }
+                self.hw = n > 0;
+                Flow::Redraw(Change::Screen)
             }
             Msg::Key(k) => {
                 let Screen::Lookup(id) = self.screen.clone() else { return Flow::Stay };
@@ -671,7 +682,8 @@ impl DictApp {
             Some(LookupResult::Pending(_)) => self.view_text("", "Looking up\u{2026}"),
             Some(LookupResult::Done(s)) => self.view_text(s, ""),
         };
-        column(vec![top.el()]).flex(1, result).push(keyboard(self.kb, Msg::Key).enter_label("Look up").el()).el()
+        let col = column(vec![top.el()]).flex(1, result);
+        if self.hw { col.el() } else { col.push(keyboard(self.kb, Msg::Key).enter_label("Look up").el()).el() }
     }
 
     fn view_remove(&self, id: &str) -> El<Msg> {
@@ -736,6 +748,25 @@ impl RosieApp for DictApp {
             Key::Back => Some(Msg::Back),
             _ => None,
         }
+    }
+
+
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        // Text goes into the field while one is open; otherwise navigate as by default.
+        if matches!(self.screen, Screen::Lookup(_)) {
+            if let Some(k) = key.key_press() {
+                return Some(Msg::Key(k));
+            }
+        }
+        if key.down {
+            nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+        } else {
+            None
+        }
+    }
+
+    fn devices_changed(&mut self, keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Keyboards(keyboards))
     }
 
     fn tick(&mut self, _cx: &mut Ctx) -> Option<Msg> {

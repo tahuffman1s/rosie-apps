@@ -154,8 +154,8 @@ impl CalApp {
                 .fixed(FIELD_H, server.el())
                 .fixed(FIELD_H, user.el())
                 .fixed(FIELD_H, pass.el())
-                .spacer()
-                .push(keyboard(f.kb, Msg::Key).cursor_keys(true).enter_label(if last { "Done" } else { "Next" }).el());
+                .spacer();
+            let col = if cx.has_keyboard() { col } else { col.push(keyboard(f.kb, Msg::Key).cursor_keys(true).enter_label(if last { "Done" } else { "Next" }).el()) };
             return app_frame(cx, "Add account", Msg::Back, col.el());
         }
         let caption = |s: &str, lines: usize| label(s, CAPTION).lines(lines).el();
@@ -203,5 +203,25 @@ impl CalApp {
             )
             .push(quiet("Cancel", Msg::Back).el());
         app_frame(cx, "Add account", Msg::Back, col.el())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rosie_app::rosie_platform::Mods;
+    use rosie_app::TypedKey;
+
+    /// A password with a tilde: from the on-screen keyboard's symbol page and from a USB
+    /// keyboard (Shift+grave on US, which the platform turns into '~').
+    #[test]
+    fn tilde_reaches_the_password() {
+        let mut f = AddForm::default();
+        f.focus = Some(Field::Pass);
+        f.key(KeyPress::Char('~'));
+        let mods = Mods { shift: true, ..Mods::default() };
+        let k = TypedKey { code: 41, down: true, repeat: false, mods, ch: Some('~'), time_ms: 0 };
+        f.key(k.key_press().expect("a typed tilde is text"));
+        assert_eq!(f.pass, "~~");
     }
 }

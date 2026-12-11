@@ -2,7 +2,7 @@
 //! cells (the bundled fonts are proportional), an on-screen keyboard plus a row for
 //! Esc/Tab/Ctrl/arrows, partial refresh from the screen's damage.
 
-use crate::keys::{Key, Mods};
+use crate::keys::{from_typed, Key, Mods};
 use crate::screen::{Attr, Cell};
 use crate::{grid_size, Session};
 use rosie_app::rosie_platform::Key as HwKey;
@@ -12,7 +12,7 @@ use rosie_app::rosie_ui::text::Text;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::{self, *};
 use rosie_app::rosie_ui::Rect;
-use rosie_app::{app_frame, Ctx, Flow, RosieApp};
+use rosie_app::{app_frame, Ctx, Flow, RosieApp, TypedKey};
 use std::time::Duration;
 
 const FONT_PT: [f32; 6] = [7.0, 8.0, 9.0, 10.0, 11.0, 12.0];
@@ -41,6 +41,10 @@ pub enum Msg {
     Close,
     Kb(KeyPress),
     Send(Key),
+    /// A key of a USB keyboard, already translated.
+    Hw(Key, Mods),
+    /// Keyboards attached (hot-plug).
+    Keyboards(u8),
     Ctrl,
     FontSmaller,
     FontBigger,
@@ -55,6 +59,8 @@ pub struct TerminalApp {
     pub session: Option<Session>,
     kb: KeyboardState,
     show_kb: bool,
+    /// A USB keyboard is attached: no on-screen keyboard, no key row.
+    hw: bool,
     ctrl: bool,
     font: usize,
     /// Lines scrolled back from the live screen.
@@ -70,7 +76,7 @@ pub struct TerminalApp {
 impl TerminalApp {
     /// `argv` None: /bin/sh. `size` is the screen size in px.
     pub fn new(size: (u32, u32), argv: Option<Vec<String>>) -> TerminalApp {
-        let mut app = TerminalApp { session: None, kb: KeyboardState::default(), show_kb: true, ctrl: false, font: DEFAULT_FONT, offset: 0, size, text: Text::new(), cells: [(0, 0); 6], redraws: 0, idle_ok: false };
+        let mut app = TerminalApp { session: None, kb: KeyboardState::default(), show_kb: true, hw: false, ctrl: false, font: DEFAULT_FONT, offset: 0, size, text: Text::new(), cells: [(0, 0); 6], redraws: 0, idle_ok: false };
         for (i, c) in app.cells.iter_mut().enumerate() {
             *c = cell_size(&mut app.text, FONT_PT[i]);
         }
@@ -88,10 +94,16 @@ impl TerminalApp {
 
     pub fn grid(&self) -> (u16, u16) {
         let (cw, ch) = self.cells[self.font];
-        let kb = if self.show_kb { KB_H } else { 0 };
-        let h = self.size.1.saturating_sub(FRAME_H + 2 * (CTRL_H + S as u32) + kb + 2 * TERM_PAD as u32);
+        let kb = if self.kb_visible() { KB_H } else { 0 };
+        let bars = if self.hw { 1 } else { 2 };
+        let h = self.size.1.saturating_sub(FRAME_H + bars * (CTRL_H + S as u32) + kb + 2 * TERM_PAD as u32);
         let w = self.size.0.saturating_sub(2 * TERM_PAD as u32);
         grid_size(w, h, cw, ch)
+    }
+
+    /// The on-screen keyboard shows when asked for and no hardware keyboard is attached.
+    fn kb_visible(&self) -> bool {
+        self.show_kb && !self.hw
     }
 
     fn resize(&mut self) {
@@ -114,6 +126,10 @@ impl TerminalApp {
 
     fn send(&mut self, key: Key) {
         let mods = if std::mem::take(&mut self.ctrl) { Mods::CTRL } else { Mods::NONE };
+        self.send_mods(key, mods);
+    }
+
+    fn send_mods(&mut self, key: Key, mods: Mods) {
         self.offset = 0;
         if let Some(s) = self.session.as_mut() {
             let _ = s.send_key(key, mods);
@@ -178,7 +194,7 @@ impl RosieApp for TerminalApp {
             .flex(1, b("A-", Msg::FontSmaller, false))
             .flex(1, b("A+", Msg::FontBigger, false))
             .flex(2, b("Refresh", Msg::FullRefresh, false))
-            .flex(2, b("Keyboard", Msg::ToggleKeyboard, self.show_kb));
+            .flex(2, b("Keyboard", Msg::ToggleKeyboard, self.kb_visible()));
         let keys = row(vec![]).gap(S)
             .flex(1, b("Esc", Msg::Send(Key::Esc), false))
             .flex(1, b("Tab", Msg::Send(Key::Tab), false))
@@ -190,9 +206,11 @@ impl RosieApp for TerminalApp {
         let mut body = column(vec![]).gap(S)
             .padding(Insets::new(TERM_PAD, TERM_PAD, 0, TERM_PAD))
             .flex(1, term.el())
-            .fixed(CTRL_H, controls.el())
-            .fixed(CTRL_H, keys.el());
-        if self.show_kb {
+            .fixed(CTRL_H, controls.el());
+        if !self.hw {
+            body = body.fixed(CTRL_H, keys.el());
+        }
+        if self.kb_visible() {
             body = body.fixed(KB_H, keyboard(self.kb, Msg::Kb).cursor_keys(true).el());
         }
         let title = if self.offset > 0 { format!("Terminal  [-{}]", self.offset) } else { "Terminal".to_string() };
@@ -240,6 +258,18 @@ impl RosieApp for TerminalApp {
                 }
             }
             Msg::Send(k) => self.send(k),
+            Msg::Hw(k, m) => self.send_mods(k, m),
+            Msg::Keyboards(n) => {
+                let hw = n > 0;
+                if hw == self.hw {
+                    return Flow::Stay;
+                }
+                self.hw = hw;
+                self.ctrl = false;
+                self.resize();
+                self.pump(50);
+                return self.after(cx, Change::Screen);
+            }
             Msg::Ctrl => {
                 self.ctrl = !self.ctrl;
                 return Flow::Redraw(Change::Content);
@@ -289,6 +319,21 @@ impl RosieApp for TerminalApp {
             HwKey::Back => Some(Msg::Send(Key::Esc)),
             _ => None,
         }
+    }
+
+    fn typed(&mut self, key: TypedKey, _cx: &mut Ctx) -> Option<Msg> {
+        let (k, m) = from_typed(&key)?;
+        // Shift+PageUp / PageDown scroll the history, as in xterm.
+        match (k, m.shift) {
+            (Key::PageUp, true) => return Some(Msg::ScrollOlder),
+            (Key::PageDown, true) => return Some(Msg::ScrollNewer),
+            _ => {}
+        }
+        Some(Msg::Hw(k, m))
+    }
+
+    fn devices_changed(&mut self, keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Keyboards(keyboards))
     }
 
     fn tick(&mut self, _cx: &mut Ctx) -> Option<Msg> {

@@ -92,6 +92,42 @@ fn create_edit_and_delete_events() {
     assert_eq!(Store::open(&dir).unwrap().events().len(), 0);
 }
 
+fn typed(code: u16, ch: Option<char>, t: &mut u64) -> Vec<Vec<Event>> {
+    *t += 100;
+    let mods = Default::default();
+    vec![
+        vec![Event::Typed { code, down: true, repeat: false, mods, ch, time_ms: *t }],
+        vec![Event::Typed { code, down: false, repeat: false, mods, ch: None, time_ms: *t + 20 }],
+    ]
+}
+
+/// A USB keyboard types into the event editor: the owner found keys did nothing in
+/// Calendar because it only had the on-screen keyboard.
+#[test]
+fn usb_keyboard_types_the_title() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("eros/calendar");
+    fs::create_dir_all(&dir).unwrap();
+    let mut t = 1000;
+    let mut s = vec![vec![Event::Devices { keyboards: 1, pointers: 0, time_ms: t }]];
+    s.extend(tap(DEC10.0, DEC10.1, &mut t)); // day view
+    s.extend(tap(412, 1150, &mut t)); // Add event (focus on the title)
+    for (code, c) in [(32, 'd'), (18, 'e'), (49, 'n'), (20, 't'), (20, 't')] {
+        s.extend(typed(code, Some(c), &mut t));
+    }
+    s.extend(typed(14, None, &mut t)); // Backspace
+    s.extend(typed(28, None, &mut t)); // Enter: next field
+    s.extend(typed(28, None, &mut t));
+    s.extend(typed(28, None, &mut t)); // Done: the field closes
+    s.extend(tap(220, 1150, &mut t)); // Save
+    s.extend(key(Key::Home, &mut t));
+    let (code, _) = run(root.path(), s);
+    assert_eq!(code, 0);
+    let evs = Store::open(&dir).unwrap().events();
+    assert_eq!(evs.len(), 1);
+    assert_eq!(evs[0].summary, "dent");
+}
+
 #[test]
 fn keep_leaves_the_event_and_page_keys_move_the_month() {
     let root = tempfile::tempdir().unwrap();

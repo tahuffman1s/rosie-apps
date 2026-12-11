@@ -7,12 +7,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 use crate::{format, KEYMAP_PATH};
-use rosie_app::rosie_platform::Key;
+use rosie_app::rosie_platform::{nav_key, Key};
 use rosie_app::rosie_ui::icons::Icon;
 use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::*;
-use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -48,6 +48,8 @@ pub enum Msg {
     OpenTest,
     /// Raw key event for the test view: key, down, time in ms.
     KeyEv(Key, bool, u64),
+    /// A key of a USB keyboard, for the test view.
+    TypedEv(TypedKey),
     /// Resolver deadline check.
     Tick,
     TestCtx(usize),
@@ -63,6 +65,8 @@ pub struct Buttons {
     pub warnings: Vec<String>,
     pub status: String,
     test: TestView,
+    /// The last USB keyboard keys seen in the test view, newest last.
+    pub typed_log: Vec<String>,
     /// Test-view results so far (shared so tests can inspect them after the run).
     pub results: Rc<RefCell<Vec<Output>>>,
     /// Last key event time and when we saw it, to estimate "now" in ticks.
@@ -83,6 +87,28 @@ pub fn code_for(key: Key) -> u16 {
     }
 }
 
+/// One line for a USB keyboard key: `code 30 'a' down shift`, `code 14 up`, `code 30 'a' repeat`.
+pub fn describe_typed(k: &TypedKey) -> String {
+    let mut s = format!("code {}", k.code);
+    if let Some(c) = k.ch {
+        s += &format!(" {c:?}");
+    }
+    s += if !k.down {
+        " up"
+    } else if k.repeat {
+        " repeat"
+    } else {
+        " down"
+    };
+    for (on, name) in [(k.mods.shift, "shift"), (k.mods.ctrl, "ctrl"), (k.mods.alt, "alt"), (k.mods.altgr, "altgr"), (k.mods.meta, "meta"), (k.mods.caps_lock, "caps")] {
+        if on {
+            s += " ";
+            s += name;
+        }
+    }
+    s
+}
+
 pub fn keymap_path(env: &AppEnv) -> PathBuf {
     match &env.sim_root {
         Some(r) => r.join("eros/keymap.toml"),
@@ -97,6 +123,7 @@ impl Buttons {
             path,
             saved: loaded.keymap.clone(),
             test: TestView::new(loaded.keymap.clone(), Context::Reader),
+            typed_log: Vec::new(),
             map: loaded.keymap,
             ctx: Context::Reader,
             screen: Screen::Main,
@@ -274,11 +301,19 @@ impl Buttons {
                     let l = TestView::describe(o);
                     hist = hist.push(label(format!("{}: {}", l.title, l.detail), BODY).lines(1).el());
                 }
+                let mut typed_hist = column(vec![]).gap(S);
+                if !self.typed_log.is_empty() {
+                    typed_hist = typed_hist.push(label("Keyboard", CAPTION).lines(1).el());
+                }
+                for l in self.typed_log.iter().rev() {
+                    typed_hist = typed_hist.push(label(l.clone(), BODY).lines(1).el());
+                }
                 let body = column(vec![
                     self.ctx_bar(Msg::TestCtx),
                     label(head.title, HEADLINE).center().lines(2).el(),
                     label(head.detail, BODY).center().el(),
                     hist.el(),
+                    typed_hist.el(),
                     label(
                         "Every key, including Home and Power, is captured here. Hold a key for a long press; press twice quickly for a double press (turn it on in Settings).",
                         CAPTION,
@@ -332,6 +367,17 @@ impl RosieApp for Buttons {
             (Screen::Picker { .. }, Key::PageForward) => Some(Msg::Page(1)),
             (Screen::Picker { .. }, Key::PageBack) => Some(Msg::Page(-1)),
             _ => None,
+        }
+    }
+
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        if self.screen == Screen::Test {
+            return Some(Msg::TypedEv(key));
+        }
+        if key.down {
+            nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+        } else {
+            None
         }
     }
 
@@ -464,6 +510,13 @@ impl RosieApp for Buttons {
                 } else {
                     Flow::Stay
                 }
+            }
+            Msg::TypedEv(k) => {
+                self.typed_log.push(describe_typed(&k));
+                if self.typed_log.len() > 4 {
+                    self.typed_log.remove(0);
+                }
+                content
             }
             Msg::Tick => {
                 let now = self.clock.0 + self.clock.1.elapsed().as_millis() as u64;

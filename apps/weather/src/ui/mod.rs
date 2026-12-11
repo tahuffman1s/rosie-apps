@@ -16,7 +16,7 @@ use rosie_app::rosie_platform::{Key, WifiState};
 use rosie_app::rosie_ui::gesture::Dir;
 use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::widget::{El, KeyPress, KeyboardState, PageSink};
-use rosie_app::{AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{AppEnv, Ctx, Flow, RosieApp, TypedKey};
 
 use crate::cache;
 use crate::icons::GlyphCache;
@@ -112,6 +112,8 @@ pub enum Msg {
     ConfirmRemove(usize),
     AddPlace,
     Key(KeyPress),
+    /// Redraw as is (a USB keyboard was plugged in or out: the on-screen keyboard shows or hides).
+    Redraw,
     FocusField(usize),
     RunSearch,
     PickResult(usize),
@@ -608,6 +610,7 @@ impl RosieApp for WeatherApp {
         let content = Flow::Redraw(Change::Content);
         match msg {
             Msg::Close => Flow::Exit(0),
+            Msg::Redraw => Flow::Redraw(Change::Screen),
             Msg::Back => match self.screen {
                 Screen::Forecast => Flow::Exit(0),
                 Screen::Confirm(_) => self.goto(Screen::Places),
@@ -737,6 +740,24 @@ impl RosieApp for WeatherApp {
                 content
             }
         }
+    }
+
+    /// A USB keyboard types the place name while the field is open; otherwise the default
+    /// (page keys, Esc = Back).
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        if matches!(self.screen, Screen::Search) && self.search.kb_open && key.down {
+            if let Some(k) = key.key_press() {
+                return Some(Msg::Key(k));
+            }
+        }
+        if !key.down {
+            return None;
+        }
+        rosie_app::rosie_platform::nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+    }
+
+    fn devices_changed(&mut self, _keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Redraw)
     }
 
     fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {

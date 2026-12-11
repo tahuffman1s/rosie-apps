@@ -1,6 +1,6 @@
 id          = "eros.weather"
 name        = "Weather"
-version     = "0.1.0"
+version     = "0.1.1"
 exec        = "bin/weather"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"

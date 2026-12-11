@@ -10,7 +10,7 @@ use rosie_app::rosie_platform::sim::{headless_in, SimHandle};
 use rosie_app::rosie_platform::{Event, Key, TouchPhase, WifiState};
 use rosie_app::rosie_ui::gesture::Dir;
 use rosie_app::rosie_ui::widget::El;
-use rosie_app::{run_with, AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{run_with, AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use rosie_weather::api::parse_forecast;
 use rosie_weather::cache;
 use rosie_weather::model::Place;
@@ -109,6 +109,12 @@ impl RosieApp for Spy {
     }
     fn swipe(&mut self, d: Dir, cx: &mut Ctx) -> Option<Msg> {
         self.app.swipe(d, cx)
+    }
+    fn typed(&mut self, k: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        self.app.typed(k, cx)
+    }
+    fn devices_changed(&mut self, k: u8, p: u8, cx: &mut Ctx) -> Option<Msg> {
+        self.app.devices_changed(k, p, cx)
     }
     fn tick(&mut self, cx: &mut Ctx) -> Option<Msg> {
         self.app.tick(cx)
@@ -276,6 +282,29 @@ fn search_by_keyboard_then_tap_a_result_adds_and_selects_it() {
     assert_eq!(r.seen.borrow().screen, Some(Screen::Forecast));
     // Its forecast was requested and cached.
     assert!(load_cache(root.path(), &st.places[1]).is_some());
+}
+
+/// A USB keyboard types the place name (the owner found keys did nothing in apps that
+/// only had the on-screen keyboard).
+#[test]
+fn search_by_usb_keyboard() {
+    let root = tempfile::tempdir().unwrap();
+    seed(root.path(), &[phoenix()], &[(&phoenix(), "phoenix", NOW - 60)]);
+    let mut t = 1000;
+    let mut s = vec![vec![Event::Devices { keyboards: 1, pointers: 0, time_ms: t }]];
+    s.extend(pause(&mut t));
+    s.extend(tap(160, 285, &mut t)); // Places
+    s.extend(tap(412, 1150, &mut t)); // Add place
+    let mods = Default::default();
+    for (code, ch) in [(48, Some('b')), (18, Some('e')), (19, Some('r')), (34, Some('g')), (18, Some('e')), (49, Some('n')), (28, None)] {
+        t += 100;
+        s.push(vec![Event::Typed { code, down: true, repeat: false, mods, ch, time_ms: t }]);
+        s.push(vec![Event::Typed { code, down: false, repeat: false, mods, ch: None, time_ms: t + 20 }]);
+    }
+    s.extend(pause(&mut t));
+    let r = run(root.path(), Setup::default(), s);
+    let urls = r.calls.lock().unwrap().clone();
+    assert!(urls.iter().any(|u| u.contains("geocoding") && u.contains("name=bergen")), "{urls:?}");
 }
 
 #[test]

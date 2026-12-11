@@ -38,8 +38,9 @@ impl CalApp {
                 .fixed(FIELD_H, title_f.el())
                 .fixed(FIELD_H, loc_f.el())
                 .fixed(FIELD_H, desc_f.el())
-                .spacer()
-                .push(keyboard(ed.kb, Msg::Key).cursor_keys(true).enter_label(label_txt).el());
+                .spacer();
+            // A USB keyboard types into the field (`RosieApp::typed`): no on-screen keyboard.
+            let col = if cx.has_keyboard() { col } else { col.push(keyboard(ed.kb, Msg::Key).cursor_keys(true).enter_label(label_txt).el()) };
             return app_frame(cx, head, Msg::CancelEdit, col.el());
         }
         let step = |name: &str, value: String, btns: Vec<(&str, Msg)>| -> El<Msg> {

@@ -1,0 +1,6 @@
+tap 600 955
+devices 1 0
+typed 30 a
+typed 30 A shift
+typed 46 - ctrl
+typed 14 -

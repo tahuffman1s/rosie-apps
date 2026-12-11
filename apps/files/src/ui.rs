@@ -6,13 +6,13 @@ use crate::listing::{human_size, list_dir, Entry, SortKey, SortSpec};
 use crate::op::{CancelToken, ConflictPolicy, Operation, Plan, Report};
 use crate::roots::{space, Roots};
 use rosie_app::rosie_platform::storage::{self, Medium};
-use rosie_app::rosie_platform::Key;
+use rosie_app::rosie_platform::{nav_key, Key};
 use rosie_app::rosie_ui::gesture::Dir;
 use rosie_app::rosie_ui::icons::Icon;
 use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::*;
-use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp};
+use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -76,6 +76,8 @@ pub enum Msg {
     Paste,
     Sort,
     Key(KeyPress),
+    /// USB keyboards attached: the on-screen keyboard hides while there is one.
+    Keyboards(u8),
     Policy(usize),
     Confirm,
     Back,
@@ -118,6 +120,7 @@ pub struct FilesApp {
     selected: Vec<PathBuf>,
     clip: Clipboard,
     kb: KeyboardState,
+    hw: bool,
     run: Option<Running>,
     internal: PathBuf,
     extra: Box<dyn Fn() -> Vec<(String, PathBuf)>>,
@@ -138,6 +141,7 @@ impl FilesApp {
             selected: vec![],
             clip: Clipboard::new(),
             kb: KeyboardState::default(),
+            hw: false,
             run: None,
             internal,
             extra,
@@ -488,7 +492,8 @@ impl FilesApp {
             .padding((S, MARGIN, S, MARGIN))
             .flex(1, text_field::<Msg>(text, hint).focused(true).el())
             .push(quiet("Cancel", Msg::Back).el());
-        column(vec![top.el()]).spacer().push(keyboard(self.kb, Msg::Key).enter_label(enter).el()).el()
+        let col = column(vec![top.el()]).spacer();
+        if self.hw { col.el() } else { col.push(keyboard(self.kb, Msg::Key).enter_label(enter).el()).el() }
     }
 
     /// Root paths in a description become the root's label.
@@ -676,6 +681,13 @@ impl RosieApp for FilesApp {
                 return screen;
             }
             Msg::Sort => self.cycle_sort(),
+            Msg::Keyboards(n) => {
+                if (n > 0) == self.hw {
+                    return Flow::Stay;
+                }
+                self.hw = n > 0;
+                return screen;
+            }
             Msg::Key(k) => {
                 let mut submit = false;
                 if let Screen::Prompt { text, .. } = &mut self.screen {
@@ -738,6 +750,25 @@ impl RosieApp for FilesApp {
             Key::Back => Some(Msg::Back),
             _ => None,
         }
+    }
+
+
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        // Text goes into the field while one is open; otherwise navigate as by default.
+        if matches!(self.screen, Screen::Prompt { .. }) {
+            if let Some(k) = key.key_press() {
+                return Some(Msg::Key(k));
+            }
+        }
+        if key.down {
+            nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+        } else {
+            None
+        }
+    }
+
+    fn devices_changed(&mut self, keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Keyboards(keyboards))
     }
 
     fn swipe(&mut self, dir: Dir, _cx: &mut Ctx) -> Option<Msg> {

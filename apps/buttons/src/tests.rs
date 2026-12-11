@@ -226,3 +226,13 @@ fn atomic_write_and_load() {
     assert_eq!(l.warnings.len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn describes_usb_keyboard_keys() {
+    use rosie_app::{Mods, TypedKey};
+    let k = |code, ch, down, repeat, mods| TypedKey { code, down, repeat, mods, ch, time_ms: 0 };
+    let shift = Mods { shift: true, ctrl: true, ..Mods::default() };
+    assert_eq!(app::describe_typed(&k(30, Some('A'), true, false, shift)), "code 30 'A' down shift ctrl");
+    assert_eq!(app::describe_typed(&k(14, None, false, false, Mods::default())), "code 14 up");
+    assert_eq!(app::describe_typed(&k(30, Some('a'), true, true, Mods::default())), "code 30 'a' repeat");
+}

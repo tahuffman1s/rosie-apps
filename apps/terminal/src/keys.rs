@@ -1,5 +1,7 @@
 //! Keyboard input to terminal byte sequences.
 
+use rosie_app::TypedKey;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),
@@ -138,6 +140,73 @@ fn ctrl_byte(c: char) -> Option<u8> {
     }
 }
 
+/// The character a key types without modifiers beyond Shift, US layout. Used when the
+/// platform gives no `ch` (letters and the like while Ctrl or Alt is held).
+fn base_char(code: u16, shift: bool) -> Option<char> {
+    const LETTERS: &str = "qwertyuiop";
+    const HOME_ROW: &str = "asdfghjkl";
+    const BOTTOM: &str = "zxcvbnm";
+    let c = match code {
+        16..=25 => LETTERS.as_bytes()[(code - 16) as usize] as char,
+        30..=38 => HOME_ROW.as_bytes()[(code - 30) as usize] as char,
+        44..=50 => BOTTOM.as_bytes()[(code - 44) as usize] as char,
+        2..=10 => {
+            return Some(if shift { b")!@#$%^&*(".get((code - 1) as usize).map_or('?', |b| *b as char) } else { (b'1' + (code - 2) as u8) as char })
+        }
+        11 => return Some(if shift { ')' } else { '0' }),
+        12 => return Some(if shift { '_' } else { '-' }),
+        26 => return Some(if shift { '{' } else { '[' }),
+        27 => return Some(if shift { '}' } else { ']' }),
+        43 => return Some(if shift { '|' } else { '\\' }),
+        53 => return Some(if shift { '?' } else { '/' }),
+        57 => return Some(' '),
+        _ => return None,
+    };
+    Some(if shift { c.to_ascii_uppercase() } else { c })
+}
+
+/// Translate a USB keyboard key (evdev code) into a terminal key and modifiers. `None` for
+/// key-ups, modifier keys and keys the terminal has no use for.
+pub fn from_typed(t: &TypedKey) -> Option<(Key, Mods)> {
+    if !t.down {
+        return None;
+    }
+    let mods = Mods { ctrl: t.mods.ctrl, alt: t.mods.alt, shift: t.mods.shift };
+    let key = match t.code {
+        28 | 96 => Key::Enter,
+        14 => Key::Backspace,
+        15 => Key::Tab,
+        1 => Key::Esc,
+        103 => Key::Up,
+        108 => Key::Down,
+        105 => Key::Left,
+        106 => Key::Right,
+        102 => Key::Home,
+        107 => Key::End,
+        104 => Key::PageUp,
+        109 => Key::PageDown,
+        110 => Key::Insert,
+        111 => Key::Delete,
+        59..=68 => Key::F((t.code - 58) as u8),
+        87 => Key::F(11),
+        88 => Key::F(12),
+        _ => {
+            // Printable. With Ctrl or Alt held the platform gives no letter: look it up.
+            let c = t.ch.or_else(|| if mods.ctrl || mods.alt { base_char(t.code, mods.shift) } else { None })?;
+            // Shift is already in the character.
+            return Some((Key::Char(c), Mods { shift: false, ..mods }));
+        }
+    };
+    Some((key, mods))
+}
+
+/// The bytes to send for a keyboard key, or `None` when it sends nothing.
+pub fn typed_bytes(t: &TypedKey, app_cursor: bool) -> Option<Vec<u8>> {
+    let (key, mods) = from_typed(t)?;
+    let b = encode_key(key, mods, app_cursor);
+    (!b.is_empty()).then_some(b)
+}
+
 /// Wrap pasted text, honouring bracketed paste mode.
 pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
     let body = text.replace("\r\n", "\r").replace('\n', "\r");
@@ -182,6 +251,90 @@ mod tests {
         assert_eq!(encode_key(Key::Up, Mods::NONE, true), b"\x1bOA");
         assert_eq!(encode_key(Key::Home, Mods::NONE, true), b"\x1bOH");
         assert_eq!(encode_key(Key::Right, Mods::CTRL, true), b"\x1b[1;5C");
+    }
+
+    fn tk(code: u16, ch: Option<char>, f: impl FnOnce(&mut rosie_app::Mods)) -> TypedKey {
+        let mut mods = rosie_app::Mods::default();
+        f(&mut mods);
+        TypedKey { code, down: true, repeat: false, mods, ch, time_ms: 0 }
+    }
+
+    fn bytes(code: u16, ch: Option<char>, f: impl FnOnce(&mut rosie_app::Mods)) -> Vec<u8> {
+        typed_bytes(&tk(code, ch, f), false).unwrap_or_default()
+    }
+
+    #[test]
+    fn hardware_printable_and_specials() {
+        assert_eq!(bytes(30, Some('a'), |_| {}), b"a");
+        assert_eq!(bytes(30, Some('A'), |m| m.shift = true), b"A");
+        assert_eq!(bytes(3, Some('@'), |m| m.shift = true), b"@");
+        assert_eq!(bytes(18, Some('\u{e9}'), |_| {}), "\u{e9}".as_bytes());
+        assert_eq!(bytes(28, None, |_| {}), b"\r");
+        assert_eq!(bytes(96, None, |_| {}), b"\r");
+        assert_eq!(bytes(14, None, |_| {}), vec![0x7f]);
+        assert_eq!(bytes(15, None, |_| {}), b"\t");
+        assert_eq!(bytes(15, None, |m| m.shift = true), b"\x1b[Z");
+        assert_eq!(bytes(1, None, |_| {}), vec![0x1b]);
+        assert_eq!(bytes(57, Some(' '), |_| {}), b" ");
+    }
+
+    #[test]
+    fn hardware_navigation_keys() {
+        assert_eq!(bytes(103, None, |_| {}), b"\x1b[A");
+        assert_eq!(bytes(108, None, |_| {}), b"\x1b[B");
+        assert_eq!(bytes(106, None, |_| {}), b"\x1b[C");
+        assert_eq!(bytes(105, None, |_| {}), b"\x1b[D");
+        assert_eq!(typed_bytes(&tk(103, None, |_| {}), true).unwrap(), b"\x1bOA");
+        assert_eq!(bytes(102, None, |_| {}), b"\x1b[H");
+        assert_eq!(bytes(107, None, |_| {}), b"\x1b[F");
+        assert_eq!(bytes(104, None, |_| {}), b"\x1b[5~");
+        assert_eq!(bytes(109, None, |_| {}), b"\x1b[6~");
+        assert_eq!(bytes(110, None, |_| {}), b"\x1b[2~");
+        assert_eq!(bytes(111, None, |_| {}), b"\x1b[3~");
+        assert_eq!(bytes(106, None, |m| m.ctrl = true), b"\x1b[1;5C");
+    }
+
+    #[test]
+    fn hardware_function_keys() {
+        assert_eq!(bytes(59, None, |_| {}), b"\x1bOP");
+        assert_eq!(bytes(62, None, |_| {}), b"\x1bOS");
+        assert_eq!(bytes(63, None, |_| {}), b"\x1b[15~");
+        assert_eq!(bytes(68, None, |_| {}), b"\x1b[21~");
+        assert_eq!(bytes(87, None, |_| {}), b"\x1b[23~");
+        assert_eq!(bytes(88, None, |_| {}), b"\x1b[24~");
+    }
+
+    #[test]
+    fn hardware_ctrl_and_alt() {
+        // The platform gives no ch for letters while Ctrl or Alt is held.
+        assert_eq!(bytes(46, None, |m| m.ctrl = true), vec![3]); // Ctrl+C
+        assert_eq!(bytes(32, None, |m| m.ctrl = true), vec![4]); // Ctrl+D
+        assert_eq!(bytes(44, None, |m| m.ctrl = true), vec![0x1a]); // Ctrl+Z
+        assert_eq!(bytes(30, None, |m| { m.ctrl = true; m.shift = true }), vec![1]);
+        assert_eq!(bytes(57, None, |m| m.ctrl = true), vec![0]);
+        assert_eq!(bytes(3, Some('2'), |m| m.ctrl = true), vec![0]);
+        assert_eq!(bytes(26, None, |m| m.ctrl = true), vec![0x1b]);
+        assert_eq!(bytes(43, None, |m| m.ctrl = true), vec![0x1c]);
+        assert_eq!(bytes(27, None, |m| m.ctrl = true), vec![0x1d]);
+        assert_eq!(bytes(7, None, |m| { m.ctrl = true; m.shift = true }), vec![0x1e]);
+        assert_eq!(bytes(12, None, |m| { m.ctrl = true; m.shift = true }), vec![0x1f]);
+        assert_eq!(bytes(45, None, |m| m.alt = true), b"\x1bx");
+        assert_eq!(bytes(45, None, |m| { m.alt = true; m.ctrl = true }), b"\x1b\x18");
+        assert_eq!(bytes(14, None, |m| m.alt = true), b"\x1b\x7f");
+    }
+
+    #[test]
+    fn hardware_ignored_keys() {
+        let mut up = tk(30, Some('a'), |_| {});
+        up.down = false;
+        assert_eq!(typed_bytes(&up, false), None);
+        assert_eq!(typed_bytes(&tk(42, None, |m| m.shift = true), false), None); // Shift
+        assert_eq!(typed_bytes(&tk(29, None, |m| m.ctrl = true), false), None); // Ctrl
+        assert_eq!(typed_bytes(&tk(58, None, |_| {}), false), None); // Caps Lock
+        // Repeat is just another down.
+        let mut r = tk(30, Some('a'), |_| {});
+        r.repeat = true;
+        assert_eq!(typed_bytes(&r, false).unwrap(), b"a");
     }
 
     #[test]

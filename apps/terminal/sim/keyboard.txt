@@ -1,0 +1,31 @@
+# a USB keyboard: the on-screen keyboard goes away; type "ls /", Enter, then
+# "sleep 100", Enter and interrupt it with Ctrl+C, then "echo hi"
+devices 1 0
+typed 38 l
+typed 31 s
+typed 57 space
+typed 53 /
+typed 28 -
+wait 500
+typed 31 s
+typed 38 l
+typed 18 e
+typed 18 e
+typed 25 p
+typed 57 space
+typed 2 1
+typed 11 0
+typed 11 0
+typed 28 -
+wait 400
+typed 46 - ctrl
+wait 400
+typed 18 e
+typed 46 c
+typed 35 h
+typed 24 o
+typed 57 space
+typed 35 h
+typed 23 i
+typed 28 -
+wait 500

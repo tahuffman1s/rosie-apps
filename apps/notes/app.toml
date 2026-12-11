@@ -1,6 +1,6 @@
 id = "eros.notes"
 name = "Notes"
-version = "0.2.0"
+version = "0.2.1"
 description = "Plain-text and Markdown notes with search and an on-screen-keyboard editor."
 author = "eros"
 exec = "bin/notes"
