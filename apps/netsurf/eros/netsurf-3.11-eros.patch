@@ -221,7 +221,7 @@ diff -ru a/netsurf/frontends/framebuffer/font.h b/netsurf/frontends/framebuffer/
   *
 diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/gui.c
 --- a/netsurf/frontends/framebuffer/gui.c	2023-12-27 18:57:22.991320000 -0600
-+++ b/netsurf/frontends/framebuffer/gui.c	2026-12-11 15:59:41.369575786 -0600
++++ b/netsurf/frontends/framebuffer/gui.c	2026-12-11 16:19:47.427669567 -0600
 @@ -55,9 +55,11 @@
  #include "framebuffer/fetch.h"
  #include "framebuffer/bitmap.h"
@@ -458,7 +458,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  static int
  fb_scroll_callback(fbtk_widget_t *widget, fbtk_callback_info *cbi)
  {
-@@ -1164,8 +1300,45 @@
+@@ -1164,8 +1300,46 @@
  fb_url_enter(void *pw, char *text)
  {
  	struct browser_window *bw = pw;
@@ -472,10 +472,11 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
 +	if (*text == 0)
 +		return 0;
 +
-+	/* eros: what is not an address is looked up (a search page that needs no script) */
++	/* eros: what is not an address is looked up with FrogFind (plain pages, no script;
++	 * it also shows the pages it finds stripped down to text) */
 +	if (strchr(text, ' ') != NULL ||
 +	    (strchr(text, '.') == NULL && strchr(text, ':') == NULL && strchr(text, '/') == NULL)) {
-+		static const char engine[] = "https://lite.duckduckgo.com/lite/?q=";
++		static const char engine[] = "http://frogfind.com/?q=";
 +		static const char hex[] = "0123456789ABCDEF";
 +		size_t n = strlen(text);
 +		char *o;
@@ -504,7 +505,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  
  	error = nsurl_create(text, &url);
  	if (error != NSERROR_OK) {
-@@ -1175,6 +1348,14 @@
+@@ -1175,6 +1349,14 @@
  				NULL, NULL, NULL);
  		nsurl_unref(url);
  	}
@@ -519,7 +520,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  
  	return 0;
  }
-@@ -1259,7 +1440,7 @@
+@@ -1259,7 +1441,7 @@
  		return NULL;
  	}
  
@@ -528,7 +529,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  				     toolbar_height, 
  				     frame_col);
  
-@@ -1331,15 +1512,42 @@
+@@ -1331,15 +1513,42 @@
  			gw->forward = widget;
  			break;
  
@@ -574,7 +575,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  						    fb_close_click,
  						    gw->bw);
  			gw->close = widget;
-@@ -1619,7 +1827,7 @@
+@@ -1619,7 +1828,7 @@
  	gw->browser = fbtk_create_user(gw->window,
  				       0,
  				       toolbar_height,
@@ -583,7 +584,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  				       -furniture_width,
  				       browser_widget);
  
-@@ -1642,102 +1850,31 @@
+@@ -1642,102 +1851,31 @@
  static void
  create_normal_browser_window(struct gui_window *gw, int furniture_width)
  {
@@ -704,7 +705,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  
  	/* Give browser_window's user widget input focus */
  	fbtk_set_focus(gw->browser);
-@@ -1746,40 +1883,7 @@
+@@ -1746,40 +1884,7 @@
  static void
  resize_normal_browser_window(struct gui_window *gw, int furniture_width)
  {
@@ -746,7 +747,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  }
  
  static void gui_window_add_to_window_list(struct gui_window *gw)
-@@ -1942,19 +2046,17 @@
+@@ -1942,19 +2047,17 @@
  gui_window_update_extent(struct gui_window *gw)
  {
  	int w, h;
@@ -771,7 +772,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  }
  
  static void
-@@ -1987,10 +2089,22 @@
+@@ -1987,10 +2090,22 @@
  	}
  }
  
@@ -795,7 +796,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  	return NSERROR_OK;
  }
  
-@@ -2054,14 +2168,19 @@
+@@ -2054,14 +2169,19 @@
  static void
  gui_window_start_throbber(struct gui_window *g)
  {
@@ -816,7 +817,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  	fbtk_set_bitmap(gw->throbber, &throbber0);
  
  	fb_update_back_forward(gw);
-@@ -2085,11 +2204,51 @@
+@@ -2085,11 +2205,51 @@
  	}
  }
  
@@ -868,7 +869,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  
  	/* set new pos */
  	fbtk_set_caret(g->browser, true, x, y, height,
-@@ -2111,6 +2270,7 @@
+@@ -2111,6 +2271,7 @@
  	if (fbtk_get_caret(g->browser, &c_x, &c_y, &c_h)) {
  		/* browser window owns the caret, so can remove it */
  		fbtk_set_caret(g->browser, false, 0, 0, 0, NULL);
@@ -876,7 +877,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  	}
  }
  
-@@ -2193,6 +2353,7 @@
+@@ -2193,6 +2354,7 @@
  		.utf8 = framebuffer_utf8_table,
  		.bitmap = framebuffer_bitmap_table,
  		.layout = framebuffer_layout_table,
@@ -884,7 +885,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  	};
  
          ret = netsurf_register(&framebuffer_table);
-@@ -2249,6 +2410,7 @@
+@@ -2249,6 +2411,7 @@
  	fbtk = fbtk_init(nsfb);
  
  	fbtk_enable_oskb(fbtk);
@@ -892,7 +893,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  
  	urldb_load_cookies(nsoption_charp(cookie_file));
  
-@@ -2268,6 +2430,10 @@
+@@ -2268,6 +2431,10 @@
  	if (ret != NSERROR_OK) {
  		fb_warn_user("Errorcode:", messages_get_errorcode(ret));
  	} else {
