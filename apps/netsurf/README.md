@@ -27,7 +27,8 @@ battery), the toolbar, the page, and a line with what is loading and "page / pag
   while one is attached); arrows, Page Up/Down, Home and End move the page, Esc goes back.
   A USB mouse works through Rosie, as in every app: click, wheel, side button for Back.
 - Tap the address: it empties, the keyboard comes up. Type an address, or words to search
-  for (anything with a space or without a dot goes to DuckDuckGo's script-free search), then
+  for (anything with a space or without a dot goes to FrogFind, a search made for simple
+  browsers; the search field on the start page does the same), then
   Enter. Putting the keyboard away without Enter brings the page's address back.
 - Tap a text field on a page: the keyboard comes up and the page moves so the field is above
   it. The keyboard is laid out like Rosie's: Shift for one capital, `?123` for symbols, the
