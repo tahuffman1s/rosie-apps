@@ -37,6 +37,7 @@ OPENSSL_V=3.5.10
 CURL_V=8.24.0
 EXPAT_V=2.11.0
 DEJAVU_V=2.37
+INTER_V=4.1
 CACERT_V=2026-12-03
 RUST_TARGET=${RUST_TARGET:-armv7-unknown-linux-musleabihf}
 GPERF_V=3.1
@@ -80,7 +81,7 @@ host_tools() {
         (cd "$SRC/pkgconf-$PKGCONF_V" && ./configure --prefix="$HOSTP" --disable-shared >/dev/null && make -j"$JOBS" >/dev/null && make install >/dev/null)
         ln -sf pkgconf "$HOSTP/bin/pkg-config"
     fi
-    for t in flex bison perl make; do
+    for t in flex bison perl make python3 patch; do
         have "$t" || { echo "missing host tool: $t" >&2; exit 1; }
     done
 }
@@ -189,6 +190,10 @@ netsurf_src() {
     tar -C "$1" -xf "$DL/netsurf-all-$NETSURF_V.tar.gz" --strip-components=1
     (cd "$1" && patch -s -p1 <"$HERE/eros/netsurf-$NETSURF_V-eros.patch")
     cp "$HERE/eros/eros.c" "$1/libnsfb/src/surface/eros.c"
+    # Rosie's look: the status bar, keyboard and page line, and the pictures of the toolbar
+    # and the keyboard (drawn from Heroicons, as Rosie's are; NetSurf builds them in)
+    cp "$HERE/eros/eros_ui.c" "$HERE/eros/eros_ui.h" "$1/netsurf/frontends/framebuffer/"
+    cp "$HERE"/eros/icons/*.png "$1/netsurf/frontends/framebuffer/res/icons/"
 }
 
 # What is not built in: the old sprite and video formats, WebP and JPEG XL (two more
@@ -220,7 +225,7 @@ b_netsurf() {
         export PATH="$W/cross/bin:$PATH:$inst/bin" PKG_CONFIG_PATH="$inst/lib/pkgconfig"
         ns_libs "$SRC/netsurf" $TRIPLE
         make --directory="$SRC/netsurf/netsurf" TARGET=framebuffer HOST=$TRIPLE BUILD="$(gcc -dumpmachine)" -j"$JOBS" \
-            GCCSDK_INSTALL_CROSSBIN="$W/cross/bin" GCCSDK_INSTALL_ENV="$PFX" $NS_CONFIG "$NS_PATHS_RES" "$NS_PATHS_FONT"
+            GCCSDK_INSTALL_CROSSBIN="$W/cross/bin" GCCSDK_INSTALL_ENV="$PFX" $NS_CONFIG $NS_FONTS "$NS_PATHS_RES" "$NS_PATHS_FONT"
     ) >"$W/build.log" 2>&1 || { tail -n 40 "$W/build.log" >&2; exit 1; }
 }
 
@@ -228,6 +233,9 @@ b_netsurf() {
 # (a Choices file of the owner's there wins), then the app's own res folder.
 NS_PATHS_RES='NETSURF_FB_RESPATH=$${ROSIE_APP_DATA}:$${ROSIE_APP_DIR}/res:$${NETSURFRES}'
 NS_PATHS_FONT='NETSURF_FB_FONTPATH=$${ROSIE_APP_DIR}/res/fonts'
+# Rosie's interface font for pages' sans-serif too; "fantasy" is the slot the interface
+# itself draws with (eros_ui.c, fbtk/text.c). Serif and monospace stay DejaVu.
+NS_FONTS='NETSURF_FB_FONT_SANS_SERIF=Inter-Regular.ttf NETSURF_FB_FONT_SANS_SERIF_BOLD=Inter-Bold.ttf NETSURF_FB_FONT_SANS_SERIF_ITALIC=Inter-Italic.ttf NETSURF_FB_FONT_SANS_SERIF_ITALIC_BOLD=Inter-BoldItalic.ttf NETSURF_FB_FONT_FANTASY=Inter-Medium.ttf NETSURF_FB_FONT_CURSIVE=Inter-Italic.ttf'
 
 # the app's res folder into $2, from the NetSurf source in $1
 stage_res() {
@@ -241,12 +249,23 @@ stage_res() {
         [ "$f" = fonts ] || cp -rL "$f" "$2/"
     done)
     unpack dejavu-fonts-ttf-$DEJAVU_V.tar.bz2 dejavu-fonts-ttf-$DEJAVU_V
-    for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique DejaVuSerif DejaVuSerif-Bold DejaVuSansMono DejaVuSansMono-Bold; do
+    for f in DejaVuSerif DejaVuSerif-Bold DejaVuSansMono DejaVuSansMono-Bold; do
         cp "$SRC/dejavu-fonts-ttf-$DEJAVU_V/ttf/$f.ttf" "$2/fonts/"
     done
-    cp "$SRC/dejavu-fonts-ttf-$DEJAVU_V/LICENSE" "$2/fonts/LICENSE"
+    cp "$SRC/dejavu-fonts-ttf-$DEJAVU_V/LICENSE" "$2/fonts/LICENSE-DejaVu"
+    # Inter, the font of Rosie's interface (same release and checksum as rosie/assets/fonts)
+    fetch Inter-$INTER_V.zip https://github.com/rsms/inter/releases/download/v$INTER_V/Inter-$INTER_V.zip \
+        9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e
+    python3 - "$DL/Inter-$INTER_V.zip" "$2/fonts" <<'PY2'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for w in ("Regular", "Medium", "Bold", "Italic", "BoldItalic"):
+    open(f"{sys.argv[2]}/Inter-{w}.ttf", "wb").write(z.read(f"extras/ttf/Inter-{w}.ttf"))
+open(f"{sys.argv[2]}/LICENSE-Inter", "wb").write(z.read("LICENSE.txt"))
+PY2
     cp "$DL/cacert-$CACERT_V.pem" "$2/ca-bundle.crt"
-    cp "$HERE/res/Choices" "$2/Choices"
+    cp "$HERE/res/Choices" "$HERE/res/start.html" "$2/"
+    cp "$HERE/eros/icons/LICENSE-heroicons" "$2/LICENSE-heroicons"
     cp "$1/netsurf/COPYING" "$2/COPYING-NetSurf"
 }
 
@@ -274,7 +293,7 @@ host() {
         export PATH="$PATH:$inst/bin"
         export PKG_CONFIG_PATH="$inst/lib/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig:/usr/lib/$(gcc -dumpmachine)/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig"
         ns_libs "$W/host-src" "$(gcc -dumpmachine)"
-        make --directory="$W/host-src/netsurf" TARGET=framebuffer -j"$JOBS" $NS_CONFIG "$NS_PATHS_RES" "$NS_PATHS_FONT"
+        make --directory="$W/host-src/netsurf" TARGET=framebuffer -j"$JOBS" $NS_CONFIG $NS_FONTS "$NS_PATHS_RES" "$NS_PATHS_FONT"
     ) >"$W/build-host.log" 2>&1 || { tail -n 40 "$W/build-host.log" >&2; exit 1; }
     rm -rf "$W/host-app"
     mkdir -p "$W/host-app/bin"

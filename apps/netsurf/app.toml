@@ -1,9 +1,9 @@
 id = "eros.netsurf"
 name = "NetSurf"
-version = "0.1.0"
-description = "Web browser (NetSurf 3.11): pages, pictures and a little JavaScript, a page at a time"
+version = "0.2.0"
+description = "Web browser (NetSurf 3.11) with Rosie's look: bookmarks, book downloads, a screen at a time"
 author = "eros (NetSurf by the NetSurf developers, GPL-2.0)"
 exec = "bin/netsurf"
 icon = "icon.svg"
 min_rosie = "0.2.3"
-permissions = ["wifi", "network"]
+permissions = ["wifi", "network", "books-write"]

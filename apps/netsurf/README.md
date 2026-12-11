@@ -4,18 +4,41 @@ The [NetSurf](https://www.netsurf-browser.org/) web browser, version 3.11, as an
 framebuffer front end with a screen and input backend for eros. App id `eros.netsurf`,
 permissions `wifi`, `network`.
 
-Status: first build. It runs in the simulator below (pages, HTTPS, touch, keyboard, Home);
-it has **not yet run on the device**.
+Status: runs in the simulator below (pages, HTTPS, touch, keyboard, Home). 0.1.0 was the first
+build to run on the device; 0.2.0, with Rosie's look, has **not yet run on the device**.
 
 ## Using it
 
-- Tap a link to follow it. Tap the address bar, then the keyboard button (bottom right corner)
-  to type an address; Enter loads it.
-- Swipe up or down, or press the page keys, to move a screen at a time. Nothing scrolls
+The screen, top to bottom: Rosie's status bar (time in the system's 12/24 h format, Wi-Fi,
+battery), the toolbar, the page, and a line with what is loading and "page / pages".
+
+- Toolbar: close (X), back, forward, start page (the house), the address, bookmark (the
+  star), reload. While a page loads, reload is a stop button.
+- The star keeps the page you are on; the star again lets it go. Bookmarks are listed on the
+  start page and kept in `app-data/eros.netsurf/bookmarks.tsv`.
+- A link to something that is not a page (a book, an archive) is saved to `Downloads` in the
+  books folder, where Rosie's library finds it. The line under the page says how far it is;
+  when a book is done it says "Tap here to read it", and a tap leaves the browser and opens
+  the book in Rosie's reader.
+- A sideways swipe moves a page that is wider than the screen.
+- The Power key puts the device to sleep, as in Rosie's own apps; the next press wakes it
+  to the same page.
+- A USB keyboard types into the address and into pages (the on-screen keyboard stays away
+  while one is attached); arrows, Page Up/Down, Home and End move the page, Esc goes back.
+  A USB mouse works through Rosie, as in every app: click, wheel, side button for Back.
+- Tap the address: it empties, the keyboard comes up. Type an address, or words to search
+  for (anything with a space or without a dot goes to DuckDuckGo's script-free search), then
+  Enter. Putting the keyboard away without Enter brings the page's address back.
+- Tap a text field on a page: the keyboard comes up and the page moves so the field is above
+  it. The keyboard is laid out like Rosie's: Shift for one capital, `?123` for symbols, the
+  chevron puts it away.
+- Tap a link to follow it. Swipe up or down, or press the page keys, to move a screen at a
+  time (less a strip, so a line cut by the edge is whole on the next screen). Nothing scrolls
   smoothly: the panel could not keep up.
-- Toolbar: back, history, forward, stop, reload.
-- Home leaves the browser. Rosie's quick settings (swipe down from the top edge) are Rosie's
-  own and should open over it; not tried yet.
+- Home leaves the browser. A swipe down from the top edge is left to Rosie (quick settings).
+- Pages are drawn at 150 %: the panel has 150 dots an inch where pages count on 96, so most
+  sites show their phone layout. `scale:<percent>` in a `Choices` file changes it.
+- It starts on its own page: a search field and a few sites that read well here.
 - What it shows well: pages that are text, pictures (PNG, JPEG, GIF, BMP, SVG) and CSS.
   JavaScript is NetSurf's own small engine: enough for simple scripts, not for web apps or
   most log-in pages. No WebP, no video, no sound.
@@ -28,9 +51,10 @@ it has **not yet run on the device**.
 |---|---|
 | `bin/netsurf` | NetSurf 3.11, static armv7 musl, with zlib, libpng, libjpeg, FreeType, expat, OpenSSL and curl linked in |
 | `res/` | NetSurf's own resources (messages, default style sheets, toolbar pictures) |
-| `res/fonts/` | DejaVu Sans, Serif and Sans Mono (their licence beside them) |
+| `res/fonts/` | Inter (Rosie's interface font: the browser's own text and pages' sans-serif), DejaVu Serif and Sans Mono; their licences beside them |
+| `res/start.html` | the start page |
 | `res/ca-bundle.crt` | Mozilla's CA certificates as published by the curl project |
-| `res/Choices` | our defaults: finger-sized toolbar and scroll bars, on-screen keyboard, JavaScript on |
+| `res/Choices` | our defaults: pages at 150 %, JavaScript on |
 
 ## Licence
 
@@ -51,11 +75,31 @@ by `build.sh` from the upstream source archives named and checksummed in it, plu
   - Input: all `/dev/input/event*`. One finger (multitouch protocol B, slot 0): a tap is a
     click where it went down, a vertical swipe is Page Down / Page Up. Page keys likewise;
     Home quits. No pointer is drawn.
-- `eros/netsurf-3.11-eros.patch`: compiles the surface into libnsfb, and makes NetSurf keep
-  cookies under `$ROSIE_APP_DATA` and take CA certificates from `$ROSIE_APP_DIR/res`.
+- `eros/eros.c` also: reads USB keyboards (it carries the text Rosie looks for,
+  `rosie-sdk-input:typed:1`, so Rosie leaves them to it), looks for newly plugged input
+  every few seconds, and sleeps on the Power key the way `rosie-platform` does (lights off,
+  `/usr/sbin/eros-sleep pre`, `freeze` to `/sys/power/state`, `post`, lights back, one full
+  refresh).
+- `eros/eros_ui.c`, `eros/icons/`: Rosie's look, bookmarks, the start page (written to the
+  data folder with the bookmarks in it) and downloads. The status bar (reads Rosie's `utc_offset` and
+  `time_format`, the battery and `wlan0` in sysfs), the line under the page, and the keyboard,
+  drawn with Rosie's greys, sizes and corner radius; the toolbar and keyboard pictures are
+  Heroicons (MIT) rendered once to PNG, which NetSurf builds in. GPL-2.0 like NetSurf.
+- `eros/netsurf-3.11-eros.patch`, what it changes in NetSurf:
+  - libnsfb: compiles the `eros` surface.
+  - Window: status bar, toolbar (close, back, forward, address, reload/stop), page, bottom
+    line; no scroll bars, no pointer animation; page turns with an overlap; page number.
+  - Text field: Rosie's frame and font; a tap empties it and raises the keyboard.
+  - Keyboard: raised by a caret in the page too, put away when the caret goes; the page is
+    moved so the caret is above it.
+  - Address entry: search for what is not an address. Start page from the app folder.
+  - Home and star buttons; Esc/Back, Home/End and sideways keys; the download table.
+  - Zoom: the window's scale comes from the `scale` option, and the layout is given text
+    widths measured at the drawn size (otherwise scaled lines lose their ends).
+  - Cookies under `$ROSIE_APP_DATA`, CA certificates from `$ROSIE_APP_DIR/res`.
   Resources and fonts are found through `${ROSIE_APP_DATA}` and `${ROSIE_APP_DIR}/res`
-  (build options, no patch). With only the `ram` and `eros` surfaces built in, `eros` is
-  the default, so the app needs no arguments.
+  (build options). With only the `ram` and `eros` surfaces built in, `eros` is the default,
+  so the app needs no arguments.
 - `build.sh`: downloads (sha256-checked) and cross-builds the libraries and NetSurf with the
   toolchain the release workflow uses, and leaves `target/<target>/release/netsurf` and
   `netsurf.files/`, which `xtask package` packs with `app.toml` and the icon.
@@ -66,7 +110,7 @@ by `build.sh` from the upstream source archives named and checksummed in it, plu
 
 ```
 apps/netsurf/build.sh host                      # needs the host's curl, openssl, png, jpeg, freetype, expat headers
-apps/netsurf/sim.sh https://example.com/ /tmp/out.pgm 10
+apps/netsurf/sim.sh https://example.com/ /tmp/out.pgm 10    # "" for the start page
 ```
 
 `sim.sh` runs the same code on a pretend panel (`EROS_FB_SIM`): the screen goes to the PGM file,
@@ -74,7 +118,7 @@ apps/netsurf/sim.sh https://example.com/ /tmp/out.pgm 10
 
 ## Not done yet
 
-- A run on the device: refresh quality, speed, memory use, touch feel.
-- USB keyboards and mice: the surface reads only touch and the device's keys so far.
-- Larger keys on NetSurf's on-screen keyboard; text size tuned for the panel.
-- Sleep on the Power key while the browser is open.
+- A run of 0.2.0 on the device: refresh quality, speed, memory use, touch feel, and the
+  parts only hardware can show (sleep and wake, a real USB keyboard, Rosie's mouse).
+- A history list and a text size control in the app (`scale` in `Choices` for now).
+- Keyboard layouts other than US on a USB keyboard.

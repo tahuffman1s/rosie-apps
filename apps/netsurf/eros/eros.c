@@ -33,6 +33,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
+#include <sys/wait.h>
 #include <dirent.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -89,6 +91,9 @@ struct eros_info {
 
 /* A finger that moved less than this (px) made a tap. */
 #define TAP_SLOP 24
+/* A swipe down that starts this near the top edge is Rosie's (its quick settings open over
+ * the app): QUICK_EDGE of Rosie's app host. */
+#define ROSIE_EDGE 120
 /* Updates of at least this share of the screen count as pages; every FULL_EVERY-th page is
  * shown with a full (flashing) refresh, which clears what partial updates leave behind. */
 #define PAGE_SHARE_PCT 50
@@ -96,6 +101,8 @@ struct eros_info {
 
 struct eros_dev {
     int fd;
+    int num;       /* the N of /dev/input/eventN */
+    bool keyboard; /* a keyboard with letters (USB): its keys are typed, not the device's */
     int slot;      /* current ABS_MT_SLOT */
     bool down;     /* slot 0 has a finger */
     bool was_down; /* ... at the last SYN_REPORT */
@@ -125,7 +132,21 @@ struct eros_state {
 
     /* EROS_FB_SIM: the file the picture is written to (no framebuffer then) */
     const char *sim;
+
+    bool want_sleep;  /* the Power key went down */
+    time_t scanned;   /* when the input folder was last looked at */
 };
+
+/* How many keyboards are attached: the on-screen keyboard stays away while there is one.
+ * Read by NetSurf's front end (eros_ui.c). */
+int eros_surface_keyboards;
+
+/* Rosie looks for this in an app's program: an app that has it reads USB keyboards itself;
+ * for one that has not, Rosie takes the keyboards and sends page keys only
+ * (rosie_app::SDK_INPUT_MARK). */
+const char eros_rosie_input_mark[] __attribute__((used)) = "rosie-sdk-input:typed:1";
+/* read through this at start, so that no compiler or linker drops the text */
+static const char *volatile rosie_input_mark = eros_rosie_input_mark;
 
 /* ------------------------------------------------------------------ events */
 
@@ -179,10 +200,80 @@ static void finger_up(struct eros_state *st)
         push_move(st, st->sx, st->sy);
         push_key(st, NSFB_KEY_MOUSE_1);
     } else if (abs(dy) > abs(dx)) {
+        if (dy > 0 && st->sy < ROSIE_EDGE) {
+            return;
+        }
         /* Like paper: pushing the page up shows what is below. */
         push_move(st, st->sx, st->sy);
         push_key(st, dy < 0 ? NSFB_KEY_PAGEDOWN : NSFB_KEY_PAGEUP);
+    } else {
+        /* Sideways, for a page wider than the screen: pushing it left shows what is to
+         * the right. F13 and F14 are the front end's "page left" and "page right". */
+        push_move(st, st->sx, st->sy);
+        push_key(st, dx < 0 ? NSFB_KEY_F14 : NSFB_KEY_F13);
     }
+}
+
+/* A USB keyboard's key (evdev code) as libnsfb names it; NSFB_KEY_UNKNOWN: not one we pass. */
+static enum nsfb_key_code_e typed_key(unsigned code)
+{
+    static const char row1[] = "1234567890";  /* codes 2.. */
+    static const char row2[] = "qwertyuiop";  /* 16.. */
+    static const char row3[] = "asdfghjkl";   /* 30.. */
+    static const char row4[] = "zxcvbnm";     /* 44.. */
+
+    if (code >= 2 && code <= 11) return (enum nsfb_key_code_e)row1[code - 2];
+    if (code >= 16 && code <= 25) return (enum nsfb_key_code_e)row2[code - 16];
+    if (code >= 30 && code <= 38) return (enum nsfb_key_code_e)row3[code - 30];
+    if (code >= 44 && code <= 50) return (enum nsfb_key_code_e)row4[code - 44];
+    if (code >= 59 && code <= 68) return (enum nsfb_key_code_e)(NSFB_KEY_F1 + (code - 59));
+    switch (code) {
+    case 1: return NSFB_KEY_ESCAPE;
+    case 12: return NSFB_KEY_MINUS;
+    case 13: return NSFB_KEY_EQUALS;
+    case 14: return NSFB_KEY_BACKSPACE;
+    case 15: return NSFB_KEY_TAB;
+    case 26: return NSFB_KEY_LEFTBRACKET;
+    case 27: return NSFB_KEY_RIGHTBRACKET;
+    case 28: case 96: return NSFB_KEY_RETURN;
+    case 29: return NSFB_KEY_LCTRL;
+    case 97: return NSFB_KEY_RCTRL;
+    case 39: return NSFB_KEY_SEMICOLON;
+    case 40: return NSFB_KEY_QUOTE;
+    case 41: return NSFB_KEY_BACKQUOTE;
+    case 42: return NSFB_KEY_LSHIFT;
+    case 54: return NSFB_KEY_RSHIFT;
+    case 43: return NSFB_KEY_BACKSLASH;
+    case 51: return NSFB_KEY_COMMA;
+    case 52: return NSFB_KEY_PERIOD;
+    case 53: return NSFB_KEY_SLASH;
+    case 57: return NSFB_KEY_SPACE;
+    case 102: return NSFB_KEY_HOME;
+    case 107: return NSFB_KEY_END;
+    case 103: return NSFB_KEY_UP;
+    case 108: return NSFB_KEY_DOWN;
+    case 105: return NSFB_KEY_LEFT;
+    case 106: return NSFB_KEY_RIGHT;
+    case 104: return NSFB_KEY_PAGEUP;
+    case 109: return NSFB_KEY_PAGEDOWN;
+    case 111: return NSFB_KEY_DELETE;
+    default: return NSFB_KEY_UNKNOWN;
+    }
+}
+
+/* A key of a USB keyboard: down (and repeats) and up go to NetSurf as they are; it keeps
+ * count of Shift and Ctrl itself. */
+static void keyboard_key(struct eros_state *st, unsigned code, int value)
+{
+    nsfb_event_t ev;
+    enum nsfb_key_code_e k = typed_key(code);
+
+    if (k == NSFB_KEY_UNKNOWN) {
+        return;
+    }
+    ev.type = value == 0 ? NSFB_EVENT_KEY_UP : NSFB_EVENT_KEY_DOWN;
+    ev.value.keycode = k;
+    push(st, &ev);
 }
 
 static void device_key(struct eros_state *st, unsigned code)
@@ -204,6 +295,12 @@ static void device_key(struct eros_state *st, unsigned code)
         ev.type = NSFB_EVENT_CONTROL;
         ev.value.controlcode = NSFB_CONTROL_QUIT;
         push(st, &ev);
+        break;
+    case 158: /* KEY_BACK: Rosie sends it for a mouse's middle and side buttons */
+        push_key(st, NSFB_KEY_ESCAPE);
+        break;
+    case 116: /* KEY_POWER: sleep, once NetSurf has nothing more to show */
+        st->want_sleep = true;
         break;
     default:
         break;
@@ -227,7 +324,9 @@ static void device_event(struct eros_state *st, struct eros_dev *d, const struct
         }
         break;
     case EV_KEY:
-        if (ie->value == 1) {
+        if (d->keyboard && ie->code != 116) {
+            keyboard_key(st, ie->code, ie->value);
+        } else if (ie->value == 1) {
             device_key(st, ie->code);
         }
         break;
@@ -251,6 +350,45 @@ static void device_event(struct eros_state *st, struct eros_dev *d, const struct
     }
 }
 
+/* Is the node a keyboard with letters (Rosie's rule: 20 of A to Z)? */
+static bool is_keyboard(int fd, const char *name)
+{
+    unsigned long bits[(KEY_MAX + 8 * sizeof(unsigned long)) / (8 * sizeof(unsigned long))];
+    /* evdev codes of the letters */
+    static const unsigned char letters[] = { 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 31, 32,
+                                             33, 34, 35, 36, 37, 38, 44, 45, 46, 47, 48, 49, 50 };
+    const char *sim = getenv("EROS_SIM_KEYBOARD"); /* tests: the node that plays a keyboard */
+    unsigned i, n = 0;
+
+    if (sim != NULL && strcmp(sim, name) == 0) {
+        return true;
+    }
+    memset(bits, 0, sizeof bits);
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof bits), bits) < 0) {
+        return false;
+    }
+    for (i = 0; i < sizeof letters; i++) {
+        if (bits[letters[i] / (8 * sizeof(unsigned long))] >> (letters[i] % (8 * sizeof(unsigned long))) & 1) {
+            n++;
+        }
+    }
+    return n >= 20;
+}
+
+static void count_keyboards(struct eros_state *st)
+{
+    int i, n = 0;
+
+    for (i = 0; i < st->ndev; i++) {
+        if (st->dev[i].keyboard) {
+            n++;
+        }
+    }
+    eros_surface_keyboards = n;
+}
+
+/* Open the input nodes that are not open yet: all of them at the start, and what was
+ * plugged in since (a keyboard; Rosie's FIFO for the mouse) on later calls. */
 static void open_devices(struct eros_state *st)
 {
     const char *dir = getenv("EROS_INPUT_DIR");
@@ -258,6 +396,7 @@ static void open_devices(struct eros_state *st)
     struct dirent *de;
     char path[512];
 
+    st->scanned = time(NULL);
     if (dir == NULL || dir[0] == 0) {
         dir = "/dev/input";
     }
@@ -266,12 +405,21 @@ static void open_devices(struct eros_state *st)
         return;
     }
     while ((de = readdir(dp)) != NULL && st->ndev < MAXDEV) {
-        int fd;
+        int fd, i, num;
         if (strncmp(de->d_name, "event", 5) != 0) {
             continue;
         }
+        num = atoi(de->d_name + 5);
+        for (i = 0; i < st->ndev; i++) {
+            if (st->dev[i].num == num) {
+                break;
+            }
+        }
+        if (i < st->ndev) {
+            continue;
+        }
         snprintf(path, sizeof path, "%s/%s", dir, de->d_name);
-        /* read and write: a FIFO (tests) then never reports end of file */
+        /* read and write: a FIFO (tests, Rosie's mouse) then never reports end of file */
         fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) {
             fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
@@ -281,9 +429,21 @@ static void open_devices(struct eros_state *st)
         }
         memset(&st->dev[st->ndev], 0, sizeof st->dev[0]);
         st->dev[st->ndev].fd = fd;
+        st->dev[st->ndev].num = num;
+        st->dev[st->ndev].keyboard = is_keyboard(fd, de->d_name);
         st->ndev++;
     }
     closedir(dp);
+    count_keyboards(st);
+}
+
+/* A node that was unplugged. */
+static void drop_device(struct eros_state *st, int i)
+{
+    close(st->dev[i].fd);
+    st->dev[i] = st->dev[st->ndev - 1];
+    st->ndev--;
+    count_keyboards(st);
 }
 
 /* ------------------------------------------------------------------ screen */
@@ -428,6 +588,178 @@ static void flush(struct eros_state *st, nsfb_t *nsfb)
     st->ndirty = 0;
 }
 
+/* ------------------------------------------------------------------ sleep */
+
+static const char *env_or(const char *name, const char *def)
+{
+    const char *v = getenv(name);
+
+    return v != NULL && v[0] != 0 ? v : def;
+}
+
+static bool read_small(const char *path, char *buf, size_t len)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t n;
+
+    if (fd < 0) {
+        return false;
+    }
+    n = read(fd, buf, len - 1);
+    close(fd);
+    if (n < 0) {
+        return false;
+    }
+    buf[n] = 0;
+    return true;
+}
+
+static bool write_small(const char *path, const char *text)
+{
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    ssize_t n;
+
+    if (fd < 0) {
+        return false;
+    }
+    n = write(fd, text, strlen(text));
+    close(fd);
+    return n == (ssize_t)strlen(text);
+}
+
+static bool has_word(const char *list, const char *word)
+{
+    size_t n = strlen(word);
+    const char *p = list;
+
+    while ((p = strstr(p, word)) != NULL) {
+        bool starts = p == list || p[-1] == ' ' || p[-1] == '\n';
+        bool ends = p[n] == 0 || p[n] == ' ' || p[n] == '\n';
+        if (starts && ends) {
+            return true;
+        }
+        p += n;
+    }
+    return false;
+}
+
+static void run_hook(const char *hook, const char *arg)
+{
+    pid_t pid;
+    int status;
+
+    if (access(hook, X_OK) != 0) {
+        return;
+    }
+    pid = fork();
+    if (pid == 0) {
+        execl(hook, hook, arg, (char *)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+    }
+}
+
+/* The Power key: sleep the way Rosie and its apps do (rosie-platform, eros/power.rs).
+ * Nothing new is drawn; the lights go off and come back; the screen is shown afresh
+ * after the wake. Returns when the device has woken. */
+static void go_to_sleep(struct eros_state *st, nsfb_t *nsfb)
+{
+    const char *state = env_or("EROS_POWER_STATE", "/sys/power/state");
+    const char *mem_sleep = env_or("EROS_MEM_SLEEP", "/sys/power/mem_sleep");
+    const char *lights = env_or("EROS_BACKLIGHT_DIR", "/sys/class/backlight");
+    const char *hook = env_or("EROS_SLEEP_HOOK", "/usr/sbin/eros-sleep");
+    char offered[128], sel[128], path[512];
+    const char *word = NULL;
+    struct { char path[512]; char value[32]; } saved[4];
+    int nsaved = 0, i, tries;
+    nsfb_bbox_t all = { 0, 0, nsfb->width, nsfb->height };
+    DIR *dp;
+    struct dirent *de;
+
+    if (st->sim != NULL && getenv("EROS_POWER_STATE") == NULL) {
+        return; /* the simulator has nothing to sleep, unless a test names a file */
+    }
+    if (!read_small(state, offered, sizeof offered)) {
+        return;
+    }
+    if (has_word(offered, "freeze")) {
+        word = "freeze";
+    } else if (has_word(offered, "mem") && read_small(mem_sleep, sel, sizeof sel) &&
+               strstr(sel, "[s2idle]") != NULL) {
+        word = "mem";
+    } else {
+        return;
+    }
+
+    /* what is on its way to the panel gets there first */
+    flush(st, nsfb);
+    if (st->fb >= 0) {
+        struct eros_wait wt = { EROS_WAIT_ALL, 2000 };
+        ioctl(st->fb, EROS_IOC_WAIT, &wt);
+    }
+    sync();
+
+    dp = opendir(lights);
+    while (dp != NULL && (de = readdir(dp)) != NULL && nsaved < 4) {
+        char v[32];
+        if (de->d_name[0] == '.') {
+            continue;
+        }
+        snprintf(path, sizeof path, "%s/%s/brightness", lights, de->d_name);
+        if (!read_small(path, v, sizeof v) || atoi(v) == 0) {
+            continue;
+        }
+        if (write_small(path, "0\n")) {
+            snprintf(saved[nsaved].path, sizeof saved[0].path, "%s", path);
+            snprintf(saved[nsaved].value, sizeof saved[0].value, "%d\n", atoi(v));
+            nsaved++;
+        }
+    }
+    if (dp != NULL) {
+        closedir(dp);
+    }
+
+    /* the Wi-Fi card's driver hangs the resume: the hook unbinds it first */
+    run_hook(hook, "pre");
+    /* blocks until the wake; EBUSY: a driver refused, try again */
+    for (tries = 0; tries < 4; tries++) {
+        int fd = open(state, O_WRONLY | O_CLOEXEC);
+        ssize_t n;
+        if (fd < 0) {
+            break;
+        }
+        n = write(fd, word, strlen(word));
+        i = errno;
+        close(fd);
+        if (n >= 0 || i != EBUSY) {
+            break;
+        }
+        usleep(300000);
+    }
+    run_hook(hook, "post");
+    for (i = 0; i < nsaved; i++) {
+        write_small(saved[i].path, saved[i].value);
+    }
+
+    /* The key that woke the device is not a second Power press, nor a tap. */
+    usleep(300000);
+    for (i = 0; i < st->ndev; i++) {
+        struct input_event ie[32];
+        while (read(st->dev[i].fd, ie, sizeof ie) > 0) {
+        }
+        st->dev[i].down = st->dev[i].was_down = false;
+    }
+    st->qlen = 0;
+    st->want_sleep = false;
+    /* one clean refresh of the whole screen */
+    st->first = true;
+    add_dirty(st, &all);
+    flush(st, nsfb);
+}
+
 /* ------------------------------------------------------------------ surface */
 
 static int eros_defaults(nsfb_t *nsfb)
@@ -518,6 +850,10 @@ mapped:
 
     st->first = true;
     open_devices(st);
+    /* keeps the mark in the program */
+    if (rosie_input_mark[0] == 0) {
+        return -1;
+    }
     return 0;
 }
 
@@ -577,6 +913,7 @@ static bool eros_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
 {
     struct eros_state *st = nsfb->surface_priv;
     struct pollfd fds[MAXDEV];
+    int gone[MAXDEV], ngone = 0;
     int i, n;
 
     if (st == NULL) {
@@ -587,14 +924,23 @@ static bool eros_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
     if (pop(st, event)) {
         return true;
     }
+    if (st->want_sleep) {
+        st->want_sleep = false;
+        go_to_sleep(st, nsfb);
+    }
+    /* what was plugged in since (a look every few seconds is enough) */
+    if (time(NULL) - st->scanned >= 3) {
+        open_devices(st);
+    }
     for (i = 0; i < st->ndev; i++) {
         fds[i].fd = st->dev[i].fd;
         fds[i].events = POLLIN;
         fds[i].revents = 0;
     }
-    n = poll(fds, st->ndev, timeout);
+    /* never longer than the next look at the input folder */
+    n = poll(fds, st->ndev, timeout < 0 || timeout > 3000 ? 3000 : timeout);
     if (n <= 0) {
-        if (n == 0 && timeout > 0) {
+        if (n == 0 && timeout != 0) {
             event->type = NSFB_EVENT_CONTROL;
             event->value.controlcode = NSFB_CONTROL_TIMEOUT;
             return true;
@@ -604,6 +950,10 @@ static bool eros_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
     for (i = 0; i < st->ndev; i++) {
         struct input_event ie[32];
         ssize_t got;
+        if ((fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 && (fds[i].revents & POLLIN) == 0) {
+            gone[ngone++] = st->dev[i].num;
+            continue;
+        }
         if ((fds[i].revents & POLLIN) == 0) {
             continue;
         }
@@ -611,6 +961,18 @@ static bool eros_input(nsfb_t *nsfb, nsfb_event_t *event, int timeout)
             size_t k, cnt = (size_t)got / sizeof ie[0];
             for (k = 0; k < cnt; k++) {
                 device_event(st, &st->dev[i], &ie[k]);
+            }
+        }
+        if (got < 0 && errno == ENODEV) {
+            gone[ngone++] = st->dev[i].num;
+        }
+    }
+    while (ngone > 0) {
+        ngone--;
+        for (i = 0; i < st->ndev; i++) {
+            if (st->dev[i].num == gone[ngone]) {
+                drop_device(st, i);
+                break;
             }
         }
     }

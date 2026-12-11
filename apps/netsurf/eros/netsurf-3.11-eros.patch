@@ -1,6 +1,6 @@
 diff -ru a/libnsfb/src/surface/Makefile b/libnsfb/src/surface/Makefile
 --- a/libnsfb/src/surface/Makefile	2023-12-27 18:57:22.315338000 -0600
-+++ b/libnsfb/src/surface/Makefile	2026-12-11 14:17:20.879728666 -0600
++++ b/libnsfb/src/surface/Makefile	2026-12-11 15:59:41.368914861 -0600
 @@ -1,7 +1,7 @@
  # Sources
  
@@ -10,10 +10,305 @@ diff -ru a/libnsfb/src/surface/Makefile b/libnsfb/src/surface/Makefile
  
  # optional surface handlers
  SURFACE_HANDLER_$(NSFB_SDL_AVAILABLE) += sdl.c
+diff -ru a/netsurf/frontends/framebuffer/fbtk/text.c b/netsurf/frontends/framebuffer/fbtk/text.c
+--- a/netsurf/frontends/framebuffer/fbtk/text.c	2023-12-27 18:57:22.991320000 -0600
++++ b/netsurf/frontends/framebuffer/fbtk/text.c	2026-12-11 15:59:41.373079742 -0600
+@@ -36,6 +36,7 @@
+ #include "framebuffer/font.h"
+ #include "framebuffer/framebuffer.h"
+ #include "framebuffer/image_data.h"
++#include "framebuffer/eros_ui.h"
+ 
+ #include "widget.h"
+ 
+@@ -62,15 +63,13 @@
+ 	else
+ 		*padding = 0;
+ 
+-#ifdef FB_USE_FREETYPE
+-	*padding += widget->height / 6;
+-	*font_height = widget->height - *padding - *padding;
+-#else
+-	*font_height = FB_FONT_HEIGHT;
+-	*padding = (widget->height - *padding - *font_height) / 2;
+-#endif
++	/* eros: Rosie's body text in its interface font, whatever the widget's height */
++	*font_height = EROS_TEXT_PX;
++	if (*font_height > widget->height - 8)
++		*font_height = widget->height - 8;
++	*padding = (widget->height - *font_height) / 2;
+ 
+-	font_style->family = PLOT_FONT_FAMILY_SANS_SERIF;
++	font_style->family = PLOT_FONT_FAMILY_FANTASY;
+ 	font_style->size = px_to_pt(*font_height * PLOT_STYLE_SCALE);
+ 	font_style->weight = 400;
+ 	font_style->flags = FONTF_NONE;
+@@ -124,12 +123,9 @@
+ 		nsfb_plot_rectangle_fill(root->u.root.fb, &bbox, widget->bg);
+ 	}
+ 
+-	/* widget can have a single pixel outline border */
++	/* eros: Rosie's text field, a 2 px round-cornered frame */
+ 	if (widget->u.text.outline) {
+-		rect.x1--;
+-		rect.y1--;
+-		nsfb_plot_rectangle(root->u.root.fb, &rect, 1,
+-				0x00000000, false, false);
++		eros_rframe(root->u.root.fb, &rect, 12, 2, EROS_INK, EROS_PAPER);
+ 	}
+ 
+ 	if (widget->u.text.text != NULL) {
+@@ -141,17 +137,32 @@
+ 		y += 1;
+ #endif
+ 
++		struct rect inner, all;
++
+ 		if (caret && widget->width - padding - padding < caret_x) {
+ 			scroll = (widget->width - padding - padding) - caret_x;
+ 			x +=  scroll;
+ 		}
+ 
++		/* eros: the text stays inside the frame */
++		inner.x0 = bbox.x0 + 6;
++		inner.y0 = bbox.y0 + 2;
++		inner.x1 = bbox.x1 - 6;
++		inner.y1 = bbox.y1 - 2;
++		ctx.plot->clip(&ctx, &inner);
++
+ 		/* Call the fb text plotting, baseline is 3/4 down the font */
+ 		ctx.plot->text(&ctx,
+ 			       &font_style,
+ 			       x, y,
+ 			       widget->u.text.text,
+ 			       widget->u.text.len);
++
++		all.x0 = 0;
++		all.y0 = 0;
++		all.x1 = fbtk_get_width(root);
++		all.y1 = fbtk_get_height(root);
++		ctx.plot->clip(&ctx, &all);
+ 	}
+ 
+ 	if (caret) {
+@@ -166,8 +177,8 @@
+ 		line.y1 = bbox.y0 + caret_y + caret_h;
+ 
+ 		pen.stroke_type = NFSB_PLOT_OPTYPE_SOLID;
+-		pen.stroke_width = 1;
+-		pen.stroke_colour = 0xFF0000FF;
++		pen.stroke_width = 2;
++		pen.stroke_colour = EROS_INK;
+ 
+ 		nsfb_plot_line(nsfb, &line, &pen);
+ 	}
+@@ -493,8 +504,22 @@
+ 	int border;
+ 	size_t idx;
+ 
++	int c_x, c_y, c_h;
++
++	if (cbi->event->type != NSFB_EVENT_KEY_DOWN)
++		return 0;
++
+ 	fb_text_font_style(widget, &fh, &border, &font_style);
+ 
++	/* eros: a tap on the field brings the keyboard, and the first one empties the field
++	 * for what is typed next (the address comes back if nothing is entered) */
++	if (!fbtk_get_caret(widget, &c_x, &c_y, &c_h) && widget->u.text.text != NULL) {
++		widget->u.text.text[0] = 0;
++		widget->u.text.len = 0;
++		widget->u.text.width = 0;
++	}
++	map_osk();
++
+ 	widget->u.text.idx = widget->u.text.len;
+ 
+ 	fb_font_position(&font_style, widget->u.text.text,
+diff -ru a/netsurf/frontends/framebuffer/font_freetype.c b/netsurf/frontends/framebuffer/font_freetype.c
+--- a/netsurf/frontends/framebuffer/font_freetype.c	2023-12-27 18:57:22.991320000 -0600
++++ b/netsurf/frontends/framebuffer/font_freetype.c	2026-12-11 15:59:41.372526061 -0600
+@@ -17,6 +17,7 @@
+  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <math.h>
+ #include <assert.h>
+ 
+ #include <ft2build.h>
+@@ -553,10 +554,66 @@
+ 	return NSERROR_OK;
+ }
+ 
++/* eros: the page is drawn larger than it is laid out (the scale of the window), and glyph
++ * widths do not grow in proportion. The layout is therefore given the widths of the text as
++ * it will be drawn, brought back to its own units; without this, lines come out longer than
++ * their boxes and lose their ends. */
++static float eros_layout_scale = 1.0f;
++
++void fb_font_set_layout_scale(float scale)
++{
++	eros_layout_scale = scale > 0.0f ? scale : 1.0f;
++}
++
++static plot_font_style_t eros_drawn_style(const plot_font_style_t *fstyle)
++{
++	plot_font_style_t s = *fstyle;
++
++	s.size = (int)(s.size * eros_layout_scale);
++	return s;
++}
++
++static nserror
++eros_layout_width(const plot_font_style_t *fstyle,
++		const char *string, size_t length, int *width)
++{
++	plot_font_style_t s = eros_drawn_style(fstyle);
++	nserror err = fb_font_width(&s, string, length, width);
++
++	*width = (int)ceilf(*width / eros_layout_scale);
++	return err;
++}
++
++static nserror
++eros_layout_position(const plot_font_style_t *fstyle,
++		const char *string, size_t length,
++		int x, size_t *char_offset, int *actual_x)
++{
++	plot_font_style_t s = eros_drawn_style(fstyle);
++	nserror err = fb_font_position(&s, string, length,
++			(int)(x * eros_layout_scale), char_offset, actual_x);
++
++	*actual_x = (int)(*actual_x / eros_layout_scale);
++	return err;
++}
++
++static nserror
++eros_layout_split(const plot_font_style_t *fstyle,
++		const char *string, size_t length,
++		int x, size_t *char_offset, int *actual_x)
++{
++	plot_font_style_t s = eros_drawn_style(fstyle);
++	nserror err = fb_font_split(&s, string, length,
++			(int)(x * eros_layout_scale), char_offset, actual_x);
++
++	*actual_x = (int)ceilf(*actual_x / eros_layout_scale);
++	return err;
++}
++
+ static struct gui_layout_table layout_table = {
+-	.width = fb_font_width,
+-	.position = fb_font_position,
+-	.split = fb_font_split,
++	.width = eros_layout_width,
++	.position = eros_layout_position,
++	.split = eros_layout_split,
+ };
+ 
+ struct gui_layout_table *framebuffer_layout_table = &layout_table;
+diff -ru a/netsurf/frontends/framebuffer/font.h b/netsurf/frontends/framebuffer/font.h
+--- a/netsurf/frontends/framebuffer/font.h	2023-12-27 18:57:22.991320000 -0600
++++ b/netsurf/frontends/framebuffer/font.h	2026-12-11 15:59:41.371937002 -0600
+@@ -32,6 +32,9 @@
+  */
+ bool fb_font_finalise(void);
+ 
++/** eros: the scale pages are drawn at, for the widths given to the layout. */
++void fb_font_set_layout_scale(float scale);
++
+ /**
+  * Find the position in a string where an x coordinate falls.
+  *
 diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/gui.c
 --- a/netsurf/frontends/framebuffer/gui.c	2023-12-27 18:57:22.991320000 -0600
-+++ b/netsurf/frontends/framebuffer/gui.c	2026-12-11 14:17:20.879605221 -0600
-@@ -556,6 +556,22 @@
++++ b/netsurf/frontends/framebuffer/gui.c	2026-12-11 15:59:41.369575786 -0600
+@@ -55,9 +55,11 @@
+ #include "framebuffer/fetch.h"
+ #include "framebuffer/bitmap.h"
+ #include "framebuffer/local_history.h"
++#include "framebuffer/eros_ui.h"
+ 
+ 
+-#define NSFB_TOOLBAR_DEFAULT_LAYOUT "blfsrutc"
++/* eros: close, back, forward, the address, reload (which stops while a page loads) */
++#define NSFB_TOOLBAR_DEFAULT_LAYOUT "cbfhukr"
+ 
+ fbtk_widget_t *fbtk;
+ 
+@@ -67,6 +69,9 @@
+ struct gui_window *search_current_window;
+ struct gui_window *window_list = NULL;
+ 
++/* eros: used by the key handler, defined with the toolbar */
++static void fb_update_back_forward(struct gui_window *gw);
++
+ /* private data for browser user widget */
+ struct browser_widget_s {
+ 	struct browser_window *bw; /**< The browser window connected to this gui window */
+@@ -145,6 +150,35 @@
+ 	}
+ }
+ 
++/* eros: how far a page turn moves the page: a screen less a strip, so that a line cut by
++ * the edge is whole on the next screen */
++#define EROS_PAGE_OVERLAP 56
++static int eros_page_step(struct gui_window *gw)
++{
++	int view = fbtk_get_height(gw->browser);
++
++	return view > 4 * EROS_PAGE_OVERLAP ? view - EROS_PAGE_OVERLAP : view;
++}
++
++/* eros: "page of pages" under the page, for the place scrolly */
++static void eros_update_page(struct gui_window *gw, int scrolly)
++{
++	int w, h, pages, page;
++	int view = fbtk_get_height(gw->browser);
++	int step = eros_page_step(gw);
++
++	if (view <= 0 || step <= 0 || gw->status == NULL)
++		return;
++	browser_window_get_extents(gw->bw, true, &w, &h);
++	pages = h <= view ? 1 : (h - view + step - 1) / step + 1;
++	page = (scrolly + step / 2) / step + 1;
++	if (scrolly > 0 && scrolly + view >= h)
++		page = pages;
++	if (page > pages)
++		page = pages;
++	eros_bottom_page(gw->status, page, pages);
++}
++
+ /* queue a window scroll */
+ static void
+ widget_scroll_y(struct gui_window *gw, int y, bool abs)
+@@ -180,7 +214,7 @@
+ 
+ 	fbtk_request_redraw(gw->browser);
+ 
+-	fbtk_set_scroll_position(gw->vscroll, bwidget->scrolly + bwidget->pany);
++	eros_update_page(gw, bwidget->scrolly + bwidget->pany);
+ }
+ 
+ /* queue a window scroll */
+@@ -217,7 +251,6 @@
+ 
+ 	fbtk_request_redraw(gw->browser);
+ 
+-	fbtk_set_scroll_position(gw->hscroll, bwidget->scrollx + bwidget->panx);
+ }
+ 
+ static void
+@@ -500,6 +533,9 @@
+ 	if ((nsoption_charp(homepage_url) != NULL) && 
+ 	    (nsoption_charp(homepage_url)[0] != '\0')) {
+ 		feurl = nsoption_charp(homepage_url);
++	} else if (eros_start_url() != NULL) {
++		/* eros: the app's own start page, with the bookmarks */
++		feurl = eros_start_url();
+ 	} else {
+ 		feurl = NETSURF_HOMEPAGE;
+ 	}
+@@ -556,6 +592,22 @@
   */
  static nserror set_defaults(struct nsoption_s *defaults)
  {
@@ -36,3 +331,648 @@ diff -ru a/netsurf/frontends/framebuffer/gui.c b/netsurf/frontends/framebuffer/g
  	/* Set defaults for absent option strings */
  	nsoption_setnull_charp(cookie_file, strdup("~/.netsurf/Cookies"));
  	nsoption_setnull_charp(cookie_jar, strdup("~/.netsurf/Cookies"));
+@@ -866,15 +918,13 @@
+ 		case NSFB_KEY_PAGEUP:
+ 			if (browser_window_key_press(gw->bw,
+ 					NS_KEY_PAGE_UP) == false)
+-				widget_scroll_y(gw, -fbtk_get_height(
+-						gw->browser), false);
++				widget_scroll_y(gw, -eros_page_step(gw), false);
+ 			break;
+ 
+ 		case NSFB_KEY_PAGEDOWN:
+ 			if (browser_window_key_press(gw->bw,
+ 					NS_KEY_PAGE_DOWN) == false)
+-				widget_scroll_y(gw, fbtk_get_height(
+-						gw->browser), false);
++				widget_scroll_y(gw, eros_page_step(gw), false);
+ 			break;
+ 
+ 		case NSFB_KEY_RIGHT:
+@@ -925,6 +975,39 @@
+ 			}
+ 			break;
+ 
++		/* eros: a sideways swipe (the surface sends F13 and F14), for a page wider
++		 * than the screen */
++		case NSFB_KEY_F13:
++		case NSFB_KEY_F14: {
++			int cw, ch, vw = fbtk_get_width(gw->browser);
++
++			browser_window_get_extents(gw->bw, true, &cw, &ch);
++			if (cw > vw)
++				widget_scroll_x(gw, cbi->event->value.keycode == NSFB_KEY_F14 ?
++						vw * 3 / 4 : -(vw * 3 / 4), false);
++			break;
++		}
++
++		/* eros: Back (Esc on a keyboard, a mouse's side button through Rosie) */
++		case NSFB_KEY_ESCAPE:
++			if (eros_osk_mapped()) {
++				unmap_osk();
++			} else if (browser_window_back_available(gw->bw)) {
++				browser_window_history_back(gw->bw, false);
++				fb_update_back_forward(gw);
++			}
++			break;
++
++		case NSFB_KEY_HOME:
++			if (browser_window_key_press(gw->bw, NS_KEY_LINE_START) == false)
++				widget_scroll_y(gw, 0, true);
++			break;
++
++		case NSFB_KEY_END:
++			if (browser_window_key_press(gw->bw, NS_KEY_LINE_END) == false)
++				widget_scroll_y(gw, INT_MAX, true);
++			break;
++
+ 		case NSFB_KEY_UP:
+ 			if (browser_window_key_press(gw->bw,
+ 					NS_KEY_UP) == false)
+@@ -1099,7 +1182,11 @@
+ 	if (cbi->event->type != NSFB_EVENT_KEY_UP)
+ 		return 0;
+ 
+-	browser_window_reload(bw, true);
++	/* eros: one button, which stops while a page is coming */
++	if (browser_window_stop_available(bw))
++		browser_window_stop(bw);
++	else
++		browser_window_reload(bw, true);
+ 	return 1;
+ }
+ 
+@@ -1140,6 +1227,55 @@
+ 	return 0;
+ }
+ 
++/* eros: leave the browser (the line under the page, when a saved book is to be read) */
++void eros_quit(void)
++{
++	fb_complete = true;
++}
++
++/* eros: the house: to the start page, where the bookmarks are */
++static int
++fb_home_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
++{
++	struct gui_window *gw = cbi->context;
++	const char *start = eros_start_url();
++	nsurl *url;
++
++	if (cbi->event->type != NSFB_EVENT_KEY_UP || start == NULL)
++		return 0;
++
++	if (nsurl_create(start, &url) == NSERROR_OK) {
++		browser_window_navigate(gw->bw, url, NULL, BW_NAVIGATE_HISTORY,
++				NULL, NULL, NULL);
++		nsurl_unref(url);
++	}
++	return 1;
++}
++
++/* eros: the star: keep this page among the bookmarks, or let it go */
++static int
++fb_star_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
++{
++	struct gui_window *gw = cbi->context;
++	nsurl *url = browser_window_access_url(gw->bw);
++	bool kept;
++
++	if (cbi->event->type != NSFB_EVENT_KEY_UP || url == NULL)
++		return 0;
++
++	if (!eros_can_bookmark(nsurl_access(url))) {
++		eros_bottom_notice(gw->status, eros_is_start(nsurl_access(url)) ?
++				   "Open a page, then the star keeps it here." :
++				   "Only pages of the web can be kept.", NULL);
++		return 1;
++	}
++	kept = eros_bookmark_toggle(nsurl_access(url), browser_window_get_title(gw->bw));
++	fbtk_set_bitmap(gw->star, kept ? &eros_star_on : &eros_star);
++	eros_bottom_notice(gw->status, kept ? "Kept in bookmarks (on the start page)." :
++			   "Taken out of bookmarks.", NULL);
++	return 1;
++}
++
+ static int
+ fb_scroll_callback(fbtk_widget_t *widget, fbtk_callback_info *cbi)
+ {
+@@ -1164,8 +1300,45 @@
+ fb_url_enter(void *pw, char *text)
+ {
+ 	struct browser_window *bw = pw;
++	struct gui_window *gw;
+ 	nsurl *url;
+ 	nserror error;
++	char *search = NULL;
++
++	while (*text == ' ')
++		text++;
++	if (*text == 0)
++		return 0;
++
++	/* eros: what is not an address is looked up (a search page that needs no script) */
++	if (strchr(text, ' ') != NULL ||
++	    (strchr(text, '.') == NULL && strchr(text, ':') == NULL && strchr(text, '/') == NULL)) {
++		static const char engine[] = "https://lite.duckduckgo.com/lite/?q=";
++		static const char hex[] = "0123456789ABCDEF";
++		size_t n = strlen(text);
++		char *o;
++		const unsigned char *c;
++
++		search = malloc(sizeof engine + n * 3 + 1);
++		if (search != NULL) {
++			strcpy(search, engine);
++			o = search + strlen(search);
++			for (c = (const unsigned char *)text; *c != 0; c++) {
++				if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
++				    (*c >= '0' && *c <= '9') || *c == '-' || *c == '_' || *c == '.') {
++					*o++ = *c;
++				} else if (*c == ' ') {
++					*o++ = '+';
++				} else {
++					*o++ = '%';
++					*o++ = hex[*c >> 4];
++					*o++ = hex[*c & 15];
++				}
++			}
++			*o = 0;
++			text = search;
++		}
++	}
+ 
+ 	error = nsurl_create(text, &url);
+ 	if (error != NSERROR_OK) {
+@@ -1175,6 +1348,14 @@
+ 				NULL, NULL, NULL);
+ 		nsurl_unref(url);
+ 	}
++	free(search);
++
++	/* eros: the keyboard goes, the page takes the keys again */
++	for (gw = window_list; gw != NULL; gw = gw->next) {
++		if (gw->bw == bw)
++			fbtk_set_focus(gw->browser);
++	}
++	unmap_osk();
+ 
+ 	return 0;
+ }
+@@ -1259,7 +1440,7 @@
+ 		return NULL;
+ 	}
+ 
+-	toolbar = fbtk_create_window(gw->window, 0, 0, 0, 
++	toolbar = fbtk_create_window(gw->window, 0, EROS_STATUS_H, 0,
+ 				     toolbar_height, 
+ 				     frame_col);
+ 
+@@ -1331,15 +1512,42 @@
+ 			gw->forward = widget;
+ 			break;
+ 
++		case 'h': /* eros: start page */
++			widget = fbtk_create_button(toolbar,
++						    (xdir == 1) ? xpos :
++						     xpos - eros_home.width,
++						    padding,
++						    eros_home.width,
++						    -padding,
++						    frame_col,
++						    &eros_home,
++						    fb_home_click,
++						    gw);
++			break;
++
++		case 'k': /* eros: keep (bookmark) */
++			widget = fbtk_create_button(toolbar,
++						    (xdir == 1) ? xpos :
++						     xpos - eros_star.width,
++						    padding,
++						    eros_star.width,
++						    -padding,
++						    frame_col,
++						    &eros_star,
++						    fb_star_click,
++						    gw);
++			gw->star = widget;
++			break;
++
+ 		case 'c': /* close the current window */
+ 			widget = fbtk_create_button(toolbar,
+ 						    (xdir == 1)?xpos : 
+-						     xpos - stop_image_g.width,
++						     xpos - eros_close.width,
+ 						    padding,
+-						    stop_image_g.width,
++						    eros_close.width,
+ 						    -padding,
+ 						    frame_col,
+-						    &stop_image_g,
++						    &eros_close,
+ 						    fb_close_click,
+ 						    gw->bw);
+ 			gw->close = widget;
+@@ -1619,7 +1827,7 @@
+ 	gw->browser = fbtk_create_user(gw->window,
+ 				       0,
+ 				       toolbar_height,
+-				       -furniture_width,
++				       0,
+ 				       -furniture_width,
+ 				       browser_widget);
+ 
+@@ -1642,102 +1850,31 @@
+ static void
+ create_normal_browser_window(struct gui_window *gw, int furniture_width)
+ {
+-	fbtk_widget_t *widget;
+-	fbtk_widget_t *toolbar;
+-	int statusbar_width = 0;
+-	int toolbar_height = nsoption_int(fb_toolbar_size);
++	int top;
+ 
+ 	NSLOG(netsurf, INFO, "Normal window");
+ 
+ 	gw->window = fbtk_create_window(fbtk, 0, 0, 0, 0, 0);
+ 
+-	statusbar_width = nsoption_int(toolbar_status_size) *
+-		fbtk_get_width(gw->window) / 10000;
+-
+-	/* toolbar */
+-	toolbar = create_toolbar(gw, 
+-				 toolbar_height, 
+-				 2, 
+-				 FB_FRAME_COLOUR, 
+-				 nsoption_charp(fb_toolbar_layout));
+-	gw->toolbar = toolbar;
+-
+-	/* set the actually created toolbar height */
+-	if (toolbar != NULL) {
+-		toolbar_height = fbtk_get_height(toolbar);
+-	} else {
+-		toolbar_height = 0;
+-	}
+-
+-	/* status bar */
+-	gw->status = fbtk_create_text(gw->window,
+-				      0,
+-				      fbtk_get_height(gw->window) - furniture_width,
+-				      statusbar_width, furniture_width,
+-				      FB_FRAME_COLOUR, FB_COLOUR_BLACK,
+-				      false);
+-	fbtk_set_handler(gw->status, FBTK_CBT_POINTERENTER, set_ptr_default_move, NULL);
+-
+-	NSLOG(netsurf, INFO, "status bar %p at %d,%d", gw->status,
+-	      fbtk_get_absx(gw->status), fbtk_get_absy(gw->status));
+-
+-	/* create horizontal scrollbar */
+-	gw->hscroll = fbtk_create_hscroll(gw->window,
+-					  statusbar_width,
+-					  fbtk_get_height(gw->window) - furniture_width,
+-					  fbtk_get_width(gw->window) - statusbar_width - furniture_width,
+-					  furniture_width,
+-					  FB_SCROLL_COLOUR,
+-					  FB_FRAME_COLOUR,
+-					  fb_scroll_callback,
+-					  gw);
+-
+-	/* fill bottom right area */
+-
+-	if (nsoption_bool(fb_osk) == true) {
+-		widget = fbtk_create_text_button(gw->window,
+-						 fbtk_get_width(gw->window) - furniture_width,
+-						 fbtk_get_height(gw->window) - furniture_width,
+-						 furniture_width,
+-						 furniture_width,
+-						 FB_FRAME_COLOUR, FB_COLOUR_BLACK,
+-						 fb_osk_click,
+-						 NULL);
+-		widget = fbtk_create_button(gw->window,
+-				fbtk_get_width(gw->window) - furniture_width,
+-				fbtk_get_height(gw->window) - furniture_width,
+-				furniture_width,
+-				furniture_width,
+-				FB_FRAME_COLOUR,
+-				&osk_image,
+-				fb_osk_click,
+-				NULL);
+-	} else {
+-		widget = fbtk_create_fill(gw->window,
+-					  fbtk_get_width(gw->window) - furniture_width,
+-					  fbtk_get_height(gw->window) - furniture_width,
+-					  furniture_width,
+-					  furniture_width,
+-					  FB_FRAME_COLOUR);
+-
+-		fbtk_set_handler(widget, FBTK_CBT_POINTERENTER, set_ptr_default_move, NULL);
+-	}
+-
+-	gw->bottom_right = widget;
+-
+-	/* create vertical scrollbar */
+-	gw->vscroll = fbtk_create_vscroll(gw->window,
+-					  fbtk_get_width(gw->window) - furniture_width,
+-					  toolbar_height,
+-					  furniture_width,
+-					  fbtk_get_height(gw->window) - toolbar_height - furniture_width,
+-					  FB_SCROLL_COLOUR,
+-					  FB_FRAME_COLOUR,
+-					  fb_scroll_callback,
+-					  gw);
++	/* eros, top to bottom: Rosie's status bar, the toolbar, a hair line, the page,
++	 * and a line with NetSurf's status and the page number. No scroll bars: the page
++	 * moves a screen at a time (swipes and the page keys). */
++	eros_statusbar_create(gw->window, 0);
++
++	gw->toolbar = create_toolbar(gw, EROS_TOOLBAR_H, 8, EROS_PAPER,
++				     nsoption_charp(fb_toolbar_layout));
++	top = EROS_STATUS_H + EROS_TOOLBAR_H;
++	fbtk_create_fill(gw->window, 0, top, 0, 1, EROS_LINE);
++	top += 1;
++
++	gw->status = eros_bottom_create(gw->window,
++			fbtk_get_height(gw->window) - EROS_BOTTOM_H);
++	gw->hscroll = NULL;
++	gw->vscroll = NULL;
++	gw->bottom_right = NULL;
+ 
+ 	/* browser widget */
+-	create_browser_widget(gw, toolbar_height, nsoption_int(fb_furniture_size));
++	create_browser_widget(gw, top, EROS_BOTTOM_H);
+ 
+ 	/* Give browser_window's user widget input focus */
+ 	fbtk_set_focus(gw->browser);
+@@ -1746,40 +1883,7 @@
+ static void
+ resize_normal_browser_window(struct gui_window *gw, int furniture_width)
+ {
+-	bool resized;
+-	int width, height;
+-	int statusbar_width;
+-	int toolbar_height = fbtk_get_height(gw->toolbar);
+-
+-	/* Resize the main window widget */
+-	resized = fbtk_set_pos_and_size(gw->window, 0, 0, 0, 0);
+-	if (!resized)
+-		return;
+-
+-	width = fbtk_get_width(gw->window);
+-	height = fbtk_get_height(gw->window);
+-	statusbar_width = nsoption_int(toolbar_status_size) * width / 10000;
+-
+-	resize_toolbar(gw, toolbar_height, 2,
+-			nsoption_charp(fb_toolbar_layout));
+-	fbtk_set_pos_and_size(gw->status,
+-			0, height - furniture_width,
+-			statusbar_width, furniture_width);
+-	fbtk_reposition_hscroll(gw->hscroll,
+-			statusbar_width, height - furniture_width,
+-			width - statusbar_width - furniture_width,
+-			furniture_width);
+-	fbtk_set_pos_and_size(gw->bottom_right,
+-			width - furniture_width, height - furniture_width,
+-			furniture_width, furniture_width);
+-	fbtk_reposition_vscroll(gw->vscroll,
+-			width - furniture_width,
+-			toolbar_height, furniture_width,
+-			height - toolbar_height - furniture_width);
+-	resize_browser_widget(gw,
+-			0, toolbar_height,
+-			width - furniture_width,
+-			height - furniture_width - toolbar_height);
++	/* eros: the panel has one size */
+ }
+ 
+ static void gui_window_add_to_window_list(struct gui_window *gw)
+@@ -1942,19 +2046,17 @@
+ gui_window_update_extent(struct gui_window *gw)
+ {
+ 	int w, h;
+-	browser_window_get_extents(gw->bw, true, &w, &h);
+-
+-	fbtk_set_scroll_parameters(gw->hscroll, 0, w,
+-			fbtk_get_width(gw->browser), 100);
++	struct browser_widget_s *bwidget = fbtk_get_userpw(gw->browser);
+ 
+-	fbtk_set_scroll_parameters(gw->vscroll, 0, h,
+-			fbtk_get_height(gw->browser), 100);
++	browser_window_get_extents(gw->bw, true, &w, &h);
++	eros_update_page(gw, bwidget != NULL ? bwidget->scrolly : 0);
+ }
+ 
+ static void
+ gui_window_set_status(struct gui_window *g, const char *text)
+ {
+-	fbtk_set_text(g->status, text);
++	/* eros: the line says what is happening while a page comes, and nothing after */
++	eros_bottom_status(g->status, g->throbber_index >= 0 ? text : "");
+ }
+ 
+ static void
+@@ -1987,10 +2089,22 @@
+ 	}
+ }
+ 
++/* eros: what the address field shows for a page: nothing for the app's own start page */
++static const char *eros_shown_url(nsurl *url)
++{
++	const char *text = nsurl_access(url);
++
++	return eros_is_start(text) ? "" : text;
++}
++
+ static nserror
+ gui_window_set_url(struct gui_window *g, nsurl *url)
+ {
+-	fbtk_set_text(g->url, nsurl_access(url));
++	fbtk_set_text(g->url, eros_shown_url(url));
++	if (g->star != NULL) {
++		fbtk_set_bitmap(g->star, eros_bookmarked(nsurl_access(url)) ?
++				&eros_star_on : &eros_star);
++	}
+ 	return NSERROR_OK;
+ }
+ 
+@@ -2054,14 +2168,19 @@
+ static void
+ gui_window_start_throbber(struct gui_window *g)
+ {
++	eros_bottom_notice(g->status, NULL, NULL);
+ 	g->throbber_index = 0;
+-	framebuffer_schedule(100, throbber_advance, g);
++	fbtk_set_bitmap(g->reload, &stop_image);
++	if (g->throbber != NULL)
++		framebuffer_schedule(100, throbber_advance, g);
+ }
+ 
+ static void
+ gui_window_stop_throbber(struct gui_window *gw)
+ {
+ 	gw->throbber_index = -1;
++	fbtk_set_bitmap(gw->reload, &reload);
++	eros_bottom_status(gw->status, "");
+ 	fbtk_set_bitmap(gw->throbber, &throbber0);
+ 
+ 	fb_update_back_forward(gw);
+@@ -2085,11 +2204,51 @@
+ 	}
+ }
+ 
++/* eros: the caret left the page and none came back: the keyboard goes */
++static void eros_caret_gone(void *p)
++{
++	struct gui_window *gw;
++	int c_x, c_y, c_h;
++
++	for (gw = window_list; gw != NULL; gw = gw->next) {
++		/* not while the address is being typed */
++		if (gw->url != NULL && fbtk_get_caret(gw->url, &c_x, &c_y, &c_h))
++			return;
++	}
++	unmap_osk();
++}
++
++/* eros: the keyboard was put away: an address field that was emptied for typing shows
++ * the page's address again */
++static void eros_keyboard_hidden(void)
++{
++	struct gui_window *gw;
++
++	for (gw = window_list; gw != NULL; gw = gw->next) {
++		nsurl *url = browser_window_access_url(gw->bw);
++
++		if (gw->url != NULL && url != NULL) {
++			fbtk_set_focus(gw->browser);
++			fbtk_set_text(gw->url, eros_shown_url(url));
++		}
++	}
++}
++
+ static void
+ gui_window_place_caret(struct gui_window *g, int x, int y, int height,
+ 		const struct rect *clip)
+ {
+ 	struct browser_widget_s *bwidget = fbtk_get_userpw(g->browser);
++	int kb_top, screen_y;
++
++	/* eros: a caret in the page means typing: the keyboard comes, and the page moves
++	 * so that the field is above it */
++	framebuffer_schedule(-1, eros_caret_gone, NULL);
++	map_osk();
++	kb_top = fbtk_get_height(fbtk) - eros_osk_height();
++	screen_y = fbtk_get_absy(g->browser) + y - (bwidget->scrolly + bwidget->pany);
++	if (screen_y + height > kb_top - 24)
++		widget_scroll_y(g, screen_y - (kb_top - 160), false);
+ 
+ 	/* set new pos */
+ 	fbtk_set_caret(g->browser, true, x, y, height,
+@@ -2111,6 +2270,7 @@
+ 	if (fbtk_get_caret(g->browser, &c_x, &c_y, &c_h)) {
+ 		/* browser window owns the caret, so can remove it */
+ 		fbtk_set_caret(g->browser, false, 0, 0, 0, NULL);
++		framebuffer_schedule(150, eros_caret_gone, NULL);
+ 	}
+ }
+ 
+@@ -2193,6 +2353,7 @@
+ 		.utf8 = framebuffer_utf8_table,
+ 		.bitmap = framebuffer_bitmap_table,
+ 		.layout = framebuffer_layout_table,
++		.download = eros_download_table,
+ 	};
+ 
+         ret = netsurf_register(&framebuffer_table);
+@@ -2249,6 +2410,7 @@
+ 	fbtk = fbtk_init(nsfb);
+ 
+ 	fbtk_enable_oskb(fbtk);
++	eros_osk_on_hide(eros_keyboard_hidden);
+ 
+ 	urldb_load_cookies(nsoption_charp(cookie_file));
+ 
+@@ -2268,6 +2430,10 @@
+ 	if (ret != NSERROR_OK) {
+ 		fb_warn_user("Errorcode:", messages_get_errorcode(ret));
+ 	} else {
++		/* eros: the panel has 150 dots an inch where pages count on 96 */
++		fb_font_set_layout_scale((float)nsoption_int(scale) / 100.0f);
++		browser_window_set_scale(bw, (float)nsoption_int(scale) / 100.0f, true);
++
+ 		framebuffer_run();
+ 
+ 		browser_window_destroy(bw);
+diff -ru a/netsurf/frontends/framebuffer/gui.h b/netsurf/frontends/framebuffer/gui.h
+--- a/netsurf/frontends/framebuffer/gui.h	2023-12-27 18:57:22.991320000 -0600
++++ b/netsurf/frontends/framebuffer/gui.h	2026-12-11 15:59:41.370242212 -0600
+@@ -45,6 +45,7 @@
+ 	struct fbtk_widget_s *browser;
+ 	struct fbtk_widget_s *toolbar;
+ 	struct fbtk_widget_s *bottom_right;
++	struct fbtk_widget_s *star; /* eros: the bookmark button */
+ 
+ 	int throbber_index;
+ 
+diff -ru a/netsurf/frontends/framebuffer/image_data.h b/netsurf/frontends/framebuffer/image_data.h
+--- a/netsurf/frontends/framebuffer/image_data.h	2023-12-27 18:57:22.991320000 -0600
++++ b/netsurf/frontends/framebuffer/image_data.h	2026-12-11 15:59:41.371424508 -0600
+@@ -40,6 +40,20 @@
+ 
+ extern struct fbtk_bitmap osk_image;
+ 
++/* eros: Rosie's look (eros_ui.c) */
++extern struct fbtk_bitmap eros_close;
++extern struct fbtk_bitmap eros_home;
++extern struct fbtk_bitmap eros_star;
++extern struct fbtk_bitmap eros_star_on;
++extern struct fbtk_bitmap eros_wifi;
++extern struct fbtk_bitmap eros_kb_shift;
++extern struct fbtk_bitmap eros_kb_shift_on;
++extern struct fbtk_bitmap eros_kb_hide;
++extern struct fbtk_bitmap eros_kb_left;
++extern struct fbtk_bitmap eros_kb_right;
++extern struct fbtk_bitmap eros_kb_bksp;
++extern struct fbtk_bitmap eros_kb_enter;
++
+ extern struct fbtk_bitmap pointer_image;
+ extern struct fbtk_bitmap hand_image;
+ extern struct fbtk_bitmap caret_image;
+diff -ru a/netsurf/frontends/framebuffer/Makefile b/netsurf/frontends/framebuffer/Makefile
+--- a/netsurf/frontends/framebuffer/Makefile	2023-12-27 18:57:22.987320000 -0600
++++ b/netsurf/frontends/framebuffer/Makefile	2026-12-11 15:59:41.370869013 -0600
+@@ -105,6 +105,20 @@
+ 
+ FB_IMAGE_osk_image := icons/osk.png
+ 
++# eros: Rosie's look (eros_ui.c)
++FB_IMAGE_eros_close := icons/close.png
++FB_IMAGE_eros_home := icons/home.png
++FB_IMAGE_eros_star := icons/star.png
++FB_IMAGE_eros_star_on := icons/star_on.png
++FB_IMAGE_eros_wifi := icons/wifi.png
++FB_IMAGE_eros_kb_shift := icons/kb_shift.png
++FB_IMAGE_eros_kb_shift_on := icons/kb_shift_on.png
++FB_IMAGE_eros_kb_hide := icons/kb_hide.png
++FB_IMAGE_eros_kb_left := icons/kb_left.png
++FB_IMAGE_eros_kb_right := icons/kb_right.png
++FB_IMAGE_eros_kb_bksp := icons/kb_bksp.png
++FB_IMAGE_eros_kb_enter := icons/kb_enter.png
++
+ FB_IMAGE_pointer_image := pointers/default.png
+ FB_IMAGE_hand_image := pointers/point.png
+ FB_IMAGE_caret_image := pointers/caret.png
+@@ -173,11 +187,11 @@
+ 
+ # S_FRONTEND are sources purely for the framebuffer build
+ S_FRONTEND := gui.c framebuffer.c schedule.c bitmap.c fetch.c	\
+-	findfile.c corewindow.c local_history.c clipboard.c
++	findfile.c corewindow.c local_history.c clipboard.c eros_ui.c
+ 
+ # toolkit sources
+ S_FRAMEBUFFER_FBTK := fbtk.c event.c fill.c bitmap.c user.c window.c 	\
+-	text.c scroll.c osk.c 
++	text.c scroll.c
+ 
+ S_FRONTEND += font_$(NETSURF_FB_FONTLIB).c
+ 
