@@ -2,8 +2,8 @@
 
 ## Cutting a release
 
-1. Bump each changed app's crate version and its `apps/<id>/app.toml` `version` (they must match; `package` fails otherwise).
-2. Push a tag `v*` (for example `v2026.12.1`).
+1. Bump each changed app's crate version and its `apps/<id>/app.toml` `version` (they must match; `package` fails otherwise). A new app counts as a change.
+2. Push to `main`. The workflow compares the apps' ids and versions with `index.json` of the latest release; when they differ it releases, under the latest release's tag with its last number raised by one (`v0.3.6` gives `v0.3.7`). The tag is created with the release, on the commit that was built. A push that changes no app version is built and tested but not released. To choose the tag yourself, push a `v*` tag instead: it is released as it is.
 3. `.github/workflows/release.yml` builds every app for `armv7-unknown-linux-musleabihf` in release mode, then runs:
 
 ```
