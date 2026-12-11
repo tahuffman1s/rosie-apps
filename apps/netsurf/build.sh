@@ -10,7 +10,8 @@
 #   apps/netsurf/build.sh deps       only the libraries NetSurf needs
 #   apps/netsurf/build.sh host       a build for this computer, for apps/netsurf/sim.sh
 #
-# Needs: make, gcc, perl, curl, tar, patch, flex, bison (host), and the Bootlin toolchain the
+# Needs: make, gcc, perl, curl, tar, patch, flex, bison and libpng with its headers (host:
+# NetSurf converts its toolbar pictures with a tool it builds), and the Bootlin toolchain the
 # release workflow uses in $TC (default ~/toolchain/<TC_NAME>). gperf and pkg-config are
 # built here when the host has none. Everything is downloaded once into target/netsurf/dl
 # and checked against the sha256 sums below.

@@ -85,7 +85,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -q
-          sudo apt-get install -y -q flex bison gperf pkg-config patch
+          sudo apt-get install -y -q flex bison gperf pkg-config patch libpng-dev
           TC="$HOME/toolchain/$TC_NAME" RUST_TARGET="$TARGET" apps/netsurf/build.sh
 
       - name: Check the binaries are static
