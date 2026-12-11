@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://lantern.example/notes/">
+  <title type="text">The Paper Lantern: short notes</title>
+  <id>tag:lantern.example,2025:notes</id>
+  <link rel="self" type="application/atom+xml" href="atom.xml"/>
+  <link rel="alternate" type="text/html" href="./"/>
+  <updated>2026-12-10T21:15:00Z</updated>
+  <author><name>Ines Okafor</name></author>
+  <entry>
+    <title>Margins</title>
+    <id>tag:lantern.example,2026:notes/88</id>
+    <link rel="alternate" href="88"/>
+    <link rel="replies" href="88/comments"/>
+    <published>2026-12-10T21:15:00Z</published>
+    <updated>2026-12-10T21:15:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Forty pixels of margin on a ten-inch page is the least that looks <em>intended</em>.</p><p>Less, and the text seems to lean on the bezel.</p></div></content>
+  </entry>
+  <entry>
+    <title type="html">A &lt;em&gt;quiet&lt;/em&gt; week</title>
+    <id>tag:lantern.example,2026:notes/87</id>
+    <link href="87"/>
+    <updated>2026-12-07T08:02:11+01:00</updated>
+    <summary>Nothing shipped. Read two books.</summary>
+  </entry>
+  <entry>
+    <title>Battery, day 31</title>
+    <id>tag:lantern.example,2026:notes/86</id>
+    <link href="https://lantern.example/notes/86"/>
+    <updated>2026-12-01T12:00:00Z</updated>
+    <author><name>Tomás Varga</name></author>
+    <content type="html">&lt;p&gt;Still at 38%. I have stopped checking.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>Untitled note</title>
+    <id>tag:lantern.example,2026:notes/85</id>
+    <updated>2026-11-27T19:40:00Z</updated>
+    <content type="text">Plain text &amp; nothing else.</content>
+  </entry>
+</feed>

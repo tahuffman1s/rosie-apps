@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>The Paper Lantern</title>
+<link>https://lantern.example/</link>
+<atom:link href="https://lantern.example/feed.xml" rel="self" type="application/rss+xml"/>
+<description>Notes on slow technology</description>
+<language>en</language>
+<lastBuildDate>Fri, 11 Dec 2026 18:05:00 +0000</lastBuildDate>
+<item>
+<title>A screen that waits</title>
+<link>https://lantern.example/2026/12/a-screen-that-waits</link>
+<guid isPermaLink="true">https://lantern.example/2026/12/a-screen-that-waits</guid>
+<pubDate>Fri, 11 Dec 2026 18:05:00 +0000</pubDate>
+<dc:creator>Ines Okafor</dc:creator>
+<description>An e-ink display does nothing until you ask it to. That turns out to be a feature.</description>
+<content:encoded><![CDATA[
+<p>An e-ink display does nothing until you ask it to. It holds the last thing it was told to show, without power, for as long as you like. Most of what makes it pleasant follows from that one fact.</p>
+<p>A phone screen is a small lamp that redraws itself sixty times a second whether or not anything changed. It is built to be glanced at, and software has grown up around the glance: badges, tickers, things that slide. An e-ink screen cannot do any of that well, so software for it has to be made of <em>pages</em>: complete, still, and worth looking at for a minute.</p>
+<h2>What stillness buys</h2>
+<p>Three things, in my experience:</p>
+<ul>
+<li>You stop expecting the page to change, so you read it.</li>
+<li>The battery lasts weeks, so the device is never the thing you are managing.</li>
+<li>Sunlight helps instead of hurting. The page is lit the way paper is.</li>
+</ul>
+<blockquote><p>The best interface for reading is one that has finished arriving.</p></blockquote>
+<p>None of this makes e-ink better than a phone. It makes it <strong>different enough</strong> that the habits do not carry over, which is most of what I wanted.</p>
+<h2>What it costs</h2>
+<p>Every update is visible. A full refresh flashes; a partial one leaves faint ghosts. A good program for this screen plans its updates the way a typesetter plans a page, and a careless one looks broken within seconds.</p>
+<pre>partial update: ~250 ms, slight ghosting
+full update:    ~450 ms, one flash, clean page</pre>
+<p>I have come to like the constraint. Next week: why page turns beat scrolling, and not only here.</p>
+]]></content:encoded>
+</item>
+<item>
+<title>The case for page turns</title>
+<link>/2026/12/the-case-for-page-turns</link>
+<guid isPermaLink="false">lantern-0142</guid>
+<pubDate>Wed, 09 Dec 2026 09:30:00 +0000</pubDate>
+<dc:creator>Ines Okafor</dc:creator>
+<description><![CDATA[<p>Scrolling asks you to keep your place. A page keeps it for you. <a href="/2026/12/the-case-for-page-turns">Read on&hellip;</a></p>]]></description>
+</item>
+<item>
+<title>Fonts that survive sixteen greys</title>
+<link>https://lantern.example/2026/12/fonts-that-survive-sixteen-greys</link>
+<guid>https://lantern.example/2026/12/fonts-that-survive-sixteen-greys</guid>
+<pubDate>Sun, 06 Dec 2026 14:00:00 +0100</pubDate>
+<dc:creator>Tomás Varga</dc:creator>
+<content:encoded><![CDATA[<p>Thin strokes vanish on a sixteen-level panel. Hairline serifs break up, and light weights turn into a row of dots. The faces that hold up were drawn for newsprint or for early screens: sturdy, open, a little wide.</p><p>Set them slightly larger than you would on glass, with generous line spacing, and the page reads like a paperback.</p>]]></content:encoded>
+</item>
+<item>
+<title>Wi-Fi off by default &amp; other small mercies</title>
+<link>https://lantern.example/2026/12/wifi-off-by-default</link>
+<guid>https://lantern.example/2026/12/wifi-off-by-default</guid>
+<pubDate>Thu, 03 Dec 2026 07:45:00 GMT</pubDate>
+<dc:creator>Ines Okafor</dc:creator>
+<description>A reader that fetches when asked, then goes quiet again.</description>
+</item>
+<item>
+<title>Reader mail: &#8220;Is ghosting a defect?&#8221;</title>
+<link>https://lantern.example/2026/11/reader-mail-ghosting</link>
+<guid>https://lantern.example/2026/11/reader-mail-ghosting</guid>
+<pubDate>Mon, 30 Nov 2026 16:20:00 +0000</pubDate>
+<description>No. It is the price of a partial update, and a full refresh clears it.</description>
+</item>
+<item>
+<title>A month with one device on the nightstand</title>
+<link>https://lantern.example/2026/11/a-month-with-one-device</link>
+<guid>https://lantern.example/2026/11/a-month-with-one-device</guid>
+<pubDate>Tue, 24 Nov 2026 20:10:00 +0000</pubDate>
+<dc:creator>Mei-Lin Sato</dc:creator>
+<description>I moved the phone charger to the kitchen. Notes from four weeks of reading before sleep.</description>
+</item>
+<item>
+<title>Why feeds never went away</title>
+<link>https://lantern.example/2026/11/why-feeds-never-went-away</link>
+<guid>https://lantern.example/2026/11/why-feeds-never-went-away</guid>
+<pubDate>Wed, 18 Nov 2026 08:00:00 +0000</pubDate>
+<dc:creator>Ines Okafor</dc:creator>
+<description>A plain file at a known address, fetched when you want it. It is hard to improve on.</description>
+</item>
+</channel>
+</rss>

@@ -1,0 +1,3 @@
+# FEEDS_DEMO=info
+tap 1 1
+wait 1500

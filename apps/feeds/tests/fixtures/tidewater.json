@@ -1,0 +1,37 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Tidewater Workshop",
+  "home_page_url": "https://tidewater.example/",
+  "feed_url": "https://tidewater.example/feed.json",
+  "description": "Boats, tools and repairs",
+  "authors": [{ "name": "Aroha Ngata" }],
+  "items": [
+    {
+      "id": "https://tidewater.example/log/steam-bending",
+      "url": "https://tidewater.example/log/steam-bending",
+      "title": "Steam-bending the last two ribs",
+      "content_html": "<p>Forty minutes in the box for each inch of thickness, and then you have about <b>thirty seconds</b> to get the oak around the form.</p><p>Both went in without a crack. Photos when the clamps come off.</p>",
+      "date_published": "2026-12-11T06:40:00+13:00"
+    },
+    {
+      "id": "log-211",
+      "url": "https://tidewater.example/log/a-plane-older-than-me",
+      "title": "A plane older than me",
+      "content_text": "Bought for the price of a sandwich.\n\nAn evening with a flat stone and it cuts shavings you can read through.",
+      "date_published": "2026-12-08T19:00:00Z",
+      "authors": [{ "name": "Piotr Wolak" }]
+    },
+    {
+      "id": "log-210",
+      "url": "https://tidewater.example/log/what-epoxy-will-not-fix",
+      "title": "What epoxy will not fix",
+      "summary": "A short list, learned the slow way.",
+      "date_published": "2026-12-02T08:15:00Z"
+    },
+    {
+      "id": "log-209",
+      "content_text": "Workshop closed Saturday for the regatta.",
+      "date_modified": "2026-11-26T10:00:00Z"
+    }
+  ]
+}

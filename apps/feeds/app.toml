@@ -1,0 +1,9 @@
+id          = "eros.feeds"
+name        = "Feeds"
+version     = "0.1.0"
+exec        = "bin/feeds"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "Feed reader: RSS, Atom and JSON Feed. Finds the feeds of a site from its address, keeps articles for offline reading."
+author      = "eros"
+permissions = ["wifi", "network", "books-write"]

@@ -10,6 +10,7 @@ members = [
     "apps/buttons",
     "apps/dictionaries",
     "apps/weather",
+    "apps/feeds",
     "xtask",
 ]
 
