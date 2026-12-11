@@ -596,8 +596,45 @@ impl CalApp {
     }
 }
 
+/// The system's clock format (Settings, Date & time), as of the last `view`: 24-hour, or
+/// 12-hour with AM/PM. Every time of day the app writes goes through [`clock`].
+static H24: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// A time of day (minutes after midnight) in the system's format: "09:05" / "14:30", or
+/// "9:05 AM" / "2:30 PM".
+pub(crate) fn clock(minutes: i64) -> String {
+    clock_as(minutes, H24.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn clock_as(minutes: i64, h24: bool) -> String {
+    let m = minutes.rem_euclid(24 * 60);
+    let (h, mi) = ((m / 60) as u8, (m % 60) as u8);
+    if h24 {
+        format!("{h:02}:{mi:02}")
+    } else {
+        rosie_app::rosie_platform::fmt_clock(h, mi, false)
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::clock_as;
+
+    #[test]
+    fn times_follow_the_system_clock_format() {
+        assert_eq!(clock_as(9 * 60 + 5, true), "09:05");
+        assert_eq!(clock_as(14 * 60 + 30, true), "14:30");
+        assert_eq!(clock_as(9 * 60 + 5, false), "9:05 AM");
+        assert_eq!(clock_as(14 * 60 + 30, false), "2:30 PM");
+        assert_eq!(clock_as(0, false), "12:00 AM");
+        assert_eq!(clock_as(12 * 60, false), "12:00 PM");
+        // An end time past midnight wraps.
+        assert_eq!(clock_as(25 * 60, false), "1:00 AM");
+    }
+}
+
 pub(crate) fn hm(secs: i64) -> String {
-    format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+    clock(secs / 60)
 }
 
 pub(crate) fn title_of(o: &Occurrence) -> String {
@@ -636,6 +673,7 @@ impl RosieApp for CalApp {
     type Msg = Msg;
 
     fn view(&mut self, cx: &Ctx) -> El<Msg> {
+        H24.store(cx.hour24(), std::sync::atomic::Ordering::Relaxed);
         match std::mem::replace(&mut self.screen, Screen::Browse) {
             Screen::Browse => self.browse_view(cx),
             Screen::Edit(ed) => {

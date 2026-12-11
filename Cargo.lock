@@ -1015,8 +1015,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-app"
-version = "0.2.0"
-source = "git+https://github.com/tahuffman1s/rosie?rev=2b1e66a#2b1e66a2ed84bf13c04cf7f6bd14b8f23fd2d11b"
+version = "0.2.3"
+source = "git+https://github.com/tahuffman1s/rosie?rev=331d9eb#331d9eb26cc7563139b2b38cf8fc828e6de32b80"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1033,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-buttons"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "png 0.18.1",
  "rosie-app",
@@ -1042,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-calendar"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "rcgen",
@@ -1059,15 +1059,15 @@ dependencies = [
 
 [[package]]
 name = "rosie-dict"
-version = "0.2.0"
-source = "git+https://github.com/tahuffman1s/rosie?rev=2b1e66a#2b1e66a2ed84bf13c04cf7f6bd14b8f23fd2d11b"
+version = "0.2.3"
+source = "git+https://github.com/tahuffman1s/rosie?rev=331d9eb#331d9eb26cc7563139b2b38cf8fc828e6de32b80"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "rosie-dictionaries"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "flate2",
  "libc",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-files"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "png 0.18.1",
@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-fonts"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "cosmic-text",
@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-localsend"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "png 0.17.16",
  "rcgen",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-notes"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "png 0.17.16",
  "rosie-app",
@@ -1141,8 +1141,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-platform"
-version = "0.2.0"
-source = "git+https://github.com/tahuffman1s/rosie?rev=2b1e66a#2b1e66a2ed84bf13c04cf7f6bd14b8f23fd2d11b"
+version = "0.2.3"
+source = "git+https://github.com/tahuffman1s/rosie?rev=331d9eb#331d9eb26cc7563139b2b38cf8fc828e6de32b80"
 dependencies = [
  "libc",
  "png 0.17.16",
@@ -1150,7 +1150,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-terminal"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
  "png 0.18.1",
@@ -1161,8 +1161,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-ui"
-version = "0.2.0"
-source = "git+https://github.com/tahuffman1s/rosie?rev=2b1e66a#2b1e66a2ed84bf13c04cf7f6bd14b8f23fd2d11b"
+version = "0.2.3"
+source = "git+https://github.com/tahuffman1s/rosie?rev=331d9eb#331d9eb26cc7563139b2b38cf8fc828e6de32b80"
 dependencies = [
  "cosmic-text",
  "resvg",
@@ -1173,8 +1173,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-update"
-version = "0.2.0"
-source = "git+https://github.com/tahuffman1s/rosie?rev=2b1e66a#2b1e66a2ed84bf13c04cf7f6bd14b8f23fd2d11b"
+version = "0.2.3"
+source = "git+https://github.com/tahuffman1s/rosie?rev=331d9eb#331d9eb26cc7563139b2b38cf8fc828e6de32b80"
 dependencies = [
  "flate2",
  "libc",
@@ -1189,7 +1189,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-weather"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rosie-app",
  "serde",

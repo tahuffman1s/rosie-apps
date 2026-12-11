@@ -1,6 +1,6 @@
 id = "eros.localsend"
 name = "LocalSend"
-version = "0.2.1"
+version = "0.2.2"
 description = "Send and receive files over Wi-Fi with LocalSend (protocol v2)"
 exec = "bin/localsend"
 icon = "icon.svg"

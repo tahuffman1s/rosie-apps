@@ -159,7 +159,7 @@ impl CalApp {
             if ed.dur_min == 0 {
                 ed.start_text()
             } else {
-                format!("{} - {:02}:{:02}", ed.start_text(), end / 60 % 24, end % 60)
+                format!("{} - {}", ed.start_text(), super::clock(end as i64))
             }
         };
         let line = |k: &str, v: String| -> El<Msg> {

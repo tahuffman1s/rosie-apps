@@ -156,7 +156,7 @@ impl Editor {
     }
 
     pub fn start_text(&self) -> String {
-        format!("{:02}:{:02}", self.start_min / 60, self.start_min % 60)
+        super::clock(self.start_min as i64)
     }
 
     pub fn length_text(&self) -> String {

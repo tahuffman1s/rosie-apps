@@ -528,8 +528,7 @@ impl WeatherApp {
     }
 
     fn system_h24(cx: &Ctx) -> bool {
-        let t = cx.time_text();
-        !(t.ends_with("AM") || t.ends_with("PM"))
+        cx.hour24()
     }
 
     fn page_count(&self) -> usize {

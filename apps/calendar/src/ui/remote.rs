@@ -211,5 +211,5 @@ impl Remote {
 
 pub fn hhmm(unix: i64, tz: &Tz) -> String {
     let (h, m, _) = tz.utc_to_local(Ndt(unix)).hms();
-    format!("{h:02}:{m:02}")
+    super::clock(h as i64 * 60 + m as i64)
 }

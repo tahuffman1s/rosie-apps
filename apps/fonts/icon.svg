@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
-<!-- glyph from Heroicons v2.2.0 (MIT, Tailwind Labs) -->
+<!-- "Aa" glyph drawn for this app, in the stroke style of the other tiles -->
 <rect x="1.5" y="1.5" width="93" height="93" rx="18" fill="#ffffff" stroke="#111111" stroke-width="3"/>
-<g transform="translate(18 18) scale(2.5)" fill="none" stroke="#111111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m10.5 21 5.25-11.25L21 21m-9-3h7.5M3 5.621a48.474 48.474 0 0 1 6-.371m0 0c1.12 0 2.233.038 3.334.114M9 5.25V3m3.334 2.364C11.176 10.658 7.69 15.08 3 17.502m9.334-12.138c.896.061 1.785.147 2.666.257m-4.589 8.495a18.023 18.023 0 0 1-3.827-5.802"/></g>
+<g transform="translate(18 18) scale(2.5)" fill="none" stroke="#111111" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19.5 7.75 4.5 13 19.5M4.4 14.25h6.7M21.5 12v7.5M21.5 15.75a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z"/></g>
 </svg>

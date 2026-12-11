@@ -21,9 +21,9 @@ repository = "https://github.com/tahuffman1s/rosie-apps"
 # The Rosie SDK. Switch between the path and the git form here only; apps use
 # `rosie-app.workspace = true`, xtask uses it with the `store` feature.
 [workspace.dependencies]
-rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "2b1e66a" }
-rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "2b1e66a" }
-rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "2b1e66a" }
+rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "331d9eb" }
+rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "331d9eb" }
+rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "331d9eb" }
 # rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 # rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 
