@@ -1,6 +1,6 @@
 id          = "eros.mtg"
 name        = "MTG"
-version     = "0.1.0"
+version     = "0.1.1"
 exec        = "bin/mtg"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"

@@ -37,8 +37,11 @@ xorshift64* seeded from `/dev/urandom`, without modulo bias.
 - Type a card name, or part of one (on-screen or USB keyboard; Enter searches). Scryfall's search
   syntax works too: `t:dragon c:r`, `o:"draw a card"`. Exact name matches are listed first,
   then names that start with what you typed. The first 175 matches are listed.
-- A card has four parts: **Card** (name, mana cost as symbols, type, rules text, power/toughness
-  or loyalty, every face of double-faced and split cards), **Image** (the card picture in 16
+- A card has four parts: **Card** (laid out like a card: a name band with the mana cost as
+  symbols, the picture beside the set, rarity, artist, price and tags for the formats it is
+  legal in, then type, power/toughness or loyalty and the rules text with its symbols drawn
+  inline, for every face of double-faced and split cards; tap the picture for full size),
+  **Image** (the card picture in 16
   greys; Turn over for the back of a double-faced card), **Rulings** (date, source, text) and
   **Info** (legality per format, prices, set, artist, EDHREC rank, Reserved List).
 - The last 20 cards you opened are listed under Recent and can be read without a connection;
@@ -53,8 +56,8 @@ xorshift64* seeded from `/dev/urandom`, without modulo bias.
 (`rosie-mtg/<version> (+https://github.com/tahuffman1s/rosie-apps)`) and an `Accept` header on
 every request, at least 120 ms between API requests (they ask for 50 to 100), recent cards and pictures kept on
 the device, card pictures shown whole and unaltered apart from the panel's greys, and no
-paywall. One search is one request; rulings and the picture are fetched only when you open
-that part of a card. Only what you type is sent.
+paywall. One search is one request; a card's picture is fetched when you open the card, its rulings
+only when you open that part. Only what you type is sent.
 
 Card names, text and images are © Wizards of the Coast. The app is unofficial Fan Content
 permitted under the Fan Content Policy; not approved or endorsed by Wizards, and not affiliated
@@ -95,6 +98,7 @@ From the simulator (`MTG_DEMO=<scene>`, scripts in `sim/`):
 ![card](../../docs/screenshots/mtg-card.png)
 ![double-faced card](../../docs/screenshots/mtg-faces.png)
 ![planeswalker](../../docs/screenshots/mtg-walker.png)
+![symbols in rules text](../../docs/screenshots/mtg-symbols.png)
 ![image (a drawn stand-in, not a real card)](../../docs/screenshots/mtg-image.png)
 ![rulings](../../docs/screenshots/mtg-rulings.png)
 ![info](../../docs/screenshots/mtg-info.png)

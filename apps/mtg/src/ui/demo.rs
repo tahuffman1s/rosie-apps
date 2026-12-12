@@ -121,11 +121,12 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
             app.query = if name == "nomatch" { "zzzzyx".into() } else { "lightning".into() };
             let _ = app.run_search();
         }
-        "card" | "image" | "rulings" | "info" | "faces" | "walker" => {
+        "card" | "image" | "rulings" | "info" | "faces" | "walker" | "symbols" => {
             app.tab = Tab::Cards;
             let card = find(match name {
                 "faces" => "Delver",
                 "walker" => "Jace",
+                "symbols" => "Lightning Greaves",
                 _ => "Lightning Bolt",
             });
             let _ = app.open_card(card);

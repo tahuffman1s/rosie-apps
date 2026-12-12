@@ -247,6 +247,7 @@ impl MtgApp {
         self.recent.truncate(MAX_RECENT);
         write_atomic(&self.data.join("recent.json"), &serde_json::to_vec(&self.recent).unwrap_or_default());
         self.open = Some(Open { card, seg: SEG_TEXT, side: 0, rulings: Load::Idle, image: Load::Idle, image_url: String::new() });
+        self.load_part();
         self.go(Screen::Card)
     }
 
@@ -258,7 +259,7 @@ impl MtgApp {
                 o.rulings = Load::Loading;
                 self.worker.request(Job::Rulings(o.card.id.clone()));
             }
-            SEG_IMAGE if matches!(o.image, Load::Idle) => {
+            SEG_IMAGE | SEG_TEXT if matches!(o.image, Load::Idle) => {
                 let imgs = o.card.images();
                 let Some(img) = imgs.get(o.side.min(imgs.len().saturating_sub(1))) else {
                     o.image = Load::Failed("This card has no picture.".into());

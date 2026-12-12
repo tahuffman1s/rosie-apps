@@ -4,7 +4,7 @@ use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::*;
 use rosie_app::{app_frame, Ctx, Icon};
 
-use super::widgets::{dice_view, mana_cost, player_panel, DICE_H};
+use super::widgets::{boxed, dice_view, mana_cost, player_panel, rules_text, DICE_H};
 use super::{Load, Msg, MtgApp, Open, Phase, Screen, Tab, SEG_IMAGE, SEG_RULINGS, SEG_TEXT};
 use crate::dice::Kind;
 use crate::game::{LETHAL_COMMANDER, LETHAL_POISON, START_LIVES};
@@ -271,7 +271,7 @@ impl MtgApp {
         let segs = segmented(vec!["Card".into(), "Image".into(), "Rulings".into(), "Info".into()], o.seg, Msg::Seg);
         let list = || paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).gap(M).padding(Insets::new(S, MARGIN, 0, MARGIN));
         let body: El<Msg> = match o.seg {
-            SEG_TEXT => list().items(text_items(&o.card)).el(),
+            SEG_TEXT => list().items(text_items(o)).el(),
             SEG_IMAGE => image_part(o),
             SEG_RULINGS => match &o.rulings {
                 Load::Ready(r) if r.is_empty() => notice("There are no rulings for this card.", vec![]),
@@ -305,38 +305,102 @@ fn image_part(o: &Open) -> El<Msg> {
     }
 }
 
-/// The card as text: every face with its cost, type, rules text and stats.
-fn text_items(card: &Card) -> Vec<El<Msg>> {
+/// A small rounded tag; `strong` is white on black.
+fn chip(text: String, strong: bool) -> El<Msg> {
+    let st = if strong { CAPTION.color(PAPER).weight(600) } else { CAPTION.color(INK_3) };
+    let b = boxed(label(text, st).center().lines(1).el(), Insets::xy(M, S)).radius(20.0);
+    if strong { b.fill(INK).el() } else { b.stroke(1.5, LINE).el() }
+}
+
+/// The band a face starts with, like the top of a card: name left, mana cost right.
+fn name_band(name: &str, cost: &str) -> El<Msg> {
+    let inner = row(vec![]).gap(M).cross(Cross::Center).flex(1, label(name, HEADLINE).lines(2).el()).push(mana_cost(cost).el());
+    boxed(inner.el(), Insets::xy(L, M)).fill(FILL).stroke(2.0, INK).el()
+}
+
+/// Type line with the power/toughness or loyalty box at its right.
+fn type_band(type_line: String, stats: String) -> El<Msg> {
+    let mut line = row(vec![]).gap(M).cross(Cross::Center).flex(1, label(type_line, TITLE).lines(2).el());
+    if !stats.is_empty() {
+        line = line.push(boxed(label(stats, TITLE.weight(700)).lines(1).el(), Insets::xy(M, S)).stroke(2.0, INK).el());
+    }
+    line.el()
+}
+
+/// The picture (tap for full size) beside the printing, price and where the card is legal.
+fn hero(o: &Open) -> El<Msg> {
+    let card = &o.card;
+    let (w, h) = (252u32, 351u32);
+    let pic: El<Msg> = match &o.image {
+        Load::Ready(img) => image(img.clone()).radius(12.0).outline(false).el(),
+        Load::Failed(_) => boxed(center(icon(Icon::Hero("photo")).size(64).grey(LINE).el()).el(), Insets::all(0)).stroke(2.0, LINE).el(),
+        _ => boxed(center(label("Getting the picture\u{2026}", CAPTION).center().el()).el(), Insets::all(M)).stroke(2.0, LINE).el(),
+    };
+    let pic = tappable(sized(Some(w), Some(h), pic).el(), Msg::Seg(SEG_IMAGE));
+    let mut facts = column(vec![]).gap(S);
+    let rarity = scryfall::capitalised(&card.rarity);
+    if !card.set_name.is_empty() {
+        facts = facts.push(label(card.set_name.clone(), TITLE).lines(2).el());
+    }
+    let mut line = vec![rarity];
+    if !card.collector_number.is_empty() {
+        line.push(format!("#{}", card.collector_number));
+    }
+    if card.released_at.len() >= 4 {
+        line.push(card.released_at[..4].to_string());
+    }
+    line.retain(|s| !s.is_empty());
+    facts = facts.push(label(line.join("  \u{b7}  "), CAPTION).lines(1).el());
+    if !card.artist.is_empty() {
+        facts = facts.push(label(format!("Illustrated by {}", card.artist), CAPTION).lines(2).el());
+    }
+    if !card.prices.usd.is_empty() {
+        facts = facts.push(label(format!("${}", card.prices.usd), HEADLINE).lines(1).el());
+    }
+    let tags: Vec<El<Msg>> = scryfall::FORMATS
+        .iter()
+        .take(6)
+        .filter_map(|(key, name)| {
+            let l = card.legalities.get(*key)?;
+            Some(match l.as_str() {
+                "legal" => chip(name.to_string(), true),
+                "banned" => chip(format!("{name}: banned"), false),
+                "restricted" => chip(format!("{name}: restricted"), true),
+                _ => chip(name.to_string(), false),
+            })
+        })
+        .collect();
+    facts = facts.spacer();
+    if !tags.is_empty() {
+        facts = facts.push(label("Formats (black: legal)", CAPTION.color(INK_3)).lines(1).el()).push(grid(2, S, S, tags).el());
+    }
+    sized(None, Some(h), row(vec![]).gap(L).push(pic.el()).flex(1, facts.el()).el()).el()
+}
+
+/// The card page: every face as a card-like block (name band, type, rules text with symbols),
+/// with the picture and the printing beside the first.
+fn text_items(o: &Open) -> Vec<El<Msg>> {
+    let card = &o.card;
     let mut v: Vec<El<Msg>> = Vec::new();
     let faces = card.faces();
+    let single = faces.len() == 1;
     for (i, f) in faces.iter().enumerate() {
-        if i > 0 {
+        let name = if f.name.is_empty() { card.name() } else { &f.name };
+        let cost = if f.mana_cost.is_empty() && single { card.cost() } else { f.mana_cost.clone() };
+        v.push(name_band(name, &cost));
+        if i == 0 {
+            v.push(hero(o));
             v.push(divider().el());
         }
-        let name = if f.name.is_empty() { card.name() } else { &f.name };
-        let cost = if f.mana_cost.is_empty() && faces.len() == 1 { card.cost() } else { f.mana_cost.clone() };
-        v.push(row(vec![]).gap(M).cross(Cross::Center).flex(1, label(name, HEADLINE).el()).push(mana_cost(&cost).el()).el());
-        let type_line = if f.type_line.is_empty() && faces.len() == 1 { card.type_line() } else { f.type_line.clone() };
-        let stats = f.stats();
-        let mut line = row(vec![]).gap(M).cross(Cross::Center).flex(1, label(type_line, TITLE).el());
-        if !stats.is_empty() {
-            line = line.push(label(stats, TITLE.weight(700)).lines(1).el());
-        }
-        v.push(line.el());
+        let type_line = if f.type_line.is_empty() && single { card.type_line() } else { f.type_line.clone() };
+        v.push(type_band(type_line, f.stats()));
         for para in f.oracle_text.split('\n').filter(|p| !p.trim().is_empty()) {
-            v.push(label(para, BODY_SERIF).el());
+            v.push(rules_text(para, BODY_SERIF).el());
         }
         if !f.flavor_text.is_empty() {
             v.push(label(f.flavor_text.clone(), BODY_SERIF.italic().color(INK_2)).el());
         }
     }
-    let mut foot = vec![card.set_name.clone(), scryfall::capitalised(&card.rarity)];
-    if !card.collector_number.is_empty() {
-        foot.push(format!("#{}", card.collector_number));
-    }
-    foot.retain(|s| !s.is_empty());
-    v.push(divider().el());
-    v.push(label(foot.join("  \u{b7}  "), CAPTION).el());
     v
 }
 

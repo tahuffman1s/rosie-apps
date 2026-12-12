@@ -96,7 +96,7 @@ fn search_open_a_card_and_it_is_kept_as_recent() {
 
 #[test]
 fn every_scene_draws() {
-    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker"] {
+    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols"] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey back\n"), 0, "{s}");

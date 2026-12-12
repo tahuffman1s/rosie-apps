@@ -319,3 +319,175 @@ impl<M> Widget<M> for ManaCost {
         self.r
     }
 }
+
+// ---------------------------------------------------------------- boxed
+
+/// A child on a filled and/or outlined rounded box.
+pub struct Boxed<M> {
+    child: rosie_app::rosie_ui::widget::El<M>,
+    pad: rosie_app::rosie_ui::widget::Insets,
+    fill: Option<u8>,
+    stroke: Option<(f32, u8)>,
+    radius: f32,
+    r: Rect,
+}
+
+pub fn boxed<M>(child: rosie_app::rosie_ui::widget::El<M>, pad: rosie_app::rosie_ui::widget::Insets) -> Boxed<M> {
+    Boxed { child, pad, fill: None, stroke: None, radius: RADIUS, r: ZERO }
+}
+
+impl<M> Boxed<M> {
+    pub fn fill(mut self, g: u8) -> Self {
+        self.fill = Some(g);
+        self
+    }
+    pub fn stroke(mut self, w: f32, g: u8) -> Self {
+        self.stroke = Some((w, g));
+        self
+    }
+    pub fn radius(mut self, r: f32) -> Self {
+        self.radius = r;
+        self
+    }
+}
+
+impl<M> Widget<M> for Boxed<M> {
+    fn measure(&mut self, cx: &mut Ctx, max_w: u32, max_h: u32) -> (u32, u32) {
+        let (ph, pv) = (self.pad.h().max(0) as u32, self.pad.v().max(0) as u32);
+        let (w, h) = self.child.measure(cx, max_w.saturating_sub(ph), max_h.saturating_sub(pv));
+        ((w + ph).min(max_w), h + pv)
+    }
+    fn layout(&mut self, cx: &mut Ctx, r: Rect) {
+        self.r = r;
+        self.child.layout(cx, self.pad.shrink(r));
+    }
+    fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
+        if let Some(g) = self.fill {
+            c.fill_rounded(self.r, self.radius, g);
+        }
+        if let Some((w, g)) = self.stroke {
+            c.stroke_rounded(self.r, self.radius, w, g);
+        }
+        self.child.draw(cx, c);
+    }
+    fn rect(&self) -> Rect {
+        self.r
+    }
+    fn tap(&self, x: i32, y: i32) -> Option<(M, Rect)> {
+        self.child.tap(x, y)
+    }
+    fn long_press(&self, x: i32, y: i32) -> Option<M> {
+        self.child.long_press(x, y)
+    }
+}
+
+// ---------------------------------------------------------------- rules text
+
+enum Piece {
+    Text(String),
+    Sym(String),
+}
+
+/// Rules text with its mana and tap symbols drawn as symbols: "{T}: Add {G}." wraps by word.
+pub struct RulesText {
+    words: Vec<Vec<Piece>>,
+    style: TextStyle,
+    /// (x, y, width, word index, piece index) relative to the widget.
+    placed: Vec<(i32, i32, u32, usize, usize)>,
+    for_w: u32,
+    height: u32,
+    r: Rect,
+}
+
+pub fn rules_text(text: &str, style: TextStyle) -> RulesText {
+    let words = text
+        .split_whitespace()
+        .map(|w| {
+            let mut v = Vec::new();
+            let mut rest = w;
+            while let Some(a) = rest.find('{') {
+                let Some(b) = rest[a..].find('}') else { break };
+                if a > 0 {
+                    v.push(Piece::Text(rest[..a].to_string()));
+                }
+                v.push(Piece::Sym(rest[a + 1..a + b].to_string()));
+                rest = &rest[a + b + 1..];
+            }
+            if !rest.is_empty() {
+                v.push(Piece::Text(rest.to_string()));
+            }
+            v
+        })
+        .collect();
+    RulesText { words, style, placed: Vec::new(), for_w: u32::MAX, height: 0, r: ZERO }
+}
+
+impl RulesText {
+    fn line_h(&self) -> u32 {
+        (self.style.px() * self.style.line_height).ceil() as u32
+    }
+    fn sym_d(&self) -> u32 {
+        (self.style.px() * 1.05) as u32
+    }
+    fn place(&mut self, cx: &mut Ctx, w: u32) {
+        if self.for_w == w {
+            return;
+        }
+        let (lh, d, space) = (self.line_h(), self.sym_d(), (self.style.px() * 0.27) as i32);
+        let (mut x, mut y) = (0i32, 0i32);
+        self.placed.clear();
+        for (wi, word) in self.words.iter().enumerate() {
+            let widths: Vec<u32> = word
+                .iter()
+                .map(|p| match p {
+                    Piece::Text(s) => cx.text.width(s, &self.style),
+                    Piece::Sym(_) => d + 3,
+                })
+                .collect();
+            let total: u32 = widths.iter().sum();
+            if x > 0 && x as u32 + total > w {
+                x = 0;
+                y += lh as i32;
+            }
+            for (pi, pw) in widths.iter().enumerate() {
+                self.placed.push((x, y, *pw, wi, pi));
+                x += *pw as i32;
+            }
+            x += space;
+        }
+        self.for_w = w;
+        self.height = if self.words.is_empty() { 0 } else { y as u32 + lh };
+    }
+}
+
+impl<M> Widget<M> for RulesText {
+    fn measure(&mut self, cx: &mut Ctx, max_w: u32, _: u32) -> (u32, u32) {
+        self.place(cx, max_w);
+        (max_w, self.height)
+    }
+    fn layout(&mut self, cx: &mut Ctx, r: Rect) {
+        self.place(cx, r.w);
+        self.r = r;
+    }
+    fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
+        let (lh, d) = (self.line_h(), self.sym_d());
+        for &(x, y, w, wi, pi) in &self.placed {
+            let (px, py) = (self.r.x + x, self.r.y + y);
+            match &self.words[wi][pi] {
+                Piece::Text(s) => {
+                    cx.text.draw(c, s, &self.style, Rect::new(px, py, w + 8, lh), TextAlign::Left, Some(1));
+                }
+                Piece::Sym(s) => {
+                    let (mx, my) = (px as f32 + d as f32 / 2.0 + 1.0, py as f32 + lh as f32 / 2.0);
+                    c.fill_circle(mx, my, d as f32 / 2.0, FILL);
+                    c.stroke_circle(mx, my, d as f32 / 2.0 - 0.75, 1.5, INK_2);
+                    let k = if s.chars().count() > 1 { 0.36 } else { 0.6 };
+                    text_mid(cx, c, s, &sized_px(d as f32 * k, 700), Rect::new(px + 1, py + (lh as i32 - d as i32) / 2 + 1, d, d));
+                }
+            }
+        }
+    }
+    fn rect(&self) -> Rect {
+        self.r
+    }
+}
