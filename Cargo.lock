@@ -1169,6 +1169,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-opds"
+version = "0.1.0"
+dependencies = [
+ "jpeg-decoder",
+ "png 0.18.1",
+ "rosie-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "rosie-platform"
 version = "0.2.6"
 source = "git+https://github.com/tahuffman1s/rosie?rev=140370a#140370a575c9144a9d1d2cb3ee338d49f57483d5"
