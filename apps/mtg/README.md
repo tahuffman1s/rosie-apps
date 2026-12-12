@@ -77,7 +77,8 @@ seeded from `/dev/urandom`, without modulo bias.
 - About 90 keywords, each explained in a sentence or two; built in, so it works without Wi-Fi.
 - Type in the field on top to search: keywords whose name starts with what you typed come
   first, then names that contain it, then keywords whose explanation mentions it.
-- "All keywords" on a card page opens this tab; Back returns to the card.
+- "Keywords" on a card page opens this tab showing only that card's keywords; "Show all" or
+  typing in the search field brings back the full list. Back returns to the card.
 
 ## Data source and terms
 
@@ -145,6 +146,7 @@ from Scryfall (`MTG_DEMO=live:<query>`).
 ![info](../../docs/screenshots/mtg-info.png)
 ![glossary](../../docs/screenshots/mtg-glossary.png)
 ![glossary-search](../../docs/screenshots/mtg-glossary-search.png)
+![glossary-card](../../docs/screenshots/mtg-glossary-card.png)
 ![nomatch](../../docs/screenshots/mtg-nomatch.png)
 ![offline](../../docs/screenshots/mtg-offline.png)
 

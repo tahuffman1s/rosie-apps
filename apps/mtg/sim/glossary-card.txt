@@ -1,0 +1,7 @@
+# MTG_DEMO=symbols
+tap 1 1
+wait 1500
+key pageforward
+wait 500
+tap 600 455
+wait 500

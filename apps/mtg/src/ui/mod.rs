@@ -176,6 +176,8 @@ pub struct MtgApp {
     pub word_open: bool,
     /// The keyword tab was reached from a card, and Back returns to it.
     from_card: bool,
+    /// The card whose keywords the keyword tab is narrowed to, and those keywords.
+    pub card_words: Option<(String, Vec<(&'static str, &'static str)>)>,
     /// Exports found for the import screen, and what the last import said.
     exports: Vec<Export>,
     pub import_note: Option<String>,
@@ -232,6 +234,7 @@ impl MtgApp {
             word_cursor: 0,
             word_open: false,
             from_card: false,
+            card_words: None,
             exports: Vec::new(),
             import_note: None,
             fetching: None,
@@ -513,6 +516,7 @@ impl MtgApp {
             }
             Screen::Main if self.from_card && self.open.is_some() => {
                 self.from_card = false;
+                self.card_words = None;
                 self.tab = Tab::Cards;
                 self.screen = Screen::Card;
                 self.page = 0;
@@ -565,6 +569,7 @@ impl RosieApp for MtgApp {
                 self.filter_open = false;
                 self.word_open = false;
                 self.from_card = false;
+                self.card_words = None;
                 self.go(Screen::Main)
             }
             Msg::Life(i, d) => self.play(|g| g.life(i, d)),
@@ -604,6 +609,10 @@ impl RosieApp for MtgApp {
             Msg::Log => self.go(Screen::Log),
             Msg::Glossary => {
                 self.from_card = self.screen == Screen::Card;
+                self.card_words = self.open.as_ref().filter(|_| self.from_card).map(|o| {
+                    let text: String = o.card.faces().iter().map(|f| f.oracle_text.as_str()).collect::<Vec<_>>().join("\n");
+                    (o.card.name().to_string(), crate::glossary::find(&text, &o.card.keywords))
+                });
                 self.tab = Tab::Keywords;
                 self.word.clear();
                 self.word_cursor = 0;
@@ -617,6 +626,7 @@ impl RosieApp for MtgApp {
                 Flow::Redraw(if was { Change::Content } else { Change::Screen })
             }
             Msg::WordClear => {
+                self.card_words = None;
                 self.word.clear();
                 self.word_cursor = 0;
                 self.page = 0;
@@ -632,6 +642,7 @@ impl RosieApp for MtgApp {
                     }
                     _ => {
                         if self.word != before {
+                            self.card_words = None;
                             self.page = 0;
                             self.sink.set(None);
                         }

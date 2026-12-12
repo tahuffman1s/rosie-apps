@@ -275,9 +275,18 @@ impl MtgApp {
         } else if !self.word.is_empty() {
             field = field.trailing_icon(Icon::Close, Msg::WordClear);
         }
-        let hits = glossary::search(&self.word);
+        // Reached from a card: only that card's keywords, until the user searches or asks for all.
+        let of_card = self.card_words.as_ref().filter(|w| !w.1.is_empty());
+        let hits = of_card.map_or_else(|| glossary::search(&self.word), |w| w.1.clone());
         let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, 0, 0)).fixed(FIELD_H, pad(field.el()));
-        if !self.word.trim().is_empty() {
+        if let Some((name, words)) = &self.card_words {
+            let note = if words.is_empty() { format!("{name} has no keywords. Here are all of them.") } else { format!("Keywords on {name}") };
+            let mut head = row(vec![]).gap(M).cross(Cross::Center).flex(1, label(note, LABEL.color(INK_2)).lines(2).el());
+            if !words.is_empty() {
+                head = head.push(quiet("Show all", Msg::WordClear).el());
+            }
+            col = col.push(pad(head.el()));
+        } else if !self.word.trim().is_empty() {
             let n = hits.len();
             let note = match n {
                 0 => format!("No keyword matches \u{201c}{}\u{201d}. Try fewer letters.", self.word.trim()),
@@ -567,7 +576,7 @@ fn text_items(o: &Open, pics: &Symbols) -> Vec<El<Msg>> {
         v.push(label("What the keywords mean", LABEL.color(INK_2)).el());
         v.extend(words.iter().map(|(k, t)| keyword(k, t)));
     }
-    v.push(row(vec![]).gap(M).flex(1, secondary("Rulings", Msg::Seg(SEG_RULINGS)).el()).flex(1, secondary("All keywords", Msg::Glossary).icon(Icon::Dictionary).el()).el());
+    v.push(row(vec![]).gap(M).flex(1, secondary("Rulings", Msg::Seg(SEG_RULINGS)).el()).flex(1, secondary("Keywords", Msg::Glossary).icon(Icon::Dictionary).el()).el());
     v
 }
 
