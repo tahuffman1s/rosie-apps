@@ -315,12 +315,12 @@ impl MtgApp {
         let body: El<Msg> = match &self.phase {
             Phase::Idle if self.recent.is_empty() => notice(
                 "Look up any Magic card: rules text, rulings, legality, prices and the card image.",
-                vec![primary("Type a card name", Msg::Focus(0)).icon(Icon::Search).el(), label(CREDIT, CAPTION).center().el()],
+                vec![primary("Type a card name", Msg::Focus(0)).icon(Icon::Search).el(), glossary_button(), label(CREDIT, CAPTION).center().el()],
             ),
             Phase::Idle => {
                 let head = pad(label("Recent", LABEL.color(INK_2)).el());
                 let rows = self.recent.iter().enumerate().map(|(i, c)| card_row(c, &self.symbols, Msg::OpenRecent(i)));
-                column(vec![]).gap(S).push(head).flex(1, list().items(rows).el()).el()
+                column(vec![]).gap(S).push(head).flex(1, list().items(rows).el()).push(pad(glossary_button())).el()
             }
             Phase::Searching => notice("Searching Scryfall\u{2026}", vec![]),
             Phase::Results if self.found.cards.is_empty() => notice(
@@ -574,6 +574,10 @@ fn text_items(o: &Open, pics: &Symbols) -> Vec<El<Msg>> {
 /// A keyword and what it means.
 fn keyword(name: &str, text: &str) -> El<Msg> {
     column(vec![label(name, TITLE).lines(1).el(), label(text, BODY).el()]).gap(XS).el()
+}
+
+fn glossary_button() -> El<Msg> {
+    quiet("Keyword glossary", Msg::Glossary).icon(Icon::Dictionary).el()
 }
 
 /// Legality per format, then prices and printing details.
