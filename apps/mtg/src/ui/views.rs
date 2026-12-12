@@ -6,6 +6,7 @@ use rosie_app::{app_frame, Ctx, Icon};
 
 use super::widgets::{boxed, dice_view, lead, mana_cost, player_panel, rules_text, turned, Symbols, DICE_H};
 use super::{Load, Msg, MtgApp, Open, Phase, Screen, Tab, SEG_IMAGE, SEG_RULINGS, SEG_TEXT};
+use crate::collection::grouped;
 use crate::dice::{Kind, SIDES};
 use crate::glossary;
 use crate::game::{LETHAL_COMMANDER, LETHAL_POISON, START_LIVES};
@@ -84,6 +85,10 @@ impl MtgApp {
                 let body = self.glossary_view();
                 app_frame(cx, "Keywords", Msg::Back, body)
             }
+            Screen::Import => {
+                let body = self.import_view();
+                app_frame(cx, "Import from ManaBox", Msg::Back, body)
+            }
             Screen::Setup => {
                 let body = self.setup_view();
                 app_frame(cx, "New game", Msg::Back, body)
@@ -94,15 +99,16 @@ impl MtgApp {
                 app_frame(cx, &name, Msg::Back, body)
             }
             _ => {
-                let typing = self.tab == Tab::Cards && self.kb_open;
+                let typing = self.typing();
                 let body = match self.tab {
                     Tab::Life => self.table_view(),
                     Tab::Dice => self.dice_view(),
                     Tab::Cards => self.cards_view(cx),
+                    Tab::Collection => self.collection_view(cx),
                 };
                 let mut col = column(vec![]).flex(1, body);
                 if !typing {
-                    let tabs = vec![(Icon::Hero("heart"), "Life".to_string()), (Icon::Hero("cube"), "Dice".to_string()), (Icon::Search, "Cards".to_string())];
+                    let tabs = vec![(Icon::Hero("heart"), "Life".to_string()), (Icon::Hero("cube"), "Dice".to_string()), (Icon::Search, "Cards".to_string()), (Icon::Series, "Collection".to_string())];
                     col = col.fixed(TABBAR_H, tab_bar(tabs, self.tab as usize, Msg::Tab).el());
                 }
                 app_frame(cx, "MTG", Msg::Close, col.el())
@@ -324,6 +330,76 @@ impl MtgApp {
         col.flex(1, body).el()
     }
 
+    // ---------------------------------------------------------------- collection
+
+    fn collection_view(&mut self, cx: &Ctx) -> El<Msg> {
+        let owned = self.owned.clone();
+        if owned.is_empty() {
+            let how = "Keep your collection on the reader. In ManaBox, open your collection (or a binder or list), choose Export and save it as a CSV file. \
+                       Send the file to the reader with the LocalSend app or over USB; it can be in any folder.";
+            let mut col = vec![primary("Import from ManaBox", Msg::Import).icon(Icon::Download).el()];
+            if let Some(n) = &self.import_note {
+                col.push(label(n.clone(), CAPTION).center().el());
+            }
+            return notice(how, col);
+        }
+        let mut field = text_field(&self.filter, "Filter by name or set").focused(self.filter_open).on_tap_at(Msg::FilterFocus);
+        if self.filter_open {
+            field = field.cursor(self.filter_cursor);
+        } else if !self.filter.is_empty() {
+            field = field.trailing_icon(Icon::Close, Msg::FilterClear);
+        }
+        let shown = self.shown();
+        let summary = if self.is_fetching() {
+            "Getting the card\u{2026}".to_string()
+        } else if let Some(n) = self.owned_note.as_ref().or(self.import_note.as_ref()) {
+            n.clone()
+        } else if !self.filter.trim().is_empty() {
+            let copies: u64 = shown.iter().map(|i| owned.entries[*i as usize].qty as u64).sum();
+            format!("{} of {} printings match ({} cards)", grouped(shown.len() as u64), grouped(owned.entries.len() as u64), grouped(copies))
+        } else {
+            format!("{} cards  \u{b7}  {} different  \u{b7}  {}", grouped(owned.total()), grouped(owned.different() as u64), owned.source)
+        };
+        let rows = {
+            let (owned, shown) = (owned.clone(), shown.clone());
+            paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).uniform(shown.len(), ROW_H, move |_, n| {
+                let i = shown[n] as usize;
+                let e = &owned.entries[i];
+                list_row(e.name.clone()).subtitle(e.details()).trailing(Trailing::Text(format!("\u{d7}{}", e.qty))).on_tap(Msg::OpenOwned(i)).el()
+            })
+        };
+        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, 0, 0)).fixed(FIELD_H, pad(field.el())).push(pad(label(summary, CAPTION).lines(2).el()));
+        if self.filter_open {
+            col = col.flex(1, rows.el());
+            if !cx.has_keyboard() {
+                col = col.push(keyboard(self.kb, Msg::Key).cursor_keys(true).enter_label("Done").el());
+            }
+            return col.el();
+        }
+        col.flex(1, rows.el()).push(pad(quiet("Import again", Msg::Import).icon(Icon::Download).el())).el()
+    }
+
+    fn import_view(&self) -> El<Msg> {
+        let note = self.import_note.clone();
+        if self.exports().is_empty() {
+            let how = "No ManaBox export was found on the reader. In ManaBox, open your collection (or a binder or list), choose Export and save it as a CSV file. \
+                       Send it with the LocalSend app or copy it over USB, into any folder, then look again.";
+            return notice(how, vec![primary("Look again", Msg::Import).icon(Icon::Refresh).el()]);
+        }
+        let head = match note {
+            Some(n) => n,
+            None if self.owned.is_empty() => "Tap the export to import.".to_string(),
+            None => "Tap the export to import. It replaces the collection on the reader.".to_string(),
+        };
+        let rows = self.exports().iter().enumerate().map(|(i, ex)| {
+            let name = ex.path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+            let folder = ex.path.parent().map_or(String::new(), |p| p.to_string_lossy().to_string());
+            let size = if ex.size >= 1 << 20 { format!("{:.1} MB", ex.size as f64 / (1 << 20) as f64) } else { format!("{} KB", ex.size.div_ceil(1024)) };
+            list_row(name).subtitle(format!("{folder}  \u{b7}  {size}")).trailing(Trailing::Chevron).on_tap(Msg::ImportFile(i)).el()
+        });
+        column(vec![]).gap(S).padding(Insets::new(S, 0, 0, 0)).push(pad(label(head, BODY).el())).flex(1, paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).items(rows).el()).el()
+    }
+
     fn card_view(&mut self) -> El<Msg> {
         let Some(o) = self.open.as_ref() else { return spacer_el() };
         let segs = segmented(vec!["Card".into(), "Picture".into(), "Rulings".into(), "Legality & price".into()], o.seg, Msg::Seg);
@@ -415,6 +491,11 @@ fn hero(o: &Open) -> El<Msg> {
     }
     if !card.prices.usd.is_empty() {
         facts = facts.push(label(format!("${}", card.prices.usd), HEADLINE).lines(1).el());
+    }
+    match o.owned {
+        (0, _) => {}
+        (n, 0) => facts = facts.push(label(format!("You own {n}"), LABEL.weight(700)).lines(1).el()),
+        (n, f) => facts = facts.push(label(format!("You own {n} ({f} foil)"), LABEL.weight(700)).lines(1).el()),
     }
     let tags: Vec<El<Msg>> = scryfall::FORMATS
         .iter()

@@ -114,6 +114,8 @@ impl Transport for UreqTransport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
     Search(String),
+    /// The card with this Scryfall id.
+    Card(String),
     /// Rulings of the card with this id.
     Rulings(String),
     /// A card picture: read `file` if it is there, else fetch `url` and keep it in `file`.
@@ -125,6 +127,7 @@ pub enum Job {
 #[derive(Debug)]
 pub enum Done {
     Search(String, Result<Found, NetError>),
+    Card(String, Result<Box<scryfall::Card>, NetError>),
     Rulings(String, Result<Vec<Ruling>, NetError>),
     Image(String, Result<GreyImage, NetError>),
     /// The symbols that could be had.
@@ -241,6 +244,7 @@ impl Worker {
         let failed = match &job {
             Job::Search(q) => Done::Search(q.clone(), Err(NetError::Other("no thread".into()))),
             Job::Rulings(id) => Done::Rulings(id.clone(), Err(NetError::Other("no thread".into()))),
+            Job::Card(id) => Done::Card(id.clone(), Err(NetError::Other("no thread".into()))),
             Job::Image { url, .. } => Done::Image(url.clone(), Err(NetError::Other("no thread".into()))),
             Job::Symbols { .. } => Done::Symbols(Vec::new()),
         };
@@ -250,6 +254,13 @@ impl Worker {
                 Job::Search(q) => {
                     let r = search(t.as_ref(), &gate, &q);
                     Done::Search(q, r)
+                }
+                Job::Card(id) => {
+                    let r = match scryfall::card_url(&id) {
+                        Some(url) => api_get(t.as_ref(), &gate, &url, scryfall::MAX_RULINGS_BODY).and_then(|b| scryfall::parse_card(&b).map(Box::new).ok_or(NetError::Bad)),
+                        None => Err(NetError::Bad),
+                    };
+                    Done::Card(id, r)
                 }
                 Job::Rulings(id) => {
                     let r = rulings(t.as_ref(), &gate, &id);

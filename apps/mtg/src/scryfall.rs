@@ -199,10 +199,23 @@ pub fn symbol_url(sym: &str) -> Option<String> {
     ok.then(|| format!("https://svgs.scryfall.io/card-symbols/{code}.svg"))
 }
 
+fn is_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// The card with this Scryfall id; None unless it looks like one.
+pub fn card_url(id: &str) -> Option<String> {
+    is_id(id).then(|| format!("{API}/cards/{id}"))
+}
+
+/// One card object.
+pub fn parse_card(body: &[u8]) -> Option<Card> {
+    serde_json::from_slice::<Card>(body).ok().filter(|c| !c.name().is_empty())
+}
+
 /// None unless `id` looks like a Scryfall id (it goes into the path).
 pub fn rulings_url(id: &str) -> Option<String> {
-    let ok = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
-    ok.then(|| format!("{API}/cards/{id}/rulings"))
+    is_id(id).then(|| format!("{API}/cards/{id}/rulings"))
 }
 
 #[derive(Deserialize)]

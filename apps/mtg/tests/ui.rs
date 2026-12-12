@@ -19,6 +19,7 @@ fn env_for(root: &Path) -> AppEnv {
         "ROSIE_SIM_ROOT" => Some(r.clone()),
         "ROSIE_APP_DATA" => Some(d.clone()),
         "ROSIE_PLATFORM" => Some("sim".into()),
+        "ROSIE_BOOKS" => Some(format!("{r}/books")),
         _ => None,
     })
 }
@@ -76,7 +77,7 @@ fn the_table_starts_sideways_and_taps_follow_it() {
 fn dice_tab_rolls_what_was_asked() {
     let d = tempfile::tempdir().unwrap();
     // Dice tab; one more die (4); 4d8; d20; coin. The app must not fall over on any of them.
-    assert_eq!(run(d.path(), fresh(d.path()), "tap 412 1150\ntap 735 1012\ntap 520 1102\ntap 615 888\ntap 760 888\nkey home\n"), 0);
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 310 1150\ntap 735 1012\ntap 520 1102\ntap 615 888\ntap 760 888\nkey home\n"), 0);
 }
 
 #[test]
@@ -126,9 +127,24 @@ fn search_open_a_card_and_it_is_kept_as_recent() {
 
 #[test]
 fn every_scene_draws() {
-    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols", "portrait", "log", "glossary", "4d8", "10d6", "3d12", "2d10", "3d4"] {
+    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols", "portrait", "log", "glossary", "4d8", "10d6", "3d12", "2d10", "3d4", "collection", "filter", "import", "collection-empty"] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey back\n"), 0, "{s}");
     }
+}
+
+#[test]
+fn a_manabox_export_is_found_and_imported() {
+    let d = tempfile::tempdir().unwrap();
+    let dl = d.path().join("books/Downloads");
+    std::fs::create_dir_all(&dl).unwrap();
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/manabox.csv"), dl.join("ManaBox_Collection.csv")).unwrap();
+    std::fs::write(dl.join("notes.csv"), "a,b\n1,2\n").unwrap();
+    // Collection tab; Import from ManaBox; the only export; then open the first card.
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 720 1150\ntap 457 337\ntap 445 215\ntap 300 260\nwait 1500\nkey back\nkey home\n"), 0);
+    let c = rosie_mtg::collection::Collection::load(&d.path().join("data/collection.json"));
+    assert_eq!((c.total(), c.different()), (24, 8));
+    assert_eq!(c.owned("Lightning Bolt"), (4, 0));
+    assert_eq!(c.owned("Jace, the Mind Sculptor"), (1, 1));
 }

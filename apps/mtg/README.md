@@ -59,6 +59,21 @@ seeded from `/dev/urandom`, without modulo bias.
   their pictures are kept too (60 pictures at most, oldest removed first).
 - Lists turn pages with the pager, the page keys or a swipe left/right.
 
+### Collection
+
+- Keeps the cards you own on the reader, imported from [ManaBox](https://manabox.app).
+- In ManaBox: open your collection (or a binder or list), choose Export, and save it as CSV.
+  Send the file to the reader with the LocalSend app or copy it over USB, into any folder.
+- **Import from ManaBox** looks through the reader's storage for ManaBox exports (three folders
+  deep, hidden folders skipped) and lists them newest first; tap one to import. Importing
+  replaces the collection, so a fresh export brings it up to date.
+- The list shows name, set, collector number, rarity, foil and how many you own, sorted by
+  name. The field on top filters by name or set as you type.
+- Tap a card to open its full page (fetched from Scryfall by the exact printing; needs Wi-Fi
+  unless it is among the recent cards).
+- Any card page, from search or the collection, shows **You own N** when it is in your
+  collection (all printings counted).
+
 ## Data source and terms
 
 [Scryfall](https://scryfall.com/docs/api): `GET api.scryfall.com/cards/search` and
@@ -87,7 +102,7 @@ timeout, 429, server errors, TLS, and the clock not set (before 2024 no request 
 
 `$ROSIE_APP_DATA` (`/mnt/ext1/eros/app-data/eros.mtg/`): `game.json` (the game on the table),
 `recent.json` (recently opened cards), `img/<card id>-<side>.jpg` (their pictures), `sym/<symbol>.svg`
-(mana symbols). All written
+(mana symbols), `collection.json` (the imported collection). All written
 through a temporary file; a missing or unreadable file is ignored.
 
 ## Screenshots
@@ -96,6 +111,9 @@ From the simulator (`MTG_DEMO=<scene>`, scripts in `sim/`). The card screens are
 from Scryfall (`MTG_DEMO=live:<query>`).
 
 ![life](../../docs/screenshots/mtg-life.png)
+![collection](../../docs/screenshots/mtg-collection.png)
+![filter](../../docs/screenshots/mtg-filter.png)
+![import](../../docs/screenshots/mtg-import.png)
 ![life3](../../docs/screenshots/mtg-life3.png)
 ![life2](../../docs/screenshots/mtg-life2.png)
 ![portrait](../../docs/screenshots/mtg-portrait.png)
@@ -151,10 +169,11 @@ Sim only; not yet run on the device. Searching, card parsing, rulings, pictures 
 run against the real Scryfall (2026-12-12) through `curl`; the app's own HTTPS client (the same
 ureq and rustls setup as the Weather app) could not be run from the build machine, which sits
 behind a proxy. The fixtures in `tests/fixtures` are written by hand in Scryfall's format, and
-`card.jpg` there is a drawn stand-in used only by tests.
+`card.jpg` there is a drawn stand-in used only by tests. `manabox.csv` is written by hand to
+ManaBox's export columns; no export from a real ManaBox account has been imported yet.
 
 ## Modules
 
-`game` (the table and its log), `dice`, `glossary` (keywords), `scryfall` (addresses, card model, parsing), `net` (transport,
+`game` (the table and its log), `dice`, `collection` (ManaBox CSV import, filter), `glossary` (keywords), `scryfall` (addresses, card model, parsing), `net` (transport,
 worker thread, picture cache), `ui` (state and messages; `views` the screens; `widgets` the
 player panel, dice and mana symbols drawn by hand; `demo` scenes).

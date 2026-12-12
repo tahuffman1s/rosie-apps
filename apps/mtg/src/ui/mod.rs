@@ -17,6 +17,7 @@ use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::widget::{El, KeyPress, KeyboardState, PageSink};
 use rosie_app::{AppEnv, Ctx, Flow, RosieApp, TypedKey};
 
+use crate::collection::{self, Collection, Export};
 use crate::dice::{self, Kind, Rng, Roll};
 use crate::game::{write_atomic, Game, MAX_PLAYERS, START_LIVES};
 use crate::net::{Done, Job, Worker};
@@ -36,6 +37,7 @@ pub enum Tab {
     Life,
     Dice,
     Cards,
+    Collection,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +50,8 @@ pub enum Screen {
     Log,
     /// Keyword glossary.
     Glossary,
+    /// ManaBox exports found on the device, to import one.
+    Import,
     Card,
 }
 
@@ -82,6 +86,8 @@ pub struct Open {
     pub side: usize,
     pub rulings: Load<Vec<Ruling>>,
     pub image: Load<Rc<GreyImage>>,
+    /// Copies of this card in the collection, and how many of them are foil.
+    pub owned: (u32, u32),
     /// Address of the picture asked for.
     image_url: String,
 }
@@ -103,6 +109,14 @@ pub enum Msg {
     Setup,
     Log,
     Glossary,
+    /// Look for ManaBox exports.
+    Import,
+    /// Import the export with this index.
+    ImportFile(usize),
+    FilterFocus(usize),
+    FilterClear,
+    /// Open the collection entry with this index.
+    OpenOwned(usize),
     ToggleLandscape,
     /// More or fewer dice in a roll.
     DiceCount(i32),
@@ -149,6 +163,19 @@ pub struct MtgApp {
     /// Mana symbol pictures, and the symbols already asked for.
     pub symbols: widgets::Symbols,
     asked: HashSet<String>,
+    pub owned: Rc<Collection>,
+    /// Entries the filter lets through.
+    shown: Rc<Vec<u32>>,
+    pub filter: String,
+    filter_cursor: usize,
+    pub filter_open: bool,
+    /// Exports found for the import screen, and what the last import said.
+    exports: Vec<Export>,
+    pub import_note: Option<String>,
+    /// The collection card being fetched, and why the last fetch failed.
+    fetching: Option<String>,
+    pub owned_note: Option<String>,
+    books: PathBuf,
     pub query: String,
     cursor: usize,
     kb: KeyboardState,
@@ -171,6 +198,7 @@ impl MtgApp {
         let data = env.data.clone();
         let game = Game::load(&data.join("game.json"));
         let recent: Vec<Card> = std::fs::read(data.join("recent.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let owned = Collection::load(&data.join("collection.json"));
         let mut app = MtgApp {
             setup_players: game.players.len(),
             setup_start: game.start,
@@ -188,6 +216,16 @@ impl MtgApp {
             last_change: None,
             symbols: Default::default(),
             asked: HashSet::new(),
+            shown: Rc::new(owned.filter("")),
+            owned: Rc::new(owned),
+            filter: String::new(),
+            filter_cursor: 0,
+            filter_open: false,
+            exports: Vec::new(),
+            import_note: None,
+            fetching: None,
+            owned_note: None,
+            books: env.books.clone(),
             query: String::new(),
             cursor: 0,
             kb: KeyboardState::default(),
@@ -306,7 +344,8 @@ impl MtgApp {
         let mut texts = vec![card.cost()];
         texts.extend(card.faces().iter().flat_map(|f| [f.mana_cost.clone(), f.oracle_text.clone()]));
         self.want_symbols(&texts);
-        self.open = Some(Open { card, seg: SEG_TEXT, side: 0, rulings: Load::Idle, image: Load::Idle, image_url: String::new() });
+        let owned = self.owned.owned(card.name());
+        self.open = Some(Open { card, seg: SEG_TEXT, side: 0, rulings: Load::Idle, image: Load::Idle, owned, image_url: String::new() });
         self.load_part();
         self.go(Screen::Card)
     }
@@ -352,6 +391,18 @@ impl MtgApp {
                     Err(e) => self.phase = Phase::Failed(e.message()),
                 }
             }
+            Done::Card(id, r) => {
+                if self.fetching.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                self.fetching = None;
+                match r {
+                    Ok(card) => {
+                        let _ = self.open_card(*card);
+                    }
+                    Err(e) => self.owned_note = Some(e.message()),
+                }
+            }
             Done::Rulings(id, r) => {
                 if let Some(o) = self.open.as_mut().filter(|o| o.card.id == id) {
                     o.rulings = r.map_or_else(|e| Load::Failed(e.message()), Load::Ready);
@@ -367,6 +418,51 @@ impl MtgApp {
                 if let Some(o) = self.open.as_mut().filter(|o| o.image_url == url && matches!(o.image, Load::Loading)) {
                     o.image = r.map_or_else(|e| Load::Failed(e.message()), |i| Load::Ready(Rc::new(i)));
                 }
+            }
+        }
+    }
+
+    /// Whether a text field has the keyboard.
+    pub fn typing(&self) -> bool {
+        self.screen == Screen::Main && ((self.tab == Tab::Cards && self.kb_open) || (self.tab == Tab::Collection && self.filter_open))
+    }
+
+    fn refilter(&mut self) {
+        self.shown = Rc::new(self.owned.filter(&self.filter));
+        self.page = 0;
+        self.sink.set(None);
+    }
+
+    pub fn shown(&self) -> Rc<Vec<u32>> {
+        self.shown.clone()
+    }
+
+    pub fn exports(&self) -> &[Export] {
+        &self.exports
+    }
+
+    pub fn is_fetching(&self) -> bool {
+        self.fetching.is_some()
+    }
+
+    fn import(&mut self, i: usize) -> Flow {
+        let Some(ex) = self.exports.get(i).cloned() else { return Flow::Stay };
+        let name = ex.path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+        let read = std::fs::read(&ex.path).map_err(|e| format!("The file could not be read: {e}."));
+        match read.and_then(|b| Collection::from_manabox(&b, &name)) {
+            Ok(c) => {
+                c.save(&self.data.join("collection.json"));
+                self.import_note = Some(format!("Imported {} cards ({} different) from {name}.", collection::grouped(c.total()), collection::grouped(c.different() as u64)));
+                self.owned = Rc::new(c);
+                self.filter.clear();
+                self.filter_cursor = 0;
+                self.refilter();
+                self.tab = Tab::Collection;
+                self.go(Screen::Main)
+            }
+            Err(why) => {
+                self.import_note = Some(why);
+                Flow::Redraw(Change::Content)
             }
         }
     }
@@ -387,8 +483,8 @@ impl MtgApp {
     /// Whether the screen shown is a list that turns pages.
     fn paged(&self) -> bool {
         match self.screen {
-            Screen::Card | Screen::Log | Screen::Glossary => true,
-            Screen::Main => self.tab == Tab::Cards && !self.kb_open,
+            Screen::Card | Screen::Log | Screen::Glossary | Screen::Import => true,
+            Screen::Main => matches!(self.tab, Tab::Cards | Tab::Collection) && !self.typing(),
             _ => false,
         }
     }
@@ -399,7 +495,11 @@ impl MtgApp {
                 self.open = None;
                 self.go(Screen::Main)
             }
-            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Glossary => self.go(Screen::Main),
+            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Glossary | Screen::Import => self.go(Screen::Main),
+            Screen::Main if self.tab == Tab::Collection && self.filter_open => {
+                self.filter_open = false;
+                Flow::Redraw(Change::Screen)
+            }
             Screen::Main if self.tab == Tab::Cards && self.kb_open => {
                 self.kb_open = false;
                 Flow::Redraw(Change::Screen)
@@ -437,8 +537,9 @@ impl RosieApp for MtgApp {
             }
             Msg::Close | Msg::Back => self.back(),
             Msg::Tab(i) => {
-                self.tab = [Tab::Life, Tab::Dice, Tab::Cards][i.min(2)];
+                self.tab = [Tab::Life, Tab::Dice, Tab::Cards, Tab::Collection][i.min(3)];
                 self.kb_open = false;
+                self.filter_open = false;
                 self.go(Screen::Main)
             }
             Msg::Life(i, d) => self.play(|g| g.life(i, d)),
@@ -511,6 +612,55 @@ impl RosieApp for MtgApp {
                 self.kb_open = true;
                 Flow::Redraw(if was { Change::Content } else { Change::Screen })
             }
+            Msg::Import => {
+                self.exports = collection::find_exports(&self.books);
+                self.import_note = None;
+                self.go(Screen::Import)
+            }
+            Msg::ImportFile(i) => self.import(i),
+            Msg::FilterFocus(at) => {
+                self.filter_cursor = at.min(self.filter.chars().count());
+                let was = self.filter_open;
+                self.filter_open = true;
+                Flow::Redraw(if was { Change::Content } else { Change::Screen })
+            }
+            Msg::FilterClear => {
+                self.filter.clear();
+                self.filter_cursor = 0;
+                self.refilter();
+                Flow::Redraw(Change::Content)
+            }
+            Msg::OpenOwned(i) => {
+                let Some(e) = self.owned.entries.get(i).cloned() else { return Flow::Stay };
+                self.owned_note = None;
+                self.import_note = None;
+                if scryfall::card_url(&e.scryfall_id).is_some() {
+                    self.fetching = Some(e.scryfall_id.clone());
+                    self.worker.request(Job::Card(e.scryfall_id));
+                    Flow::Redraw(Change::Content)
+                } else {
+                    // No id in the export: look the card up by its name.
+                    self.tab = Tab::Cards;
+                    self.query = format!("!\"{}\"", e.name);
+                    self.cursor = self.query.chars().count();
+                    self.run_search()
+                }
+            }
+            Msg::Key(k) if self.tab == Tab::Collection => {
+                let before = self.filter.clone();
+                match self.kb.apply_at(k, &mut self.filter, &mut self.filter_cursor) {
+                    Some(KeyPress::Enter) | Some(KeyPress::Hide) => {
+                        self.filter_open = false;
+                        Flow::Redraw(Change::Screen)
+                    }
+                    _ => {
+                        if self.filter != before {
+                            self.refilter();
+                        }
+                        Flow::Redraw(Change::Content)
+                    }
+                }
+            }
             Msg::Key(k) => match self.kb.apply_at(k, &mut self.query, &mut self.cursor) {
                 Some(KeyPress::Enter) => self.run_search(),
                 Some(KeyPress::Hide) => {
@@ -570,7 +720,7 @@ impl RosieApp for MtgApp {
         if !key.down {
             return None;
         }
-        if self.screen == Screen::Main && self.tab == Tab::Cards && self.kb_open {
+        if self.typing() {
             if let Some(k) = key.key_press() {
                 return Some(Msg::Key(k));
             }

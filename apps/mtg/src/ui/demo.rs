@@ -37,6 +37,12 @@ impl Transport for FixtureTransport {
             "search.json"
         } else if url.contains("/rulings") {
             "rulings.json"
+        } else if let Some(id) = url.strip_prefix("https://api.scryfall.com/cards/") {
+            // One card by id: taken from the search fixture.
+            let body = std::fs::read(fixture_dir().join("search.json")).unwrap_or_default();
+            let list: serde_json::Value = serde_json::from_slice(&body).map_err(|_| NetError::Bad)?;
+            let card = list["data"].as_array().and_then(|a| a.iter().find(|c| c["id"] == id));
+            return card.map(|c| c.to_string().into_bytes()).ok_or(NetError::Http { status: 404, details: None });
         } else {
             "card.jpg"
         };
@@ -120,6 +126,29 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
         "log" => {
             app.game = mid_game(4);
             app.screen = Screen::Log;
+        }
+        "collection" | "filter" | "import" | "collection-empty" => {
+            app.tab = Tab::Collection;
+            // The export lies in the books folder, as if sent with LocalSend.
+            let dir = env.books.join("Downloads");
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::copy(fixture_dir().join("manabox.csv"), dir.join("ManaBox_Collection.csv"));
+            app.books = env.books.clone();
+            app.exports = crate::collection::find_exports(&app.books);
+            match name {
+                "import" => app.screen = Screen::Import,
+                "collection-empty" => {}
+                _ => {
+                    let _ = app.import(0);
+                    app.import_note = None;
+                    if name == "filter" {
+                        app.filter = "light".into();
+                        app.filter_cursor = 5;
+                        app.filter_open = true;
+                        app.refilter();
+                    }
+                }
+            }
         }
         "glossary" => {
             app.tab = Tab::Cards;
