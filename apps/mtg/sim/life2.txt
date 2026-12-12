@@ -1,0 +1,3 @@
+# MTG_DEMO=life2
+tap 1 1
+wait 1500

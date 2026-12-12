@@ -1,0 +1,3 @@
+# MTG_DEMO=2d6
+tap 1 1
+wait 1500

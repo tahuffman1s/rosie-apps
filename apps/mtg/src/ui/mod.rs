@@ -1,0 +1,532 @@
+//! The app: state, messages and what each one does. Screens are in `views`.
+
+pub mod demo;
+mod views;
+pub mod widgets;
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use rosie_app::rosie_platform::Key;
+use rosie_app::rosie_ui::canvas::GreyImage;
+use rosie_app::rosie_ui::gesture::Dir;
+use rosie_app::rosie_ui::refresh::Change;
+use rosie_app::rosie_ui::widget::{El, KeyPress, KeyboardState, PageSink};
+use rosie_app::{AppEnv, Ctx, Flow, RosieApp, TypedKey};
+
+use crate::dice::{self, Kind, Rng, Roll};
+use crate::game::{write_atomic, Game, START_LIVES};
+use crate::net::{Done, Job, Worker};
+use crate::scryfall::{Card, Found, Ruling};
+
+/// Cards kept in "Recent" (and readable offline).
+const MAX_RECENT: usize = 20;
+const MAX_UNDO: usize = 100;
+const MAX_HISTORY: usize = 6;
+const FAST_MS: u64 = 250;
+const IDLE_MS: u64 = 1000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Life,
+    Dice,
+    Cards,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Main,
+    /// A player's sheet: life, poison, commander damage, tax.
+    Player(usize),
+    Setup,
+    Card,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Nothing searched: recent cards are listed.
+    Idle,
+    Searching,
+    Results,
+    Failed(String),
+}
+
+#[derive(Clone, Debug)]
+pub enum Load<T> {
+    Idle,
+    Loading,
+    Ready(T),
+    Failed(String),
+}
+
+/// Parts of the card screen.
+pub const SEG_TEXT: usize = 0;
+pub const SEG_IMAGE: usize = 1;
+pub const SEG_RULINGS: usize = 2;
+pub const SEG_INFO: usize = 3;
+
+/// The card being looked at.
+pub struct Open {
+    pub card: Card,
+    pub seg: usize,
+    /// Which side's picture is shown (double-faced cards).
+    pub side: usize,
+    pub rulings: Load<Vec<Ruling>>,
+    pub image: Load<Rc<GreyImage>>,
+    /// Address of the picture asked for.
+    image_url: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum Msg {
+    Close,
+    /// Home: save and leave.
+    Quit,
+    Back,
+    Tab(usize),
+    Life(usize, i32),
+    OpenPlayer(usize),
+    Poison(usize, i32),
+    Casts(usize, i32),
+    /// Commander damage to a player, from a seat.
+    Commander(usize, usize, i32),
+    Undo,
+    Setup,
+    SetPlayers(usize),
+    SetStart(usize),
+    ToggleFacing,
+    NewGame,
+    Roll(Kind),
+    Focus(usize),
+    Key(KeyPress),
+    RunSearch,
+    ClearSearch,
+    OpenResult(usize),
+    OpenRecent(usize),
+    Seg(usize),
+    TurnOver,
+    Retry,
+    WifiOn,
+    PagePrev,
+    PageNext,
+    /// Something arrived from the worker.
+    Changed,
+    Redraw,
+}
+
+pub struct MtgApp {
+    data: PathBuf,
+    pub game: Game,
+    undo: Vec<Game>,
+    dirty: bool,
+    pub tab: Tab,
+    pub screen: Screen,
+    setup_players: usize,
+    setup_start: i32,
+    rng: Rng,
+    pub roll: Option<Roll>,
+    rolls: u32,
+    history: Vec<Roll>,
+    pub query: String,
+    cursor: usize,
+    kb: KeyboardState,
+    pub kb_open: bool,
+    pub phase: Phase,
+    /// The query the results (or the running search) are for.
+    searched: String,
+    pub found: Found,
+    pub recent: Vec<Card>,
+    pub open: Option<Open>,
+    page: usize,
+    sink: PageSink,
+    worker: Worker,
+    /// Sim: wait for the worker inside a tick (the sim's clock is virtual, threads are not).
+    sim: bool,
+}
+
+impl MtgApp {
+    pub fn new(env: &AppEnv, worker: Worker) -> MtgApp {
+        let data = env.data.clone();
+        let game = Game::load(&data.join("game.json"));
+        let recent: Vec<Card> = std::fs::read(data.join("recent.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        MtgApp {
+            setup_players: game.players.len(),
+            setup_start: game.start,
+            game,
+            undo: Vec::new(),
+            dirty: false,
+            tab: Tab::Life,
+            screen: Screen::Main,
+            rng: Rng::system(),
+            roll: None,
+            rolls: 0,
+            history: Vec::new(),
+            query: String::new(),
+            cursor: 0,
+            kb: KeyboardState::default(),
+            kb_open: false,
+            phase: Phase::Idle,
+            searched: String::new(),
+            found: Found::default(),
+            recent,
+            open: None,
+            page: 0,
+            sink: Rc::new(Cell::new(None)),
+            worker,
+            sim: env.platform == "sim",
+            data,
+        }
+    }
+
+    pub fn from_env(env: &AppEnv) -> MtgApp {
+        MtgApp::new(env, Worker::system())
+    }
+
+    /// Dice that roll the same way every time (tests, screenshots).
+    pub fn seed_dice(&mut self, seed: u64) {
+        self.rng = Rng::seeded(seed);
+    }
+
+    // ---------------------------------------------------------------- game
+
+    /// Change the game, remembering how it was for Undo.
+    fn play(&mut self, f: impl FnOnce(&mut Game)) -> Flow {
+        let before = self.game.clone();
+        f(&mut self.game);
+        if self.game == before {
+            return Flow::Stay;
+        }
+        self.undo.push(before);
+        if self.undo.len() > MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.dirty = true;
+        Flow::Redraw(Change::Content)
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    fn save(&mut self) {
+        if self.dirty {
+            self.game.save(&self.data.join("game.json"));
+            self.dirty = false;
+        }
+    }
+
+    // ---------------------------------------------------------------- cards
+
+    fn go(&mut self, screen: Screen) -> Flow {
+        self.screen = screen;
+        self.page = 0;
+        self.sink.set(None);
+        Flow::Redraw(Change::Screen)
+    }
+
+    fn run_search(&mut self) -> Flow {
+        let q = self.query.trim().to_string();
+        self.kb_open = false;
+        self.page = 0;
+        self.sink.set(None);
+        if q.is_empty() {
+            self.phase = Phase::Idle;
+        } else {
+            self.phase = Phase::Searching;
+            self.searched = q.clone();
+            self.worker.request(Job::Search(q));
+        }
+        Flow::Redraw(Change::Screen)
+    }
+
+    fn open_card(&mut self, card: Card) -> Flow {
+        self.recent.retain(|c| c.id != card.id);
+        self.recent.insert(0, card.clone());
+        self.recent.truncate(MAX_RECENT);
+        write_atomic(&self.data.join("recent.json"), &serde_json::to_vec(&self.recent).unwrap_or_default());
+        self.open = Some(Open { card, seg: SEG_TEXT, side: 0, rulings: Load::Idle, image: Load::Idle, image_url: String::new() });
+        self.go(Screen::Card)
+    }
+
+    /// Ask for what the shown part of the card needs, unless it is there or on its way.
+    fn load_part(&mut self) {
+        let Some(o) = self.open.as_mut() else { return };
+        match o.seg {
+            SEG_RULINGS if matches!(o.rulings, Load::Idle) => {
+                o.rulings = Load::Loading;
+                self.worker.request(Job::Rulings(o.card.id.clone()));
+            }
+            SEG_IMAGE if matches!(o.image, Load::Idle) => {
+                let imgs = o.card.images();
+                let Some(img) = imgs.get(o.side.min(imgs.len().saturating_sub(1))) else {
+                    o.image = Load::Failed("This card has no picture.".into());
+                    return;
+                };
+                let url = if img.large.is_empty() { img.normal.clone() } else { img.large.clone() };
+                let safe = !o.card.id.is_empty() && o.card.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+                let name = if safe { format!("{}-{}.jpg", o.card.id, o.side) } else { "card.jpg".into() };
+                o.image = Load::Loading;
+                o.image_url = url.clone();
+                self.worker.request(Job::Image { url, file: self.data.join("img").join(name) });
+            }
+            _ => {}
+        }
+    }
+
+    fn take(&mut self, done: Done) {
+        match done {
+            Done::Search(q, r) => {
+                if self.phase != Phase::Searching || q != self.searched {
+                    return;
+                }
+                match r {
+                    Ok(found) => {
+                        self.found = found;
+                        self.phase = Phase::Results;
+                    }
+                    Err(e) => self.phase = Phase::Failed(e.message()),
+                }
+            }
+            Done::Rulings(id, r) => {
+                if let Some(o) = self.open.as_mut().filter(|o| o.card.id == id) {
+                    o.rulings = r.map_or_else(|e| Load::Failed(e.message()), Load::Ready);
+                }
+            }
+            Done::Image(url, r) => {
+                if let Some(o) = self.open.as_mut().filter(|o| o.image_url == url && matches!(o.image, Load::Loading)) {
+                    o.image = r.map_or_else(|e| Load::Failed(e.message()), |i| Load::Ready(Rc::new(i)));
+                }
+            }
+        }
+    }
+
+    fn pages(&self) -> usize {
+        self.sink.get().map_or(1, |i| i.pages)
+    }
+
+    fn turn_page(&mut self, by: i32) -> Flow {
+        let page = (self.page as i64 + by as i64).clamp(0, self.pages() as i64 - 1) as usize;
+        if page == self.page {
+            return Flow::Stay;
+        }
+        self.page = page;
+        Flow::Redraw(Change::Content)
+    }
+
+    /// Whether the screen shown is a list that turns pages.
+    fn paged(&self) -> bool {
+        match self.screen {
+            Screen::Card => true,
+            Screen::Main => self.tab == Tab::Cards && !self.kb_open,
+            _ => false,
+        }
+    }
+
+    fn back(&mut self) -> Flow {
+        match self.screen {
+            Screen::Card => {
+                self.open = None;
+                self.go(Screen::Main)
+            }
+            Screen::Player(_) | Screen::Setup => self.go(Screen::Main),
+            Screen::Main if self.tab == Tab::Cards && self.kb_open => {
+                self.kb_open = false;
+                Flow::Redraw(Change::Screen)
+            }
+            Screen::Main if self.tab == Tab::Cards && self.phase != Phase::Idle => {
+                self.phase = Phase::Idle;
+                self.query.clear();
+                self.cursor = 0;
+                self.go(Screen::Main)
+            }
+            Screen::Main => {
+                self.save();
+                Flow::Exit(0)
+            }
+        }
+    }
+}
+
+impl RosieApp for MtgApp {
+    type Msg = Msg;
+
+    fn view(&mut self, cx: &Ctx) -> El<Msg> {
+        self.main_view(cx)
+    }
+
+    fn update(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
+        match msg {
+            Msg::Close if self.screen == Screen::Main => {
+                self.save();
+                Flow::Exit(0)
+            }
+            Msg::Quit => {
+                self.save();
+                Flow::Exit(0)
+            }
+            Msg::Close | Msg::Back => self.back(),
+            Msg::Tab(i) => {
+                self.tab = [Tab::Life, Tab::Dice, Tab::Cards][i.min(2)];
+                self.kb_open = false;
+                self.go(Screen::Main)
+            }
+            Msg::Life(i, d) => self.play(|g| g.life(i, d)),
+            Msg::Poison(i, d) => self.play(|g| g.poison(i, d)),
+            Msg::Casts(i, d) => self.play(|g| g.casts(i, d)),
+            Msg::Commander(i, from, d) => self.play(|g| g.commander(i, from, d)),
+            Msg::OpenPlayer(i) if i < self.game.players.len() => self.go(Screen::Player(i)),
+            Msg::OpenPlayer(_) => Flow::Stay,
+            Msg::Undo => match self.undo.pop() {
+                Some(g) => {
+                    self.game = g;
+                    self.dirty = true;
+                    if matches!(self.screen, Screen::Player(i) if i >= self.game.players.len()) {
+                        self.screen = Screen::Main;
+                    }
+                    Flow::Redraw(Change::Content)
+                }
+                None => Flow::Stay,
+            },
+            Msg::Setup => {
+                self.setup_players = self.game.players.len();
+                self.setup_start = self.game.start;
+                self.go(Screen::Setup)
+            }
+            Msg::SetPlayers(i) => {
+                self.setup_players = i + 2;
+                Flow::Redraw(Change::Content)
+            }
+            Msg::SetStart(i) => {
+                self.setup_start = START_LIVES[i.min(START_LIVES.len() - 1)];
+                Flow::Redraw(Change::Content)
+            }
+            Msg::ToggleFacing => self.play(|g| g.facing = !g.facing),
+            Msg::NewGame => {
+                let (n, start) = (self.setup_players, self.setup_start);
+                self.play(|g| {
+                    let facing = g.facing;
+                    *g = Game::new(n, start);
+                    g.facing = facing;
+                });
+                self.go(Screen::Main)
+            }
+            Msg::Roll(kind) => {
+                if let Some(old) = self.roll.take() {
+                    self.history.insert(0, old);
+                    self.history.truncate(MAX_HISTORY);
+                }
+                self.roll = Some(dice::roll(&mut self.rng, kind));
+                self.rolls += 1;
+                Flow::Redraw(Change::Content)
+            }
+            Msg::Focus(at) => {
+                self.cursor = at.min(self.query.chars().count());
+                let was = self.kb_open;
+                self.kb_open = true;
+                Flow::Redraw(if was { Change::Content } else { Change::Screen })
+            }
+            Msg::Key(k) => match self.kb.apply_at(k, &mut self.query, &mut self.cursor) {
+                Some(KeyPress::Enter) => self.run_search(),
+                Some(KeyPress::Hide) => {
+                    self.kb_open = false;
+                    Flow::Redraw(Change::Screen)
+                }
+                _ => Flow::Redraw(Change::Content),
+            },
+            Msg::RunSearch | Msg::Retry => self.run_search(),
+            Msg::ClearSearch => {
+                self.query.clear();
+                self.cursor = 0;
+                self.phase = Phase::Idle;
+                self.kb_open = true;
+                self.go(Screen::Main)
+            }
+            Msg::OpenResult(i) => match self.found.cards.get(i).cloned() {
+                Some(c) => self.open_card(c),
+                None => Flow::Stay,
+            },
+            Msg::OpenRecent(i) => match self.recent.get(i).cloned() {
+                Some(c) => self.open_card(c),
+                None => Flow::Stay,
+            },
+            Msg::Seg(i) => {
+                if let Some(o) = self.open.as_mut() {
+                    o.seg = i;
+                }
+                self.page = 0;
+                self.sink.set(None);
+                self.load_part();
+                Flow::Redraw(Change::Screen)
+            }
+            Msg::TurnOver => {
+                if let Some(o) = self.open.as_mut() {
+                    o.side = (o.side + 1) % o.card.images().len().max(1);
+                    o.image = Load::Idle;
+                }
+                self.load_part();
+                Flow::Redraw(Change::Content)
+            }
+            Msg::WifiOn => {
+                if let Some(w) = cx.platform_mut().wifi.as_mut() {
+                    let _ = w.set_enabled(true);
+                }
+                Flow::Redraw(Change::Content)
+            }
+            Msg::PagePrev => self.turn_page(-1),
+            Msg::PageNext => self.turn_page(1),
+            Msg::Changed => Flow::Redraw(Change::Content),
+            Msg::Redraw => Flow::Redraw(Change::Screen),
+        }
+    }
+
+    /// A USB keyboard types the card name while the field is open.
+    fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
+        if !key.down {
+            return None;
+        }
+        if self.screen == Screen::Main && self.tab == Tab::Cards && self.kb_open {
+            if let Some(k) = key.key_press() {
+                return Some(Msg::Key(k));
+            }
+        }
+        rosie_app::rosie_platform::nav_key(key.code, key.mods).and_then(|k| self.key(k, cx))
+    }
+
+    fn devices_changed(&mut self, _keyboards: u8, _pointers: u8, _cx: &mut Ctx) -> Option<Msg> {
+        Some(Msg::Redraw)
+    }
+
+    fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {
+        match key {
+            Key::Back => Some(Msg::Back),
+            Key::Home => Some(Msg::Quit),
+            Key::PageForward if self.paged() => Some(Msg::PageNext),
+            Key::PageBack if self.paged() => Some(Msg::PagePrev),
+            _ => None,
+        }
+    }
+
+    fn swipe(&mut self, dir: Dir, _cx: &mut Ctx) -> Option<Msg> {
+        match dir {
+            Dir::Left if self.paged() => Some(Msg::PageNext),
+            Dir::Right if self.paged() => Some(Msg::PagePrev),
+            _ => None,
+        }
+    }
+
+    fn tick(&mut self, _cx: &mut Ctx) -> Option<Msg> {
+        self.save();
+        let wait = self.sim.then_some(Duration::from_secs(30));
+        let done = self.worker.poll(wait);
+        let any = !done.is_empty();
+        done.into_iter().for_each(|d| self.take(d));
+        any.then_some(Msg::Changed)
+    }
+
+    fn tick_every(&self) -> Option<Duration> {
+        // Never None: the SDK only keeps ticking an app that ticked from the start.
+        Some(Duration::from_millis(if self.worker.busy() { FAST_MS } else { IDLE_MS }))
+    }
+}

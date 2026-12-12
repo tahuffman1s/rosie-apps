@@ -1,0 +1,371 @@
+//! The screens.
+
+use rosie_app::rosie_ui::theme::*;
+use rosie_app::rosie_ui::widget::*;
+use rosie_app::{app_frame, Ctx, Icon};
+
+use super::widgets::{dice_view, mana_cost, player_panel, DICE_H};
+use super::{Load, Msg, MtgApp, Open, Phase, Screen, Tab, SEG_IMAGE, SEG_RULINGS, SEG_TEXT};
+use crate::dice::Kind;
+use crate::game::{LETHAL_COMMANDER, LETHAL_POISON, START_LIVES};
+use crate::scryfall::{self, Card};
+
+const CREDIT: &str = "Card data and images: Scryfall. Not affiliated with Scryfall or Wizards of the Coast.";
+const FAN: &str = "Unofficial Fan Content permitted under the Fan Content Policy. Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. \u{a9} Wizards of the Coast LLC.";
+
+fn pad(el: El<Msg>) -> El<Msg> {
+    padding(Insets::xy(MARGIN, 0), el).el()
+}
+
+/// A centred message with optional buttons under it.
+fn notice(text: impl Into<String>, buttons: Vec<El<Msg>>) -> El<Msg> {
+    let mut col = column(vec![]).gap(L).padding(Insets::xy(MARGIN, XL)).push(label(text, BODY).center().el());
+    for b in buttons {
+        col = col.push(b);
+    }
+    col.el()
+}
+
+/// A button `h` px tall with an icon or a text.
+fn step_button(text: &str, icon: Option<Icon>, m: Msg) -> El<Msg> {
+    let b = secondary(text, m);
+    sized(Some(92), Some(BUTTON_H), match icon {
+        Some(i) => b.icon(i).el(),
+        None => b.el(),
+    })
+    .el()
+}
+
+/// Title and note on the left; minus, the value, plus on the right.
+fn stepper(title: String, note: String, value: String, strong: bool, minus: Msg, plus: Msg) -> El<Msg> {
+    let mut text = column(vec![label(title, TITLE).lines(1).el()]).gap(2);
+    if !note.is_empty() {
+        text = text.push(label(note, CAPTION).lines(1).el());
+    }
+    let value = label(value, if strong { HEADLINE.weight(800) } else { HEADLINE }).center().lines(1);
+    row(vec![])
+        .flex(1, text.el())
+        .push(step_button("", Some(Icon::Minus), minus))
+        .fixed(104, value.el())
+        .push(step_button("", Some(Icon::Plus), plus))
+        .gap(S)
+        .cross(Cross::Center)
+        .el()
+}
+
+/// "{2}{W/U}" as plain text for a list row: "2 W/U".
+fn plain_cost(cost: &str) -> String {
+    cost.split(" // ").map(|c| scryfall::symbols(c).join(" ")).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(" // ")
+}
+
+fn card_row(c: &Card, m: Msg) -> El<Msg> {
+    let (t, cost) = (c.type_line(), plain_cost(&c.cost()));
+    let sub = if cost.is_empty() { t } else { format!("{t}  \u{b7}  {cost}") };
+    list_row(c.name()).subtitle(sub).trailing(Trailing::Chevron).on_tap(m).el()
+}
+
+impl MtgApp {
+    pub(super) fn main_view(&mut self, cx: &Ctx) -> El<Msg> {
+        match self.screen {
+            Screen::Player(i) if i < self.game.players.len() => {
+                let body = self.player_view(i);
+                app_frame(cx, &format!("Player {}", i + 1), Msg::Back, body)
+            }
+            Screen::Setup => {
+                let body = self.setup_view();
+                app_frame(cx, "New game", Msg::Back, body)
+            }
+            Screen::Card if self.open.is_some() => {
+                let body = self.card_view();
+                let name = self.open.as_ref().map_or(String::new(), |o| o.card.name().to_string());
+                app_frame(cx, &name, Msg::Back, body)
+            }
+            _ => {
+                let typing = self.tab == Tab::Cards && self.kb_open;
+                let body = match self.tab {
+                    Tab::Life => self.table_view(),
+                    Tab::Dice => self.dice_view(),
+                    Tab::Cards => self.cards_view(cx),
+                };
+                let mut col = column(vec![]).flex(1, body);
+                if !typing {
+                    let tabs = vec![(Icon::Hero("heart"), "Life".to_string()), (Icon::Hero("cube"), "Dice".to_string()), (Icon::Search, "Cards".to_string())];
+                    col = col.fixed(TABBAR_H, tab_bar(tabs, self.tab as usize, Msg::Tab).el());
+                }
+                app_frame(cx, "MTG", Msg::Close, col.el())
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- life
+
+    /// Seats clockwise from the top left: 1 and 2 on the far side, 3 and 4 on the near side.
+    fn table_view(&self) -> El<Msg> {
+        let g = &self.game;
+        let n = g.players.len();
+        let seat = |i: usize, far: bool| -> El<Msg> { player_panel(g, i, far && g.facing).el() };
+        let (far, near): (Vec<usize>, Vec<usize>) = match n {
+            2 => (vec![0], vec![1]),
+            3 => (vec![0, 1], vec![2]),
+            _ => (vec![0, 1], vec![3, 2]),
+        };
+        let side = |seats: &[usize], is_far: bool| -> El<Msg> {
+            let mut r = row(vec![]).gap(S);
+            for &i in seats {
+                r = r.flex(1, seat(i, is_far));
+            }
+            r.el()
+        };
+        let undo = if self.can_undo() {
+            quiet("Undo", Msg::Undo).icon(Icon::Hero("arrow-uturn-left")).el()
+        } else {
+            label("Tap \u{2212} or +  \u{b7}  hold for 5", CAPTION).center().lines(1).el()
+        };
+        let strip = row(vec![]).gap(S).cross(Cross::Center).flex(1, undo).flex(1, quiet("New game", Msg::Setup).icon(Icon::Refresh).el());
+        column(vec![]).gap(S).padding(Insets::new(0, S, S, S)).flex(1, side(&far, true)).fixed(BUTTON_H, strip.el()).flex(1, side(&near, false)).el()
+    }
+
+    fn player_view(&self, i: usize) -> El<Msg> {
+        let g = &self.game;
+        let p = &g.players[i];
+        let state = match g.out(i) {
+            Some(why) => format!("Out: {}", why.to_lowercase()),
+            None => "Life".into(),
+        };
+        let mut jumps = row(vec![]).gap(S);
+        for d in [-10, -5, -1, 1, 5, 10] {
+            let text = if d < 0 { format!("\u{2212}{}", -d) } else { format!("+{d}") };
+            jumps = jumps.flex(1, sized(None, Some(BUTTON_H + 8), secondary(text, Msg::Life(i, d)).el()).el());
+        }
+        let mut col = column(vec![])
+            .gap(M)
+            .padding(Insets::new(0, MARGIN, M, MARGIN))
+            .push(label(p.life.to_string(), DISPLAY.weight(700)).center().lines(1).el())
+            .push(label(state, CAPTION).center().lines(1).el())
+            .push(jumps.el())
+            .push(divider().el())
+            .push(stepper("Poison".into(), format!("{LETHAL_POISON} is lethal"), p.poison.to_string(), p.poison >= LETHAL_POISON, Msg::Poison(i, -1), Msg::Poison(i, 1)))
+            .push(stepper("Commander casts".into(), format!("Tax: {} more mana", p.casts * 2), p.casts.to_string(), false, Msg::Casts(i, -1), Msg::Casts(i, 1)))
+            .push(divider().el())
+            .push(label(format!("Commander damage taken ({LETHAL_COMMANDER} from one commander is lethal; life moves with it)"), CAPTION).lines(2).el());
+        for from in (0..g.players.len()).filter(|f| *f != i) {
+            let v = p.cmd[from];
+            col = col.push(stepper(format!("From Player {}", from + 1), String::new(), v.to_string(), v >= LETHAL_COMMANDER, Msg::Commander(i, from, -1), Msg::Commander(i, from, 1)));
+        }
+        col = col.spacer();
+        if self.can_undo() {
+            col = col.push(quiet("Undo", Msg::Undo).icon(Icon::Hero("arrow-uturn-left")).el());
+        }
+        col.el()
+    }
+
+    fn setup_view(&self) -> El<Msg> {
+        let players = segmented(vec!["2".into(), "3".into(), "4".into()], self.setup_players.saturating_sub(2), Msg::SetPlayers);
+        let at = START_LIVES.iter().position(|l| *l == self.setup_start).unwrap_or(0);
+        let lives = segmented(START_LIVES.iter().map(|l| l.to_string()).collect(), at, Msg::SetStart);
+        let facing = list_row("Far side upside down")
+            .subtitle("For players sitting across the table")
+            .trailing(Trailing::Toggle(self.game.facing))
+            .on_tap(Msg::ToggleFacing)
+            .no_divider();
+        let how = "On the table: tap the left half of a player to take 1 life and the right half to give 1; hold for 5. \
+                   Tap the strip under the life total for poison, commander damage and commander tax. Undo takes back the last change, also a new game.";
+        column(vec![])
+            .gap(M)
+            .padding(Insets::new(S, 0, M, 0))
+            .push(pad(label("Players", LABEL).el()))
+            .push(pad(players.el()))
+            .push(pad(label("Starting life", LABEL).el()))
+            .push(pad(lives.el()))
+            .push(facing.el())
+            .push(pad(primary("Start new game", Msg::NewGame).el()))
+            .push(pad(label(how, CAPTION).el()))
+            .el()
+    }
+
+    // ---------------------------------------------------------------- dice
+
+    fn dice_view(&self) -> El<Msg> {
+        let big = |text: &str, k: Kind| -> El<Msg> { sized(None, Some(104), secondary(text, Msg::Roll(k)).el()).el() };
+        let result = match &self.roll {
+            Some(r) => format!("{}: {}", r.name(), r.text()),
+            None => "Dice and coin".into(),
+        };
+        let count = if self.rolls > 0 { format!("Roll {}", self.rolls) } else { String::new() };
+        let earlier = if self.history.is_empty() {
+            String::new()
+        } else {
+            format!("Earlier: {}", self.history.iter().map(|r| format!("{} {}", r.name(), r.text())).collect::<Vec<_>>().join("  \u{b7}  "))
+        };
+        let n = self.game.players.len() as u8;
+        column(vec![])
+            .gap(M)
+            .padding(Insets::new(M, MARGIN, L, MARGIN))
+            .fixed(DICE_H, dice_view(self.roll).el())
+            .push(label(result, HEADLINE).center().lines(1).el())
+            .push(label(count, CAPTION).center().lines(1).el())
+            .spacer()
+            .push(label(earlier, CAPTION).center().lines(2).el())
+            .push(row(vec![]).gap(M).flex(1, big("d6", Kind::D6)).flex(1, big("2d6", Kind::TwoD6)).el())
+            .push(row(vec![]).gap(M).flex(1, big("d20", Kind::D20)).flex(1, big("Flip a coin", Kind::Coin)).el())
+            .push(sized(None, Some(BUTTON_H + 8), quiet(format!("Who goes first? (1 of {n})"), Msg::Roll(Kind::Player(n))).icon(Icon::Hero("user-group")).el()).el())
+            .el()
+    }
+
+    // ---------------------------------------------------------------- cards
+
+    fn cards_view(&mut self, cx: &Ctx) -> El<Msg> {
+        let mut field = text_field(&self.query, "Card name").focused(self.kb_open).on_tap_at(Msg::Focus);
+        if self.kb_open {
+            field = field.cursor(self.cursor);
+        } else if !self.query.is_empty() {
+            field = field.trailing_icon(Icon::Close, Msg::ClearSearch);
+        }
+        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, 0, 0)).fixed(FIELD_H, pad(field.el()));
+        if self.kb_open {
+            col = col.push(pad(label("Part of a name is enough. Scryfall\u{2019}s search words work too: t:dragon c:r, o:\u{201c}draw a card\u{201d}.", CAPTION).center().lines(2).el())).spacer();
+            if !cx.has_keyboard() {
+                col = col.push(keyboard(self.kb, Msg::Key).cursor_keys(true).enter_label("Search").el());
+            }
+            return col.el();
+        }
+        let list = || paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
+        let body: El<Msg> = match &self.phase {
+            Phase::Idle if self.recent.is_empty() => notice(
+                "Look up any Magic card: rules text, rulings, legality, prices and the card image.",
+                vec![primary("Type a card name", Msg::Focus(0)).icon(Icon::Search).el(), label(CREDIT, CAPTION).center().el()],
+            ),
+            Phase::Idle => {
+                let head = pad(label("Recent", LABEL.color(INK_2)).el());
+                let rows = self.recent.iter().enumerate().map(|(i, c)| card_row(c, Msg::OpenRecent(i)));
+                column(vec![]).gap(S).push(head).flex(1, list().items(rows).el()).el()
+            }
+            Phase::Searching => notice("Searching Scryfall\u{2026}", vec![]),
+            Phase::Results if self.found.cards.is_empty() => notice(
+                format!("No card matches \u{201c}{}\u{201d}. Check the spelling, or type less of the name.", self.searched),
+                vec![primary("Search again", Msg::Focus(self.query.chars().count())).el()],
+            ),
+            Phase::Results => {
+                let (shown, total) = (self.found.cards.len(), self.found.total);
+                let count = match (total, shown < total) {
+                    (1, _) => "1 card".to_string(),
+                    (_, true) => format!("{total} cards, the first {shown} listed. Type more of the name to narrow it down."),
+                    _ => format!("{total} cards"),
+                };
+                let rows = self.found.cards.iter().enumerate().map(|(i, c)| card_row(c, Msg::OpenResult(i)));
+                column(vec![]).gap(S).push(pad(label(count, CAPTION).lines(2).el())).flex(1, list().items(rows).el()).el()
+            }
+            Phase::Failed(why) => {
+                let mut buttons = vec![primary("Try again", Msg::Retry).el()];
+                if cx.wifi_connected() == Some(false) {
+                    buttons.push(secondary("Turn on Wi-Fi", Msg::WifiOn).icon(Icon::Wifi).el());
+                }
+                notice(why.clone(), buttons)
+            }
+        };
+        col.flex(1, body).el()
+    }
+
+    fn card_view(&mut self) -> El<Msg> {
+        let Some(o) = self.open.as_ref() else { return spacer_el() };
+        let segs = segmented(vec!["Card".into(), "Image".into(), "Rulings".into(), "Info".into()], o.seg, Msg::Seg);
+        let list = || paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).gap(M).padding(Insets::new(S, MARGIN, 0, MARGIN));
+        let body: El<Msg> = match o.seg {
+            SEG_TEXT => list().items(text_items(&o.card)).el(),
+            SEG_IMAGE => image_part(o),
+            SEG_RULINGS => match &o.rulings {
+                Load::Ready(r) if r.is_empty() => notice("There are no rulings for this card.", vec![]),
+                Load::Ready(r) => list()
+                    .gap(L)
+                    .items(r.iter().map(|r| {
+                        let head = format!("{}  \u{b7}  {}", r.published_at, scryfall::ruling_source(&r.source));
+                        column(vec![label(head, CAPTION).lines(1).el(), label(r.comment.clone(), BODY).el()]).gap(XS).el()
+                    }))
+                    .el(),
+                Load::Failed(why) => notice(why.clone(), vec![primary("Try again", Msg::Seg(SEG_RULINGS)).el()]),
+                _ => notice("Getting the rulings\u{2026}", vec![]),
+            },
+            _ => paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).items(info_items(&o.card)).el(),
+        };
+        column(vec![]).gap(S).push(pad(segs.el())).flex(1, body).el()
+    }
+}
+
+fn image_part(o: &Open) -> El<Msg> {
+    match &o.image {
+        Load::Ready(img) => {
+            let mut col = column(vec![]).gap(S).padding(Insets::new(S, MARGIN, M, MARGIN)).flex(1, center(image(img.clone()).radius(24.0).outline(false).el()).el());
+            if o.card.images().len() > 1 {
+                col = col.push(secondary("Turn over", Msg::TurnOver).icon(Icon::Rotate).el());
+            }
+            col.el()
+        }
+        Load::Failed(why) => notice(why.clone(), vec![primary("Try again", Msg::Seg(SEG_IMAGE)).el()]),
+        _ => notice("Getting the picture\u{2026}", vec![]),
+    }
+}
+
+/// The card as text: every face with its cost, type, rules text and stats.
+fn text_items(card: &Card) -> Vec<El<Msg>> {
+    let mut v: Vec<El<Msg>> = Vec::new();
+    let faces = card.faces();
+    for (i, f) in faces.iter().enumerate() {
+        if i > 0 {
+            v.push(divider().el());
+        }
+        let name = if f.name.is_empty() { card.name() } else { &f.name };
+        let cost = if f.mana_cost.is_empty() && faces.len() == 1 { card.cost() } else { f.mana_cost.clone() };
+        v.push(row(vec![]).gap(M).cross(Cross::Center).flex(1, label(name, HEADLINE).el()).push(mana_cost(&cost).el()).el());
+        let type_line = if f.type_line.is_empty() && faces.len() == 1 { card.type_line() } else { f.type_line.clone() };
+        let stats = f.stats();
+        let mut line = row(vec![]).gap(M).cross(Cross::Center).flex(1, label(type_line, TITLE).el());
+        if !stats.is_empty() {
+            line = line.push(label(stats, TITLE.weight(700)).lines(1).el());
+        }
+        v.push(line.el());
+        for para in f.oracle_text.split('\n').filter(|p| !p.trim().is_empty()) {
+            v.push(label(para, BODY_SERIF).el());
+        }
+        if !f.flavor_text.is_empty() {
+            v.push(label(f.flavor_text.clone(), BODY_SERIF.italic().color(INK_2)).el());
+        }
+    }
+    let mut foot = vec![card.set_name.clone(), scryfall::capitalised(&card.rarity)];
+    if !card.collector_number.is_empty() {
+        foot.push(format!("#{}", card.collector_number));
+    }
+    foot.retain(|s| !s.is_empty());
+    v.push(divider().el());
+    v.push(label(foot.join("  \u{b7}  "), CAPTION).el());
+    v
+}
+
+/// Legality per format, then prices and printing details.
+fn info_items(card: &Card) -> Vec<El<Msg>> {
+    let fact = |k: &str, val: String| -> El<Msg> { list_row(k).trailing(Trailing::Text(val)).el() };
+    let mut v: Vec<El<Msg>> = Vec::new();
+    for (key, name) in scryfall::FORMATS {
+        if let Some(l) = card.legalities.get(key) {
+            v.push(fact(name, scryfall::legality_text(l).into()));
+        }
+    }
+    let p = &card.prices;
+    for (k, val, unit) in [("Price", &p.usd, "$"), ("Price, foil", &p.usd_foil, "$"), ("Price, Europe", &p.eur, "\u{20ac}")] {
+        if !val.is_empty() {
+            v.push(fact(k, format!("{unit}{val}")));
+        }
+    }
+    for (k, val) in [("Set", format!("{} ({})", card.set_name, card.set.to_uppercase())), ("Released", card.released_at.clone()), ("Rarity", scryfall::capitalised(&card.rarity)), ("Artist", card.artist.clone())] {
+        if !val.is_empty() && val != " ()" {
+            v.push(fact(k, val));
+        }
+    }
+    if let Some(r) = card.edhrec_rank {
+        v.push(fact("EDHREC rank", r.to_string()));
+    }
+    if card.reserved {
+        v.push(fact("Reserved List", "Yes".into()));
+    }
+    v.push(padding(Insets::xy(MARGIN, M), label(format!("{CREDIT} Prices are a daily snapshot.\n{FAN}"), CAPTION).el()).el());
+    v
+}

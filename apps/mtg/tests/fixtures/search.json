@@ -1,0 +1,277 @@
+{
+ "object": "list",
+ "total_cards": 6,
+ "has_more": false,
+ "data": [
+  {
+   "object": "card",
+   "id": "00000001-0000-4000-8000-000000000001",
+   "name": "Delver of Secrets // Insectile Aberration",
+   "lang": "en",
+   "layout": "transform",
+   "image_uris": null,
+   "legalities": {
+    "standard": "not_legal",
+    "pioneer": "not_legal",
+    "modern": "legal",
+    "legacy": "legal",
+    "vintage": "legal",
+    "commander": "legal",
+    "pauper": "legal",
+    "brawl": "not_legal"
+   },
+   "reserved": false,
+   "prices": {
+    "usd": "1.35",
+    "usd_foil": "9.80",
+    "eur": "0.95",
+    "tix": "0.03"
+   },
+   "type_line": "Creature — Human Wizard // Creature — Human Insect",
+   "card_faces": [
+    {
+     "object": "card_face",
+     "name": "Delver of Secrets",
+     "mana_cost": "{U}",
+     "type_line": "Creature — Human Wizard",
+     "oracle_text": "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform Delver of Secrets.",
+     "power": "1",
+     "toughness": "1",
+     "image_uris": {
+      "normal": "https://cards.scryfall.io/normal/front/0/0/1.jpg",
+      "large": "https://cards.scryfall.io/large/front/0/0/1.jpg"
+     }
+    },
+    {
+     "object": "card_face",
+     "name": "Insectile Aberration",
+     "mana_cost": "",
+     "type_line": "Creature — Human Insect",
+     "oracle_text": "Flying",
+     "power": "3",
+     "toughness": "2",
+     "image_uris": {
+      "normal": "https://cards.scryfall.io/normal/back/0/0/1.jpg",
+      "large": "https://cards.scryfall.io/large/back/0/0/1.jpg"
+     }
+    }
+   ],
+   "set": "isd",
+   "set_name": "Innistrad",
+   "collector_number": "51",
+   "rarity": "common",
+   "artist": "Nils Hamm",
+   "released_at": "2011-09-30",
+   "edhrec_rank": 3120
+  },
+  {
+   "object": "card",
+   "id": "00000002-0000-4000-8000-000000000002",
+   "name": "Fire // Ice",
+   "lang": "en",
+   "layout": "split",
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/0/0/2.jpg",
+    "large": "https://cards.scryfall.io/large/front/0/0/2.jpg"
+   },
+   "legalities": {
+    "standard": "not_legal",
+    "pioneer": "not_legal",
+    "modern": "legal",
+    "legacy": "legal",
+    "vintage": "legal",
+    "commander": "legal",
+    "pauper": "legal",
+    "brawl": "not_legal"
+   },
+   "reserved": false,
+   "prices": {
+    "usd": "0.60",
+    "usd_foil": null,
+    "eur": "0.40",
+    "tix": null
+   },
+   "mana_cost": "{1}{R} // {1}{U}",
+   "type_line": "Instant // Instant",
+   "card_faces": [
+    {
+     "object": "card_face",
+     "name": "Fire",
+     "mana_cost": "{1}{R}",
+     "type_line": "Instant",
+     "oracle_text": "Fire deals 2 damage divided as you choose among one or two targets."
+    },
+    {
+     "object": "card_face",
+     "name": "Ice",
+     "mana_cost": "{1}{U}",
+     "type_line": "Instant",
+     "oracle_text": "Tap target permanent.\nDraw a card."
+    }
+   ],
+   "set": "apc",
+   "set_name": "Apocalypse",
+   "collector_number": "128",
+   "rarity": "uncommon",
+   "artist": "Franz Vohwinkel",
+   "released_at": "2001-06-04"
+  },
+  {
+   "object": "card",
+   "id": "00000003-0000-4000-8000-000000000003",
+   "name": "Jace, the Mind Sculptor",
+   "lang": "en",
+   "layout": "normal",
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/0/0/3.jpg",
+    "large": "https://cards.scryfall.io/large/front/0/0/3.jpg"
+   },
+   "legalities": {
+    "standard": "not_legal",
+    "pioneer": "not_legal",
+    "modern": "legal",
+    "legacy": "legal",
+    "vintage": "legal",
+    "commander": "legal",
+    "pauper": "legal",
+    "brawl": "not_legal"
+   },
+   "reserved": false,
+   "prices": {
+    "usd": "24.10",
+    "usd_foil": "310.00",
+    "eur": "19.50",
+    "tix": "2.10"
+   },
+   "mana_cost": "{2}{U}{U}",
+   "type_line": "Legendary Planeswalker — Jace",
+   "loyalty": "3",
+   "oracle_text": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+   "set": "wwk",
+   "set_name": "Worldwake",
+   "collector_number": "31",
+   "rarity": "mythic",
+   "artist": "Jason Chan",
+   "released_at": "2010-02-05",
+   "edhrec_rank": 1450
+  },
+  {
+   "object": "card",
+   "id": "00000004-0000-4000-8000-000000000004",
+   "name": "Lightning Bolt",
+   "lang": "en",
+   "layout": "normal",
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/0/0/4.jpg",
+    "large": "https://cards.scryfall.io/large/front/0/0/4.jpg"
+   },
+   "legalities": {
+    "standard": "not_legal",
+    "pioneer": "not_legal",
+    "modern": "legal",
+    "legacy": "legal",
+    "vintage": "legal",
+    "commander": "legal",
+    "pauper": "legal",
+    "brawl": "not_legal"
+   },
+   "reserved": false,
+   "prices": {
+    "usd": "1.20",
+    "usd_foil": "6.50",
+    "eur": "1.10",
+    "tix": "0.25"
+   },
+   "mana_cost": "{R}",
+   "type_line": "Instant",
+   "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+   "set": "m11",
+   "set_name": "Magic 2011",
+   "collector_number": "149",
+   "rarity": "common",
+   "artist": "Christopher Moeller",
+   "released_at": "2010-07-16",
+   "edhrec_rank": 10
+  },
+  {
+   "object": "card",
+   "id": "00000005-0000-4000-8000-000000000005",
+   "name": "Lightning Greaves",
+   "lang": "en",
+   "layout": "normal",
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/0/0/5.jpg",
+    "large": "https://cards.scryfall.io/large/front/0/0/5.jpg"
+   },
+   "legalities": {
+    "standard": "not_legal",
+    "pioneer": "not_legal",
+    "modern": "legal",
+    "legacy": "legal",
+    "vintage": "legal",
+    "commander": "legal",
+    "pauper": "legal",
+    "brawl": "not_legal"
+   },
+   "reserved": false,
+   "prices": {
+    "usd": "5.40",
+    "usd_foil": "48.00",
+    "eur": "4.80",
+    "tix": null
+   },
+   "mana_cost": "{2}",
+   "type_line": "Artifact — Equipment",
+   "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+   "set": "mrd",
+   "set_name": "Mirrodin",
+   "collector_number": "199",
+   "rarity": "uncommon",
+   "artist": "Jeremy Jarvis",
+   "released_at": "2003-10-02",
+   "edhrec_rank": 6
+  },
+  {
+   "object": "card",
+   "id": "00000006-0000-4000-8000-000000000006",
+   "name": "Lightning Helix",
+   "lang": "en",
+   "layout": "normal",
+   "image_uris": {
+    "normal": "https://cards.scryfall.io/normal/front/0/0/6.jpg",
+    "large": "https://cards.scryfall.io/large/front/0/0/6.jpg"
+   },
+   "legalities": {
+    "standard": "not_legal",
+    "pioneer": "not_legal",
+    "modern": "legal",
+    "legacy": "legal",
+    "vintage": "legal",
+    "commander": "legal",
+    "pauper": "legal",
+    "brawl": "not_legal"
+   },
+   "reserved": false,
+   "prices": {
+    "usd": "1.05",
+    "usd_foil": "14.00",
+    "eur": "0.90",
+    "tix": "0.40"
+   },
+   "mana_cost": "{R}{W}",
+   "type_line": "Instant",
+   "oracle_text": "Lightning Helix deals 3 damage to any target and you gain 3 life.",
+   "set": "rav",
+   "set_name": "Ravnica: City of Guilds",
+   "collector_number": "213",
+   "rarity": "uncommon",
+   "artist": "Kev Walker",
+   "released_at": "2005-10-07",
+   "edhrec_rank": 980
+  },
+  {
+   "object": "card",
+   "id": "x"
+  }
+ ]
+}

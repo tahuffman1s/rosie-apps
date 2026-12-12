@@ -1,0 +1,104 @@
+//! Drives the app headless on the sim platform with scripted touches, then looks at what it
+//! saved. Coordinates are those of the 825x1200 screen (see docs/screenshots/mtg-*.png).
+
+use std::path::Path;
+use std::sync::Arc;
+
+use rosie_app::rosie_platform::sim::headless_in;
+use rosie_app::{parse_script, run_with, AppEnv};
+use rosie_mtg::game::Game;
+use rosie_mtg::net::Worker;
+use rosie_mtg::scryfall::Card;
+use rosie_mtg::ui::demo::{self, FixtureTransport};
+use rosie_mtg::ui::MtgApp;
+
+fn env_for(root: &Path) -> AppEnv {
+    let r = root.to_string_lossy().to_string();
+    let d = root.join("data").to_string_lossy().to_string();
+    AppEnv::from_lookup(move |k| match k {
+        "ROSIE_SIM_ROOT" => Some(r.clone()),
+        "ROSIE_APP_DATA" => Some(d.clone()),
+        "ROSIE_PLATFORM" => Some("sim".into()),
+        _ => None,
+    })
+}
+
+/// Run `app` through `script`; the exit code.
+fn run(root: &Path, app: MtgApp, script: &str) -> i32 {
+    let (p, h) = headless_in(root);
+    h.borrow_mut().script = parse_script(script).unwrap();
+    run_with(app, p, env_for(root)).unwrap()
+}
+
+fn fresh(root: &Path) -> MtgApp {
+    MtgApp::new(&env_for(root), Worker::new(Arc::new(FixtureTransport::default())))
+}
+
+fn saved(root: &Path) -> Game {
+    Game::load(&root.join("data/game.json"))
+}
+
+#[test]
+fn taps_on_the_table_move_life_on_both_sides() {
+    let d = tempfile::tempdir().unwrap();
+    // Player 1 sits across (upside down): its minus is on the screen's right. Player 3 is
+    // bottom right, player 4 bottom left; a long press is 5.
+    let code = run(d.path(), fresh(d.path()), "tap 300 300\ntap 300 300\ntap 300 300\ntap 100 300\ntap 700 850\nlong 100 850\nkey home\n");
+    assert_eq!(code, 0);
+    let g = saved(d.path());
+    assert_eq!(g.players.iter().map(|p| p.life).collect::<Vec<_>>(), [38, 40, 41, 35]);
+}
+
+#[test]
+fn player_sheet_counts_poison_and_commander_damage() {
+    let d = tempfile::tempdir().unwrap();
+    // The strip under player 4, then: -5, poison +, +, commander damage from player 1 three times.
+    let script = "tap 200 1050\ntap 224 264\ntap 735 365\ntap 735 365\ntap 735 584\ntap 735 584\ntap 735 584\ntap 525 584\nkey back\nkey home\n";
+    assert_eq!(run(d.path(), fresh(d.path()), script), 0);
+    let g = saved(d.path());
+    let p = &g.players[3];
+    assert_eq!((p.life, p.poison, p.cmd), (33, 2, [2, 0, 0, 0]));
+    assert!(g.players[..3].iter().all(|p| p.life == 40 && p.poison == 0));
+}
+
+#[test]
+fn undo_and_the_game_coming_back() {
+    let d = tempfile::tempdir().unwrap();
+    // Two taps, undo one (the left half of the middle strip), leave; then start again and tap.
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 300 850\ntap 300 850\ntap 200 604\nkey home\n"), 0);
+    assert_eq!(saved(d.path()).players[3].life, 41);
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 300 850\nwait 1500\n"), 0);
+    assert_eq!(saved(d.path()).players[3].life, 42, "saved without leaving, by the tick");
+}
+
+#[test]
+fn new_game_with_two_players_at_twenty() {
+    let d = tempfile::tempdir().unwrap();
+    // New game (right half of the strip), "2" players, "20" life, Start new game.
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 300 300\ntap 620 604\ntap 170 197\ntap 140 313\ntap 400 501\ntap 600 850\nkey home\n"), 0);
+    let g = saved(d.path());
+    assert_eq!((g.players.len(), g.start), (2, 20));
+    assert_eq!((g.players[0].life, g.players[1].life), (20, 21));
+}
+
+#[test]
+fn search_open_a_card_and_it_is_kept_as_recent() {
+    let d = tempfile::tempdir().unwrap();
+    // The results scene has searched "lightning"; the first row is the best match. Then the
+    // Rulings and Image parts, which fetch.
+    let app = demo::scene(&env_for(d.path()), "results");
+    assert_eq!(run(d.path(), app, "wait 1500\ntap 300 272\ntap 505 140\nwait 1500\ntap 318 140\nwait 1500\nkey back\nkey home\n"), 0);
+    let recent: Vec<Card> = serde_json::from_slice(&std::fs::read(d.path().join("data/recent.json")).unwrap()).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].name(), "Lightning Bolt");
+    assert!(d.path().join(format!("data/img/{}-0.jpg", recent[0].id)).exists(), "the picture is kept");
+}
+
+#[test]
+fn every_scene_draws() {
+    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker"] {
+        let d = tempfile::tempdir().unwrap();
+        let app = demo::scene(&env_for(d.path()), s);
+        assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey back\n"), 0, "{s}");
+    }
+}

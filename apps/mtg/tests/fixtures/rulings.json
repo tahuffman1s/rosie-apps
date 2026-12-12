@@ -1,0 +1,27 @@
+{
+ "object": "list",
+ "has_more": false,
+ "data": [
+  {
+   "object": "ruling",
+   "oracle_id": "0",
+   "source": "wotc",
+   "published_at": "2020-08-07",
+   "comment": "Lightning Bolt can target a creature, a player, a planeswalker or a battle."
+  },
+  {
+   "object": "ruling",
+   "oracle_id": "0",
+   "source": "wotc",
+   "published_at": "2020-08-07",
+   "comment": "If the target is illegal when Lightning Bolt tries to resolve, the spell doesn't resolve and no damage is dealt."
+  },
+  {
+   "object": "ruling",
+   "oracle_id": "0",
+   "source": "scryfall",
+   "published_at": "2021-03-19",
+   "comment": "Damage dealt to a planeswalker removes that many loyalty counters from it."
+  }
+ ]
+}

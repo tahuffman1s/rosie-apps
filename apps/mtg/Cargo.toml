@@ -1,0 +1,26 @@
+[package]
+name = "rosie-mtg"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Magic: The Gathering companion for Rosie: life counter, dice, Scryfall card lookup"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "mtg"
+path = "src/main.rs"
+
+[dependencies]
+rosie-app.workspace = true
+# Same HTTPS stack as Rosie's store and updater (rustls + webpki-roots, certificates verified).
+ureq = { version = "2", default-features = false, features = ["tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Card images are JPEG; decoded on the worker thread (no threads of its own).
+jpeg-decoder = { version = "0.3", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"

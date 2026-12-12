@@ -1,0 +1,3 @@
+# MTG_DEMO=recent
+tap 1 1
+wait 1500

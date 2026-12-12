@@ -11,6 +11,7 @@ members = [
     "apps/dictionaries",
     "apps/weather",
     "apps/feeds",
+    "apps/mtg",
     "xtask",
 ]
 
