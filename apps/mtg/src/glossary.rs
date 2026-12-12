@@ -109,9 +109,43 @@ pub fn find(text: &str, listed: &[String]) -> Vec<(&'static str, &'static str)> 
     KEYWORDS.iter().filter(|(k, _)| listed.iter().any(|l| l.eq_ignore_ascii_case(k)) || in_text(k)).copied().collect()
 }
 
+/// The keywords matching `query` (any case): names that start with it, then names that contain
+/// it, then keywords whose explanation mentions it. All of them for an empty query.
+pub fn search(query: &str) -> Vec<(&'static str, &'static str)> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return KEYWORDS.to_vec();
+    }
+    let rank = |(k, t): &(&str, &str)| {
+        let k = k.to_lowercase();
+        if k.starts_with(&q) {
+            Some(0)
+        } else if k.contains(&q) {
+            Some(1)
+        } else if t.to_lowercase().contains(&q) {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut hits: Vec<(u8, (&str, &str))> = KEYWORDS.iter().filter_map(|e| rank(e).map(|r| (r, *e))).collect();
+    hits.sort_by_key(|h| h.0);
+    hits.into_iter().map(|h| h.1).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_puts_names_before_mentions() {
+        let names = |q: &str| search(q).iter().map(|k| k.0).collect::<Vec<_>>();
+        assert_eq!(names("").len(), KEYWORDS.len());
+        assert_eq!(names("  FLY ")[0], "Flying");
+        assert!(names("strike").starts_with(&["Double strike", "First strike"]));
+        assert!(names("flying").len() > 1, "keywords that mention flying follow it");
+        assert!(names("qqzz").is_empty());
+    }
 
     #[test]
     fn sorted_and_unique() {

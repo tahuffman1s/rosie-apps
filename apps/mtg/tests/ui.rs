@@ -127,7 +127,7 @@ fn search_open_a_card_and_it_is_kept_as_recent() {
 
 #[test]
 fn every_scene_draws() {
-    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols", "portrait", "log", "glossary", "4d8", "10d6", "3d12", "2d10", "3d4", "collection", "filter", "import", "collection-empty"] {
+    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols", "portrait", "log", "glossary", "4d8", "10d6", "3d12", "2d10", "3d4", "collection", "filter", "import", "collection-empty", "glossary-search"] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey back\n"), 0, "{s}");
@@ -142,9 +142,16 @@ fn a_manabox_export_is_found_and_imported() {
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/manabox.csv"), dl.join("ManaBox_Collection.csv")).unwrap();
     std::fs::write(dl.join("notes.csv"), "a,b\n1,2\n").unwrap();
     // Collection tab; Import from ManaBox; the only export; then open the first card.
-    assert_eq!(run(d.path(), fresh(d.path()), "tap 720 1150\ntap 457 337\ntap 445 215\ntap 300 260\nwait 1500\nkey back\nkey home\n"), 0);
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 577 1150\ntap 457 337\ntap 445 215\ntap 300 260\nwait 1500\nkey back\nkey home\n"), 0);
     let c = rosie_mtg::collection::Collection::load(&d.path().join("data/collection.json"));
     assert_eq!((c.total(), c.different()), (24, 8));
     assert_eq!(c.owned("Lightning Bolt"), (4, 0));
     assert_eq!(c.owned("Jace, the Mind Sculptor"), (1, 1));
+}
+
+#[test]
+fn keywords_tab_is_searched_from_the_keyboard() {
+    let d = tempfile::tempdir().unwrap();
+    // Keywords tab; the search field; "w" on the keyboard; Done.
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 742 1150\ntap 400 140\ntap 147 930\ntap 740 1163\nkey home\n"), 0);
 }

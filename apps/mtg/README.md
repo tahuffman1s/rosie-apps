@@ -53,8 +53,6 @@ seeded from `/dev/urandom`, without modulo bias.
 - Mana and tap symbols are the real ones (Scryfall's symbol pictures, fetched once and kept),
   in costs, in lists and inside the rules text. Until a symbol has arrived, its letter in a
   circle stands in.
-- Keyword glossary (from the Cards tab or any card): about 90 keywords explained in a sentence
-  or two, built in, no network needed.
 - The last 20 cards you opened are listed under Recent and can be read without a connection;
   their pictures are kept too (60 pictures at most, oldest removed first).
 - Lists turn pages with the pager, the page keys or a swipe left/right.
@@ -73,6 +71,13 @@ seeded from `/dev/urandom`, without modulo bias.
   unless it is among the recent cards).
 - Any card page, from search or the collection, shows **You own N** when it is in your
   collection (all printings counted).
+
+### Keywords
+
+- About 90 keywords, each explained in a sentence or two; built in, so it works without Wi-Fi.
+- Type in the field on top to search: keywords whose name starts with what you typed come
+  first, then names that contain it, then keywords whose explanation mentions it.
+- "All keywords" on a card page opens this tab; Back returns to the card.
 
 ## Data source and terms
 
@@ -139,6 +144,7 @@ from Scryfall (`MTG_DEMO=live:<query>`).
 ![rulings](../../docs/screenshots/mtg-rulings.png)
 ![info](../../docs/screenshots/mtg-info.png)
 ![glossary](../../docs/screenshots/mtg-glossary.png)
+![glossary-search](../../docs/screenshots/mtg-glossary-search.png)
 ![nomatch](../../docs/screenshots/mtg-nomatch.png)
 ![offline](../../docs/screenshots/mtg-offline.png)
 

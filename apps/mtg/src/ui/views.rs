@@ -81,10 +81,6 @@ impl MtgApp {
                 let body = self.log_view();
                 app_frame(cx, "This game", Msg::Back, body)
             }
-            Screen::Glossary => {
-                let body = self.glossary_view();
-                app_frame(cx, "Keywords", Msg::Back, body)
-            }
             Screen::Import => {
                 let body = self.import_view();
                 app_frame(cx, "Import from ManaBox", Msg::Back, body)
@@ -105,10 +101,11 @@ impl MtgApp {
                     Tab::Dice => self.dice_view(),
                     Tab::Cards => self.cards_view(cx),
                     Tab::Collection => self.collection_view(cx),
+                    Tab::Keywords => self.glossary_view(cx),
                 };
                 let mut col = column(vec![]).flex(1, body);
                 if !typing {
-                    let tabs = vec![(Icon::Hero("heart"), "Life".to_string()), (Icon::Hero("cube"), "Dice".to_string()), (Icon::Search, "Cards".to_string()), (Icon::Series, "Collection".to_string())];
+                    let tabs = vec![(Icon::Hero("heart"), "Life".to_string()), (Icon::Hero("cube"), "Dice".to_string()), (Icon::Search, "Cards".to_string()), (Icon::Series, "Collection".to_string()), (Icon::Dictionary, "Keywords".to_string())];
                     col = col.fixed(TABBAR_H, tab_bar(tabs, self.tab as usize, Msg::Tab).el());
                 }
                 app_frame(cx, "MTG", Msg::Close, col.el())
@@ -271,9 +268,30 @@ impl MtgApp {
         paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).items(rows).el()
     }
 
-    fn glossary_view(&self) -> El<Msg> {
-        let items = glossary::KEYWORDS.iter().map(|(k, text)| keyword(k, text));
-        paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).gap(L).padding(Insets::new(S, MARGIN, 0, MARGIN)).items(items).el()
+    fn glossary_view(&self, cx: &Ctx) -> El<Msg> {
+        let mut field = text_field(&self.word, "Search keywords").focused(self.word_open).on_tap_at(Msg::WordFocus);
+        if self.word_open {
+            field = field.cursor(self.word_cursor);
+        } else if !self.word.is_empty() {
+            field = field.trailing_icon(Icon::Close, Msg::WordClear);
+        }
+        let hits = glossary::search(&self.word);
+        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, 0, 0)).fixed(FIELD_H, pad(field.el()));
+        if !self.word.trim().is_empty() {
+            let n = hits.len();
+            let note = match n {
+                0 => format!("No keyword matches \u{201c}{}\u{201d}. Try fewer letters.", self.word.trim()),
+                1 => "1 keyword matches".to_string(),
+                _ => format!("{n} keywords match"),
+            };
+            col = col.push(pad(label(note, CAPTION).lines(2).el()));
+        }
+        let items = hits.iter().map(|(k, text)| keyword(k, text));
+        col = col.flex(1, paged(self.page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).gap(L).padding(Insets::new(S, MARGIN, 0, MARGIN)).items(items).el());
+        if self.word_open && !cx.has_keyboard() {
+            col = col.push(keyboard(self.kb, Msg::Key).cursor_keys(true).enter_label("Done").el());
+        }
+        col.el()
     }
 
     // ---------------------------------------------------------------- cards
@@ -297,12 +315,12 @@ impl MtgApp {
         let body: El<Msg> = match &self.phase {
             Phase::Idle if self.recent.is_empty() => notice(
                 "Look up any Magic card: rules text, rulings, legality, prices and the card image.",
-                vec![primary("Type a card name", Msg::Focus(0)).icon(Icon::Search).el(), glossary_button(), label(CREDIT, CAPTION).center().el()],
+                vec![primary("Type a card name", Msg::Focus(0)).icon(Icon::Search).el(), label(CREDIT, CAPTION).center().el()],
             ),
             Phase::Idle => {
                 let head = pad(label("Recent", LABEL.color(INK_2)).el());
                 let rows = self.recent.iter().enumerate().map(|(i, c)| card_row(c, &self.symbols, Msg::OpenRecent(i)));
-                column(vec![]).gap(S).push(head).flex(1, list().items(rows).el()).push(pad(glossary_button())).el()
+                column(vec![]).gap(S).push(head).flex(1, list().items(rows).el()).el()
             }
             Phase::Searching => notice("Searching Scryfall\u{2026}", vec![]),
             Phase::Results if self.found.cards.is_empty() => notice(
@@ -556,10 +574,6 @@ fn text_items(o: &Open, pics: &Symbols) -> Vec<El<Msg>> {
 /// A keyword and what it means.
 fn keyword(name: &str, text: &str) -> El<Msg> {
     column(vec![label(name, TITLE).lines(1).el(), label(text, BODY).el()]).gap(XS).el()
-}
-
-fn glossary_button() -> El<Msg> {
-    quiet("Keyword glossary", Msg::Glossary).icon(Icon::Dictionary).el()
 }
 
 /// Legality per format, then prices and printing details.

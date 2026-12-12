@@ -150,9 +150,12 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
                 }
             }
         }
-        "glossary" => {
-            app.tab = Tab::Cards;
-            app.screen = Screen::Glossary;
+        "glossary" => app.tab = Tab::Keywords,
+        "glossary-search" => {
+            app.tab = Tab::Keywords;
+            app.word = "strike".into();
+            app.word_cursor = 6;
+            app.word_open = true;
         }
         "life3" => app.game = mid_game(3),
         "life2" => {

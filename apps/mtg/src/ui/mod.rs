@@ -38,6 +38,7 @@ pub enum Tab {
     Dice,
     Cards,
     Collection,
+    Keywords,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,8 +49,6 @@ pub enum Screen {
     Setup,
     /// What happened in this game.
     Log,
-    /// Keyword glossary.
-    Glossary,
     /// ManaBox exports found on the device, to import one.
     Import,
     Card,
@@ -114,6 +113,8 @@ pub enum Msg {
     /// Import the export with this index.
     ImportFile(usize),
     FilterFocus(usize),
+    WordFocus(usize),
+    WordClear,
     FilterClear,
     /// Open the collection entry with this index.
     OpenOwned(usize),
@@ -169,6 +170,12 @@ pub struct MtgApp {
     pub filter: String,
     filter_cursor: usize,
     pub filter_open: bool,
+    /// What the keyword tab is searched for.
+    pub word: String,
+    word_cursor: usize,
+    pub word_open: bool,
+    /// The keyword tab was reached from a card, and Back returns to it.
+    from_card: bool,
     /// Exports found for the import screen, and what the last import said.
     exports: Vec<Export>,
     pub import_note: Option<String>,
@@ -221,6 +228,10 @@ impl MtgApp {
             filter: String::new(),
             filter_cursor: 0,
             filter_open: false,
+            word: String::new(),
+            word_cursor: 0,
+            word_open: false,
+            from_card: false,
             exports: Vec::new(),
             import_note: None,
             fetching: None,
@@ -424,7 +435,7 @@ impl MtgApp {
 
     /// Whether a text field has the keyboard.
     pub fn typing(&self) -> bool {
-        self.screen == Screen::Main && ((self.tab == Tab::Cards && self.kb_open) || (self.tab == Tab::Collection && self.filter_open))
+        self.screen == Screen::Main && ((self.tab == Tab::Cards && self.kb_open) || (self.tab == Tab::Collection && self.filter_open) || (self.tab == Tab::Keywords && self.word_open))
     }
 
     fn refilter(&mut self) {
@@ -483,8 +494,8 @@ impl MtgApp {
     /// Whether the screen shown is a list that turns pages.
     fn paged(&self) -> bool {
         match self.screen {
-            Screen::Card | Screen::Log | Screen::Glossary | Screen::Import => true,
-            Screen::Main => matches!(self.tab, Tab::Cards | Tab::Collection) && !self.typing(),
+            Screen::Card | Screen::Log | Screen::Import => true,
+            Screen::Main => matches!(self.tab, Tab::Cards | Tab::Collection | Tab::Keywords) && !(self.tab == Tab::Cards && self.typing()),
             _ => false,
         }
     }
@@ -495,7 +506,19 @@ impl MtgApp {
                 self.open = None;
                 self.go(Screen::Main)
             }
-            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Glossary | Screen::Import => self.go(Screen::Main),
+            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Import => self.go(Screen::Main),
+            Screen::Main if self.tab == Tab::Keywords && self.word_open => {
+                self.word_open = false;
+                Flow::Redraw(Change::Screen)
+            }
+            Screen::Main if self.from_card && self.open.is_some() => {
+                self.from_card = false;
+                self.tab = Tab::Cards;
+                self.screen = Screen::Card;
+                self.page = 0;
+                self.sink.set(None);
+                Flow::Redraw(Change::Screen)
+            }
             Screen::Main if self.tab == Tab::Collection && self.filter_open => {
                 self.filter_open = false;
                 Flow::Redraw(Change::Screen)
@@ -537,9 +560,11 @@ impl RosieApp for MtgApp {
             }
             Msg::Close | Msg::Back => self.back(),
             Msg::Tab(i) => {
-                self.tab = [Tab::Life, Tab::Dice, Tab::Cards, Tab::Collection][i.min(3)];
+                self.tab = [Tab::Life, Tab::Dice, Tab::Cards, Tab::Collection, Tab::Keywords][i.min(4)];
                 self.kb_open = false;
                 self.filter_open = false;
+                self.word_open = false;
+                self.from_card = false;
                 self.go(Screen::Main)
             }
             Msg::Life(i, d) => self.play(|g| g.life(i, d)),
@@ -577,7 +602,43 @@ impl RosieApp for MtgApp {
             Msg::ToggleFacing => self.play(|g| g.facing = !g.facing),
             Msg::ToggleLandscape => self.play(|g| g.landscape = !g.landscape),
             Msg::Log => self.go(Screen::Log),
-            Msg::Glossary => self.go(Screen::Glossary),
+            Msg::Glossary => {
+                self.from_card = self.screen == Screen::Card;
+                self.tab = Tab::Keywords;
+                self.word.clear();
+                self.word_cursor = 0;
+                self.word_open = false;
+                self.go(Screen::Main)
+            }
+            Msg::WordFocus(at) => {
+                self.word_cursor = at.min(self.word.chars().count());
+                let was = self.word_open;
+                self.word_open = true;
+                Flow::Redraw(if was { Change::Content } else { Change::Screen })
+            }
+            Msg::WordClear => {
+                self.word.clear();
+                self.word_cursor = 0;
+                self.page = 0;
+                self.sink.set(None);
+                Flow::Redraw(Change::Content)
+            }
+            Msg::Key(k) if self.tab == Tab::Keywords => {
+                let before = self.word.clone();
+                match self.kb.apply_at(k, &mut self.word, &mut self.word_cursor) {
+                    Some(KeyPress::Enter) | Some(KeyPress::Hide) => {
+                        self.word_open = false;
+                        Flow::Redraw(Change::Screen)
+                    }
+                    _ => {
+                        if self.word != before {
+                            self.page = 0;
+                            self.sink.set(None);
+                        }
+                        Flow::Redraw(Change::Content)
+                    }
+                }
+            }
             Msg::DiceCount(d) => {
                 let n = (self.dice as i32 + d).clamp(1, dice::MAX_DICE as i32) as u8;
                 if n == self.dice {
