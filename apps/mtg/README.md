@@ -77,8 +77,7 @@ seeded from `/dev/urandom`, without modulo bias.
 - About 90 keywords, each explained in a sentence or two; built in, so it works without Wi-Fi.
 - Type in the field on top to search: keywords whose name starts with what you typed come
   first, then names that contain it, then keywords whose explanation mentions it.
-- "Keyword glossary" on the Cards tab opens this tab too. "All keywords" on a card page
-  opens it as well, and Back then returns to the card.
+- "All keywords" on a card page opens this tab; Back returns to the card.
 
 ## Data source and terms
 
