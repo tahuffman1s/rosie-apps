@@ -180,6 +180,16 @@ behind a proxy. The fixtures in `tests/fixtures` are written by hand in Scryfall
 `card.jpg` there is a drawn stand-in used only by tests. `manabox.csv` is written by hand to
 ManaBox's export columns; no export from a real ManaBox account has been imported yet.
 
+## On the device
+
+- When the life table comes on screen or its seats change (another tab, a player's sheet, New
+  game, Undo across a new game), the screen is refreshed in full, so nothing of the picture
+  before it is left on the panel.
+- A touch on the table inverts only the small square around the minus or plus sign, not half a
+  panel: large quick inversions over the big digits were more than the panel kept up with.
+- The app's output, including the message of a crash, is in
+  `/mnt/ext1/eros/app-data/eros.mtg/log.txt`.
+
 ## Modules
 
 `game` (the table and its log), `dice`, `collection` (ManaBox CSV import, filter), `glossary` (keywords), `scryfall` (addresses, card model, parsing), `net` (transport,

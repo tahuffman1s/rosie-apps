@@ -156,6 +156,15 @@ impl PlayerPanel {
         }
     }
 
+    /// The square around the minus (`d` < 0) or plus sign: what answers a touch. Small and
+    /// clear of the number, so the quick inversion never runs through the big digits.
+    fn sign(&self, d: i32) -> Rect {
+        let mh = self.main_h();
+        let cy = NAME_H as i32 + mh.saturating_sub(NAME_H) as i32 / 2;
+        let cx = if d < 0 { 40 } else { self.r.w as i32 - 40 };
+        Rect::new(cx - 32, cy - 32, 64, 64)
+    }
+
     /// Which half of the life area a point is in: -1 left, +1 right.
     fn half(&self, lx: i32, ly: i32) -> Option<(i32, Rect)> {
         let (half, mh) = (self.r.w / 2, self.main_h());
@@ -201,7 +210,7 @@ impl Widget<Msg> for PlayerPanel {
     fn tap(&self, x: i32, y: i32) -> Option<(Msg, Rect)> {
         let (lx, ly) = self.local(x, y)?;
         Some(match self.half(lx, ly) {
-            Some((d, area)) => (Msg::Life(self.idx, d), self.on_screen(area)),
+            Some((d, _)) => (Msg::Life(self.idx, d), self.on_screen(self.sign(d))),
             None => (Msg::OpenPlayer(self.idx), self.on_screen(Rect::new(0, self.main_h() as i32, self.r.w, STRIP))),
         })
     }

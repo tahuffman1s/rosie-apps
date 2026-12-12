@@ -155,3 +155,19 @@ fn keywords_tab_is_searched_from_the_keyboard() {
     // Keywords tab; the search field; "w" on the keyboard; Done.
     assert_eq!(run(d.path(), fresh(d.path()), "tap 742 1150\ntap 400 140\ntap 147 930\ntap 740 1163\nkey home\n"), 0);
 }
+
+#[test]
+fn coming_back_to_the_table_refreshes_the_whole_screen() {
+    let d = tempfile::tempdir().unwrap();
+    let (p, h) = headless_in(d.path());
+    // A life tap, player 4's sheet, poison + there, back, then a life tap.
+    h.borrow_mut().script = parse_script("tap 600 300\ntap 200 1050\ntap 735 365\nkey back\ntap 600 300\nkey home\n").unwrap();
+    assert_eq!(run_with(fresh(d.path()), p, env_for(d.path())).unwrap(), 0);
+    let st = h.borrow();
+    let full: Vec<bool> = st.refreshes.iter().map(|r| r.full).collect();
+    // The first picture, and the table coming back: two full refreshes, and the taps
+    // on the table before and after are not.
+    assert_eq!(full.iter().filter(|f| **f).count(), 2, "{:?}", st.refreshes);
+    assert!(!full.last().unwrap(), "a life tap is a partial update");
+    assert_eq!(saved(d.path()).players[3].poison, 1);
+}

@@ -545,14 +545,13 @@ impl MtgApp {
     }
 }
 
-impl RosieApp for MtgApp {
-    type Msg = Msg;
-
-    fn view(&mut self, cx: &Ctx) -> El<Msg> {
-        self.main_view(cx)
+impl MtgApp {
+    /// The table as it is laid out, when it is what the screen shows.
+    fn table(&self) -> Option<(usize, bool, bool)> {
+        (self.screen == Screen::Main && self.tab == Tab::Life).then_some((self.game.players.len(), self.game.landscape, self.game.facing))
     }
 
-    fn update(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
+    fn handle(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
         match msg {
             Msg::Close if self.screen == Screen::Main => {
                 self.save();
@@ -785,6 +784,29 @@ impl RosieApp for MtgApp {
             Msg::Changed => Flow::Redraw(Change::Content),
             Msg::Redraw => Flow::Redraw(Change::Screen),
         }
+    }
+}
+
+impl RosieApp for MtgApp {
+    type Msg = Msg;
+
+    fn view(&mut self, cx: &Ctx) -> El<Msg> {
+        self.main_view(cx)
+    }
+
+    fn update(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
+        let before = self.table();
+        let flow = self.handle(msg, cx);
+        let after = self.table();
+        // The table comes (back) on screen, or its seats moved: on the panel a partial
+        // update there has left pieces of the picture before it. Start from a clean one.
+        if after.is_some() && after != before {
+            cx.request_full_refresh();
+            if matches!(flow, Flow::Redraw(_)) {
+                return Flow::Redraw(Change::Screen);
+            }
+        }
+        flow
     }
 
     /// A USB keyboard types the card name while the field is open.
