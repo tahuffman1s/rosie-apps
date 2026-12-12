@@ -1,0 +1,232 @@
+# The feed directory of the Feeds app ("Browse feeds"), compiled into the binary.
+#
+#   [Topic]
+#   Name | feed address | a few words about it
+#
+# Rules for a line: a feed the publisher offers to everyone (no account, no key), over HTTPS,
+# with text worth reading on a text-only screen. Check every line after a change:
+#
+#   cargo run -p rosie-feeds --example directory
+#
+# fetches each address with the app's own code and says which no longer answer with a feed.
+
+[News]
+BBC News | https://feeds.bbci.co.uk/news/rss.xml | Top stories from the BBC
+BBC World | https://feeds.bbci.co.uk/news/world/rss.xml | World news from the BBC
+NPR News | https://feeds.npr.org/1001/rss.xml | Top stories from NPR
+The Guardian: World | https://www.theguardian.com/world/rss | World news
+The Guardian: US | https://www.theguardian.com/us-news/rss | News from the United States
+The Guardian: UK | https://www.theguardian.com/uk-news/rss | News from the United Kingdom
+Al Jazeera | https://www.aljazeera.com/xml/rss/all.xml | News from around the world
+New York Times: Home | https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml | Front page
+New York Times: World | https://rss.nytimes.com/services/xml/rss/nyt/World.xml | World news
+Deutsche Welle | https://rss.dw.com/rdf/rss-en-all | News from Germany, in English
+France 24 | https://www.france24.com/en/rss | News from France, in English
+ABC News (Australia) | https://www.abc.net.au/news/feed/51120/rss.xml | News from Australia
+PBS NewsHour | https://www.pbs.org/newshour/feeds/rss/headlines | Headlines
+ProPublica | https://www.propublica.org/feeds/propublica/main | Investigative journalism
+The Conversation | https://theconversation.com/global/articles.atom | Researchers write about the news
+Global Voices | https://globalvoices.org/feed/ | Stories from local writers worldwide
+UN News | https://news.un.org/feed/subscribe/en/news/all/rss.xml | From the United Nations
+
+[Technology]
+Ars Technica | https://feeds.arstechnica.com/arstechnica/index | Technology, science and policy
+The Verge | https://www.theverge.com/rss/index.xml | Technology and culture
+Hacker News: Front page | https://hnrss.org/frontpage | What programmers are reading
+Hacker News: Best | https://hnrss.org/best | The most upvoted stories
+Lobsters | https://lobste.rs/rss | Links for programmers
+Slashdot | https://rss.slashdot.org/Slashdot/slashdotMain | News for nerds
+Wired | https://www.wired.com/feed/rss | Technology and its effects
+TechCrunch | https://techcrunch.com/feed/ | Startups and technology companies
+MIT Technology Review | https://www.technologyreview.com/feed/ | Emerging technology
+The Register | https://www.theregister.com/headlines.atom | Technology news with an edge
+Engadget | https://www.engadget.com/rss.xml | Gadgets and consumer technology
+LWN.net | https://lwn.net/headlines/rss | Linux and free software news
+Phoronix | https://www.phoronix.com/rss.php | Linux hardware and performance
+OSnews | https://www.osnews.com/feed/ | Operating systems
+Hackaday | https://hackaday.com/blog/feed/ | Hardware projects and hacks
+Krebs on Security | https://krebsonsecurity.com/feed/ | Computer security reporting
+Schneier on Security | https://www.schneier.com/feed/atom/ | Security, by Bruce Schneier
+IEEE Spectrum | https://spectrum.ieee.org/feeds/feed.rss | Engineering and applied science
+Rest of World | https://restofworld.org/feed/latest/ | Technology outside the West
+404 Media | https://www.404media.co/rss/ | Independent technology journalism
+The Markup | https://themarkup.org/feeds/rss.xml | How technology is used on people
+Low-tech Magazine | https://solar.lowtechmagazine.com/posts/index.xml | Doubts about high technology
+EFF Deeplinks | https://www.eff.org/rss/updates.xml | Digital rights
+Simon Willison | https://simonwillison.net/atom/everything/ | Notes on software and AI
+Daring Fireball | https://daringfireball.net/feeds/main | Apple and technology, by John Gruber
+Julia Evans | https://jvns.ca/atom.xml | How computers work, explained kindly
+Pluralistic | https://pluralistic.net/feed/ | Cory Doctorow's daily links and essays
+
+[Science]
+NASA | https://www.nasa.gov/feed/ | News from NASA
+NASA: Image of the Day | https://www.nasa.gov/feeds/iotd-feed/ | A picture and its story
+ESA | https://www.esa.int/rssfeed/Our_Activities/Space_Science | European Space Agency science
+Nature | https://www.nature.com/nature.rss | Research and news from Nature
+Science News | https://www.sciencenews.org/feed | Science journalism since 1921
+Quanta Magazine | https://www.quantamagazine.org/feed/ | Mathematics, physics, biology, computing
+Phys.org | https://phys.org/rss-feed/ | Science and research news
+ScienceDaily | https://www.sciencedaily.com/rss/all.xml | Research news
+New Scientist | https://www.newscientist.com/feed/home/ | Science and technology news
+Scientific American | https://www.scientificamerican.com/platform/syndication/rss/ | Science for general readers
+Live Science | https://www.livescience.com/feeds/all | Science news
+Space.com | https://www.space.com/feeds/all | Spaceflight and astronomy
+Universe Today | https://www.universetoday.com/feed/ | Space and astronomy news
+Nautilus | https://nautil.us/feed/ | Science, connected
+Knowable Magazine | https://knowablemagazine.org/rss | From Annual Reviews
+Retraction Watch | https://retractionwatch.com/feed/ | Tracking retracted papers
+Our World in Data | https://ourworldindata.org/atom.xml | Research on the world's large problems
+The Planetary Society | https://www.planetary.org/rss/articles | Space exploration
+xkcd: What If? | https://what-if.xkcd.com/feed.atom | Serious answers to absurd questions
+
+[Books and writing]
+Literary Hub | https://lithub.com/feed/ | Books and literary life
+The Paris Review | https://www.theparisreview.org/blog/feed/ | Essays, interviews and fiction
+The Marginalian | https://www.themarginalian.org/feed/ | Maria Popova on books and ideas
+Public Domain Review | https://publicdomainreview.org/rss.xml | Curiosities from the public domain
+Standard Ebooks | https://standardebooks.org/feeds/rss/new-releases | New free, carefully made ebooks
+The Guardian: Books | https://www.theguardian.com/books/rss | Reviews and book news
+NPR: Books | https://feeds.npr.org/1032/rss.xml | Reviews, interviews, news
+New York Times: Books | https://rss.nytimes.com/services/xml/rss/nyt/Books.xml | Reviews and book news
+Tor.com / Reactor | https://reactormag.com/feed/ | Science fiction and fantasy
+Clarkesworld | https://clarkesworldmagazine.com/feed/ | Science fiction and fantasy stories
+Lightspeed | https://www.lightspeedmagazine.com/rss-2/ | Science fiction and fantasy stories
+Strange Horizons | https://strangehorizons.com/feed/ | Speculative fiction
+Book Riot | https://bookriot.com/feed/ | Books and reading
+Electric Literature | https://electricliterature.com/feed/ | Stories and essays
+Poetry Foundation: Poem of the Day | https://www.poetryfoundation.org/poems/poem-of-the-day/rss | A poem every day
+Longreads | https://longreads.com/feed/ | The best long articles
+Arts & Letters Daily | https://www.aldaily.com/feed/ | Three links a day, since 1998
+The Millions | https://themillions.com/feed | Books, arts and culture
+Language Log | https://languagelog.ldc.upenn.edu/nll/?feed=rss2 | Linguists on language
+
+[Ideas and essays]
+Aeon | https://aeon.co/feed.rss | Essays on philosophy, science, society
+Psyche | https://psyche.co/feed | Psychology and how to live
+The Atlantic | https://www.theatlantic.com/feed/all/ | Politics, culture, ideas
+The New Yorker | https://www.newyorker.com/feed/everything | Reporting, criticism, fiction
+Noema | https://www.noemamag.com/feed/ | Ideas for a changing world
+Astral Codex Ten | https://www.astralcodexten.com/feed | Scott Alexander's essays
+Paul Graham | http://www.aaronsw.com/2002/feeds/pgessays.rss | Essays
+Kottke | https://feeds.kottke.org/main | Fine hypertext products since 1998
+Marginal Revolution | https://marginalrevolution.com/feed | Economics and small steps
+Wait But Why | https://waitbutwhy.com/feed | Long posts with stick figures
+Farnam Street | https://fs.blog/feed/ | Thinking and decisions
+Crooked Timber | https://crookedtimber.org/feed/ | Academics on politics and culture
+3 Quarks Daily | https://3quarksdaily.com/feed | Science, arts, philosophy, politics
+Daily Nous | https://dailynous.com/feed/ | News for and about philosophers
+Lapham's Quarterly | https://www.laphamsquarterly.org/rss.xml | History in voices of its time
+JSTOR Daily | https://daily.jstor.org/feed/ | Scholarship behind the news
+Big Think | https://bigthink.com/feed/ | Ideas from experts
+
+[History and culture]
+Smithsonian Magazine | https://www.smithsonianmag.com/rss/latest_articles/ | History, science, arts
+Atlas Obscura | https://www.atlasobscura.com/feeds/latest | Curious places and stories
+Open Culture | https://www.openculture.com/feed | Free cultural and educational media
+Colossal | https://www.thisiscolossal.com/feed/ | Art and visual culture
+The Guardian: Culture | https://www.theguardian.com/culture/rss | Arts and culture
+Messy Nessy Chic | https://www.messynessychic.com/feed/ | Curiosities and forgotten history
+Wikipedia: Featured article | https://en.wikipedia.org/w/api.php?action=featuredfeed&feed=featured&feedformat=atom | Today's featured article
+Wikipedia: On this day | https://en.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom | What happened on this date
+Library of Congress Blogs | https://blogs.loc.gov/loc/feed/ | From the library's collections
+Internet Archive Blog | https://blog.archive.org/feed/ | News from the Internet Archive
+The History Blog | https://www.thehistoryblog.com/feed | Archaeology and history news
+Pitchfork | https://pitchfork.com/feed/feed-news/rss | Music news
+Roger Ebert | https://www.rogerebert.com/feed | Film reviews
+
+[Business and economics]
+The Economist: Finance | https://www.economist.com/finance-and-economics/rss.xml | Finance and economics
+NPR: Economy | https://feeds.npr.org/1017/rss.xml | Economy news
+The Guardian: Business | https://www.theguardian.com/business/rss | Business news
+BBC Business | https://feeds.bbci.co.uk/news/business/rss.xml | Business news from the BBC
+Naked Capitalism | https://www.nakedcapitalism.com/feed | Finance, economics, politics
+Calculated Risk | https://www.calculatedriskblog.com/feeds/posts/default | US economy and housing
+Money Stuff | https://www.bloomberg.com/opinion/authors/ARbTQlRLRjE/matthew-s-levine.rss | Matt Levine on finance
+Stratechery | https://stratechery.com/feed/ | Strategy of technology companies
+Liberty Street Economics | https://libertystreeteconomics.newyorkfed.org/feed/ | New York Fed economists
+Planet Money | https://feeds.npr.org/510289/podcast.xml | The economy explained (show notes)
+
+[Environment]
+Grist | https://grist.org/feed/ | Climate and solutions
+Carbon Brief | https://www.carbonbrief.org/feed/ | Climate science and policy
+Inside Climate News | https://insideclimatenews.org/feed/ | Climate reporting
+The Guardian: Environment | https://www.theguardian.com/environment/rss | Environment news
+Yale Environment 360 | https://e360.yale.edu/feed.xml | Environmental reporting and opinion
+Mongabay | https://news.mongabay.com/feed/ | Conservation and nature news
+Hakai Magazine | https://hakaimagazine.com/feed/ | Coasts and oceans
+NASA Earth Observatory | https://earthobservatory.nasa.gov/feeds/earth-observatory.rss | Earth seen from space
+Canary Media | https://www.canarymedia.com/rss.rss | The clean energy transition
+BBC Science & Environment | https://feeds.bbci.co.uk/news/science_and_environment/rss.xml | From the BBC
+
+[Health]
+NPR: Health | https://feeds.npr.org/1128/rss.xml | Health news
+STAT | https://www.statnews.com/feed/ | Medicine and the life sciences
+KFF Health News | https://kffhealthnews.org/feed/ | Health policy reporting
+BBC Health | https://feeds.bbci.co.uk/news/health/rss.xml | Health news from the BBC
+The Guardian: Health | https://www.theguardian.com/society/health/rss | Health news
+WHO News | https://www.who.int/rss-feeds/news-english.xml | World Health Organization
+NIH News | https://www.nih.gov/news-releases/feed.xml | US National Institutes of Health
+Science-Based Medicine | https://sciencebasedmedicine.org/feed/ | Medicine examined
+
+[Sports]
+BBC Sport | https://feeds.bbci.co.uk/sport/rss.xml | Sports news from the BBC
+ESPN | https://www.espn.com/espn/rss/news | Top sports headlines
+The Guardian: Sport | https://www.theguardian.com/sport/rss | Sports news
+The Guardian: Football | https://www.theguardian.com/football/rss | Football (soccer)
+BBC Football | https://feeds.bbci.co.uk/sport/football/rss.xml | Football (soccer) from the BBC
+ESPN: NFL | https://www.espn.com/espn/rss/nfl/news | American football
+ESPN: NBA | https://www.espn.com/espn/rss/nba/news | Basketball
+ESPN: MLB | https://www.espn.com/espn/rss/mlb/news | Baseball
+Autosport: F1 | https://www.autosport.com/rss/f1/news/ | Formula 1 news
+Cycling News | https://www.cyclingnews.com/feeds/all | Road cycling
+ESPNcricinfo | https://www.espncricinfo.com/rss/content/story/feeds/0.xml | Cricket
+
+[Games]
+Rock Paper Shotgun | https://www.rockpapershotgun.com/feed | PC games
+Eurogamer | https://www.eurogamer.net/feed | Games news and reviews
+Polygon | https://www.polygon.com/rss/index.xml | Games and entertainment
+Kotaku | https://kotaku.com/rss | Games news and culture
+PC Gamer | https://www.pcgamer.com/rss/ | PC games
+Game Developer | https://www.gamedeveloper.com/rss.xml | Making games
+Nintendo Life | https://www.nintendolife.com/feeds/latest | Nintendo news
+Time Extension | https://www.timeextension.com/feeds/latest | Retro games
+Aftermath | https://aftermath.site/feed | Worker-owned games journalism
+The Digital Antiquarian | https://www.filfre.net/feed/ | A history of computer games
+
+[Food and home]
+Smitten Kitchen | https://smittenkitchen.com/feed/ | Recipes from a small kitchen
+The Guardian: Food | https://www.theguardian.com/food/rss | Recipes and food writing
+Budget Bytes | https://www.budgetbytes.com/feed/ | Cheap, good recipes
+Eater | https://www.eater.com/rss/index.xml | Food and restaurants
+David Lebovitz | https://www.davidlebovitz.com/feed/ | Baking and life in Paris
+Garden Betty | https://gardenbetty.com/feed/ | Gardening and homesteading
+Apartment Therapy | https://www.apartmenttherapy.com/main.rss | Homes and how to keep them
+Lifehacker | https://lifehacker.com/feed/rss | Tips for everyday life
+
+[Comics and fun]
+xkcd | https://xkcd.com/atom.xml | Romance, sarcasm, math, language (pictures are described)
+The Onion | https://theonion.com/feed/ | Satire
+Futility Closet | https://www.futilitycloset.com/feed/ | Curiosities and puzzles
+Boing Boing | https://boingboing.net/feed | A directory of wonderful things
+Today I Found Out | https://www.todayifoundout.com/index.php/feed/ | Interesting facts, daily
+Mental Floss | https://www.mentalfloss.com/rss.xml | Trivia and curiosities
+MetaFilter | https://rss.metafilter.com/metafilter.rss | The best of the web, discussed
+Kagi Small Web | https://kagi.com/api/v1/smallweb/feed/ | Recent posts from personal sites
+
+[Free software]
+Linux kernel releases | https://www.kernel.org/feeds/kdist.xml | New kernel versions
+Debian News | https://www.debian.org/News/news | Debian project news
+Arch Linux News | https://archlinux.org/feeds/news/ | Announcements for Arch users
+Fedora Magazine | https://fedoramagazine.org/feed/ | Fedora articles and guides
+This Week in Rust | https://this-week-in-rust.org/rss.xml | Rust community weekly
+Rust Blog | https://blog.rust-lang.org/feed.xml | The Rust project
+Go Blog | https://go.dev/blog/feed.atom | The Go project
+Python Insider | https://blog.python.org/feeds/posts/default | Python core development
+Mozilla Blog | https://blog.mozilla.org/en/feed/ | From Mozilla
+GNOME: This Week | https://thisweek.gnome.org/index.xml | GNOME project weekly
+KDE: This Week | https://blogs.kde.org/categories/this-week-in-plasma/index.xml | Plasma weekly
+Planet Debian | https://planet.debian.org/rss20.xml | Debian contributors' blogs
+It's FOSS | https://itsfoss.com/rss/ | Linux for everyone
+OMG! Ubuntu | https://www.omgubuntu.co.uk/feed | Ubuntu news
+Software Freedom Conservancy | https://sfconservancy.org/feeds/news/ | Conservancy news
+Good e-Reader | https://goodereader.com/blog/feed | E-reader and e-paper news

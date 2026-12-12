@@ -37,8 +37,9 @@ impl CalApp {
                 .padding(Insets::new(S, MARGIN, 0, MARGIN))
                 .fixed(FIELD_H, title_f.el())
                 .fixed(FIELD_H, loc_f.el())
-                .fixed(FIELD_H, desc_f.el())
-                .spacer();
+                .fixed(FIELD_H, desc_f.el());
+            // The fields keep the page margin; the keyboard goes edge to edge, as in every app.
+            let col = column(vec![]).push(col.el()).spacer();
             // A USB keyboard types into the field (`RosieApp::typed`): no on-screen keyboard.
             let col = if cx.has_keyboard() { col } else { col.push(keyboard(ed.kb, Msg::Key).cursor_keys(true).enter_label(label_txt).el()) };
             return app_frame(cx, head, Msg::CancelEdit, col.el());

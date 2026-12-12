@@ -180,7 +180,7 @@ impl Default for Subs {
 }
 
 /// The same feed address apart from scheme, `www.` and a trailing slash.
-fn same_url(a: &str, b: &str) -> bool {
+pub fn same_url(a: &str, b: &str) -> bool {
     let norm = |u: &str| crate::url::display(u).to_ascii_lowercase();
     norm(a) == norm(b)
 }

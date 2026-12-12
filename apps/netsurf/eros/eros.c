@@ -135,7 +135,14 @@ struct eros_state {
 
     bool want_sleep;  /* the Power key went down */
     time_t scanned;   /* when the input folder was last looked at */
+
+    /* Rosie's keyboard (see "keyboard" below) */
+    int kb_fd;        /* where to ask for it; -1: Rosie offers none */
+    int kb_top;       /* its first row while it is asked for; -1: not asked for */
+    bool kb_tell;     /* the request goes out with the next picture */
 };
+
+static struct eros_state *the_state;
 
 /* How many keyboards are attached: the on-screen keyboard stays away while there is one.
  * Read by NetSurf's front end (eros_ui.c). */
@@ -196,6 +203,10 @@ static void finger_up(struct eros_state *st)
     int dx = st->lx - st->sx;
     int dy = st->ly - st->sy;
 
+    if (st->kb_top >= 0 && st->sy >= st->kb_top) {
+        /* it began on Rosie's keyboard */
+        return;
+    }
     if (abs(dx) < TAP_SLOP && abs(dy) < TAP_SLOP) {
         push_move(st, st->sx, st->sy);
         push_key(st, NSFB_KEY_MOUSE_1);
@@ -211,6 +222,124 @@ static void finger_up(struct eros_state *st)
          * the right. F13 and F14 are the front end's "page left" and "page right". */
         push_move(st, st->sx, st->sy);
         push_key(st, dx < 0 ? NSFB_KEY_F14 : NSFB_KEY_F13);
+    }
+}
+
+/* ------------------------------------------------------------------ keyboard
+ *
+ * The on-screen keyboard is Rosie's, the same in every app. This program asks for it through
+ * the file named by ROSIE_KEYBOARD ("show <first row> <cursor keys> <enter text>" and "hide",
+ * a line each) and leaves the rows free: nothing drawn there reaches the panel, and touches
+ * there are Rosie's. Rosie draws the keyboard and sends each key as an EV_MSC record on its
+ * input node (code 0x40, the value being the character; rosie_app::keyboard has the rest). */
+
+#define ROSIE_KB_H 400      /* rosie_ui::widget::KEYBOARD_H */
+#define MSC_SOFT_KEY 0x40
+
+/* Called when the keyboard's own "put away" key was pressed (set by the front end). */
+void (*eros_surface_keyboard_hidden)(void);
+
+static void kb_say(struct eros_state *st, const char *line)
+{
+    if (st->kb_fd >= 0) {
+        ssize_t n = write(st->kb_fd, line, strlen(line));
+        (void)n; /* a lost line costs the keyboard, nothing else */
+    }
+}
+
+/* The picture is on the panel: now Rosie may draw the keyboard that was asked for. */
+static void kb_tell(struct eros_state *st)
+{
+    char line[48];
+
+    if (!st->kb_tell) {
+        return;
+    }
+    st->kb_tell = false;
+    snprintf(line, sizeof line, "show %d 1 \n", st->kb_top);
+    kb_say(st, line);
+}
+
+/* Does Rosie offer its keyboard here? Without it there is none (an old Rosie, the simulator). */
+bool eros_surface_has_keyboard(void)
+{
+    return the_state != NULL && the_state->kb_fd >= 0;
+}
+
+int eros_surface_keyboard_height(void)
+{
+    return ROSIE_KB_H;
+}
+
+/* Ask for the keyboard in the rows from `top` down, or (top < 0) give the rows back. */
+void eros_surface_keyboard(int top)
+{
+    struct eros_state *st = the_state;
+
+    if (st == NULL || st->kb_fd < 0) {
+        return;
+    }
+    if (top < 0) {
+        if (st->kb_top >= 0 && !st->kb_tell) {
+            kb_say(st, "hide\n");
+        }
+        st->kb_top = -1;
+        st->kb_tell = false;
+        return;
+    }
+    if (st->kb_top != top) {
+        st->kb_top = top;
+        /* said once what is above it has been shown: Rosie draws over what is there then */
+        st->kb_tell = true;
+    }
+}
+
+/* A key of Rosie's keyboard: NetSurf takes the keys of a US keyboard, so a character goes as
+ * the key that types it, with Shift where it needs it. */
+static void soft_key(struct eros_state *st, int value)
+{
+    static const char plain[] = "`1234567890-=[]\\;',./";
+    static const char shifted[] = "~!@#$%^&*()_+{}|:\"<>?";
+    nsfb_event_t ev;
+    enum nsfb_key_code_e k = NSFB_KEY_UNKNOWN;
+    bool shift = false;
+    const char *at;
+
+    switch (value) {
+    case 0x08: k = NSFB_KEY_BACKSPACE; break;
+    case 0x0d: k = NSFB_KEY_RETURN; break;
+    case 0x02: k = NSFB_KEY_LEFT; break;
+    case 0x06: k = NSFB_KEY_RIGHT; break;
+    case 0x1b:
+        if (eros_surface_keyboard_hidden != NULL) {
+            eros_surface_keyboard_hidden();
+        }
+        return;
+    default:
+        if (value >= 'A' && value <= 'Z') {
+            k = (enum nsfb_key_code_e)(value - 'A' + 'a');
+            shift = true;
+        } else if (value > ' ' && value < 0x7f && (at = strchr(shifted, value)) != NULL) {
+            k = (enum nsfb_key_code_e)plain[at - shifted];
+            shift = true;
+        } else if (value >= ' ' && value < 0x7f) {
+            k = (enum nsfb_key_code_e)value; /* libnsfb names these keys by their character */
+        }
+        break;
+    }
+    if (k == NSFB_KEY_UNKNOWN) {
+        return;
+    }
+    if (shift) {
+        ev.type = NSFB_EVENT_KEY_DOWN;
+        ev.value.keycode = NSFB_KEY_LSHIFT;
+        push(st, &ev);
+    }
+    push_key(st, k);
+    if (shift) {
+        ev.type = NSFB_EVENT_KEY_UP;
+        ev.value.keycode = NSFB_KEY_LSHIFT;
+        push(st, &ev);
     }
 }
 
@@ -328,6 +457,11 @@ static void device_event(struct eros_state *st, struct eros_dev *d, const struct
             keyboard_key(st, ie->code, ie->value);
         } else if (ie->value == 1) {
             device_key(st, ie->code);
+        }
+        break;
+    case EV_MSC:
+        if (ie->code == MSC_SOFT_KEY) {
+            soft_key(st, ie->value);
         }
         break;
     case EV_SYN:
@@ -560,6 +694,7 @@ static void flush(struct eros_state *st, nsfb_t *nsfb)
     long screen = (long)nsfb->width * nsfb->height;
 
     if (st->ndirty == 0) {
+        kb_tell(st);
         return;
     }
     if (st->sim != NULL) {
@@ -586,6 +721,7 @@ static void flush(struct eros_state *st, nsfb_t *nsfb)
         show(st, nsfb, b, full);
     }
     st->ndirty = 0;
+    kb_tell(st);
 }
 
 /* ------------------------------------------------------------------ sleep */
@@ -793,6 +929,14 @@ static int eros_initialise(nsfb_t *nsfb)
     if (path == NULL || path[0] == 0) {
         path = "/dev/fb0";
     }
+    {
+        const char *kb = getenv("ROSIE_KEYBOARD");
+
+        st->kb_top = -1;
+        st->kb_tell = false;
+        st->kb_fd = kb != NULL && kb[0] != 0 ? open(kb, O_WRONLY | O_APPEND | O_NONBLOCK | O_CLOEXEC) : -1;
+        the_state = st;
+    }
     st->sim = getenv("EROS_FB_SIM");
     if (st->sim != NULL && st->sim[0] == 0) {
         st->sim = NULL;
@@ -877,6 +1021,12 @@ static int eros_finalise(nsfb_t *nsfb)
     }
     for (i = 0; i < st->ndev; i++) {
         close(st->dev[i].fd);
+    }
+    if (st->kb_fd >= 0) {
+        close(st->kb_fd);
+    }
+    if (the_state == st) {
+        the_state = NULL;
     }
     free(nsfb->ptr);
     nsfb->ptr = NULL;
@@ -1001,6 +1151,8 @@ static int eros_update(nsfb_t *nsfb, nsfb_bbox_t *box)
     if (b.y0 < 0) b.y0 = 0;
     if (b.x1 > nsfb->width) b.x1 = nsfb->width;
     if (b.y1 > nsfb->height) b.y1 = nsfb->height;
+    /* the rows of Rosie's keyboard (they reach the bottom) are not ours while it is there */
+    if (st->kb_top >= 0 && b.y1 > st->kb_top) b.y1 = st->kb_top;
     if (b.x0 >= b.x1 || b.y0 >= b.y1) {
         return 0;
     }

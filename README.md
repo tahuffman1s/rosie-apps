@@ -15,7 +15,7 @@ apps from this repository's signed release index and installs the ones you pick.
 | [Dictionaries](apps/dictionaries/README.md) | `eros.dictionaries` | Download freely licensed dictionaries (WordNet, GCIDE, 300+ FreeDict/Wiktionary pairs; checksum-pinned, signed list) into `/mnt/ext1/dictionaries` for the reader's word lookup |
 | [Buttons](apps/buttons/README.md) | `eros.buttons` | Remap the device keys (writes `/mnt/ext1/eros/keymap.toml`, see [docs/keymap.md](docs/keymap.md)); key test view |
 | [Weather](apps/weather/README.md) | `eros.weather` | Current conditions, next 24 h and 10 days for saved places (Open-Meteo, no account), cached for offline use |
-| [Feeds](apps/feeds/README.md) | `eros.feeds` | Feed reader (RSS, Atom, JSON Feed): finds a site's feeds from its address, keeps articles for offline reading in pages, full-text fetch, send to the reader, OPML |
+| [Feeds](apps/feeds/README.md) | `eros.feeds` | Feed reader (RSS, Atom, JSON Feed): finds a site's feeds from its address, a directory of feeds to browse by topic, keeps articles for offline reading in pages, full-text fetch, send to the reader, OPML |
 | [NetSurf](apps/netsurf/README.md) | `eros.netsurf` | Web browser: NetSurf 3.11 (GPL-2.0, a separate C program) with a screen and touch backend for eros; pages turn instead of scrolling |
 
 Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).

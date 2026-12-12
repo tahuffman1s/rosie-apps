@@ -2,7 +2,7 @@
 //! transport (made-up sites from `tests/fixtures`, no network) and a fixed clock.
 //!
 //! Scenes: home, list, feed, article, article-2, fulltext, add, add-kb, found, notfound,
-//! info, confirm, settings, offline, clock, error, empty.
+//! browse, topic, words, info, confirm, settings, offline, clock, error, empty.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use rosie_app::AppEnv;
 
 use super::{FeedsApp, Scope, Screen};
+use crate::directory::{self, Topic};
 use crate::feed;
 use crate::net::{Fetched, NetError, Request, Response, Transport};
 use crate::store::{self, Contents, FeedFile, Settings, Subs};
@@ -30,6 +31,20 @@ pub const FEEDS: [(&str, &str, &str); 4] = [
     ("tidewater.json", "https://tidewater.example/feed.json", "application/feed+json"),
     ("almanac.rdf", "http://almanac.example/index.rdf", "text/xml"),
 ];
+
+/// A directory of the made-up sites, in place of the shipped one.
+pub fn demo_directory() -> Vec<Topic> {
+    directory::parse(
+        "[Reading and paper]\n\
+         The Paper Lantern | https://lantern.example/feed.xml | Notes on books and the tools for reading them\n\
+         Lantern: short notes | https://lantern.example/notes/atom.xml | Links and asides\n\
+         Gone Quiet | https://lantern.example/gone.xml | A feed that is no longer there\n\
+         [Coast and weather]\n\
+         Tidewater Dispatch | https://tidewater.example/feed.json | Tides, boats and harbour news\n\
+         [Calendars]\n\
+         The Almanac | http://almanac.example/index.rdf | Sky and season, week by week\n",
+    )
+}
 
 /// Serves the fixture sites; records every URL it was asked for.
 pub struct FixtureTransport {
@@ -137,7 +152,7 @@ pub fn scene(env: &AppEnv, scene: &str) -> FeedsApp {
     let data = &env.data;
     let _ = std::fs::create_dir_all(data);
     let mut settings = Settings::default();
-    if matches!(scene, "found" | "add" | "add-kb" | "notfound") {
+    if matches!(scene, "found" | "add" | "add-kb" | "notfound" | "browse" | "topic" | "words") {
         // Only one feed yet, so the search has something new to offer.
         seed_feed(data, 2, fetched, 1);
     } else if feeds {
@@ -159,7 +174,11 @@ pub fn scene(env: &AppEnv, scene: &str) -> FeedsApp {
     if wifi_off {
         app.demo_wifi_off();
     }
+    app.demo_directory(demo_directory());
     match scene {
+        "browse" => app.demo_screen(Screen::Browse),
+        "topic" => app.demo_screen(Screen::Topic(0)),
+        "words" => app.demo_search("lantern notes"),
         "list" => app.demo_entries(Scope::All),
         "feed" => app.demo_entries(Scope::Feed(1)),
         "article" => app.demo_article(Scope::Feed(1), 0, 0),

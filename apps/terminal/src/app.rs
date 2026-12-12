@@ -210,6 +210,8 @@ impl RosieApp for TerminalApp {
         if !self.hw {
             body = body.fixed(CTRL_H, keys.el());
         }
+        // The keyboard goes edge to edge, as in every app; the rest keeps the terminal's margin.
+        let mut body = column(vec![]).gap(S).flex(1, body.el());
         if self.kb_visible() {
             body = body.fixed(KB_H, keyboard(self.kb, Msg::Kb).cursor_keys(true).el());
         }

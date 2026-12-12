@@ -153,8 +153,9 @@ impl CalApp {
                 .padding(Insets::new(S, MARGIN, 0, MARGIN))
                 .fixed(FIELD_H, server.el())
                 .fixed(FIELD_H, user.el())
-                .fixed(FIELD_H, pass.el())
-                .spacer();
+                .fixed(FIELD_H, pass.el());
+            // The fields keep the page margin; the keyboard goes edge to edge, as in every app.
+            let col = column(vec![]).push(col.el()).spacer();
             let col = if cx.has_keyboard() { col } else { col.push(keyboard(f.kb, Msg::Key).cursor_keys(true).enter_label(if last { "Done" } else { "Next" }).el()) };
             return app_frame(cx, "Add account", Msg::Back, col.el());
         }

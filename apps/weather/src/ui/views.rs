@@ -343,7 +343,8 @@ impl WeatherApp {
         if sr.kb_open {
             col = col.push(privacy).spacer();
             if !cx.has_keyboard() {
-                col = col.push(pad(keyboard(sr.kb, Msg::Key).cursor_keys(true).enter_label("Search").el()));
+                // Edge to edge, as in every app: the keyboard has its own margin.
+                col = col.push(keyboard(sr.kb, Msg::Key).cursor_keys(true).enter_label("Search").el());
             }
             return app_frame(cx, "Add place", Msg::Back, col.el());
         }

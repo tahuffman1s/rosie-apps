@@ -31,7 +31,8 @@ battery), the toolbar, the page, and a line with what is loading and "page / pag
   browsers; the search field on the start page does the same), then
   Enter. Putting the keyboard away without Enter brings the page's address back.
 - Tap a text field on a page: the keyboard comes up and the page moves so the field is above
-  it. The keyboard is laid out like Rosie's: Shift for one capital, `?123` for symbols, the
+  it. The keyboard is Rosie's own, the one every app has (Rosie draws it over the browser;
+  it needs Rosie 0.2.6): Shift for one capital and twice for caps lock, `?123` for symbols, the
   chevron puts it away.
 - Tap a link to follow it. Swipe up or down, or press the page keys, to move a screen at a
   time (less a strip, so a line cut by the edge is whole on the next screen). Nothing scrolls
@@ -83,9 +84,16 @@ by `build.sh` from the upstream source archives named and checksummed in it, plu
   refresh).
 - `eros/eros_ui.c`, `eros/icons/`: Rosie's look, bookmarks, the start page (written to the
   data folder with the bookmarks in it) and downloads. The status bar (reads Rosie's `utc_offset` and
-  `time_format`, the battery and `wlan0` in sysfs), the line under the page, and the keyboard,
-  drawn with Rosie's greys, sizes and corner radius; the toolbar and keyboard pictures are
-  Heroicons (MIT) rendered once to PNG, which NetSurf builds in. GPL-2.0 like NetSurf.
+  `time_format`, the battery and `wlan0` in sysfs) and the line under the page, drawn with
+  Rosie's greys, sizes and corner radius; the toolbar pictures are Heroicons (MIT) rendered
+  once to PNG, which NetSurf builds in. GPL-2.0 like NetSurf.
+- The on-screen keyboard is not in this program: it is Rosie's, as in every app. `eros.c`
+  asks for it through `ROSIE_KEYBOARD` (`show <first row> 1`, `hide`), leaves its rows alone
+  while it is up (nothing drawn there reaches the panel, touches there are dropped) and takes
+  the keys Rosie sends on its input node (`EV_MSC` 0x40, the character) as the keys of a US
+  keyboard; `eros_ui.c` only keeps a blank strip over the bottom of the page for it. See
+  "The on-screen keyboard" in Rosie's `docs/apps.md`. Without Rosie's keyboard (`sim.sh`)
+  there is none; a USB keyboard or `EV_MSC` records written to the input FIFO type.
 - `eros/netsurf-3.11-eros.patch`, what it changes in NetSurf:
   - libnsfb: compiles the `eros` surface.
   - Window: status bar, toolbar (close, back, forward, address, reload/stop), page, bottom
@@ -119,7 +127,7 @@ apps/netsurf/sim.sh https://example.com/ /tmp/out.pgm 10    # "" for the start p
 
 ## Not done yet
 
-- A run of 0.2.0 on the device: refresh quality, speed, memory use, touch feel, and the
+- A run of 0.2.0 or later on the device (0.3.0 with Rosie's keyboard included): refresh quality, speed, memory use, touch feel, and the
   parts only hardware can show (sleep and wake, a real USB keyboard, Rosie's mouse).
 - A history list and a text size control in the app (`scale` in `Choices` for now).
 - Keyboard layouts other than US on a USB keyboard.

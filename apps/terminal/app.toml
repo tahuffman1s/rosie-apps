@@ -1,6 +1,6 @@
 id = "eros.terminal"
 name = "Terminal"
-version = "0.2.2"
+version = "0.2.3"
 description = "VT100/xterm terminal running /bin/sh, tuned for e-ink"
 author = "eros"
 exec = "bin/terminal"

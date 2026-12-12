@@ -9,6 +9,12 @@ permissions `wifi`, `network`, `books-write`. No account, no server in between, 
 - First start: "Add a feed". Type a site's address (`example.com` is enough) and tap Find; the
   feeds the site publishes are listed with their article counts. Tap one to subscribe. The
   articles the search already fetched are there at once.
+- Or "Browse feeds by topic": the feed directory that comes with the app, about 190 well-known
+  feeds under News, Technology, Science, Books and writing, Ideas and essays, History and
+  culture, Business, Environment, Health, Sports, Games, Food and home, Comics and fun, and
+  Free software. Tap a feed to add it: it is fetched from its own site there and then, and
+  the row says Added. Typing words instead of an address ("space", "guardian") looks in the
+  directory.
 - Feeds screen: "All articles" and one row per feed with its unread count. Tap a feed for its
   articles, hold it for its details (address, last update, Refresh, Mark all read, Remove).
   One status line says how old the articles are, "Updating… 3 of 12", or why a refresh could
@@ -46,9 +52,21 @@ Given what was typed it does, in order:
 6. If the page named nothing, tries the usual addresses (`/feed`, `/rss.xml`, `/atom.xml`,
    `/feed.xml`, `/index.xml`, ... next to the page and at the top of the site, at most 12).
 
-It does not search by topic or name ("tech news"): that needs a search service, and this app
-talks only to the sites you name. YouTube `@handle` pages are found only when the page itself
-names its feed.
+It does not search the web by topic or name ("tech news"): that needs a search service, and
+this app talks only to the sites you name. Words are looked up in the feed directory instead
+(below). YouTube `@handle` pages are found only when the page itself names its feed.
+
+## The feed directory
+
+`directory.txt`, compiled into the app (`src/directory.rs`): `[Topic]` lines and
+`Name | feed address | a few words` lines. Looking through it or searching it needs no
+network and tells nobody anything; picking a feed fetches that feed from its publisher, as
+adding it by address would. A feed is listed if its publisher offers it to everyone without
+an account, and it reads well as text.
+
+`cargo run -p rosie-feeds --example directory` fetches every address with the app's own code
+and lists the ones that no longer answer with a feed (exit status 1 if any); run it after
+changing the list. A new list ships with a new version of the app.
 
 ## Network
 
@@ -108,6 +126,8 @@ the data folder); export writes `feeds.opml` there.
 - Refresh while the app is closed (the app model has no background hook).
 - Tested in the simulator and against live sites from a development machine; not yet run on
   the device.
+- The on-screen keyboard is Rosie's (Rosie 0.2.6 draws it over the app, as for every app); on
+  an older Rosie and in the simulator the SDK's built-in one shows, as in the screenshots.
 
 ## Screenshots
 
@@ -120,6 +140,9 @@ From the simulator with made-up sites (`FEEDS_DEMO=<scene>`, scripts in `sim/`, 
 ![article](../../docs/screenshots/feeds-article.png)
 ![second page](../../docs/screenshots/feeds-article-2.png)
 ![full text](../../docs/screenshots/feeds-fulltext.png)
+![browse feeds](../../docs/screenshots/feeds-browse.png)
+![a topic](../../docs/screenshots/feeds-topic.png)
+![words look in the directory](../../docs/screenshots/feeds-words.png)
 ![add a feed](../../docs/screenshots/feeds-add.png)
 ![typing](../../docs/screenshots/feeds-add-kb.png)
 ![feeds found](../../docs/screenshots/feeds-found.png)

@@ -918,7 +918,7 @@ diff -ru a/netsurf/frontends/framebuffer/gui.h b/netsurf/frontends/framebuffer/g
 diff -ru a/netsurf/frontends/framebuffer/image_data.h b/netsurf/frontends/framebuffer/image_data.h
 --- a/netsurf/frontends/framebuffer/image_data.h	2023-12-27 18:57:22.991320000 -0600
 +++ b/netsurf/frontends/framebuffer/image_data.h	2026-12-11 15:59:41.371424508 -0600
-@@ -40,6 +40,20 @@
+@@ -40,6 +40,13 @@
  
  extern struct fbtk_bitmap osk_image;
  
@@ -928,13 +928,6 @@ diff -ru a/netsurf/frontends/framebuffer/image_data.h b/netsurf/frontends/frameb
 +extern struct fbtk_bitmap eros_star;
 +extern struct fbtk_bitmap eros_star_on;
 +extern struct fbtk_bitmap eros_wifi;
-+extern struct fbtk_bitmap eros_kb_shift;
-+extern struct fbtk_bitmap eros_kb_shift_on;
-+extern struct fbtk_bitmap eros_kb_hide;
-+extern struct fbtk_bitmap eros_kb_left;
-+extern struct fbtk_bitmap eros_kb_right;
-+extern struct fbtk_bitmap eros_kb_bksp;
-+extern struct fbtk_bitmap eros_kb_enter;
 +
  extern struct fbtk_bitmap pointer_image;
  extern struct fbtk_bitmap hand_image;
@@ -942,7 +935,7 @@ diff -ru a/netsurf/frontends/framebuffer/image_data.h b/netsurf/frontends/frameb
 diff -ru a/netsurf/frontends/framebuffer/Makefile b/netsurf/frontends/framebuffer/Makefile
 --- a/netsurf/frontends/framebuffer/Makefile	2023-12-27 18:57:22.987320000 -0600
 +++ b/netsurf/frontends/framebuffer/Makefile	2026-12-11 15:59:41.370869013 -0600
-@@ -105,6 +105,20 @@
+@@ -105,6 +105,13 @@
  
  FB_IMAGE_osk_image := icons/osk.png
  
@@ -952,18 +945,11 @@ diff -ru a/netsurf/frontends/framebuffer/Makefile b/netsurf/frontends/framebuffe
 +FB_IMAGE_eros_star := icons/star.png
 +FB_IMAGE_eros_star_on := icons/star_on.png
 +FB_IMAGE_eros_wifi := icons/wifi.png
-+FB_IMAGE_eros_kb_shift := icons/kb_shift.png
-+FB_IMAGE_eros_kb_shift_on := icons/kb_shift_on.png
-+FB_IMAGE_eros_kb_hide := icons/kb_hide.png
-+FB_IMAGE_eros_kb_left := icons/kb_left.png
-+FB_IMAGE_eros_kb_right := icons/kb_right.png
-+FB_IMAGE_eros_kb_bksp := icons/kb_bksp.png
-+FB_IMAGE_eros_kb_enter := icons/kb_enter.png
 +
  FB_IMAGE_pointer_image := pointers/default.png
  FB_IMAGE_hand_image := pointers/point.png
  FB_IMAGE_caret_image := pointers/caret.png
-@@ -173,11 +187,11 @@
+@@ -173,11 +180,11 @@
  
  # S_FRONTEND are sources purely for the framebuffer build
  S_FRONTEND := gui.c framebuffer.c schedule.c bitmap.c fetch.c	\

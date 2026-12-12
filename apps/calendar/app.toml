@@ -1,6 +1,6 @@
 id          = "eros.calendar"
 name        = "Calendar"
-version     = "0.3.2"
+version     = "0.3.3"
 exec        = "bin/calendar"
 icon = "icon.svg"
 min_rosie   = "0.1.0"

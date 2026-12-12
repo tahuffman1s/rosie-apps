@@ -1,5 +1,5 @@
 //! The Rosie UI of the feed reader: feeds, article list, article, add a feed (the feed
-//! discoverer), feed details and settings. State and the fetch policy live here; `views`
+//! discoverer), the feed directory, feed details and settings. State and the fetch policy live here; `views`
 //! builds widgets, `article` sets and pages article text.
 
 pub mod article;
@@ -20,7 +20,8 @@ use rosie_app::rosie_ui::widget::{El, KeyPress, KeyboardState, PageSink};
 use rosie_app::{AppEnv, Ctx, Flow, RosieApp, TypedKey};
 
 use crate::date::{clock_is_set, fmt_age, fmt_date, hour_minute};
-use crate::discover::{DiscoverError, Found};
+use crate::directory::{self, Entry, Topic};
+use crate::discover::{DiscoverError, Found, Source};
 use crate::html;
 use crate::net::{system_unix, NetError};
 use crate::opml;
@@ -47,6 +48,10 @@ pub enum Screen {
     Entries,
     Article,
     Add,
+    /// The topics of the feed directory.
+    Browse,
+    /// The feeds of this topic of the directory.
+    Topic(usize),
     /// Details of this feed.
     FeedInfo(u32),
     /// Asking whether to remove this feed.
@@ -79,6 +84,8 @@ pub enum Phase {
     Idle,
     Searching(String),
     Results(String, Vec<Found>),
+    /// Words, not an address: the feeds of the directory that match them.
+    Listed(String, Vec<Entry>),
     Failed(String, DiscoverError),
     /// Wanted to search but the network is not usable yet.
     WaitNet(String, Net),
@@ -157,6 +164,10 @@ pub enum Msg {
     FocusField(usize),
     RunSearch,
     Subscribe(usize),
+    OpenBrowse,
+    OpenTopic(usize),
+    /// Subscribe to the directory's feed at this address.
+    Pick(String),
     AskRemove(u32),
     ConfirmRemove(u32),
     RefreshFeed(u32),
@@ -210,6 +221,14 @@ pub struct FeedsApp {
     home_page: usize,
     entries_page: usize,
     add_page: usize,
+    browse_page: usize,
+    topic_page: usize,
+    /// The feed directory.
+    directory: Rc<Vec<Topic>>,
+    /// Where the directory was opened from.
+    browse_from: Screen,
+    /// The directory feed being fetched to subscribe to it.
+    picking: Option<Entry>,
     sink: PageSink,
     open: Option<Open>,
     laid: Shared,
@@ -253,6 +272,11 @@ impl FeedsApp {
             home_page: 0,
             entries_page: 0,
             add_page: 0,
+            browse_page: 0,
+            topic_page: 0,
+            directory: Rc::new(directory::topics().to_vec()),
+            browse_from: Screen::Home,
+            picking: None,
             sink: Rc::new(std::cell::Cell::new(None)),
             open: None,
             laid: Rc::new(RefCell::new(Laid::default())),
@@ -308,6 +332,9 @@ impl FeedsApp {
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
     }
+    pub fn directory(&self) -> &[Topic] {
+        &self.directory
+    }
 
     // ---------------------------------------------------------- demo hooks
 
@@ -324,6 +351,10 @@ impl FeedsApp {
         self.add.cursor = query.chars().count();
         self.add.kb_open = false;
         self.demo.search = Some(query.to_string());
+    }
+    /// Use this directory in place of the shipped one (made-up sites for scenes and tests).
+    pub fn demo_directory(&mut self, topics: Vec<Topic>) {
+        self.directory = Rc::new(topics);
     }
     pub fn demo_keyboard(&mut self, open: bool) {
         self.add.kb_open = open;
@@ -792,7 +823,9 @@ impl FeedsApp {
             match done {
                 Done::Feed { id, result } => self.feed_done(id, result),
                 Done::Discovered { query, result } => {
-                    if matches!(&self.add.phase, Phase::Searching(q) if *q == query) {
+                    if self.picking.as_ref().is_some_and(|e| e.url == query) {
+                        self.picked(result);
+                    } else if matches!(&self.add.phase, Phase::Searching(q) if *q == query) {
                         self.add_page = 0;
                         self.add.phase = match result {
                             Ok(found) => Phase::Results(query, found),
@@ -832,9 +865,12 @@ impl FeedsApp {
         }
         self.add_page = 0;
         if crate::url::from_input(&q).is_none() {
-            self.add.phase = Phase::Failed(q, DiscoverError::BadAddress);
+            // Words: look in the directory (no request is made).
+            let hits: Vec<Entry> = directory::search(&self.directory, &q).into_iter().cloned().collect();
+            self.add.phase = Phase::Listed(q, hits);
             return;
         }
+        self.picking = None;
         if !clock_is_set(self.now()) {
             self.add.phase = Phase::Failed(q, DiscoverError::Net(NetError::ClockNotSet));
             return;
@@ -855,11 +891,23 @@ impl FeedsApp {
         if self.subs.by_url(&f.url).is_some() {
             return Flow::Stay;
         }
+        let (title, url) = (f.title(), f.url.clone());
+        self.subscribe_to(&title, &url, &f);
+        Flow::Redraw(Change::Content)
+    }
+
+    /// Subscribe to the feed `f` under `title` and `url`, keeping the articles it came with.
+    /// Says what happened in the notice.
+    fn subscribe_to(&mut self, title: &str, url: &str, f: &Found) {
         let now = self.now();
-        let Some(id) = self.subs.add(&f.title(), &f.url, &f.feed.site_url) else {
+        let known = self.subs.by_url(url).is_some();
+        let Some(id) = self.subs.add(title, url, &f.feed.site_url) else {
             self.notice = Some(format!("{} feeds are subscribed, the most there can be. Remove one to add another.", store::MAX_FEEDS));
-            return Flow::Redraw(Change::Content);
+            return;
         };
+        if known {
+            return;
+        }
         let keep = self.settings.keep.count();
         let (mut file, mut contents) = (FeedFile::default(), Contents::new());
         store::merge(&mut file, &mut contents, &f.feed, now, keep);
@@ -868,16 +916,63 @@ impl FeedsApp {
         self.files.insert(id, file);
         self.contents = Some((id, contents));
         if let Some(s) = self.subs.get_mut(id) {
-            s.etag = f.etag.clone();
-            s.last_modified = f.last_modified.clone();
+            // The validators belong to the address they came from.
+            if crate::store::same_url(url, &f.url) {
+                s.etag = f.etag.clone();
+                s.last_modified = f.last_modified.clone();
+            }
             s.last_ok = now;
             s.last_try = now;
         }
         self.recount(id);
         self.subs_dirty = true;
         self.flush();
-        self.notice = Some(format!("Added {}.", f.title()));
-        Flow::Redraw(Change::Content)
+        self.notice = Some(format!("Added {title}."));
+    }
+
+    /// Fetch a feed of the directory and subscribe to it.
+    fn pick(&mut self, url: &str, cx: &mut Ctx) -> Flow {
+        let content = Flow::Redraw(Change::Content);
+        let entry = self.directory.iter().flat_map(|t| &t.feeds).find(|e| e.url == url).cloned();
+        let Some(entry) = entry else { return Flow::Stay };
+        if self.picking.is_some() || self.subs.by_url(url).is_some() {
+            return Flow::Stay;
+        }
+        if self.subs.feeds.len() >= store::MAX_FEEDS {
+            self.notice = Some(format!("{} feeds are subscribed, the most there can be. Remove one to add another.", store::MAX_FEEDS));
+            return content;
+        }
+        if !clock_is_set(self.now()) {
+            self.notice = Some(NetError::ClockNotSet.message());
+            return content;
+        }
+        match self.check_net(cx) {
+            Net::Usable => {
+                // One search at a time: this one takes the place of a running one.
+                if matches!(self.add.phase, Phase::Searching(_)) {
+                    self.add.phase = Phase::Idle;
+                }
+                self.worker.discover(entry.url.clone());
+                self.picking = Some(entry);
+            }
+            Net::Off => self.notice = Some("Wi-Fi is off. Turn it on from the quick settings (swipe down from the top), then tap the feed again.".into()),
+            Net::Waiting => self.notice = Some("Wi-Fi is still connecting. Try again in a moment.".into()),
+            Net::Down => self.notice = Some("Not connected to Wi-Fi.".into()),
+        }
+        content
+    }
+
+    /// The directory feed that was asked for has been fetched (or not).
+    fn picked(&mut self, result: Result<Vec<Found>, DiscoverError>) {
+        let Some(entry) = self.picking.take() else { return };
+        match result {
+            // Only the address itself: the search also offers a site's other feeds.
+            Ok(found) => match found.iter().find(|f| f.source == Source::Direct) {
+                Some(f) => self.subscribe_to(&entry.name, &entry.url, f),
+                None => self.notice = Some(format!("{} does not answer with a feed right now.", entry.name)),
+            },
+            Err(e) => self.notice = Some(format!("{} could not be added. {}", entry.name, e.message())),
+        }
     }
 
     fn remove_feed(&mut self, id: u32) {
@@ -1062,6 +1157,8 @@ impl FeedsApp {
             Screen::Home => Some(&mut self.home_page),
             Screen::Entries => Some(&mut self.entries_page),
             Screen::Add => Some(&mut self.add_page),
+            Screen::Browse => Some(&mut self.browse_page),
+            Screen::Topic(_) => Some(&mut self.topic_page),
             _ => None,
         }
     }
@@ -1103,6 +1200,11 @@ impl FeedsApp {
                 self.goto(to)
             }
             Screen::Confirm(id) => self.goto(Screen::FeedInfo(id)),
+            Screen::Topic(_) => self.goto(Screen::Browse),
+            Screen::Browse => {
+                let to = if self.browse_from == Screen::Add { Screen::Add } else { Screen::Home };
+                self.goto(to)
+            }
             Screen::Entries | Screen::Add | Screen::Settings => self.goto(Screen::Home),
         }
     }
@@ -1262,6 +1364,19 @@ impl FeedsApp {
                 Flow::Redraw(Change::Screen)
             }
             Msg::Subscribe(i) => self.subscribe(i),
+            Msg::OpenBrowse => {
+                self.browse_from = self.screen;
+                self.browse_page = 0;
+                self.goto(Screen::Browse)
+            }
+            Msg::OpenTopic(i) => {
+                if i >= self.directory.len() {
+                    return Flow::Stay;
+                }
+                self.topic_page = 0;
+                self.goto(Screen::Topic(i))
+            }
+            Msg::Pick(url) => self.pick(&url, cx),
             Msg::AskRemove(id) => self.goto(Screen::Confirm(id)),
             Msg::ConfirmRemove(id) => {
                 let title = self.subs.get(id).map(|f| f.title.clone()).unwrap_or_default();
@@ -1311,6 +1426,8 @@ impl RosieApp for FeedsApp {
             Screen::Entries => self.entries_view(cx),
             Screen::Article => self.article_view(cx),
             Screen::Add => self.add_view(cx),
+            Screen::Browse => self.browse_view(cx),
+            Screen::Topic(i) => self.topic_view(cx, i),
             Screen::FeedInfo(id) => self.info_view(cx, id),
             Screen::Confirm(id) => self.confirm_view(cx, id),
             Screen::Settings => self.settings_view(cx),
@@ -1349,14 +1466,14 @@ impl RosieApp for FeedsApp {
             (Key::Back, _) => Some(Msg::Back),
             // Home leaves; read marks are written first.
             (Key::Home, _) => Some(Msg::Close),
-            (Key::PageForward, Screen::Home | Screen::Entries | Screen::Add | Screen::Article) => Some(Msg::PageNext),
-            (Key::PageBack, Screen::Home | Screen::Entries | Screen::Add | Screen::Article) => Some(Msg::PagePrev),
+            (Key::PageForward, Screen::Home | Screen::Entries | Screen::Add | Screen::Browse | Screen::Topic(_) | Screen::Article) => Some(Msg::PageNext),
+            (Key::PageBack, Screen::Home | Screen::Entries | Screen::Add | Screen::Browse | Screen::Topic(_) | Screen::Article) => Some(Msg::PagePrev),
             _ => None,
         }
     }
 
     fn swipe(&mut self, dir: Dir, _cx: &mut Ctx) -> Option<Msg> {
-        if !matches!(self.screen, Screen::Home | Screen::Entries | Screen::Add | Screen::Article) {
+        if !matches!(self.screen, Screen::Home | Screen::Entries | Screen::Add | Screen::Browse | Screen::Topic(_) | Screen::Article) {
             return None;
         }
         match dir {

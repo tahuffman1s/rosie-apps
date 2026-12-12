@@ -90,6 +90,7 @@ impl RosieApp for Spy {
             Phase::Idle => "idle".into(),
             Phase::Searching(_) => "searching".into(),
             Phase::Results(_, f) => format!("results {}", f.len()),
+            Phase::Listed(_, f) => format!("listed {}", f.len()),
             Phase::Failed(_, e) => format!("failed {e:?}"),
             Phase::WaitNet(_, n) => format!("wait {n:?}"),
         };
@@ -267,7 +268,7 @@ fn imported_feeds_get_their_articles_on_the_first_refresh() {
     std::fs::write(env.books.join("subscriptions.opml"), opml).unwrap();
     let mut t = 1000;
     let mut s = pause(&mut t);
-    s.extend(tap(MID, 474 * 1200 / 943, &mut t)); // "Settings and import" on the empty screen
+    s.extend(tap(MID, 733, &mut t)); // "Settings and import" on the empty screen
     s.extend(tap(MID, 493, &mut t)); // Import feeds
     for _ in 0..3 {
         s.extend(pause(&mut t));
@@ -593,4 +594,102 @@ fn every_demo_scene_draws() {
         let dark = h.borrow().screen.iter().filter(|&&v| v < 100).count();
         assert!(dark > 3000, "{scene}: {dark} dark pixels");
     }
+}
+
+// ---------------------------------------------------------------- the feed directory
+
+fn with_directory(screen: Screen) -> Option<Prepare> {
+    Some(Box::new(move |a: &mut FeedsApp| {
+        a.demo_directory(rosie_feeds::ui::demo::demo_directory());
+        a.demo_screen(screen);
+    }))
+}
+
+const ROW1_Y: i32 = 210; // list rows under a one-line head
+const ROW2_Y: i32 = 305;
+const ROW3_Y: i32 = 400;
+
+#[test]
+fn browsing_the_directory_adds_a_feed_with_its_articles() {
+    let root = tempfile::tempdir().unwrap();
+    let mut t = 1000;
+    let mut s = pause(&mut t);
+    s.extend(tap(300, ROW1_Y, &mut t)); // the first topic
+    s.extend(pause(&mut t));
+    s.extend(tap(300, ROW2_Y, &mut t)); // its second feed
+    s.extend(pause(&mut t));
+    s.extend(tap(300, ROW2_Y, &mut t)); // again: added already, nothing happens
+    s.extend(pause(&mut t));
+    let r = run(root.path(), Setup { prepare: with_directory(Screen::Browse), ..Setup::default() }, s);
+    assert_eq!(r.screen(), Screen::Topic(0));
+    assert_eq!(r.calls(), ["https://lantern.example/notes/atom.xml"]);
+    let subs = Subs::load(&data(root.path()));
+    assert_eq!(subs.feeds.len(), 1);
+    // Under the directory's name and address, with what the fetch brought.
+    assert_eq!((subs.feeds[0].title.as_str(), subs.feeds[0].url.as_str()), ("Lantern: short notes", "https://lantern.example/notes/atom.xml"));
+    assert_eq!((subs.feeds[0].total, subs.feeds[0].last_ok), (4, NOW));
+    assert!(subs.feeds[0].etag.is_some());
+    assert_eq!(store::load_feed(&data(root.path()), 1).entries.len(), 4);
+}
+
+#[test]
+fn a_directory_feed_that_is_gone_says_so_and_adds_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let mut t = 1000;
+    let mut s = pause(&mut t);
+    s.extend(tap(300, ROW3_Y, &mut t)); // "Gone Quiet": the site has no such page
+    s.extend(pause(&mut t));
+    let r = run(root.path(), Setup { prepare: with_directory(Screen::Topic(0)), ..Setup::default() }, s);
+    let notice = r.seen.borrow().notice.clone().unwrap_or_default();
+    assert_eq!(notice, "Gone Quiet does not answer with a feed right now.");
+    assert!(Subs::load(&data(root.path())).feeds.is_empty());
+}
+
+#[test]
+fn picking_a_directory_feed_with_wifi_off_asks_for_wifi() {
+    let root = tempfile::tempdir().unwrap();
+    let mut t = 1000;
+    let mut s = pause(&mut t);
+    s.extend(tap(300, ROW1_Y, &mut t));
+    s.extend(pause(&mut t));
+    let r = run(root.path(), Setup { prepare: with_directory(Screen::Topic(0)), wifi_off: true, ..Setup::default() }, s);
+    // The pause's tap clears the notice; what matters is that nothing was fetched or added.
+    assert!(r.calls().is_empty());
+    assert!(Subs::load(&data(root.path())).feeds.is_empty());
+}
+
+#[test]
+fn words_look_in_the_directory_without_a_request() {
+    let root = tempfile::tempdir().unwrap();
+    let mut t = 1000;
+    let mut s = pause(&mut t);
+    s.extend(pause(&mut t));
+    let prepare: Prepare = Box::new(|a: &mut FeedsApp| a.demo_directory(rosie_feeds::ui::demo::demo_directory()));
+    let r = run(root.path(), Setup { search: Some("lantern notes"), prepare: Some(prepare), ..Setup::default() }, s);
+    assert_eq!(r.seen.borrow().phase, "listed 2");
+    assert!(r.calls().is_empty());
+
+    let root = tempfile::tempdir().unwrap();
+    let mut t = 1000;
+    let mut s = pause(&mut t);
+    s.extend(tap(300, 280, &mut t)); // the first match (the head has two lines here)
+    s.extend(pause(&mut t));
+    s.extend(key(Key::Back, &mut t)); // back from the add screen to the feeds
+    let prepare: Prepare = Box::new(|a: &mut FeedsApp| a.demo_directory(rosie_feeds::ui::demo::demo_directory()));
+    let r = run(root.path(), Setup { search: Some("tidewater"), prepare: Some(prepare), ..Setup::default() }, s);
+    assert_eq!(r.calls(), ["https://tidewater.example/feed.json"]);
+    assert_eq!(Subs::load(&data(root.path())).feeds[0].title, "Tidewater Dispatch");
+    assert_eq!(r.screen(), Screen::Home);
+}
+
+#[test]
+fn back_from_the_directory_returns_to_where_it_was_opened() {
+    let root = tempfile::tempdir().unwrap();
+    let mut t = 1000;
+    let mut s = pause(&mut t);
+    s.extend(tap(300, ROW1_Y, &mut t)); // a topic
+    s.extend(key(Key::Back, &mut t)); // the topics
+    s.extend(key(Key::Back, &mut t)); // the first-start screen
+    let r = run(root.path(), Setup { prepare: with_directory(Screen::Browse), ..Setup::default() }, s);
+    assert_eq!(r.screen(), Screen::Home);
 }

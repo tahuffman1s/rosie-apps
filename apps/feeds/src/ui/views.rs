@@ -9,7 +9,8 @@ use rosie_app::rosie_ui::Rect;
 use rosie_app::{app_frame, Ctx};
 
 use super::article::{PageView, Typo};
-use super::{FeedsApp, Msg, Net, Phase, Scope};
+use super::{FeedsApp, Msg, Net, Phase, Scope, Screen};
+use crate::directory::Entry;
 use crate::date::fmt_age;
 use crate::store::MAX_FEEDS;
 use crate::url;
@@ -21,6 +22,7 @@ const ENTRY_TITLE: TextStyle = TextStyle::new(Family::Sans, 11.5, 400, 1.25);
 const ENTRY_X: i32 = MARGIN + 24;
 
 const PRIVACY: &str = "The address you type is fetched from this device. Nothing is sent anywhere else.";
+const BROWSE_NOTE: &str = "This list comes with the app. Adding a feed fetches it from its own site.";
 const ABOUT: &str = "Feeds reads RSS, Atom and JSON feeds straight from the sites that publish them. \
 There is no account and no server in between: the sites see this device\u{2019}s address, as with a browser. \
 Articles and what you have read stay on the device.";
@@ -164,12 +166,13 @@ impl FeedsApp {
             .padding(Insets::xy(MARGIN, XXL))
             .push(row(vec![]).spacer().fixed(120, icon(Icon::Hero("rss")).size(120).el()).spacer().el())
             .push(label("No feeds yet", TITLE).center().el())
-            .push(label("Follow blogs, news sites and podcasts\u{2019} show notes. Type a site\u{2019}s address and Feeds finds what it publishes.", BODY).center().el());
+            .push(label("Follow blogs, news sites and podcasts\u{2019} show notes. Type a site\u{2019}s address and Feeds finds what it publishes, or pick from the feeds that come with the app.", BODY).center().el());
         if let Some(n) = &self.notice {
             col = col.push(label(n.clone(), BODY.weight(500)).center().el());
         }
         col = col
             .push(primary("Add a feed", Msg::OpenAdd).icon(Icon::Plus).el())
+            .push(secondary("Browse feeds by topic", Msg::OpenBrowse).icon(Icon::Hero("rectangle-stack")).el())
             .push(secondary("Settings and import", Msg::OpenSettings).icon(Icon::Hero("cog-6-tooth")).el())
             .spacer();
         app_frame(cx, "Feeds", Msg::Close, col.el())
@@ -290,18 +293,23 @@ impl FeedsApp {
         let privacy = pad(label(PRIVACY, CAPTION.color(INK_2)).center().lines(2).el());
         if a.kb_open {
             col = col
-                .push(pad(label("For example: nasa.gov, a blog\u{2019}s address, a YouTube channel or a subreddit.", CAPTION.color(INK_2)).center().lines(2).el()))
+                .push(pad(label("For example: nasa.gov, a blog\u{2019}s address, a YouTube channel or a subreddit. Or a few words, to look in the feed directory.", CAPTION.color(INK_2)).center().lines(2).el()))
+                .push(padding(Insets::new(M, MARGIN, 0, MARGIN), secondary("Browse feeds by topic", Msg::OpenBrowse).icon(Icon::Hero("rectangle-stack")).el()).el())
                 .spacer();
             if !cx.has_keyboard() {
-                col = col.push(pad(keyboard(a.kb, Msg::Key).cursor_keys(true).enter_label("Find").el()));
+                // Edge to edge, as in every app: the keyboard has its own margin.
+                col = col.push(keyboard(a.kb, Msg::Key).cursor_keys(true).enter_label("Find").el());
             }
             return app_frame(cx, "Add feed", Msg::Back, col.el());
         }
         let again = || primary("Try again", Msg::RunSearch).el();
         let body: El<Msg> = match &a.phase {
             Phase::Idle => message(
-                &["Type the address of a site and Feeds looks for the feeds it publishes.", "The address of a feed itself works too."],
-                vec![primary("Type an address", Msg::FocusField(a.query.chars().count())).el()],
+                &["Type the address of a site and Feeds looks for the feeds it publishes.", "The address of a feed itself works too. Or pick from the feeds that come with the app."],
+                vec![
+                    primary("Type an address", Msg::FocusField(a.query.chars().count())).el(),
+                    secondary("Browse feeds by topic", Msg::OpenBrowse).icon(Icon::Hero("rectangle-stack")).el(),
+                ],
             ),
             Phase::Searching(_) => {
                 let p = self.worker.progress();
@@ -311,6 +319,25 @@ impl FeedsApp {
             Phase::WaitNet(_, Net::Waiting) => message(&["Waiting for Wi-Fi\u{2026}"], vec![]),
             Phase::WaitNet(..) => message(&["The device is not connected to Wi-Fi. Connect to a network in Rosie\u{2019}s Wi-Fi settings, then try again."], vec![again()]),
             Phase::Failed(_, e) => message(&[&e.message()], vec![again()]),
+            Phase::Listed(q, hits) if hits.is_empty() => message(
+                &[
+                    &format!("No feed in the directory matches \u{201c}{q}\u{201d}."),
+                    "Type the address of the site instead (example.com), or look through the directory by topic.",
+                ],
+                vec![
+                    primary("Change the words", Msg::FocusField(a.query.chars().count())).el(),
+                    secondary("Browse feeds by topic", Msg::OpenBrowse).icon(Icon::Hero("rectangle-stack")).el(),
+                ],
+            ),
+            Phase::Listed(_, hits) => {
+                let head = match (&self.notice, hits.len()) {
+                    (Some(n), _) => n.clone(),
+                    (None, 1) => "1 feed in the directory. Tap it to add it.".into(),
+                    (None, n) => format!("{n} feeds in the directory. Tap one to add it."),
+                };
+                let list = self.entry_list(hits, self.add_page);
+                column(vec![]).gap(S).push(pad(label(head, BODY.weight(500)).center().lines(2).el())).flex(1, list).el()
+            }
             Phase::Results(q, found) if found.is_empty() => message(
                 &[
                     &format!("No feed found at {}.", url::display(q)),
@@ -360,6 +387,85 @@ impl FeedsApp {
         };
         col = col.flex(1, body).push(privacy);
         app_frame(cx, "Add feed", Msg::Back, col.el())
+    }
+
+    // ---------------------------------------------------------------- feed directory
+
+    /// A page of directory feeds: tap one to subscribe.
+    fn entry_list(&self, entries: &[Entry], page: usize) -> El<Msg> {
+        let full = self.subs.feeds.len() >= MAX_FEEDS;
+        let mut list = paged(page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
+        for (i, e) in entries.iter().enumerate() {
+            let added = self.subs.by_url(&e.url).is_some();
+            let adding = self.picking.as_ref().is_some_and(|p| p.url == e.url);
+            let trailing = if added {
+                Trailing::Text("Added".into())
+            } else if adding {
+                Trailing::Text("Adding\u{2026}".into())
+            } else if full {
+                Trailing::Text(String::new())
+            } else {
+                Trailing::El(icon(Icon::Plus).el())
+            };
+            let mut r = list_row(e.name.clone())
+                .subtitle(format!("{} \u{b7} {}", e.about, url::host_of(&e.url)))
+                .trailing(trailing)
+                .title_style(if added { BODY } else { BODY.weight(700) });
+            if !added && !adding && !full {
+                r = r.on_tap(Msg::Pick(e.url.clone()));
+            }
+            if i + 1 == entries.len() {
+                r = r.no_divider();
+            }
+            list = list.item(r.el());
+        }
+        list.el()
+    }
+
+    pub(super) fn browse_view(&mut self, cx: &Ctx) -> El<Msg> {
+        let dir = self.directory.clone();
+        let total: usize = dir.iter().map(|t| t.feeds.len()).sum();
+        let mut list = paged(self.browse_page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
+        for (i, t) in dir.iter().enumerate() {
+            let added = t.feeds.iter().filter(|e| self.subs.by_url(&e.url).is_some()).count();
+            let mut sub = count(t.feeds.len(), "feed", "feeds");
+            if added > 0 {
+                sub.push_str(&format!(" \u{b7} {added} added"));
+            }
+            let mut r = list_row(t.name.clone()).subtitle(sub).trailing(Trailing::Chevron).on_tap(Msg::OpenTopic(i));
+            if i + 1 == dir.len() {
+                r = r.no_divider();
+            }
+            list = list.item(r.el());
+        }
+        let head = match &self.notice {
+            Some(n) => n.clone(),
+            None => format!("{} in {}. Pick a topic.", count(total, "feed", "feeds"), count(dir.len(), "topic", "topics")),
+        };
+        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, S, 0)).push(pad(label(head, BODY.weight(500)).center().lines(2).el())).flex(1, list.el());
+        if self.browse_from != Screen::Add {
+            col = col.push(pad(secondary("Type an address instead", Msg::OpenAdd).icon(Icon::Plus).el()));
+        }
+        col = col.push(pad(label(BROWSE_NOTE, CAPTION.color(INK_2)).center().lines(2).el()));
+        app_frame(cx, "Browse feeds", Msg::Back, col.el())
+    }
+
+    pub(super) fn topic_view(&mut self, cx: &Ctx, i: usize) -> El<Msg> {
+        let dir = self.directory.clone();
+        let Some(t) = dir.get(i) else { return app_frame(cx, "Browse feeds", Msg::Back, column(vec![]).el()) };
+        let head = match (&self.notice, &self.picking) {
+            (Some(n), _) => n.clone(),
+            (None, Some(e)) => format!("Getting {}\u{2026}", e.name),
+            (None, None) => "Tap a feed to add it.".into(),
+        };
+        let list = self.entry_list(&t.feeds, self.topic_page);
+        let col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, 0, S, 0))
+            .push(pad(label(head, BODY.weight(500)).center().lines(2).el()))
+            .flex(1, list)
+            .push(pad(label(BROWSE_NOTE, CAPTION.color(INK_2)).center().lines(2).el()));
+        app_frame(cx, &t.name, Msg::Back, col.el())
     }
 
     // ---------------------------------------------------------------- feed details

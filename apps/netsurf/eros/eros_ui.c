@@ -965,285 +965,51 @@ struct gui_download_table *eros_download_table = &download_table;
 
 /* ------------------------------------------------------------------ keyboard */
 
-/* Rosie's keyboard (crates/rosie-ui keyboard): five rows, light keys for what is typed,
- * dark keys for what acts. */
-#define KB_MARGIN 8
-#define KB_GAP 8
-#define KB_PITCH 78
-#define KB_ROWS 5
-#define KB_H (KB_MARGIN + KB_ROWS * KB_PITCH)
-#define KB_RADIUS 12
+/* The keyboard is Rosie's own, drawn by Rosie over this program (eros.c, "keyboard"): here
+ * is only the room it takes, a blank strip over the bottom of the page, and when it is asked
+ * for. Without Rosie's keyboard (an older Rosie, the simulator) there is none. */
 
-enum { K_CHAR, K_SHIFT, K_SYM, K_HIDE, K_LEFT, K_SPACE, K_RIGHT, K_BKSP, K_ENTER };
-
-struct key {
-	int kind;
-	char ch;      /* K_CHAR */
-	nsfb_bbox_t box; /* within the keyboard */
-};
-
-static const char *const letters[4] = { "1234567890", "qwertyuiop", "asdfghjkl", "\001zxcvbnm,." };
-static const char *const symbols[4] = { "1234567890", "@#$%&*-+()", "!\"':;/?_=", "~\\|<>[]^,." };
-/* the last row: kind and width in key units */
-static const struct { int kind; double units; } last_row[] = {
-	{ K_SYM, 1.4 }, { K_HIDE, 1.0 }, { K_LEFT, 1.0 }, { K_SPACE, 3.0 }, { K_RIGHT, 1.0 }, { K_BKSP, 1.4 }, { K_ENTER, 1.4 },
-};
+/* libnsfb's eros surface */
+extern bool eros_surface_has_keyboard(void);
+extern int eros_surface_keyboard_height(void);
+extern void eros_surface_keyboard(int top);
+extern void (*eros_surface_keyboard_hidden)(void);
 
 static struct {
 	fbtk_widget_t *window;
-	fbtk_widget_t *keys_widget;
 	bool mapped;
-	bool shift;
-	bool sym;
-	struct key keys[48];
-	int nkeys;
+	int top;
 	void (*on_hide)(void);
 } kb;
-
-static void kb_layout(int width)
-{
-	const char *const *rows = kb.sym ? symbols : letters;
-	double inner = width - 2 * KB_MARGIN + KB_GAP;
-	int r, i, n = 0;
-
-	for (r = 0; r < 4; r++) {
-		int count = strlen(rows[r]);
-		double pitch = inner / count;
-
-		for (i = 0; i < count; i++) {
-			struct key *k = &kb.keys[n++];
-
-			k->kind = rows[r][i] == '\001' ? K_SHIFT : K_CHAR;
-			k->ch = rows[r][i];
-			k->box.x0 = KB_MARGIN + (int)(i * pitch + 0.5);
-			k->box.x1 = KB_MARGIN + (int)((i + 1) * pitch + 0.5) - KB_GAP;
-			k->box.y0 = KB_MARGIN + r * KB_PITCH;
-			k->box.y1 = k->box.y0 + KB_PITCH - KB_GAP;
-		}
-	}
-	{
-		double total = 0, at = 0, pitch;
-		int count = sizeof last_row / sizeof last_row[0];
-
-		for (i = 0; i < count; i++) {
-			total += last_row[i].units;
-		}
-		pitch = inner / total;
-		for (i = 0; i < count; i++) {
-			struct key *k = &kb.keys[n++];
-
-			k->kind = last_row[i].kind;
-			k->ch = 0;
-			k->box.x0 = KB_MARGIN + (int)(at * pitch + 0.5);
-			at += last_row[i].units;
-			k->box.x1 = KB_MARGIN + (int)(at * pitch + 0.5) - KB_GAP;
-			k->box.y0 = KB_MARGIN + 4 * KB_PITCH;
-			k->box.y1 = k->box.y0 + KB_PITCH - KB_GAP;
-		}
-	}
-	kb.nkeys = n;
-}
-
-static char shown_char(char c)
-{
-	if (kb.shift && !kb.sym && c >= 'a' && c <= 'z') {
-		return c - 'a' + 'A';
-	}
-	return c;
-}
-
-static int kb_redraw(fbtk_widget_t *widget, fbtk_callback_info *cbi)
-{
-	nsfb_t *nsfb = fbtk_get_nsfb(widget);
-	nsfb_bbox_t bbox;
-	int i;
-
-	fbtk_get_bbox(widget, &bbox);
-	kb_layout(bbox.x1 - bbox.x0);
-	nsfb_claim(nsfb, &bbox);
-	nsfb_plot_rectangle_fill(nsfb, &bbox, EROS_PAPER);
-
-	for (i = 0; i < kb.nkeys; i++) {
-		const struct key *k = &kb.keys[i];
-		nsfb_bbox_t b;
-		bool light = k->kind == K_CHAR || k->kind == K_SPACE || (k->kind == K_SHIFT && kb.shift);
-		nsfb_colour_t face = light ? EROS_FILL : EROS_INK;
-		int cx, cy;
-		char label[2];
-
-		b.x0 = bbox.x0 + k->box.x0;
-		b.x1 = bbox.x0 + k->box.x1;
-		b.y0 = bbox.y0 + k->box.y0;
-		b.y1 = bbox.y0 + k->box.y1;
-		cx = (b.x0 + b.x1) / 2;
-		cy = (b.y0 + b.y1) / 2;
-		eros_rrect(nsfb, &b, KB_RADIUS, face, EROS_PAPER);
-
-		switch (k->kind) {
-		case K_CHAR:
-			label[0] = shown_char(k->ch);
-			label[1] = 0;
-			eros_text(label, cx, cy + 10, 30, 1, EROS_INK, EROS_FILL);
-			break;
-		case K_SPACE:
-			b.x0 = cx - 40;
-			b.x1 = cx + 40;
-			b.y0 = cy;
-			b.y1 = cy + 2;
-			nsfb_plot_rectangle_fill(nsfb, &b, EROS_INK_2);
-			break;
-		case K_SYM:
-			eros_text(kb.sym ? "ABC" : "?123", cx, cy + 8, 24, 1, EROS_PAPER, EROS_INK);
-			break;
-		case K_SHIFT:
-			icon(nsfb, kb.shift ? &eros_kb_shift_on : &eros_kb_shift, cx, cy);
-			break;
-		case K_HIDE:
-			icon(nsfb, &eros_kb_hide, cx, cy);
-			break;
-		case K_LEFT:
-			icon(nsfb, &eros_kb_left, cx, cy);
-			break;
-		case K_RIGHT:
-			icon(nsfb, &eros_kb_right, cx, cy);
-			break;
-		case K_BKSP:
-			icon(nsfb, &eros_kb_bksp, cx, cy);
-			break;
-		case K_ENTER:
-			icon(nsfb, &eros_kb_enter, cx, cy);
-			break;
-		}
-	}
-
-	nsfb_update(nsfb, &bbox);
-	return 0;
-}
-
-static void send_code(fbtk_widget_t *widget, int code, bool shift)
-{
-	nsfb_event_t ev;
-
-	if (shift) {
-		ev.type = NSFB_EVENT_KEY_DOWN;
-		ev.value.keycode = NSFB_KEY_LSHIFT;
-		fbtk_input(widget, &ev);
-	}
-	ev.type = NSFB_EVENT_KEY_DOWN;
-	ev.value.keycode = code;
-	fbtk_input(widget, &ev);
-	ev.type = NSFB_EVENT_KEY_UP;
-	fbtk_input(widget, &ev);
-	if (shift) {
-		ev.type = NSFB_EVENT_KEY_UP;
-		ev.value.keycode = NSFB_KEY_LSHIFT;
-		fbtk_input(widget, &ev);
-	}
-}
-
-/* NetSurf takes key codes of a US keyboard: find the key, and whether Shift, for a character */
-static void send_char(fbtk_widget_t *widget, char c)
-{
-	int code;
-
-	for (code = 0; code < 130; code++) {
-		if (fbtk_keycode_to_ucs4(code, FBTK_MOD_CLEAR) == c) {
-			send_code(widget, code, false);
-			return;
-		}
-	}
-	for (code = 0; code < 130; code++) {
-		if (fbtk_keycode_to_ucs4(code, FBTK_MOD_LSHIFT) == c) {
-			send_code(widget, code, true);
-			return;
-		}
-	}
-}
-
-static int kb_click(fbtk_widget_t *widget, fbtk_callback_info *cbi)
-{
-	int i;
-
-	if (cbi->event->type != NSFB_EVENT_KEY_DOWN || cbi->event->value.keycode != NSFB_KEY_MOUSE_1) {
-		return 0;
-	}
-	for (i = 0; i < kb.nkeys; i++) {
-		const struct key *k = &kb.keys[i];
-
-		/* the gaps belong to the key left of and above them */
-		if (cbi->x < k->box.x0 - KB_GAP / 2 || cbi->x >= k->box.x1 + KB_GAP / 2 ||
-		    cbi->y < k->box.y0 - KB_GAP / 2 || cbi->y >= k->box.y1 + KB_GAP / 2) {
-			continue;
-		}
-		switch (k->kind) {
-		case K_CHAR:
-			send_char(widget, shown_char(k->ch));
-			if (kb.shift) {
-				kb.shift = false;
-				fbtk_request_redraw(widget);
-			}
-			break;
-		case K_SHIFT:
-			kb.shift = !kb.shift;
-			fbtk_request_redraw(widget);
-			break;
-		case K_SYM:
-			kb.sym = !kb.sym;
-			kb.shift = false;
-			fbtk_request_redraw(widget);
-			break;
-		case K_HIDE:
-			unmap_osk();
-			break;
-		case K_LEFT:
-			send_code(widget, NSFB_KEY_LEFT, false);
-			break;
-		case K_RIGHT:
-			send_code(widget, NSFB_KEY_RIGHT, false);
-			break;
-		case K_SPACE:
-			send_code(widget, NSFB_KEY_SPACE, false);
-			break;
-		case K_BKSP:
-			send_code(widget, NSFB_KEY_BACKSPACE, false);
-			break;
-		case K_ENTER:
-			send_code(widget, NSFB_KEY_RETURN, false);
-			break;
-		}
-		return 1;
-	}
-	return 1;
-}
 
 /* exported function documented in fbtk.h */
 void fbtk_enable_oskb(fbtk_widget_t *fbtk)
 {
 	fbtk_widget_t *root = fbtk_get_root_widget(fbtk);
+	int h = eros_surface_keyboard_height();
 
 	the_nsfb = fbtk_get_nsfb(root);
-	kb.window = fbtk_create_window(root, 0, fbtk_get_height(root) - KB_H, 0, KB_H, EROS_PAPER);
-	kb.keys_widget = fbtk_create_user(kb.window, 0, 0, 0, 0, NULL);
-	fbtk_set_handler(kb.keys_widget, FBTK_CBT_REDRAW, kb_redraw, NULL);
-	fbtk_set_handler(kb.keys_widget, FBTK_CBT_CLICK, kb_click, NULL);
-	kb_layout(fbtk_get_width(root));
+	kb.top = fbtk_get_height(root) - h;
+	kb.window = fbtk_create_window(root, 0, kb.top, 0, h, EROS_PAPER);
+	/* the keyboard's own key that puts it away */
+	eros_surface_keyboard_hidden = unmap_osk;
 }
 
 /* exported function documented in fbtk.h */
 void map_osk(void)
 {
 	/* a USB keyboard is attached (the eros surface counts them): type on that */
-	if (eros_surface_keyboards > 0) {
+	if (eros_surface_keyboards > 0 || !eros_surface_has_keyboard()) {
 		return;
 	}
 	if (kb.window == NULL || kb.mapped) {
 		return;
 	}
 	kb.mapped = true;
-	kb.shift = false;
-	kb.sym = false;
 	fbtk_set_zorder(kb.window, INT_MIN);
 	fbtk_set_mapping(kb.window, true);
+	/* from here on the rows are Rosie's */
+	eros_surface_keyboard(kb.top);
 }
 
 void unmap_osk(void)
@@ -1252,6 +1018,8 @@ void unmap_osk(void)
 		return;
 	}
 	kb.mapped = false;
+	/* the rows are ours again, and what was under them is drawn anew */
+	eros_surface_keyboard(-1);
 	fbtk_set_mapping(kb.window, false);
 	if (kb.on_hide != NULL) {
 		kb.on_hide();
@@ -1265,7 +1033,7 @@ bool eros_osk_mapped(void)
 
 int eros_osk_height(void)
 {
-	return KB_H;
+	return eros_surface_keyboard_height();
 }
 
 void eros_osk_on_hide(void (*cb)(void))
