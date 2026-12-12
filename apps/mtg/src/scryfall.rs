@@ -10,6 +10,7 @@ pub const API: &str = "https://api.scryfall.com";
 pub const MAX_SEARCH_BODY: usize = 6 << 20;
 pub const MAX_RULINGS_BODY: usize = 512 << 10;
 pub const MAX_IMAGE_BODY: usize = 3 << 20;
+pub const MAX_SYMBOL_BODY: usize = 64 << 10;
 
 /// A JSON null or a missing key is the default (Scryfall sends null for unknown values).
 fn nul<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
@@ -109,6 +110,9 @@ pub struct Card {
     pub reserved: bool,
     #[serde(deserialize_with = "nul")]
     pub edhrec_rank: Option<u32>,
+    /// Keyword abilities, as Scryfall lists them.
+    #[serde(deserialize_with = "nul")]
+    pub keywords: Vec<String>,
 }
 
 impl Card {
@@ -187,6 +191,14 @@ pub fn search_url(query: &str) -> String {
     format!("{API}/cards/search?q={}&unique=cards&order=name", encode(query.trim()))
 }
 
+/// Where Scryfall serves the picture of a symbol such as "W", "2/W" or "T"; None for what
+/// cannot be one.
+pub fn symbol_url(sym: &str) -> Option<String> {
+    let code: String = sym.chars().filter(|c| *c != '/').collect::<String>().to_uppercase();
+    let ok = !code.is_empty() && code.len() <= 8 && code.bytes().all(|b| b.is_ascii_alphanumeric());
+    ok.then(|| format!("https://svgs.scryfall.io/card-symbols/{code}.svg"))
+}
+
 /// None unless `id` looks like a Scryfall id (it goes into the path).
 pub fn rulings_url(id: &str) -> Option<String> {
     let ok = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
@@ -209,12 +221,14 @@ pub fn parse_search(body: &[u8], query: &str) -> Option<Found> {
     let q = query.trim().to_lowercase();
     cards.sort_by_cached_key(|c| {
         let n = c.name().to_lowercase();
-        if n == q || c.card_faces.iter().any(|f| f.name.to_lowercase() == q) {
+        if n == q {
             0
-        } else if n.starts_with(&q) {
+        } else if c.card_faces.iter().any(|f| f.name.to_lowercase() == q) {
             1
-        } else {
+        } else if n.starts_with(&q) {
             2
+        } else {
+            3
         }
     });
     let total = list.total_cards.unwrap_or(cards.len()).max(cards.len());

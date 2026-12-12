@@ -1,3 +1,7 @@
-# MTG_DEMO=card
+# MTG_DEMO=live:sheoldred, the apoc   (needs the network: the real Scryfall)
 tap 1 1
-wait 1500
+wait 3000
+wait 3000
+tap 300 272
+wait 3000
+wait 3000

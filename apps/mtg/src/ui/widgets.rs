@@ -13,6 +13,23 @@ use crate::scryfall;
 
 const ZERO: Rect = Rect::new(0, 0, 0, 0);
 
+/// Pictures of mana symbols by their text ("W", "2/U", "T"), filled in as they arrive.
+pub type Symbols = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<rosie_app::rosie_ui::canvas::GreyImage>>>>;
+
+/// A symbol `d` px across at (x, y): Scryfall's picture when it is there, else its letters in a circle.
+fn draw_symbol(cx: &mut Ctx, c: &mut Canvas, syms: &Symbols, s: &str, x: i32, y: i32, d: u32) {
+    let (mx, my, rad) = (x as f32 + d as f32 / 2.0, y as f32 + d as f32 / 2.0, d as f32 / 2.0);
+    if let Some(img) = syms.borrow().get(s) {
+        c.draw_image_rounded(img, Rect::new(x, y, d, d), rad);
+        c.stroke_circle(mx, my, rad - 0.5, 1.5, INK_2);
+        return;
+    }
+    c.fill_circle(mx, my, rad, FILL);
+    c.stroke_circle(mx, my, rad - 1.0, if d > 30 { 2.0 } else { 1.5 }, INK_2);
+    let k = if s.chars().count() > 1 { 0.36 } else { 0.58 };
+    text_mid(cx, c, s, &sized_px(d as f32 * k, 700), Rect::new(x, y + 1 + d as i32 / 20, d, d));
+}
+
 /// A sans style `px` pixels tall.
 fn sized_px(px: f32, weight: u16) -> TextStyle {
     TextStyle::new(Family::Sans, px * 72.0 / DPI, weight, 1.0)
@@ -39,11 +56,13 @@ pub struct PlayerPanel {
     life: i32,
     chips: [(&'static str, u32, bool); 3],
     out: Option<&'static str>,
+    /// Life gained or lost in the last few seconds.
+    delta: Option<i32>,
     flip: bool,
     r: Rect,
 }
 
-pub fn player_panel(game: &Game, idx: usize, flip: bool) -> PlayerPanel {
+pub fn player_panel(game: &Game, idx: usize, flip: bool, delta: Option<i32>) -> PlayerPanel {
     let p = &game.players[idx];
     let cmd = game.worst_commander(idx);
     PlayerPanel {
@@ -51,6 +70,7 @@ pub fn player_panel(game: &Game, idx: usize, flip: bool) -> PlayerPanel {
         life: p.life,
         chips: [("Poison", p.poison, p.poison >= LETHAL_POISON), ("Cmdr", cmd, cmd >= LETHAL_COMMANDER), ("Tax", p.casts * 2, false)],
         out: game.out(idx),
+        delta,
         flip,
         r: ZERO,
     }
@@ -84,6 +104,12 @@ impl PlayerPanel {
         let px = (w as f32 / per_char).min(mh.saturating_sub(NAME_H) as f32 * 0.72).max(24.0);
         let area = Rect::new(0, NAME_H as i32, w, mh.saturating_sub(NAME_H));
         text_mid(cx, c, &s, &sized_px(px, 700), area);
+        if let Some(d) = self.delta.filter(|d| *d != 0) {
+            let t = if d < 0 { format!("\u{2212}{}", -d) } else { format!("+{d}") };
+            let pill = Rect::new(w as i32 - 122, 10, 108, 40);
+            c.fill_rounded(pill, 20.0, INK);
+            text_mid(cx, c, &t, &TITLE.weight(700).color(PAPER), pill);
+        }
 
         // Minus and plus at the edges show where to tap.
         let cy = area.y as f32 + area.h as f32 / 2.0;
@@ -187,9 +213,9 @@ impl Widget<Msg> for PlayerPanel {
 
 // ---------------------------------------------------------------- dice
 
-pub const DICE_H: u32 = 300;
+pub const DICE_H: u32 = 280;
 
-/// The last roll as a picture: die faces with pips, a d20, a coin.
+/// The last roll as a picture: die faces with pips, shapes for the other dice, a coin.
 pub struct DiceView {
     roll: Option<Roll>,
     r: Rect,
@@ -199,12 +225,13 @@ pub fn dice_view(roll: Option<Roll>) -> DiceView {
     DiceView { roll, r: ZERO }
 }
 
-fn die(c: &mut Canvas, x: f32, y: f32, size: f32, v: u8) {
+fn pips(c: &mut Canvas, x: f32, y: f32, size: f32, v: u8) {
     let r = Rect::new(x as i32, y as i32, size as u32, size as u32);
+    let lw = (size / 44.0).clamp(2.5, 5.0);
     c.fill_rounded(r, size * 0.16, PAPER);
-    c.stroke_rounded(r, size * 0.16, 5.0, INK);
+    c.stroke_rounded(r, size * 0.16, lw, INK);
     let at = |i: u8| x + size * [0.27, 0.5, 0.73][i as usize];
-    let pips: &[(u8, u8)] = match v {
+    let spots: &[(u8, u8)] = match v {
         1 => &[(1, 1)],
         2 => &[(0, 0), (2, 2)],
         3 => &[(0, 0), (1, 1), (2, 2)],
@@ -212,34 +239,72 @@ fn die(c: &mut Canvas, x: f32, y: f32, size: f32, v: u8) {
         5 => &[(0, 0), (2, 0), (1, 1), (0, 2), (2, 2)],
         _ => &[(0, 0), (2, 0), (0, 1), (2, 1), (0, 2), (2, 2)],
     };
-    for (px, py) in pips {
+    for (px, py) in spots {
         c.fill_circle(at(*px), y + size * [0.27, 0.5, 0.73][*py as usize], size * 0.085, INK);
     }
 }
 
-/// A d20 seen face on: a hexagon around the top face.
-fn d20(cx: &mut Ctx, c: &mut Canvas, mx: f32, my: f32, rad: f32, v: u8) {
+fn outline(c: &mut Canvas, pts: &[(f32, f32)], lw: f32, grey: u8) {
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        c.line(a.0, a.1, b.0, b.1, lw, grey);
+    }
+}
+
+/// A die that is not a d6, seen face on, with its number: the outline tells the dice apart.
+fn shape(cx: &mut Ctx, c: &mut Canvas, mx: f32, my: f32, rad: f32, sides: u8, v: u8) {
+    let lw = (rad / 22.0).clamp(2.5, 5.0);
     let pt = |deg: f32, k: f32| {
         let a = deg.to_radians();
         (mx + rad * k * a.cos(), my + rad * k * a.sin())
     };
-    let hex: Vec<(f32, f32)> = (0..6).map(|i| pt(-90.0 + 60.0 * i as f32, 1.0)).collect();
-    let tri: Vec<(f32, f32)> = (0..3).map(|i| pt(-90.0 + 120.0 * i as f32, 0.62)).collect();
-    for i in 0..6 {
-        let (a, b) = (hex[i], hex[(i + 1) % 6]);
-        c.line(a.0, a.1, b.0, b.1, 5.0, INK);
-    }
-    for i in 0..3 {
-        let (a, b) = (tri[i], tri[(i + 1) % 3]);
-        c.line(a.0, a.1, b.0, b.1, 3.0, INK);
-        // Each corner of the top face meets three corners of the outline.
-        for k in [5, 0, 1] {
-            let h = hex[(i * 2 + k) % 6];
-            c.line(a.0, a.1, h.0, h.1, 2.0, INK_2);
+    let ring = |n: usize, k: f32| -> Vec<(f32, f32)> { (0..n).map(|i| pt(-90.0 + 360.0 / n as f32 * i as f32, k)).collect() };
+    let mut drop = 0.0;
+    match sides {
+        4 => {
+            outline(c, &ring(3, 1.0), lw, INK);
+            drop = rad * 0.16;
+        }
+        8 => {
+            let o = ring(4, 1.0);
+            outline(c, &o, lw, INK);
+            let low = pt(90.0, 0.5);
+            for p in [o[1], o[3]] {
+                c.line(p.0, p.1, low.0, low.1, lw * 0.5, INK_2);
+            }
+            drop = -rad * 0.12;
+        }
+        10 => {
+            let o = [pt(-90.0, 1.0), pt(-8.0, 0.9), pt(90.0, 1.0), pt(188.0, 0.9)];
+            outline(c, &o, lw, INK);
+            let low = pt(90.0, 0.42);
+            for p in [o[1], o[3]] {
+                c.line(p.0, p.1, low.0, low.1, lw * 0.5, INK_2);
+            }
+        }
+        12 => {
+            outline(c, &ring(10, 1.0), lw, INK);
+            outline(c, &ring(5, 0.62), lw * 0.6, INK);
+            let (o, i) = (ring(10, 1.0), ring(5, 0.62));
+            for k in 0..5 {
+                c.line(i[k].0, i[k].1, o[k * 2].0, o[k * 2].1, lw * 0.5, INK_2);
+            }
+        }
+        _ => {
+            let (hex, tri) = (ring(6, 1.0), ring(3, 0.62));
+            outline(c, &hex, lw, INK);
+            outline(c, &tri, lw * 0.6, INK);
+            for i in 0..3 {
+                for k in [5, 0, 1] {
+                    let h = hex[(i * 2 + k) % 6];
+                    c.line(tri[i].0, tri[i].1, h.0, h.1, lw * 0.4, INK_2);
+                }
+            }
         }
     }
-    let box_ = Rect::new((mx - rad) as i32, (my - rad * 0.45) as i32, (rad * 2.0) as u32, (rad * 0.8) as u32);
-    text_mid(cx, c, &v.to_string(), &sized_px(rad * 0.5, 700), box_);
+    let k = if sides == 12 { 0.44 } else { 0.5 };
+    let box_ = Rect::new((mx - rad) as i32, (my + drop - rad * 0.4) as i32, (rad * 2.0) as u32, (rad * 0.8) as u32);
+    text_mid(cx, c, &v.to_string(), &sized_px(rad * k, 700), box_);
 }
 
 impl<M> Widget<M> for DiceView {
@@ -253,19 +318,33 @@ impl<M> Widget<M> for DiceView {
         let r = self.r;
         let (mx, my) = (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0);
         let size = (r.h as f32 - 40.0).clamp(60.0, 240.0);
-        match self.roll {
+        match &self.roll {
             None => text_mid(cx, c, "Pick what to roll", &BODY.color(INK_3), r),
-            Some(Roll::D6(a)) => die(c, mx - size / 2.0, my - size / 2.0, size, a),
-            Some(Roll::TwoD6(a, b)) => {
-                die(c, mx - size - 20.0, my - size / 2.0, size, a);
-                die(c, mx + 20.0, my - size / 2.0, size, b);
+            Some(Roll::Dice { sides, values }) => {
+                // Up to five in a row, two rows.
+                let n = values.len().max(1);
+                let per_row = if n <= 5 { n } else { n.div_ceil(2) };
+                let rows = n.div_ceil(per_row);
+                let gap = 20.0;
+                let cell = ((r.w as f32 - gap * (per_row as f32 - 1.0)) / per_row as f32).min((r.h as f32 - 16.0 - gap * (rows as f32 - 1.0)) / rows as f32).min(240.0);
+                let top = my - (rows as f32 * cell + (rows as f32 - 1.0) * gap) / 2.0;
+                for (i, v) in values.iter().enumerate() {
+                    let (row, col) = (i / per_row, i % per_row);
+                    let in_row = if row + 1 == rows { n - row * per_row } else { per_row };
+                    let left = mx - (in_row as f32 * cell + (in_row as f32 - 1.0) * gap) / 2.0;
+                    let (x, y) = (left + col as f32 * (cell + gap), top + row as f32 * (cell + gap));
+                    if *sides == 6 {
+                        pips(c, x, y, cell, *v);
+                    } else {
+                        shape(cx, c, x + cell / 2.0, y + cell / 2.0, cell / 2.0, *sides, *v);
+                    }
+                }
             }
-            Some(Roll::D20(v)) => d20(cx, c, mx, my, size * 0.58, v),
             Some(Roll::Coin(heads)) => {
                 let rad = size / 2.0;
                 c.stroke_circle(mx, my, rad, 5.0, INK);
                 c.stroke_circle(mx, my, rad - 14.0, 2.0, INK_2);
-                text_mid(cx, c, if heads { "Heads" } else { "Tails" }, &DISPLAY, r);
+                text_mid(cx, c, if *heads { "Heads" } else { "Tails" }, &DISPLAY, r);
             }
             Some(Roll::Player(p)) => {
                 let pill = Rect::new((mx - 230.0) as i32, (my - 70.0) as i32, 460, 140);
@@ -279,17 +358,85 @@ impl<M> Widget<M> for DiceView {
     }
 }
 
+// ---------------------------------------------------------------- turned
+
+/// A child turned a quarter: its top is at the screen's left edge, for a device lying on its
+/// long side. The child is laid out in a rectangle as wide as this one is tall.
+pub struct Turned<M> {
+    child: rosie_app::rosie_ui::widget::El<M>,
+    r: Rect,
+}
+
+pub fn turned<M>(child: rosie_app::rosie_ui::widget::El<M>) -> Turned<M> {
+    Turned { child, r: ZERO }
+}
+
+impl<M> Turned<M> {
+    /// A point of the screen in the child's coordinates.
+    fn local(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        self.r.contains(x, y).then(|| (self.r.h as i32 - 1 - (y - self.r.y), x - self.r.x))
+    }
+}
+
+impl<M> Widget<M> for Turned<M> {
+    fn measure(&mut self, _: &mut Ctx, max_w: u32, max_h: u32) -> (u32, u32) {
+        (max_w, max_h)
+    }
+    fn layout(&mut self, cx: &mut Ctx, r: Rect) {
+        self.r = r;
+        self.child.layout(cx, Rect::new(0, 0, r.h, r.w));
+    }
+    fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
+        let r = self.r;
+        if r.is_empty() || r.x < 0 || r.y < 0 || r.right() > c.width as i32 || r.bottom() > c.height as i32 {
+            return;
+        }
+        let (lw, lh) = (r.h as usize, r.w as usize);
+        let mut off = Canvas::new(lw as u32, lh as u32);
+        self.child.draw(cx, &mut off);
+        let cw = c.width as usize;
+        for ly in 0..lh {
+            let sx = r.x as usize + ly;
+            for lx in 0..lw {
+                let sy = r.y as usize + lw - 1 - lx;
+                c.pixels[sy * cw + sx] = off.pixels[ly * lw + lx];
+            }
+        }
+    }
+    fn rect(&self) -> Rect {
+        self.r
+    }
+    fn tap(&self, x: i32, y: i32) -> Option<(M, Rect)> {
+        let (lx, ly) = self.local(x, y)?;
+        let (m, l) = self.child.tap(lx, ly)?;
+        Some((m, Rect::new(self.r.x + l.y, self.r.y + self.r.h as i32 - l.x - l.w as i32, l.h, l.w)))
+    }
+    fn long_press(&self, x: i32, y: i32) -> Option<M> {
+        let (lx, ly) = self.local(x, y)?;
+        self.child.long_press(lx, ly)
+    }
+}
+
 // ---------------------------------------------------------------- mana cost
 
-/// A mana cost as round symbols: "{2}{W}{U}" is three circles.
+/// A mana cost as its symbols: "{2}{W}{U}" is three.
 pub struct ManaCost {
     syms: Vec<String>,
+    pics: Symbols,
     d: u32,
     r: Rect,
 }
 
-pub fn mana_cost(cost: &str) -> ManaCost {
-    ManaCost { syms: scryfall::symbols(cost).into_iter().map(String::from).collect(), d: 38, r: ZERO }
+pub fn mana_cost(cost: &str, pics: &Symbols) -> ManaCost {
+    ManaCost { syms: scryfall::symbols(cost).into_iter().map(String::from).collect(), pics: pics.clone(), d: 38, r: ZERO }
+}
+
+impl ManaCost {
+    /// Symbols `d` px across.
+    pub fn size(mut self, d: u32) -> Self {
+        self.d = d;
+        self
+    }
 }
 
 impl<M> Widget<M> for ManaCost {
@@ -301,18 +448,16 @@ impl<M> Widget<M> for ManaCost {
         self.r = r;
     }
     fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
-        let d = self.d as f32;
         let y = self.r.y + (self.r.h as i32 - self.d as i32) / 2;
+        // Right-aligned in what it was given.
+        let total = (self.syms.len() as u32 * (self.d + 6)).saturating_sub(6);
+        let x0 = self.r.right() - total.min(self.r.w) as i32;
         for (i, s) in self.syms.iter().enumerate() {
-            let x = self.r.x + (i as u32 * (self.d + 6)) as i32;
+            let x = x0 + (i as u32 * (self.d + 6)) as i32;
             if x + self.d as i32 > self.r.right() {
                 break;
             }
-            let (mx, my) = (x as f32 + d / 2.0, y as f32 + d / 2.0);
-            c.fill_circle(mx, my, d / 2.0, FILL);
-            c.stroke_circle(mx, my, d / 2.0 - 1.0, 2.0, INK_2);
-            let px = if s.chars().count() > 1 { d * 0.36 } else { d * 0.58 };
-            text_mid(cx, c, s, &sized_px(px, 700), Rect::new(x, y + 2, self.d, self.d));
+            draw_symbol(cx, c, &self.pics, s, x, y, self.d);
         }
     }
     fn rect(&self) -> Rect {
@@ -391,6 +536,7 @@ enum Piece {
 /// Rules text with its mana and tap symbols drawn as symbols: "{T}: Add {G}." wraps by word.
 pub struct RulesText {
     words: Vec<Vec<Piece>>,
+    pics: Symbols,
     style: TextStyle,
     /// (x, y, width, word index, piece index) relative to the widget.
     placed: Vec<(i32, i32, u32, usize, usize)>,
@@ -399,7 +545,7 @@ pub struct RulesText {
     r: Rect,
 }
 
-pub fn rules_text(text: &str, style: TextStyle) -> RulesText {
+pub fn rules_text(text: &str, style: TextStyle, pics: &Symbols) -> RulesText {
     let words = text
         .split_whitespace()
         .map(|w| {
@@ -419,7 +565,7 @@ pub fn rules_text(text: &str, style: TextStyle) -> RulesText {
             v
         })
         .collect();
-    RulesText { words, style, placed: Vec::new(), for_w: u32::MAX, height: 0, r: ZERO }
+    RulesText { words, pics: pics.clone(), style, placed: Vec::new(), for_w: u32::MAX, height: 0, r: ZERO }
 }
 
 impl RulesText {
@@ -477,17 +623,65 @@ impl<M> Widget<M> for RulesText {
                 Piece::Text(s) => {
                     cx.text.draw(c, s, &self.style, Rect::new(px, py, w + 8, lh), TextAlign::Left, Some(1));
                 }
-                Piece::Sym(s) => {
-                    let (mx, my) = (px as f32 + d as f32 / 2.0 + 1.0, py as f32 + lh as f32 / 2.0);
-                    c.fill_circle(mx, my, d as f32 / 2.0, FILL);
-                    c.stroke_circle(mx, my, d as f32 / 2.0 - 0.75, 1.5, INK_2);
-                    let k = if s.chars().count() > 1 { 0.36 } else { 0.6 };
-                    text_mid(cx, c, s, &sized_px(d as f32 * k, 700), Rect::new(px + 1, py + (lh as i32 - d as i32) / 2 + 1, d, d));
-                }
+                Piece::Sym(s) => draw_symbol(cx, c, &self.pics, s, px + 1, py + (lh as i32 - d as i32) / 2, d),
             }
         }
     }
     fn rect(&self) -> Rect {
         self.r
+    }
+}
+
+// ---------------------------------------------------------------- lead
+
+/// Text that wraps over as many lines as it needs, with something at its right end
+/// (a mana cost, a power/toughness box).
+pub struct Lead<M> {
+    text: String,
+    style: TextStyle,
+    tail: Option<rosie_app::rosie_ui::widget::El<M>>,
+    tail_size: (u32, u32),
+    text_h: u32,
+    r: Rect,
+}
+
+pub fn lead<M>(text: impl Into<String>, style: TextStyle, tail: Option<rosie_app::rosie_ui::widget::El<M>>) -> Lead<M> {
+    Lead { text: text.into(), style, tail, tail_size: (0, 0), text_h: 0, r: ZERO }
+}
+
+impl<M> Lead<M> {
+    const GAP: u32 = 16;
+    fn text_w(&self, w: u32) -> u32 {
+        if self.tail_size.0 == 0 { w } else { w.saturating_sub(self.tail_size.0 + Self::GAP) }
+    }
+}
+
+impl<M> Widget<M> for Lead<M> {
+    fn measure(&mut self, cx: &mut Ctx, max_w: u32, max_h: u32) -> (u32, u32) {
+        self.tail_size = self.tail.as_mut().map_or((0, 0), |t| t.measure(cx, max_w / 2, max_h));
+        self.text_h = cx.text.measure(&self.text, &self.style, Some(self.text_w(max_w).max(1)), None).1;
+        (max_w, self.text_h.max(self.tail_size.1))
+    }
+    fn layout(&mut self, cx: &mut Ctx, r: Rect) {
+        self.measure(cx, r.w, u32::MAX);
+        self.r = r;
+        let (tw, th) = self.tail_size;
+        if let Some(t) = self.tail.as_mut() {
+            t.layout(cx, Rect::new(r.right() - tw as i32, r.y + (r.h as i32 - th as i32) / 2, tw, th));
+        }
+    }
+    fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
+        let r = self.r;
+        let area = Rect::new(r.x, r.y + (r.h as i32 - self.text_h as i32) / 2, self.text_w(r.w), self.text_h);
+        cx.text.draw(c, &self.text, &self.style, area, TextAlign::Left, None);
+        if let Some(t) = &self.tail {
+            t.draw(cx, c);
+        }
+    }
+    fn rect(&self) -> Rect {
+        self.r
+    }
+    fn tap(&self, x: i32, y: i32) -> Option<(M, Rect)> {
+        self.tail.as_ref()?.tap(x, y)
     }
 }

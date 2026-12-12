@@ -118,6 +118,8 @@ pub enum Job {
     Rulings(String),
     /// A card picture: read `file` if it is there, else fetch `url` and keep it in `file`.
     Image { url: String, file: PathBuf },
+    /// Pictures of mana symbols ("W", "2/U", "T"), kept as SVG files in `dir`.
+    Symbols { syms: Vec<String>, dir: PathBuf },
 }
 
 #[derive(Debug)]
@@ -125,6 +127,8 @@ pub enum Done {
     Search(String, Result<Found, NetError>),
     Rulings(String, Result<Vec<Ruling>, NetError>),
     Image(String, Result<GreyImage, NetError>),
+    /// The symbols that could be had.
+    Symbols(Vec<(String, GreyImage)>),
 }
 
 /// Runs jobs on background threads. Used from the UI thread only; cheap to poll.
@@ -206,6 +210,22 @@ fn picture(t: &dyn Transport, url: &str, file: &Path) -> Result<GreyImage, NetEr
     Ok(img)
 }
 
+/// Pixels a symbol is rasterised at (drawn smaller).
+const SYMBOL_PX: u32 = 96;
+
+fn symbol(t: &dyn Transport, sym: &str, dir: &Path) -> Option<GreyImage> {
+    let url = scryfall::symbol_url(sym)?;
+    let file = dir.join(url.rsplit('/').next()?);
+    let render = |b: &[u8]| rosie_app::rosie_ui::svg::render_grey(b, SYMBOL_PX);
+    if let Some(img) = std::fs::read(&file).ok().and_then(|b| render(&b)) {
+        return Some(img);
+    }
+    let bytes = t.get(&url, scryfall::MAX_SYMBOL_BODY).ok()?;
+    let img = render(&bytes)?;
+    crate::game::write_atomic(&file, &bytes);
+    Some(img)
+}
+
 impl Worker {
     pub fn new(transport: Arc<dyn Transport>) -> Worker {
         let (tx, rx) = channel();
@@ -222,6 +242,7 @@ impl Worker {
             Job::Search(q) => Done::Search(q.clone(), Err(NetError::Other("no thread".into()))),
             Job::Rulings(id) => Done::Rulings(id.clone(), Err(NetError::Other("no thread".into()))),
             Job::Image { url, .. } => Done::Image(url.clone(), Err(NetError::Other("no thread".into()))),
+            Job::Symbols { .. } => Done::Symbols(Vec::new()),
         };
         self.pending.set(self.pending.get() + 1);
         let work = move || {
@@ -238,6 +259,7 @@ impl Worker {
                     let r = picture(t.as_ref(), &url, &file);
                     Done::Image(url, r)
                 }
+                Job::Symbols { syms, dir } => Done::Symbols(syms.into_iter().filter_map(|s| symbol(t.as_ref(), &s, &dir).map(|i| (s, i))).collect()),
             };
             let _ = tx.send(done);
         };

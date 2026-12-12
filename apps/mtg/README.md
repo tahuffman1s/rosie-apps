@@ -11,8 +11,9 @@ Home leaves.
 
 ### Life
 
-- One panel per player, seats clockwise from the top left. The far side of the table is drawn
-  upside down for the players sitting across (switch it off in New game).
+- One panel per player. The table is drawn sideways (landscape) for the device lying on its
+  long side, its top at the screen's left edge; New game has a switch for upright. The far
+  side of the table is drawn upside down for the players sitting across (another switch).
 - Tap the left half of a panel to take 1 life, the right half to give 1 (the − and + show the
   sides). Hold for 5. Life goes below zero.
 - The strip under the life total shows poison, the most commander damage from one opponent, and
@@ -21,29 +22,39 @@ Home leaves.
   damage, so it takes the life with it (and gives it back when you correct it).
 - A player at 0 life or less, 10 poison, or 21 damage from one commander is greyed with the reason.
   Nothing is locked: keep counting if the table rules otherwise.
+- A change shows beside the total for a few seconds ("−7"), so several taps read as one
+  amount. Log (between the two sides) lists everything that happened in the game, newest
+  first; quick taps on one counter are one line.
 - Undo (between the two sides) takes back the last change, up to 100 of them, also a new game.
 - New game: 2, 3 or 4 players, starting life 20, 25, 30 or 40.
 - The game is saved as you play (`game.json`), so sleep, leaving the app or a restart lose nothing.
 
 ### Dice
 
-d6, 2d6 (shown as two dice and their sum), d20, coin flip, and "Who goes first?" among the
-players of the current game. The last result is drawn large with a roll count (so the same
-result twice is visibly a new roll); earlier results are listed under it. Random numbers are
-xorshift64* seeded from `/dev/urandom`, without modulo bias.
+d6, 2d6, d20 and a coin flip on one tap each. "Roll several" picks 1 to 10 dice and rolls
+that many d4, d6, d8, d10, d12 or d20, drawn as dice (pips for d6, the die's outline with its
+number for the others) with their sum. "Who goes first?" picks among the players of the
+current game. The last result is drawn large with a roll count (so the same result twice is
+visibly a new roll); earlier results are listed under it. Random numbers are xorshift64*
+seeded from `/dev/urandom`, without modulo bias.
 
 ### Cards
 
 - Type a card name, or part of one (on-screen or USB keyboard; Enter searches). Scryfall's search
   syntax works too: `t:dragon c:r`, `o:"draw a card"`. Exact name matches are listed first,
   then names that start with what you typed. The first 175 matches are listed.
-- A card has four parts: **Card** (laid out like a card: a name band with the mana cost as
-  symbols, the picture beside the set, rarity, artist, price and tags for the formats it is
-  legal in, then type, power/toughness or loyalty and the rules text with its symbols drawn
-  inline, for every face of double-faced and split cards; tap the picture for full size),
-  **Image** (the card picture in 16
-  greys; Turn over for the back of a double-faced card), **Rulings** (date, source, text) and
-  **Info** (legality per format, prices, set, artist, EDHREC rank, Reserved List).
+- A card has four parts. **Card** is laid out like a card: a name band with the mana cost,
+  the card's picture (tap to enlarge) beside the set, rarity, artist, price and tags for the
+  formats it is legal in, then type, power/toughness or loyalty and the rules text, for every
+  face of double-faced and split cards. Under it, "What the keywords mean" explains every
+  keyword on the card. **Picture** is the card image in 16 greys (Turn over for the back of a
+  double-faced card; tap to go back). **Rulings** has date, source and text. **Legality &
+  price** lists every format, prices, set, artist, EDHREC rank and Reserved List.
+- Mana and tap symbols are the real ones (Scryfall's symbol pictures, fetched once and kept),
+  in costs, in lists and inside the rules text. Until a symbol has arrived, its letter in a
+  circle stands in.
+- Keyword glossary (from the Cards tab or any card): about 90 keywords explained in a sentence
+  or two, built in, no network needed.
 - The last 20 cards you opened are listed under Recent and can be read without a connection;
   their pictures are kept too (60 pictures at most, oldest removed first).
 - Lists turn pages with the pager, the page keys or a swipe left/right.
@@ -52,7 +63,7 @@ xorshift64* seeded from `/dev/urandom`, without modulo bias.
 
 [Scryfall](https://scryfall.com/docs/api): `GET api.scryfall.com/cards/search` and
 `/cards/:id/rulings` over HTTPS, pictures from the addresses in the card object
-(`cards.scryfall.io`, the `large` JPEG, 672x936). As Scryfall asks: a `User-Agent`
+(`cards.scryfall.io`, the `large` JPEG, 672x936), symbols from `svgs.scryfall.io/card-symbols/`. As Scryfall asks: a `User-Agent`
 (`rosie-mtg/<version> (+https://github.com/tahuffman1s/rosie-apps)`) and an `Accept` header on
 every request, at least 120 ms between API requests (they ask for 50 to 100), recent cards and pictures kept on
 the device, card pictures shown whole and unaltered apart from the panel's greys, and no
@@ -75,34 +86,42 @@ timeout, 429, server errors, TLS, and the clock not set (before 2024 no request 
 ## Files
 
 `$ROSIE_APP_DATA` (`/mnt/ext1/eros/app-data/eros.mtg/`): `game.json` (the game on the table),
-`recent.json` (recently opened cards), `img/<card id>-<side>.jpg` (their pictures). All written
+`recent.json` (recently opened cards), `img/<card id>-<side>.jpg` (their pictures), `sym/<symbol>.svg`
+(mana symbols). All written
 through a temporary file; a missing or unreadable file is ignored.
 
 ## Screenshots
 
-From the simulator (`MTG_DEMO=<scene>`, scripts in `sim/`):
+From the simulator (`MTG_DEMO=<scene>`, scripts in `sim/`). The card screens are real answers
+from Scryfall (`MTG_DEMO=live:<query>`).
 
-![life, four players](../../docs/screenshots/mtg-life.png)
-![life, three players](../../docs/screenshots/mtg-life3.png)
-![life, two players](../../docs/screenshots/mtg-life2.png)
-![player sheet](../../docs/screenshots/mtg-player.png)
-![new game](../../docs/screenshots/mtg-setup.png)
+![life](../../docs/screenshots/mtg-life.png)
+![life3](../../docs/screenshots/mtg-life3.png)
+![life2](../../docs/screenshots/mtg-life2.png)
+![portrait](../../docs/screenshots/mtg-portrait.png)
+![player](../../docs/screenshots/mtg-player.png)
+![log](../../docs/screenshots/mtg-log.png)
+![setup](../../docs/screenshots/mtg-setup.png)
 ![d6](../../docs/screenshots/mtg-d6.png)
 ![2d6](../../docs/screenshots/mtg-2d6.png)
 ![d20](../../docs/screenshots/mtg-d20.png)
+![4d8](../../docs/screenshots/mtg-4d8.png)
+![10d6](../../docs/screenshots/mtg-10d6.png)
+![3d12](../../docs/screenshots/mtg-3d12.png)
 ![coin](../../docs/screenshots/mtg-coin.png)
-![first player](../../docs/screenshots/mtg-first.png)
+![first](../../docs/screenshots/mtg-first.png)
 ![typing](../../docs/screenshots/mtg-typing.png)
 ![results](../../docs/screenshots/mtg-results.png)
 ![recent](../../docs/screenshots/mtg-recent.png)
 ![card](../../docs/screenshots/mtg-card.png)
-![double-faced card](../../docs/screenshots/mtg-faces.png)
-![planeswalker](../../docs/screenshots/mtg-walker.png)
-![symbols in rules text](../../docs/screenshots/mtg-symbols.png)
-![image (a drawn stand-in, not a real card)](../../docs/screenshots/mtg-image.png)
+![faces](../../docs/screenshots/mtg-faces.png)
+![walker](../../docs/screenshots/mtg-walker.png)
+![symbols](../../docs/screenshots/mtg-symbols.png)
+![image](../../docs/screenshots/mtg-image.png)
 ![rulings](../../docs/screenshots/mtg-rulings.png)
 ![info](../../docs/screenshots/mtg-info.png)
-![no match](../../docs/screenshots/mtg-nomatch.png)
+![glossary](../../docs/screenshots/mtg-glossary.png)
+![nomatch](../../docs/screenshots/mtg-nomatch.png)
 ![offline](../../docs/screenshots/mtg-offline.png)
 
 Regenerate one:
@@ -112,8 +131,10 @@ ROSIE_PLATFORM=sim ROSIE_APP_DATA=$(mktemp -d) ROSIE_SIM_ROOT=$(mktemp -d) MTG_D
   ROSIE_SIM_SCRIPT=apps/mtg/sim/life.txt ROSIE_SIM_OUT=out.png cargo run -p rosie-mtg
 ```
 
-Demo scenes read `tests/fixtures` and never use the network. Without `MTG_DEMO` the sim uses the
-real network.
+Scenes without `live:` read `tests/fixtures` and never use the network. `live:<query>` scenes
+search the real Scryfall through the `curl` program (for development machines behind a proxy);
+`cargo run -p rosie-mtg --example fetch -- [--curl] "<query>"` does a search, rulings and picture
+on the command line. Without `MTG_DEMO` the sim uses the app's own client.
 
 ## Tests
 
@@ -126,13 +147,14 @@ rulings and image, every scene).
 
 ## Status
 
-Sim only; not yet run on the device. **The fixtures in `tests/fixtures` are written by hand** in
-Scryfall's documented format (the machine this was built on could not reach Scryfall), and
-`card.jpg` is a drawn stand-in: the app has not yet made a request to the real API. The sample
-rulings are test text, not Scryfall's.
+Sim only; not yet run on the device. Searching, card parsing, rulings, pictures and symbols were
+run against the real Scryfall (2026-12-12) through `curl`; the app's own HTTPS client (the same
+ureq and rustls setup as the Weather app) could not be run from the build machine, which sits
+behind a proxy. The fixtures in `tests/fixtures` are written by hand in Scryfall's format, and
+`card.jpg` there is a drawn stand-in used only by tests.
 
 ## Modules
 
-`game` (the table), `dice`, `scryfall` (addresses, card model, parsing), `net` (transport,
+`game` (the table and its log), `dice`, `glossary` (keywords), `scryfall` (addresses, card model, parsing), `net` (transport,
 worker thread, picture cache), `ui` (state and messages; `views` the screens; `widgets` the
 player panel, dice and mana symbols drawn by hand; `demo` scenes).

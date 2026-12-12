@@ -3,6 +3,7 @@
 
 pub mod dice;
 pub mod game;
+pub mod glossary;
 pub mod net;
 pub mod scryfall;
 pub mod ui;

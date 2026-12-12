@@ -39,21 +39,23 @@ impl Rng {
     }
 }
 
+/// Sides a die can have.
+pub const SIDES: [u8; 6] = [4, 6, 8, 10, 12, 20];
+/// Most dice in one roll.
+pub const MAX_DICE: u8 = 10;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    D6,
-    TwoD6,
-    D20,
+    /// This many dice with this many sides.
+    Dice { sides: u8, count: u8 },
     Coin,
     /// One of this many players.
     Player(u8),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Roll {
-    D6(u8),
-    TwoD6(u8, u8),
-    D20(u8),
+    Dice { sides: u8, values: Vec<u8> },
     /// True is heads.
     Coin(bool),
     /// Zero-based seat.
@@ -61,33 +63,39 @@ pub enum Roll {
 }
 
 pub fn roll(rng: &mut Rng, kind: Kind) -> Roll {
-    let mut d = |n: u32| rng.below(n) as u8 + 1;
     match kind {
-        Kind::D6 => Roll::D6(d(6)),
-        Kind::TwoD6 => Roll::TwoD6(d(6), d(6)),
-        Kind::D20 => Roll::D20(d(20)),
-        Kind::Coin => Roll::Coin(d(2) == 1),
-        Kind::Player(n) => Roll::Player(d(n.max(1) as u32) - 1),
+        Kind::Dice { sides, count } => {
+            let sides = sides.max(2);
+            Roll::Dice { sides, values: (0..count.clamp(1, MAX_DICE)).map(|_| rng.below(sides as u32) as u8 + 1).collect() }
+        }
+        Kind::Coin => Roll::Coin(rng.below(2) == 0),
+        Kind::Player(n) => Roll::Player(rng.below(n.max(1) as u32) as u8),
     }
 }
 
 impl Roll {
     /// What was rolled, e.g. "2d6".
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> String {
         match self {
-            Roll::D6(_) => "d6",
-            Roll::TwoD6(..) => "2d6",
-            Roll::D20(_) => "d20",
-            Roll::Coin(_) => "Coin",
-            Roll::Player(_) => "First player",
+            Roll::Dice { sides, values } if values.len() == 1 => format!("d{sides}"),
+            Roll::Dice { sides, values } => format!("{}d{sides}", values.len()),
+            Roll::Coin(_) => "Coin".into(),
+            Roll::Player(_) => "First player".into(),
+        }
+    }
+
+    pub fn total(&self) -> u32 {
+        match self {
+            Roll::Dice { values, .. } => values.iter().map(|v| *v as u32).sum(),
+            _ => 0,
         }
     }
 
     /// The outcome in words, e.g. "9 (4 + 5)".
     pub fn text(&self) -> String {
-        match *self {
-            Roll::D6(a) | Roll::D20(a) => a.to_string(),
-            Roll::TwoD6(a, b) => format!("{} ({a} + {b})", a + b),
+        match self {
+            Roll::Dice { values, .. } if values.len() == 1 => values[0].to_string(),
+            Roll::Dice { values, .. } => format!("{} ({})", self.total(), values.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" + ")),
             Roll::Coin(true) => "Heads".into(),
             Roll::Coin(false) => "Tails".into(),
             Roll::Player(p) => format!("Player {}", p + 1),
@@ -102,39 +110,38 @@ mod tests {
     #[test]
     fn rolls_stay_in_range_and_reach_every_face() {
         let mut r = Rng::seeded(42);
-        let mut seen6 = [false; 6];
-        let mut seen20 = [false; 20];
+        for sides in SIDES {
+            let mut seen = vec![false; sides as usize];
+            for _ in 0..400 {
+                match roll(&mut r, Kind::Dice { sides, count: 3 }) {
+                    Roll::Dice { sides: s, values } => {
+                        assert_eq!((s, values.len()), (sides, 3));
+                        values.iter().for_each(|v| seen[*v as usize - 1] = true);
+                    }
+                    o => panic!("{o:?}"),
+                }
+            }
+            assert!(seen.iter().all(|s| *s), "d{sides}");
+        }
         let (mut heads, mut tails) = (0, 0);
         for _ in 0..2000 {
-            match roll(&mut r, Kind::D6) {
-                Roll::D6(v) => seen6[v as usize - 1] = true,
-                o => panic!("{o:?}"),
-            }
-            match roll(&mut r, Kind::D20) {
-                Roll::D20(v) => seen20[v as usize - 1] = true,
-                o => panic!("{o:?}"),
-            }
-            match roll(&mut r, Kind::TwoD6) {
-                Roll::TwoD6(a, b) => assert!((1..=6).contains(&a) && (1..=6).contains(&b)),
-                o => panic!("{o:?}"),
-            }
             match roll(&mut r, Kind::Coin) {
                 Roll::Coin(true) => heads += 1,
                 Roll::Coin(false) => tails += 1,
                 o => panic!("{o:?}"),
             }
-            match roll(&mut r, Kind::Player(3)) {
-                Roll::Player(p) => assert!(p < 3),
-                o => panic!("{o:?}"),
-            }
+            assert!(matches!(roll(&mut r, Kind::Player(3)), Roll::Player(p) if p < 3));
         }
-        assert!(seen6.iter().all(|s| *s) && seen20.iter().all(|s| *s));
         assert!(heads > 800 && tails > 800, "{heads} {tails}");
+        assert!(matches!(roll(&mut r, Kind::Dice { sides: 6, count: 99 }), Roll::Dice { values, .. } if values.len() == MAX_DICE as usize));
     }
 
     #[test]
     fn text() {
-        assert_eq!(Roll::TwoD6(4, 5).text(), "9 (4 + 5)");
+        let two = Roll::Dice { sides: 6, values: vec![4, 5] };
+        assert_eq!((two.name().as_str(), two.text().as_str()), ("2d6", "9 (4 + 5)"));
+        let one = Roll::Dice { sides: 20, values: vec![17] };
+        assert_eq!((one.name().as_str(), one.text().as_str()), ("d20", "17"));
         assert_eq!(Roll::Player(2).text(), "Player 3");
         assert_eq!(Roll::Coin(false).text(), "Tails");
     }

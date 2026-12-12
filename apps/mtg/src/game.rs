@@ -21,12 +21,65 @@ pub struct Player {
     pub cmd: [u32; MAX_PLAYERS],
 }
 
+/// What a line of the game's log is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum What {
+    Life,
+    Poison,
+    /// Commander casts.
+    Casts,
+    /// Commander damage from this seat.
+    Commander(u8),
+}
+
+/// One change in the game's log. Quick taps on the same counter are one line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub player: u8,
+    pub what: What,
+    pub delta: i32,
+    /// The counter after the change.
+    pub total: i32,
+    /// The player's life after the change.
+    pub life: i32,
+}
+
+impl Entry {
+    /// "Life −7 → 33".
+    pub fn text(&self) -> String {
+        let d = if self.delta < 0 { format!("\u{2212}{}", -self.delta) } else { format!("+{}", self.delta) };
+        match self.what {
+            What::Life => format!("Life {d}  \u{2192}  {}", self.total),
+            What::Poison => format!("Poison {d}  \u{2192}  {}", self.total),
+            What::Casts => format!("Commander cast {d}  \u{2192}  {} (tax {})", self.total, self.total * 2),
+            What::Commander(from) => format!("Commander damage from Player {} {d}  \u{2192}  {}, life {}", from + 1, self.total, self.life),
+        }
+    }
+}
+
+/// Lines kept in the log.
+pub const MAX_LOG: usize = 400;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Game {
     pub players: Vec<Player>,
     pub start: i32,
     /// Draw the far side of the table upside down, for players sitting across.
     pub facing: bool,
+    /// Draw the table turned a quarter, for the device lying on its long side.
+    #[serde(default = "yes")]
+    pub landscape: bool,
+    /// What happened, oldest first.
+    #[serde(default)]
+    pub log: Vec<Entry>,
+    /// Add the next change to the last line when it is about the same counter (set by the
+    /// app while taps follow each other quickly).
+    #[serde(skip)]
+    pub merge: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Game {
@@ -38,31 +91,67 @@ impl Default for Game {
 impl Game {
     pub fn new(players: usize, start: i32) -> Game {
         let n = players.clamp(2, MAX_PLAYERS);
-        Game { players: vec![Player { life: start, ..Player::default() }; n], start, facing: true }
+        Game { players: vec![Player { life: start, ..Player::default() }; n], start, facing: true, landscape: true, log: Vec::new(), merge: false }
     }
 
     /// A fresh game with the same setup.
     pub fn reset(&mut self) {
-        let facing = self.facing;
+        let (facing, landscape) = (self.facing, self.landscape);
         *self = Game::new(self.players.len(), self.start);
-        self.facing = facing;
+        (self.facing, self.landscape) = (facing, landscape);
+    }
+
+    /// Write a change into the log.
+    fn note(&mut self, i: usize, what: What, delta: i32, total: i32) {
+        if delta == 0 {
+            return;
+        }
+        let life = self.players[i].life;
+        match self.log.last_mut().filter(|e| self.merge && e.player as usize == i && e.what == what) {
+            Some(e) => {
+                e.delta += delta;
+                e.total = total;
+                e.life = life;
+                if e.delta == 0 {
+                    self.log.pop();
+                }
+            }
+            None => self.log.push(Entry { player: i as u8, what, delta, total, life }),
+        }
+        if self.log.len() > MAX_LOG {
+            self.log.remove(0);
+        }
+    }
+
+    fn add_life(&mut self, i: usize, delta: i32) -> i32 {
+        let p = &mut self.players[i];
+        let old = p.life;
+        p.life = old.saturating_add(delta).clamp(-9999, 9999);
+        p.life - old
     }
 
     pub fn life(&mut self, i: usize, delta: i32) {
-        if let Some(p) = self.players.get_mut(i) {
-            p.life = p.life.saturating_add(delta).clamp(-9999, 9999);
+        if i < self.players.len() {
+            let d = self.add_life(i, delta);
+            self.note(i, What::Life, d, self.players[i].life);
         }
     }
 
     pub fn poison(&mut self, i: usize, delta: i32) {
         if let Some(p) = self.players.get_mut(i) {
-            p.poison = step(p.poison, delta, 99);
+            let old = p.poison;
+            p.poison = step(old, delta, 99);
+            let (d, t) = (p.poison as i32 - old as i32, p.poison as i32);
+            self.note(i, What::Poison, d, t);
         }
     }
 
     pub fn casts(&mut self, i: usize, delta: i32) {
         if let Some(p) = self.players.get_mut(i) {
-            p.casts = step(p.casts, delta, 49);
+            let old = p.casts;
+            p.casts = step(old, delta, 49);
+            let (d, t) = (p.casts as i32 - old as i32, p.casts as i32);
+            self.note(i, What::Casts, d, t);
         }
     }
 
@@ -74,8 +163,9 @@ impl Game {
         let Some(p) = self.players.get_mut(i) else { return };
         let old = p.cmd[from];
         p.cmd[from] = step(old, delta, 999);
-        let dealt = p.cmd[from] as i32 - old as i32;
-        self.life(i, -dealt);
+        let (dealt, total) = (p.cmd[from] as i32 - old as i32, p.cmd[from] as i32);
+        self.add_life(i, -dealt);
+        self.note(i, What::Commander(from as u8), dealt, total);
     }
 
     /// The most commander damage `i` has taken from one opponent.
@@ -171,6 +261,33 @@ mod tests {
         g.reset();
         assert!(!g.touched());
         assert_eq!(g.players.len(), 3);
+    }
+
+    #[test]
+    fn log_lines_and_quick_taps_as_one() {
+        let mut g = Game::new(4, 40);
+        g.life(0, -1);
+        g.merge = true;
+        g.life(0, -1);
+        g.life(0, -5);
+        g.life(1, 2);
+        g.merge = false;
+        g.life(1, 1);
+        g.commander(2, 0, 3);
+        g.poison(3, 1);
+        g.merge = true;
+        g.poison(3, -1);
+        let lines: Vec<String> = g.log.iter().map(|e| format!("P{} {}", e.player + 1, e.text())).collect();
+        assert_eq!(
+            lines,
+            [
+                "P1 Life \u{2212}7  \u{2192}  33",
+                "P2 Life +2  \u{2192}  42",
+                "P2 Life +1  \u{2192}  43",
+                "P3 Commander damage from Player 1 +3  \u{2192}  3, life 37",
+            ],
+            "a change taken back at once leaves no line"
+        );
     }
 
     #[test]

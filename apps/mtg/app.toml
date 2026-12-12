@@ -1,9 +1,9 @@
 id          = "eros.mtg"
 name        = "MTG"
-version     = "0.1.1"
+version     = "0.2.0"
 exec        = "bin/mtg"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"
-description = "Magic: The Gathering companion: life counter for up to four players with commander damage and poison, dice and coin, card lookup with rulings and images from Scryfall."
+description = "Magic: The Gathering companion: life counter for up to four players with commander damage, poison and a log, dice and coin, card lookup with rulings, images and a keyword glossary (card data from Scryfall)."
 author      = "eros"
 permissions = ["wifi", "network"]

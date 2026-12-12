@@ -7,7 +7,8 @@ pub mod widgets;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use rosie_app::rosie_platform::Key;
 use rosie_app::rosie_ui::canvas::GreyImage;
@@ -17,9 +18,9 @@ use rosie_app::rosie_ui::widget::{El, KeyPress, KeyboardState, PageSink};
 use rosie_app::{AppEnv, Ctx, Flow, RosieApp, TypedKey};
 
 use crate::dice::{self, Kind, Rng, Roll};
-use crate::game::{write_atomic, Game, START_LIVES};
+use crate::game::{write_atomic, Game, MAX_PLAYERS, START_LIVES};
 use crate::net::{Done, Job, Worker};
-use crate::scryfall::{Card, Found, Ruling};
+use crate::scryfall::{self, Card, Found, Ruling};
 
 /// Cards kept in "Recent" (and readable offline).
 const MAX_RECENT: usize = 20;
@@ -27,6 +28,8 @@ const MAX_UNDO: usize = 100;
 const MAX_HISTORY: usize = 6;
 const FAST_MS: u64 = 250;
 const IDLE_MS: u64 = 1000;
+/// How long a life change stays shown beside the total, and quick taps count as one change.
+const DELTA: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -41,6 +44,10 @@ pub enum Screen {
     /// A player's sheet: life, poison, commander damage, tax.
     Player(usize),
     Setup,
+    /// What happened in this game.
+    Log,
+    /// Keyword glossary.
+    Glossary,
     Card,
 }
 
@@ -94,6 +101,11 @@ pub enum Msg {
     Commander(usize, usize, i32),
     Undo,
     Setup,
+    Log,
+    Glossary,
+    ToggleLandscape,
+    /// More or fewer dice in a roll.
+    DiceCount(i32),
     SetPlayers(usize),
     SetStart(usize),
     ToggleFacing,
@@ -129,6 +141,14 @@ pub struct MtgApp {
     pub roll: Option<Roll>,
     rolls: u32,
     history: Vec<Roll>,
+    /// Dice in a "roll several" roll.
+    pub dice: u8,
+    /// Life gained or lost per player in the last seconds, and when it last changed.
+    pending: [Option<(i32, Instant)>; MAX_PLAYERS],
+    last_change: Option<Instant>,
+    /// Mana symbol pictures, and the symbols already asked for.
+    pub symbols: widgets::Symbols,
+    asked: HashSet<String>,
     pub query: String,
     cursor: usize,
     kb: KeyboardState,
@@ -151,7 +171,7 @@ impl MtgApp {
         let data = env.data.clone();
         let game = Game::load(&data.join("game.json"));
         let recent: Vec<Card> = std::fs::read(data.join("recent.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        MtgApp {
+        let mut app = MtgApp {
             setup_players: game.players.len(),
             setup_start: game.start,
             game,
@@ -163,6 +183,11 @@ impl MtgApp {
             roll: None,
             rolls: 0,
             history: Vec::new(),
+            dice: 3,
+            pending: [None; MAX_PLAYERS],
+            last_change: None,
+            symbols: Default::default(),
+            asked: HashSet::new(),
             query: String::new(),
             cursor: 0,
             kb: KeyboardState::default(),
@@ -177,7 +202,28 @@ impl MtgApp {
             worker,
             sim: env.platform == "sim",
             data,
+        };
+        let costs: Vec<String> = app.recent.iter().map(Card::cost).collect();
+        app.want_symbols(&costs);
+        app
+    }
+
+    /// Ask for the pictures of the symbols in these texts that are not there yet.
+    fn want_symbols(&mut self, texts: &[String]) {
+        let mut syms: Vec<String> = Vec::new();
+        for s in texts.iter().flat_map(|t| scryfall::symbols(t)) {
+            if scryfall::symbol_url(s).is_some() && self.asked.insert(s.to_string()) {
+                syms.push(s.to_string());
+            }
         }
+        if !syms.is_empty() {
+            self.worker.request(Job::Symbols { syms, dir: self.data.join("sym") });
+        }
+    }
+
+    /// The life change to show beside player `i`'s total.
+    pub fn delta(&self, i: usize) -> Option<i32> {
+        self.pending.get(i).copied().flatten().map(|(d, _)| d)
     }
 
     pub fn from_env(env: &AppEnv) -> MtgApp {
@@ -194,9 +240,20 @@ impl MtgApp {
     /// Change the game, remembering how it was for Undo.
     fn play(&mut self, f: impl FnOnce(&mut Game)) -> Flow {
         let before = self.game.clone();
+        let now = Instant::now();
+        self.game.merge = self.last_change.is_some_and(|t| now.duration_since(t) < DELTA);
         f(&mut self.game);
+        self.game.merge = false;
         if self.game == before {
             return Flow::Stay;
+        }
+        self.last_change = Some(now);
+        for (i, p) in self.game.players.iter().enumerate() {
+            let d = p.life - before.players.get(i).map_or(p.life, |b| b.life);
+            if d != 0 && before.players.len() == self.game.players.len() {
+                let sum = self.pending[i].map_or(0, |(s, _)| s) + d;
+                self.pending[i] = (sum != 0).then_some((sum, now));
+            }
         }
         self.undo.push(before);
         if self.undo.len() > MAX_UNDO {
@@ -246,6 +303,9 @@ impl MtgApp {
         self.recent.insert(0, card.clone());
         self.recent.truncate(MAX_RECENT);
         write_atomic(&self.data.join("recent.json"), &serde_json::to_vec(&self.recent).unwrap_or_default());
+        let mut texts = vec![card.cost()];
+        texts.extend(card.faces().iter().flat_map(|f| [f.mana_cost.clone(), f.oracle_text.clone()]));
+        self.want_symbols(&texts);
         self.open = Some(Open { card, seg: SEG_TEXT, side: 0, rulings: Load::Idle, image: Load::Idle, image_url: String::new() });
         self.load_part();
         self.go(Screen::Card)
@@ -284,6 +344,8 @@ impl MtgApp {
                 }
                 match r {
                     Ok(found) => {
+                        let costs: Vec<String> = found.cards.iter().map(Card::cost).collect();
+                        self.want_symbols(&costs);
                         self.found = found;
                         self.phase = Phase::Results;
                     }
@@ -293,6 +355,12 @@ impl MtgApp {
             Done::Rulings(id, r) => {
                 if let Some(o) = self.open.as_mut().filter(|o| o.card.id == id) {
                     o.rulings = r.map_or_else(|e| Load::Failed(e.message()), Load::Ready);
+                }
+            }
+            Done::Symbols(pics) => {
+                let mut map = self.symbols.borrow_mut();
+                for (s, img) in pics {
+                    map.insert(s, Rc::new(img));
                 }
             }
             Done::Image(url, r) => {
@@ -319,7 +387,7 @@ impl MtgApp {
     /// Whether the screen shown is a list that turns pages.
     fn paged(&self) -> bool {
         match self.screen {
-            Screen::Card => true,
+            Screen::Card | Screen::Log | Screen::Glossary => true,
             Screen::Main => self.tab == Tab::Cards && !self.kb_open,
             _ => false,
         }
@@ -331,7 +399,7 @@ impl MtgApp {
                 self.open = None;
                 self.go(Screen::Main)
             }
-            Screen::Player(_) | Screen::Setup => self.go(Screen::Main),
+            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Glossary => self.go(Screen::Main),
             Screen::Main if self.tab == Tab::Cards && self.kb_open => {
                 self.kb_open = false;
                 Flow::Redraw(Change::Screen)
@@ -383,6 +451,8 @@ impl RosieApp for MtgApp {
                 Some(g) => {
                     self.game = g;
                     self.dirty = true;
+                    self.pending = [None; MAX_PLAYERS];
+                    self.last_change = None;
                     if matches!(self.screen, Screen::Player(i) if i >= self.game.players.len()) {
                         self.screen = Screen::Main;
                     }
@@ -404,13 +474,26 @@ impl RosieApp for MtgApp {
                 Flow::Redraw(Change::Content)
             }
             Msg::ToggleFacing => self.play(|g| g.facing = !g.facing),
+            Msg::ToggleLandscape => self.play(|g| g.landscape = !g.landscape),
+            Msg::Log => self.go(Screen::Log),
+            Msg::Glossary => self.go(Screen::Glossary),
+            Msg::DiceCount(d) => {
+                let n = (self.dice as i32 + d).clamp(1, dice::MAX_DICE as i32) as u8;
+                if n == self.dice {
+                    return Flow::Stay;
+                }
+                self.dice = n;
+                Flow::Redraw(Change::Content)
+            }
             Msg::NewGame => {
                 let (n, start) = (self.setup_players, self.setup_start);
                 self.play(|g| {
-                    let facing = g.facing;
+                    let (facing, landscape) = (g.facing, g.landscape);
                     *g = Game::new(n, start);
-                    g.facing = facing;
+                    (g.facing, g.landscape) = (facing, landscape);
                 });
+                self.pending = [None; MAX_PLAYERS];
+                self.last_change = None;
                 self.go(Screen::Main)
             }
             Msg::Roll(kind) => {
@@ -521,13 +604,19 @@ impl RosieApp for MtgApp {
         self.save();
         let wait = self.sim.then_some(Duration::from_secs(30));
         let done = self.worker.poll(wait);
-        let any = !done.is_empty();
+        let mut any = !done.is_empty();
         done.into_iter().for_each(|d| self.take(d));
+        for p in self.pending.iter_mut() {
+            if p.is_some_and(|(_, t)| t.elapsed() >= DELTA) {
+                *p = None;
+                any = true;
+            }
+        }
         any.then_some(Msg::Changed)
     }
 
     fn tick_every(&self) -> Option<Duration> {
         // Never None: the SDK only keeps ticking an app that ticked from the start.
-        Some(Duration::from_millis(if self.worker.busy() { FAST_MS } else { IDLE_MS }))
+        Some(Duration::from_millis(if self.worker.busy() || self.pending.iter().any(Option::is_some) { FAST_MS } else { IDLE_MS }))
     }
 }

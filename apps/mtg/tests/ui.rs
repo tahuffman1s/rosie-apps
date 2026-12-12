@@ -30,7 +30,15 @@ fn run(root: &Path, app: MtgApp, script: &str) -> i32 {
     run_with(app, p, env_for(root)).unwrap()
 }
 
+/// A new app with the table upright (the taps below are written for that).
 fn fresh(root: &Path) -> MtgApp {
+    let mut app = sideways(root);
+    app.game.landscape = false;
+    app
+}
+
+/// A new app as it starts: the table turned a quarter, its top at the screen's left edge.
+fn sideways(root: &Path) -> MtgApp {
     MtgApp::new(&env_for(root), Worker::new(Arc::new(FixtureTransport::default())))
 }
 
@@ -47,6 +55,28 @@ fn taps_on_the_table_move_life_on_both_sides() {
     assert_eq!(code, 0);
     let g = saved(d.path());
     assert_eq!(g.players.iter().map(|p| p.life).collect::<Vec<_>>(), [38, 40, 41, 35]);
+}
+
+#[test]
+fn the_table_starts_sideways_and_taps_follow_it() {
+    let d = tempfile::tempdir().unwrap();
+    // Sideways, the far side is the screen's left half and player 2 its upper panel, read
+    // from the right: its minus is at the top. Player 4 is bottom right, read from the left.
+    let code = run(d.path(), sideways(d.path()), "tap 200 180\ntap 200 180\ntap 200 500\ntap 620 1000\nlong 620 700\nkey home\n");
+    assert_eq!(code, 0);
+    let g = saved(d.path());
+    assert!(g.landscape);
+    assert_eq!(g.players.iter().map(|p| p.life).collect::<Vec<_>>(), [40, 39, 40, 44]);
+    // Quick taps on one total are one line of the log.
+    let lines: Vec<String> = g.log.iter().map(|e| format!("{} {}", e.player + 1, e.text())).collect();
+    assert_eq!(lines, ["2 Life \u{2212}1  \u{2192}  39", "4 Life +4  \u{2192}  44"]);
+}
+
+#[test]
+fn dice_tab_rolls_what_was_asked() {
+    let d = tempfile::tempdir().unwrap();
+    // Dice tab; one more die (4); 4d8; d20; coin. The app must not fall over on any of them.
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 412 1150\ntap 735 1012\ntap 520 1102\ntap 615 888\ntap 760 888\nkey home\n"), 0);
 }
 
 #[test]
@@ -75,7 +105,7 @@ fn undo_and_the_game_coming_back() {
 fn new_game_with_two_players_at_twenty() {
     let d = tempfile::tempdir().unwrap();
     // New game (right half of the strip), "2" players, "20" life, Start new game.
-    assert_eq!(run(d.path(), fresh(d.path()), "tap 300 300\ntap 620 604\ntap 170 197\ntap 140 313\ntap 400 501\ntap 600 850\nkey home\n"), 0);
+    assert_eq!(run(d.path(), fresh(d.path()), "tap 300 300\ntap 620 604\ntap 170 197\ntap 140 313\ntap 400 589\ntap 600 850\nkey home\n"), 0);
     let g = saved(d.path());
     assert_eq!((g.players.len(), g.start), (2, 20));
     assert_eq!((g.players[0].life, g.players[1].life), (20, 21));
@@ -96,7 +126,7 @@ fn search_open_a_card_and_it_is_kept_as_recent() {
 
 #[test]
 fn every_scene_draws() {
-    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols"] {
+    for s in ["life", "life2", "life3", "upright", "player", "setup", "d6", "2d6", "d20", "coin", "first", "dice", "cards", "recent", "typing", "results", "offline", "nomatch", "card", "image", "rulings", "info", "faces", "walker", "symbols", "portrait", "log", "glossary", "4d8", "10d6", "3d12", "2d10", "3d4"] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey back\n"), 0, "{s}");
