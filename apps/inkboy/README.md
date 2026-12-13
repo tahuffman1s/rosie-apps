@@ -7,7 +7,8 @@ no sound: the reader has no speaker.
 Inkboy comes with no games. It has one small program of its own, the practice room, where a
 figure walks around so that the buttons can be tried.
 
-Not yet run on the device: everything here was built and tested in the simulator. See
+Not yet run on the device: everything here was built and tested in the simulator, and the
+timings of the picture are first guesses to be tuned by eye. See
 [What is not known yet](#what-is-not-known-yet).
 
 ## Using it
@@ -53,15 +54,26 @@ Everything is in the app's data folder, under `saves/<file name of the game>/`: 
 The game runs at its real speed, 59.7 pictures a second. The panel cannot show that many, so
 Inkboy shows what it can and skips drawing the rest.
 
-- Each game dot is five panel dots, so the picture is 800 by 720.
-- Only the part of the picture that changed is sent to the panel, in its quickest mode, black
-  and white. Greys are made of a fixed pattern of dots, so a part that does not change in the
-  game does not flicker on the panel.
-- When the picture has stood still for 0.6 seconds, the parts drawn that way are drawn again
-  in clean greys. A text box that fills in turns sharp as soon as it is full, while the rest
-  of the screen was never touched.
-- After 80 quick updates the next clean-up is done with a flash, which clears the shadows
-  that the quick mode leaves.
+- Each game dot is five panel dots, so the picture is 800 by 720. It is cut into tiles of
+  eight game dots (the games' own tiles), and the reader's screen mode for games decides
+  tile by tile what goes to the panel (`rosie_app::game` in the Rosie SDK).
+- A tile that changes is sent at once, in the panel's quickest mode, black and white. It
+  does not wait for the panel to finish what it was drawing: a button shows on the next
+  panel frame. Greys are made of a fixed pattern of dots, so a part that does not change in
+  the game does not flicker.
+- A tile that changes all the time is sent about fourteen times a second, so that its dots
+  get dark or light enough to be seen before they are asked for something else. The other
+  tiles do not wait for it.
+- A tile that has stood still for 0.4 seconds is drawn again in clean greys, while the tiles
+  around it go on moving. A text box that fills in turns sharp as soon as it is full; the
+  score stays sharp while the game runs.
+- After 20 quick updates a tile's clean-up is a flash of that tile alone, which clears the
+  shadows the quick mode leaves. A new scene makes every tile flash once it rests. The whole
+  screen is never flashed while playing.
+- On eros with the turn-around driver (the system release after 0.2.3) a dot that is still
+  on its way from the last picture is turned around when the game changes its mind, instead
+  of finishing first: that removes the longest waits. On an older system the same pictures
+  arrive, a little later.
 - "Four greys" in the settings uses the panel's four-grey quick mode instead of black and
   white: clearer, with fewer pictures a second.
 

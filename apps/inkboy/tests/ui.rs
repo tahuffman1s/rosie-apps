@@ -230,3 +230,49 @@ fn every_scene_and_its_script_runs() {
         );
     }
 }
+
+/// The picture is shown in the screen mode for games: what moves goes out tile by tile in
+/// the quick mode, what has come to rest is drawn again in a grey mode, the whole screen is
+/// not flashed for it, and the mode is left with the game.
+#[test]
+fn the_picture_moves_in_tiles_and_rests_in_greys() {
+    use rosie_app::rosie_platform::Waveform;
+    let d = tempfile::tempdir().unwrap();
+    let (p, h) = headless_in(d.path());
+    h.borrow_mut().script =
+        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\nkey home\n")).unwrap();
+    let env = env_for(d.path());
+    assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
+    let s = h.borrow();
+    assert!(!s.game, "the game mode is left with the game");
+    let pic = inkboy::pad::PICTURE;
+    let inside = |r: &rosie_app::rosie_ui::Rect| {
+        r.x >= pic.x && r.y >= pic.y && r.right() <= pic.right() && r.bottom() <= pic.bottom()
+    };
+    let tiled = |r: &rosie_app::rosie_ui::Rect| {
+        (r.x - pic.x) % 40 == 0 && (r.y - pic.y) % 40 == 0 && r.w % 40 == 0 && r.h % 40 == 0
+    };
+    let quick: Vec<_> = s
+        .refreshes
+        .iter()
+        .filter(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2))
+        .filter(|r| inside(&r.rect))
+        .collect();
+    // (The sim's clock jumps from one script step to the next, so there are few.)
+    assert!(!quick.is_empty(), "what moves goes out in the quick mode");
+    assert!(quick.iter().all(|r| tiled(&r.rect) && !r.full));
+    // The figure is small: its steps are sent as small parts of the picture.
+    assert!(quick.iter().any(|r| r.rect.w * r.rect.h < pic.w * pic.h / 4));
+    let last_quick = s
+        .refreshes
+        .iter()
+        .rposition(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2) && inside(&r.rect))
+        .unwrap();
+    let clean: Vec<_> = s.refreshes[last_quick..]
+        .iter()
+        .filter(|r| matches!(r.waveform, Waveform::Gl16 | Waveform::Gc16) && inside(&r.rect))
+        .filter(|r| r.rect.w * r.rect.h < pic.w * pic.h)
+        .collect();
+    assert!(!clean.is_empty(), "what came to rest is cleaned");
+    assert!(clean.iter().all(|r| tiled(&r.rect)));
+}

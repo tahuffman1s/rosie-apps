@@ -2,9 +2,10 @@
 //!
 //! The loop reads fingers and keys as they go down and come up (a button is held for as
 //! long as the finger is on it, and two fingers hold two buttons), runs the game at its
-//! real speed, and shows as many pictures as the panel can take. Only the part of the
-//! picture that changed is sent, in the panel's quick two-tone mode; when the picture has
-//! stood still for a moment that part is drawn again in clean greys.
+//! real speed, and shows its picture in the screen mode for games (`rosie_app::game`): a
+//! tile of the picture that changes goes to the panel at once, in the quick two-tone mode,
+//! without waiting for the rest of the panel; a tile that has stood still for a moment is
+//! drawn again in clean greys while the others go on moving.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -12,6 +13,7 @@ use std::time::{Duration, Instant};
 use rosie_app::rosie_platform::{retry_busy, Event, Key, Refresh, TouchPhase, Waveform};
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
+use rosie_app::game::{GameScreen, Options, Quality};
 use rosie_app::Ctx;
 
 use crate::core::{button, GameBoy, H, W};
@@ -22,10 +24,6 @@ use crate::shelf::{read_shot, write_atomic, Game, Meta, Picture, Saves, Settings
 const FRAME_US: u64 = 16_743;
 /// A touch shorter than this many pictures still counts as a press this long.
 const HOLD_FRAMES: u8 = 3;
-/// The picture has stood still this long: draw it in clean greys.
-const STILL_US: u64 = 600_000;
-/// Quick updates between two that clear the panel's shadows.
-const FLASH_AFTER: u32 = 80;
 /// With no button touched for this long the game is paused, to spare the battery.
 const IDLE_US: u64 = 5 * 60 * 1_000_000;
 const KEEP_EVERY_US: u64 = 60 * 1_000_000;
@@ -145,19 +143,6 @@ pub enum Leave {
     ScriptEnd,
 }
 
-type Area = (usize, usize, usize, usize);
-
-fn union(a: Option<Area>, b: Area) -> Area {
-    match a {
-        None => b,
-        Some(a) => {
-            let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
-            let (x1, y1) = ((a.0 + a.2).max(b.0 + b.2), (a.1 + a.3).max(b.1 + b.3));
-            (x0, y0, x1 - x0, y1 - y0)
-        }
-    }
-}
-
 /// The buttons the game sees: what is held, plus what was only just tapped. Opposite
 /// directions never go down together (a real pad cannot, and games misbehave).
 fn pressed(held: u8, latch: &[u8; 8]) -> u8 {
@@ -195,19 +180,16 @@ fn typed_button(code: u16) -> u8 {
     }
 }
 
+/// A tile of the picture, in game dots: the game's own tile size, 40 dots of the panel.
+const TILE: usize = 8;
+
 struct Show {
     canvas: Canvas,
-    /// The picture the panel shows, as greys.
+    /// The game's picture as last looked at, as greys.
     grey: Vec<u8>,
-    /// The part of it shown in the quick mode, to be drawn cleanly when things stand still.
-    rough: Option<Area>,
+    /// The picture on the panel: what goes out when, and how (`rosie_app::game`).
+    screen: GameScreen,
     quick_levels: u32,
-    quick_wave: Waveform,
-    /// The least time between two quick updates.
-    gap_us: u64,
-    last_us: u64,
-    changed_us: u64,
-    quick_count: u32,
 }
 
 impl Show {
@@ -223,7 +205,7 @@ impl Show {
     }
 
     /// Paint the whole screen afresh, the picture in clean greys.
-    fn everything(&mut self, cx: &mut Ctx, s: &Session, speed: u32, now: u64) {
+    fn everything(&mut self, cx: &mut Ctx, s: &Session, speed: u32) {
         pad::draw_frame(cx.text_mut(), &mut self.canvas, &s.game.name, s.fast, speed);
         self.grey = s.shot();
         let vals: Vec<u16> = self
@@ -241,87 +223,60 @@ impl Show {
         );
         let all = Rect::new(0, 0, self.canvas.width, self.canvas.height);
         self.present(cx, all, Waveform::Gc16, true);
-        self.rough = None;
-        self.quick_count = 0;
-        self.last_us = now;
-        self.changed_us = now;
+        self.screen.redrawn();
     }
 
-    /// May the panel be given another picture?
-    fn ready(&self, cx: &mut Ctx, now: u64, sim: bool) -> bool {
-        if sim {
-            return true;
-        }
-        let since = now.saturating_sub(self.last_us);
-        if since < self.gap_us {
-            return false;
-        }
-        // Still drawing the last one? Then wait, but not for ever: a panel that never
-        // reports itself free is drawn on anyway.
-        let busy = matches!(cx.platform_mut().display.wait_idle(Duration::from_millis(1)), Err(e) if e.kind() == std::io::ErrorKind::TimedOut);
-        !busy || since > 1_000_000
-    }
-
-    /// Show the game's new picture, if it differs and the panel is free.
-    fn update(&mut self, cx: &mut Ctx, s: &Session, now: u64, sim: bool) {
+    /// The game has a new picture: the tiles of it that changed go to the panel at once,
+    /// and tiles that have come to rest are drawn in clean greys.
+    fn update(&mut self, cx: &mut Ctx, s: &Session, now: u64) {
+        let now_ms = now / 1000;
         let grey = s.shot();
-        let step = |g: &[u8], levels| {
-            g.iter()
-                .map(|v| pad::steps(*v, levels))
-                .collect::<Vec<u16>>()
-        };
-        let w = self.canvas.width as usize;
-        let old: Vec<u16> = self.grey.iter().map(|g| *g as u16).collect();
-        let new: Vec<u16> = grey.iter().map(|g| *g as u16).collect();
-        if let Some(area) = pad::changed(&old, &new) {
-            self.changed_us = now;
-            if self.ready(cx, now, sim) {
-                let rect = pad::paint(
-                    &mut self.canvas.pixels,
-                    w,
-                    &step(&grey, self.quick_levels),
-                    self.quick_levels,
-                    area,
-                );
-                self.present(cx, rect, self.quick_wave, false);
-                self.grey = grey;
-                self.rough = Some(union(self.rough, area));
-                self.last_us = now;
-                self.quick_count += 1;
-            }
-        } else if let Some(area) = self
-            .rough
-            .filter(|_| now.saturating_sub(self.changed_us) >= STILL_US)
-        {
-            if self.ready(cx, now, sim) {
-                // Now and then the whole picture, with a flash that clears what the quick
-                // updates left behind.
-                let flash = self.quick_count >= FLASH_AFTER;
-                let area = if flash { (0, 0, W, H) } else { area };
-                let rect = pad::paint(
-                    &mut self.canvas.pixels,
-                    w,
-                    &step(&grey, pad::SIXTEEN_GREYS),
-                    pad::SIXTEEN_GREYS,
-                    area,
-                );
-                self.present(
-                    cx,
-                    rect,
-                    if flash {
-                        Waveform::Gc16
-                    } else {
-                        Waveform::Gl16
-                    },
-                    flash,
-                );
-                self.rough = None;
-                self.last_us = now;
-                if flash {
-                    self.quick_count = 0;
+        for ty in 0..H / TILE {
+            for tx in 0..W / TILE {
+                let differs = (0..TILE).any(|y| {
+                    let o = (ty * TILE + y) * W + tx * TILE;
+                    self.grey[o..o + TILE] != grey[o..o + TILE]
+                });
+                if differs {
+                    let r = Rect::new(
+                        pad::PICTURE.x + (tx * TILE) as i32 * pad::SCALE,
+                        pad::PICTURE.y + (ty * TILE) as i32 * pad::SCALE,
+                        TILE as u32 * pad::SCALE as u32,
+                        TILE as u32 * pad::SCALE as u32,
+                    );
+                    self.screen.changed(r, now_ms);
                 }
             }
         }
+        self.grey = grey;
+        if self.screen.at_rest() {
+            return;
+        }
+        let step = |levels| {
+            self.grey
+                .iter()
+                .map(|v| pad::steps(*v, levels))
+                .collect::<Vec<u16>>()
+        };
+        let quick_levels = self.quick_levels;
+        let (quick, clean) = (step(quick_levels), step(pad::SIXTEEN_GREYS));
+        let Show { screen, canvas, .. } = self;
+        let width = canvas.width as usize;
+        screen.show(cx, canvas, now_ms, |c, rect, quality| {
+            let dots = |v: i32| (v / pad::SCALE) as usize;
+            let area = (
+                dots(rect.x - pad::PICTURE.x),
+                dots(rect.y - pad::PICTURE.y),
+                dots(rect.w as i32),
+                dots(rect.h as i32),
+            );
+            match quality {
+                Quality::Quick => pad::paint(&mut c.pixels, width, &quick, quick_levels, area),
+                Quality::Clean => {
+                    pad::paint(&mut c.pixels, width, &clean, pad::SIXTEEN_GREYS, area)
+                }
+            };
+        });
     }
 }
 
@@ -367,16 +322,13 @@ impl Pace {
             s.gb.set_clock(unix0 + (now / 1_000_000) as i64);
         }
         let total = n * if s.fast { set.speed as u64 } else { 1 };
-        let draw = sim || now.saturating_sub(show.last_us) + FRAME_US >= show.gap_us;
         let held = self.touches.iter().fold(self.keys, |b, t| b | t.1);
         for i in 0..total {
             s.gb.set_buttons(pressed(held, &self.latch));
-            s.gb.run_frame(draw && i + 1 == total);
+            s.gb.run_frame(i + 1 == total);
             self.latch.iter_mut().for_each(|l| *l = l.saturating_sub(1));
         }
-        if draw {
-            show.update(cx, s, now, sim);
-        }
+        show.update(cx, s, now);
     }
 }
 
@@ -388,32 +340,27 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
     let started = Instant::now();
     let mut sim_us: Option<u64> = None;
     let mut sim_base = 0;
-    let fast_ok = cx.platform_mut().display.caps().fast;
-    let (quick_levels, quick_wave, gap_us) = match set.picture {
-        Picture::Fast => (
-            pad::BLACK_WHITE,
-            if fast_ok {
-                Waveform::Fast
-            } else {
-                Waveform::A2
+    // Four greys take the panel longer than black and white: a tile that keeps changing
+    // is given more time between two pictures.
+    let (quick_levels, opts) = match set.picture {
+        Picture::Fast => (pad::BLACK_WHITE, Options::default()),
+        Picture::Greys => (
+            pad::FOUR_GREYS,
+            Options {
+                quick: Some(Waveform::Du4),
+                tile_gap_ms: 160,
+                ..Options::default()
             },
-            90_000,
         ),
-        Picture::Greys => (pad::FOUR_GREYS, Waveform::Du4, 220_000),
     };
     let mut show = Show {
         canvas: Canvas::new(sw, sh),
         grey: Vec::new(),
-        rough: None,
+        screen: GameScreen::open(cx, pad::PICTURE, (TILE as i32 * pad::SCALE) as u32, opts),
         quick_levels,
-        quick_wave,
-        gap_us,
-        last_us: 0,
-        changed_us: 0,
-        quick_count: 0,
     };
     s.note = None;
-    show.everything(cx, s, set.speed, 0);
+    show.everything(cx, s, set.speed);
 
     let mut pace = Pace {
         touches: Vec::new(),
@@ -580,7 +527,8 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
             } else {
                 started.elapsed().as_micros() as u64
             };
-            show.everything(cx, s, set.speed, now);
+            show.screen.resume(cx);
+            show.everything(cx, s, set.speed);
             pace.next = now;
             last_input = now;
             continue;
@@ -616,6 +564,8 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
         });
     }
     s.keep(unix0 + (now / 1_000_000) as i64);
+    // The menus are ordinary screens.
+    show.screen.close(cx);
     leave
 }
 
