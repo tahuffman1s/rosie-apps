@@ -240,7 +240,7 @@ fn the_picture_moves_in_tiles_and_rests_in_greys() {
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
     h.borrow_mut().script =
-        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\nkey home\n")).unwrap();
+        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\ntap 5 5\nwait 1500\ntap 5 5\nwait 1500\nkey home\n")).unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();
@@ -255,7 +255,7 @@ fn the_picture_moves_in_tiles_and_rests_in_greys() {
     let quick: Vec<_> = s
         .refreshes
         .iter()
-        .filter(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2))
+        .filter(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2 | Waveform::Du))
         .filter(|r| inside(&r.rect))
         .collect();
     // (The sim's clock jumps from one script step to the next, so there are few.)
@@ -266,13 +266,22 @@ fn the_picture_moves_in_tiles_and_rests_in_greys() {
     let last_quick = s
         .refreshes
         .iter()
-        .rposition(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2) && inside(&r.rect))
+        .rposition(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2 | Waveform::Du) && inside(&r.rect))
         .unwrap();
     let clean: Vec<_> = s.refreshes[last_quick..]
         .iter()
         .filter(|r| matches!(r.waveform, Waveform::Gl16 | Waveform::Gc16) && inside(&r.rect))
-        .filter(|r| r.rect.w * r.rect.h < pic.w * pic.h)
         .collect();
-    assert!(!clean.is_empty(), "what came to rest is cleaned");
+    assert_eq!(clean.len(), 1, "what came to rest is cleaned, once");
+    assert!(clean.iter().all(|r| !r.full), "without a flash");
+    // Nothing was cleaned or flashed between the first quick update and the last.
+    let first_quick = s
+        .refreshes
+        .iter()
+        .position(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2 | Waveform::Du) && inside(&r.rect))
+        .unwrap();
+    assert!(s.refreshes[first_quick..last_quick]
+        .iter()
+        .all(|r| !matches!(r.waveform, Waveform::Gl16 | Waveform::Gc16) || !inside(&r.rect)));
     assert!(clean.iter().all(|r| tiled(&r.rect)));
 }

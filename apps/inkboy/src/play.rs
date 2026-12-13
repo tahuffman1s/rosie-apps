@@ -340,15 +340,15 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
     let started = Instant::now();
     let mut sim_us: Option<u64> = None;
     let mut sim_base = 0;
-    // Four greys take the panel longer than black and white: a tile that keeps changing
-    // is given more time between two pictures.
+    // Four greys take the panel 24 frames where black and white take 10: a tile that keeps
+    // changing is given that time between two pictures.
     let (quick_levels, opts) = match set.picture {
         Picture::Fast => (pad::BLACK_WHITE, Options::default()),
         Picture::Greys => (
             pad::FOUR_GREYS,
             Options {
                 quick: Some(Waveform::Du4),
-                tile_gap_ms: 160,
+                tile_gap_ms: 280,
                 ..Options::default()
             },
         ),

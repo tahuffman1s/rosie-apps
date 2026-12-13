@@ -7,8 +7,7 @@ no sound: the reader has no speaker.
 Inkboy comes with no games. It has one small program of its own, the practice room, where a
 figure walks around so that the buttons can be tried.
 
-Not yet run on the device: everything here was built and tested in the simulator, and the
-timings of the picture are first guesses to be tuned by eye. See
+The timings of the picture are still to be tuned by eye on the device. See
 [What is not known yet](#what-is-not-known-yet).
 
 ## Using it
@@ -61,15 +60,16 @@ Inkboy shows what it can and skips drawing the rest.
   does not wait for the panel to finish what it was drawing: a button shows on the next
   panel frame. Greys are made of a fixed pattern of dots, so a part that does not change in
   the game does not flicker.
-- A tile that changes all the time is sent about fourteen times a second, so that its dots
-  get dark or light enough to be seen before they are asked for something else. The other
+- A tile that changes all the time is sent about eight times a second: the quick mode
+  takes 0.12 seconds to turn a dot, and a picture sent sooner is never seen whole. The other
   tiles do not wait for it.
-- A tile that has stood still for 0.4 seconds is drawn again in clean greys, while the tiles
-  around it go on moving. A text box that fills in turns sharp as soon as it is full; the
-  score stays sharp while the game runs.
-- After 20 quick updates a tile's clean-up is a flash of that tile alone, which clears the
-  shadows the quick mode leaves. A new scene makes every tile flash once it rests. The whole
-  screen is never flashed while playing.
+- While anything in the picture moves, nothing is cleaned and nothing flashes. (0.2.0 drew
+  tiles that had stood still in clean greys while others moved, and flashed worn ones: the
+  picture shimmered, and the cleaned tiles then did not follow the game, because the quick
+  mode drives a dot only from black or white.)
+- When the whole picture has stood still for a second it is drawn once in clean greys,
+  without a flash: a text box turns sharp when it is full and waits. The first change after
+  that takes about a quarter of a second, in the mode that drives dots away from greys.
 - On eros with the turn-around driver (the system release after 0.2.3) a dot that is still
   on its way from the last picture is turned around when the game changes its mind, instead
   of finishing first: that removes the longest waits. On an older system the same pictures
