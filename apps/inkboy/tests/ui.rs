@@ -1,0 +1,232 @@
+//! Drives the app headless on the sim platform with scripted touches and keys, then looks at
+//! what it kept. Coordinates are those of the 825x1200 screen (docs/screenshots/inkboy-*.png).
+
+use std::path::Path;
+
+use inkboy::core::{H, W};
+use inkboy::play::Session;
+use inkboy::shelf::{read_shot, Game, Saves, Settings, PRACTICE_KEY};
+use inkboy::ui::{demo, InkApp};
+use rosie_app::rosie_platform::sim::headless_in;
+use rosie_app::{parse_script, run_with, AppEnv};
+
+fn env_for(root: &Path) -> AppEnv {
+    let r = root.to_string_lossy().to_string();
+    let d = root.join("data").to_string_lossy().to_string();
+    AppEnv::from_lookup(move |k| match k {
+        "ROSIE_SIM_ROOT" => Some(r.clone()),
+        "ROSIE_APP_DATA" => Some(d.clone()),
+        "ROSIE_PLATFORM" => Some("sim".into()),
+        "ROSIE_BOOKS" => Some(format!("{r}/books")),
+        _ => None,
+    })
+}
+
+/// Run the app as it starts on a reader whose files are under `root`; the exit code and what
+/// the power control was asked to do.
+fn run(root: &Path, script: &str) -> (i32, Vec<String>) {
+    let (p, h) = headless_in(root);
+    h.borrow_mut().script = parse_script(script).unwrap();
+    let env = env_for(root);
+    let code = run_with(InkApp::from_env(&env), p, env).unwrap();
+    let log = h.borrow().power_log.clone();
+    (code, log)
+}
+
+fn saves(root: &Path, key: &str) -> Saves {
+    Saves::new(&root.join("data"), key)
+}
+
+fn left_at(root: &Path, key: &str) -> Vec<u8> {
+    read_shot(&saves(root, key).auto_shot()).expect("a picture of where the game was left")
+}
+
+/// The practice room as it is before any button.
+fn untouched() -> Vec<u8> {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Session::open(&Game::practice(), d.path(), 0).unwrap();
+    (0..10).for_each(|_| s.gb.run_frame(true));
+    s.shot()
+}
+
+/// Where the figure's hat is in a picture (its darkest row of four, with a lighter face under it).
+fn figure(shot: &[u8]) -> (usize, usize) {
+    let i = (W..W * (H - 1) - 8)
+        .find(|i| {
+            shot[*i..*i + 4].iter().all(|p| *p == 0)
+                && shot[i + W - 1] == 0
+                && shot[i + W + 4] == 0
+                && !matches!(shot[i + W], 0 | 255)
+                && shot[*i - 1] != 0
+        })
+        .expect("the figure is in the picture");
+    (i % W, i / W)
+}
+
+/// The practice room is the only row of a reader without games.
+const ROOM_ROW: &str = "tap 300 435\n";
+/// The "Continue" card at the top of the list.
+const CONTINUE: &str = "tap 580 345\n";
+const RIGHT: &str = "long 290 995\n";
+const UP: &str = "long 195 900\n";
+const PICTURE: &str = "tap 400 400\n";
+const MENU: &str = "tap 350 840\n";
+const RESUME: &str = "tap 400 535\n";
+const SAVE: &str = "tap 220 615\n";
+const LOAD: &str = "tap 600 615\n";
+const SLOT_1: &str = "tap 400 280\n";
+
+#[test]
+fn the_practice_room_is_played_left_and_gone_on_with() {
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(run(d.path(), &format!("{ROOM_ROW}{RIGHT}key home\n")).0, 0);
+    let first = left_at(d.path(), PRACTICE_KEY);
+    let (start, moved) = (figure(&untouched()), figure(&first));
+    // Held for 0.6 s: about 36 pictures, a dot each.
+    assert_eq!(moved.1, start.1);
+    assert!(
+        (34..=40).contains(&(moved.0 - start.0)),
+        "{start:?} -> {moved:?}"
+    );
+    assert_eq!(
+        Settings::load(&d.path().join("data")).last.as_deref(),
+        Some(PRACTICE_KEY)
+    );
+    let meta = saves(d.path(), PRACTICE_KEY).meta();
+    assert!(meta.last_played > 0 && meta.slots == [None; 3]);
+
+    // Opened again, the list offers to go on; nothing has moved meanwhile.
+    assert_eq!(
+        run(d.path(), &format!("{CONTINUE}wait 500\nkey home\n")).0,
+        0
+    );
+    assert_eq!(left_at(d.path(), PRACTICE_KEY), first);
+    // And from there it goes further.
+    assert_eq!(run(d.path(), &format!("{CONTINUE}{UP}key home\n")).0, 0);
+    let further = figure(&left_at(d.path(), PRACTICE_KEY));
+    assert_eq!(further.0, moved.0);
+    assert!(further.1 + 30 < moved.1);
+}
+
+#[test]
+fn a_moment_is_saved_in_a_slot_and_come_back_to() {
+    let d = tempfile::tempdir().unwrap();
+    // Walk right, save in slot 1, walk up, then load the slot: back to before the walk up.
+    let script = format!("{ROOM_ROW}{RIGHT}{PICTURE}{SAVE}{SLOT_1}{RESUME}{UP}{MENU}{LOAD}{SLOT_1}wait 300\nkey home\n");
+    assert_eq!(run(d.path(), &script).0, 0);
+    let s = saves(d.path(), PRACTICE_KEY);
+    let kept = read_shot(&s.slot_shot(0)).unwrap();
+    assert!(s.slot(0).exists() && !s.slot(1).exists());
+    assert!(s.meta().slots[0].is_some());
+    assert_eq!(left_at(d.path(), PRACTICE_KEY), kept);
+
+    // Without the load, the walk up shows.
+    let script = format!("{CONTINUE}{UP}{MENU}key back\nkey back\n");
+    assert_eq!(run(d.path(), &script).0, 0);
+    assert!(figure(&left_at(d.path(), PRACTICE_KEY)).1 + 30 < figure(&kept).1);
+    // An empty slot cannot be loaded: the tap does nothing and the game stays paused.
+    let script = format!("{CONTINUE}{MENU}{LOAD}tap 400 600\nkey back\nkey back\nkey back\n");
+    assert_eq!(run(d.path(), &script).0, 0);
+}
+
+#[test]
+fn games_in_the_books_folder_are_listed_and_a_broken_file_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    demo::plant_games(&d.path().join("books"));
+    std::fs::write(
+        d.path().join("books/Games/Aaa broken.gb"),
+        b"this is not a game",
+    )
+    .unwrap();
+    let app = InkApp::from_env(&env_for(d.path()));
+    let names: Vec<_> = app.games.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Aaa broken",
+            "Clockwork Pond",
+            "Lantern Cove",
+            "Moss Runner",
+            "Nine Bells",
+            "Paper Kites",
+            "Tiny Orchard",
+            "Practice room"
+        ]
+    );
+
+    // The first row is the broken file: it does not start, and nothing is kept for it.
+    assert_eq!(run(d.path(), "tap 300 165\nwait 200\nkey home\n").0, 0);
+    assert!(!d.path().join("data/saves").exists());
+    // The second is a colour game: it starts, and is the one to go on with afterwards.
+    assert_eq!(
+        run(d.path(), &format!("tap 300 260\n{RIGHT}key home\n")).0,
+        0
+    );
+    assert!(saves(d.path(), "Clockwork Pond.gbc").auto().exists());
+    assert_eq!(
+        Settings::load(&d.path().join("data")).last.as_deref(),
+        Some("Clockwork Pond.gbc")
+    );
+    assert!(figure(&left_at(d.path(), "Clockwork Pond.gbc")).0 > figure(&untouched()).0 + 30);
+}
+
+#[test]
+fn keys_and_a_keyboard_play_too() {
+    let d = tempfile::tempdir().unwrap();
+    // Arrow right five times, the menu key and Enter to go on, arrow up, Esc for the menu,
+    // then Back twice: to the list, and out.
+    let script = format!(
+        "{ROOM_ROW}{}key menu\nkey enter\n{}typed 1 -\nkey back\nkey back\n",
+        "typed 106 -\n".repeat(5),
+        "typed 103 -\n".repeat(5)
+    );
+    assert_eq!(run(d.path(), &script).0, 0);
+    let (start, now) = (
+        figure(&untouched()),
+        figure(&left_at(d.path(), PRACTICE_KEY)),
+    );
+    // Each press is held for 50 ms: three pictures, a dot each.
+    assert!(
+        (13..=18).contains(&(now.0 - start.0)) && (13..=18).contains(&(start.1 - now.1)),
+        "{start:?} -> {now:?}"
+    );
+}
+
+#[test]
+fn the_power_key_sleeps_and_the_game_goes_on() {
+    let d = tempfile::tempdir().unwrap();
+    let (code, power) = run(
+        d.path(),
+        &format!("{ROOM_ROW}{RIGHT}key power\n{UP}key home\n"),
+    );
+    assert_eq!(code, 0);
+    assert!(power.iter().any(|p| p.contains("suspend")), "{power:?}");
+    let (start, now) = (
+        figure(&untouched()),
+        figure(&left_at(d.path(), PRACTICE_KEY)),
+    );
+    assert!(now.0 > start.0 + 30 && now.1 + 30 < start.1);
+}
+
+#[test]
+fn every_scene_and_its_script_runs() {
+    for entry in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("sim")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let scene = text
+            .lines()
+            .next()
+            .and_then(|l| l.strip_prefix("# INKBOY_DEMO="))
+            .unwrap_or_else(|| panic!("{} names no scene", path.display()));
+        let d = tempfile::tempdir().unwrap();
+        let env = env_for(d.path());
+        let (p, h) = headless_in(d.path());
+        h.borrow_mut().script = parse_script(&text).unwrap();
+        assert_eq!(
+            run_with(demo::scene(&env, scene), p, env).unwrap(),
+            0,
+            "{}",
+            path.display()
+        );
+    }
+}

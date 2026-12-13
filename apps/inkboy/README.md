@@ -1,0 +1,153 @@
+# Inkboy
+
+Plays Game Boy and Game Boy Color games on the reader, from game files you own. App id
+`eros.inkboy`, permission `books-read` (to find the game files). No network, no account, and
+no sound: the reader has no speaker.
+
+Inkboy comes with no games. It has one small program of its own, the practice room, where a
+figure walks around so that the buttons can be tried.
+
+Not yet run on the device: everything here was built and tested in the simulator. See
+[What is not known yet](#what-is-not-known-yet).
+
+## Using it
+
+- **Getting games onto the reader**: copy files ending in `.gb` or `.gbc` into the books
+  folder from a computer, in any folder up to five deep. "Look again" in the list finds them.
+  The list shows each game by its file name without tags such as "(USA)" or "[!]", says
+  whether it is a Game Boy or a Game Boy Color game, and how long it has been played.
+- **Starting**: tap a game. The game you played last is offered at the top with a picture of
+  where you stopped; "Continue" goes on from that exact moment.
+- **The buttons** are below the picture: a direction pad, A and B, Select and Start. A button
+  is held for as long as a finger is on it, a finger can slide from one direction to another,
+  and two fingers hold two buttons. Between two directions the pad presses both.
+- **Keys**: the page-forward key presses A and the page-back key presses B (can be switched
+  off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for Start, Backspace or
+  right Shift for Select, Tab for fast forward, Esc for the menu.
+- **Fast**: runs the game at 2, 3 or 5 times its speed (3 unless changed) while it is on, for
+  long walks and slow text.
+- **The menu**: tap the picture or "Menu" (or press the Menu or Back key). It shows the
+  picture and offers Resume, Save, Load, fast forward, starting over, the settings, and the
+  way back to the list.
+- **Leaving**: Home closes the app from anywhere. The power key puts the reader to sleep in
+  the middle of a game and wakes up in it. A game left alone for five minutes pauses itself.
+
+## Saving
+
+- **Your place** is written down whenever you leave a game, close the app or put the reader
+  to sleep, and once a minute while playing. Opening the game goes on from there.
+- **The game's own save** (what the cartridge battery kept) is written within two seconds of
+  the game changing it. It is the `.sav` format other emulators use, including the clock of
+  games that have one, which runs on while the reader is off. A `.sav` file lying next to a
+  game file is picked up the first time the game is played; after that Inkboy keeps its own.
+- **Three slots** in the menu keep moments to come back to, each with its picture and the
+  time it was saved. Loading a slot goes on from it at once.
+- **Start over** switches the game off and on: the game's own save and the slots stay.
+
+Everything is in the app's data folder, under `saves/<file name of the game>/`: `battery.sav`,
+`auto.state` and `auto.shot`, `slot1.state` to `slot3.state` with their `.shot` pictures, and
+`meta.json`. Removing the app removes them.
+
+## The picture on e-ink
+
+The game runs at its real speed, 59.7 pictures a second. The panel cannot show that many, so
+Inkboy shows what it can and skips drawing the rest.
+
+- Each game dot is five panel dots, so the picture is 800 by 720.
+- Only the part of the picture that changed is sent to the panel, in its quickest mode, black
+  and white. Greys are made of a fixed pattern of dots, so a part that does not change in the
+  game does not flicker on the panel.
+- When the picture has stood still for 0.6 seconds, the parts drawn that way are drawn again
+  in clean greys. A text box that fills in turns sharp as soon as it is full, while the rest
+  of the screen was never touched.
+- After 80 quick updates the next clean-up is done with a flash, which clears the shadows
+  that the quick mode leaves.
+- "Four greys" in the settings uses the panel's four-grey quick mode instead of black and
+  white: clearer, with fewer pictures a second.
+
+Colour games are shown by their brightness. Games played in turns (role-playing games,
+puzzles, board and card games) suit the panel well; games that scroll all the time are
+playable; games of quick reflexes are not.
+
+## What it plays
+
+The core is written for this app (`src/core`), for a slow processor and a slow screen: it
+makes no sound and can run a frame without drawing it.
+
+| Part | State |
+|---|---|
+| Processor | every instruction, with the timing of each memory access |
+| Picture | background, window and objects a line at a time, for both consoles; colour palettes, both halves of video memory, per-tile attributes |
+| Timers and interrupts | yes |
+| Colour console extras | double speed, the two kinds of video memory copy, banked work memory |
+| Cartridges | plain, MBC1, MBC2, MBC3 (with clock), MBC5 (also the rumble ones, without rumble) |
+| Sound | registers can be read and written; nothing is played |
+| Link cable | nothing connected: a transfer ends with no answer |
+| Not there | multi-game MBC1 carts, MBC6, MBC7 (tilt), HuC1, HuC3, the camera, infrared, Super Game Boy borders, changes to the picture in the middle of a line |
+
+A game on a cartridge type that is not there is listed and says so when tapped. A Game Boy
+game is played as on a Game Boy (four shades), not as on a Game Boy Color with added colours.
+
+No part of a console's built-in start-up program is included; a game starts with the machine
+in the state that program leaves it in.
+
+## Checks
+
+`cargo test -p rosie-inkboy` runs:
+
+- unit tests of the cartridge clock, the save files, the picture scaling and the button
+  areas;
+- the practice room played on the core: walking, the walls, the save states, and the same
+  picture as a colour game;
+- the app driven headless in the sim with scripted touches and keys (`tests/ui.rs`): playing,
+  leaving and going on, slots, games found in the books folder, a broken file, keys and a
+  keyboard, sleep, and every scene below.
+
+The core was also run against the community's test programs, which are not in this
+repository. With `INKBOY_TEST_ROMS` set to a folder that holds them, `tests/conformance.rs`
+runs them; without it, it does nothing. These pass:
+
+- Blargg's `cpu_instrs` (all 11), `instr_timing` and `mem_timing` (all 3);
+- `dmg-acid2` and `cgb-acid2` (Matt Currie), compared dot for dot with reference pictures.
+
+`cargo run --release -p rosie-inkboy --example bench -- game.gbc` measures the core. On the
+build machine (a 2.3 GHz Xeon core) it runs a busy colour program at about 100 times real
+speed when every frame is drawn and 130 times when none is.
+
+## What is not known yet
+
+Nothing here has run on the PB970. In particular:
+
+- how many pictures a second the panel gives in its quick mode, and how they look;
+- whether the panel reports itself busy in a way the app can use (if not, it sends a picture
+  at most every 90 ms, or 220 ms with four greys);
+- whether the touch screen reports two fingers;
+- the speed of the core on the reader's processor;
+- no commercial game was tried: none is available here. The checks above are the evidence
+  that games will run.
+
+## Screens
+
+| | |
+|---|---|
+| ![The list of games](../../docs/screenshots/inkboy-library.png) | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) |
+| ![Playing with fast forward, picture moving](../../docs/screenshots/inkboy-moving.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-paused.png) |
+| ![Loading a slot](../../docs/screenshots/inkboy-load.png) | ![A reader without games](../../docs/screenshots/inkboy-empty.png) |
+
+Also in `docs/screenshots`: `inkboy-save`, `inkboy-restart`, `inkboy-settings`, `inkboy-help`.
+The games in the pictures are the practice room under made-up names.
+
+To draw them again:
+
+```
+ROSIE_PLATFORM=sim ROSIE_SIM_ROOT=/tmp/inkboy ROSIE_APP_DATA=/tmp/inkboy/data \
+ROSIE_BOOKS=/tmp/inkboy/books INKBOY_DEMO=library ROSIE_SIM_SCRIPT=apps/inkboy/sim/library.txt \
+ROSIE_SIM_OUT=docs/screenshots/inkboy-library.png cargo run -p rosie-inkboy
+```
+
+The first line of each script in `sim/` names its scene.
+
+## Names
+
+Game Boy and Game Boy Color are trademarks of Nintendo. Inkboy is not made, endorsed or
+supported by Nintendo. Play only games you have the right to play.

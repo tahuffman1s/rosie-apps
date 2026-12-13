@@ -1,0 +1,2 @@
+# INKBOY_DEMO=save
+wait 100

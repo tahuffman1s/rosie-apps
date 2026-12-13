@@ -1143,6 +1143,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-inkboy"
+version = "0.1.0"
+dependencies = [
+ "rosie-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rosie-localsend"
 version = "0.2.3"
 dependencies = [

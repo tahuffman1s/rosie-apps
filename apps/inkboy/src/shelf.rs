@@ -1,0 +1,334 @@
+//! The games on the reader and what is kept for each: the game's own save, the moment it
+//! was left at, three save slots, a picture of each, and how long it has been played.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::core::{header_ok, H, W};
+
+/// Name of the built-in practice room in the save folder.
+pub const PRACTICE_KEY: &str = "practice-room";
+pub const SLOTS: usize = 3;
+/// Folders below the books folder that are looked into.
+const DEPTH: usize = 5;
+const MOST: usize = 400;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Game {
+    /// The game file; `None` for the practice room that comes with the app.
+    pub path: Option<PathBuf>,
+    pub name: String,
+    /// Folder name of its saves.
+    pub key: String,
+    pub color: bool,
+}
+
+impl Game {
+    pub fn practice() -> Game {
+        Game {
+            path: None,
+            name: "Practice room".into(),
+            key: PRACTICE_KEY.into(),
+            color: false,
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match (&self.path, self.color) {
+            (None, _) => "Comes with Inkboy",
+            (_, true) => "Game Boy Color",
+            (_, false) => "Game Boy",
+        }
+    }
+}
+
+/// A file name as a title: no extension, no "(USA)" or "[!]" tags, spaces for underscores.
+pub fn clean_name(stem: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for ch in stem.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            '_' if depth == 0 => out.push(' '),
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    let name = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        stem.trim().to_string()
+    } else {
+        name
+    }
+}
+
+fn key_of(file: &str) -> String {
+    // The file name, less what a folder name may not hold on the reader's storage.
+    file.chars()
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn game_at(path: &Path) -> Option<Game> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "gb" && ext != "gbc" {
+        return None;
+    }
+    let stem = path.file_stem()?.to_str()?;
+    if stem.starts_with('.') {
+        return None;
+    }
+    // The header says whether it is a colour game; a file without one is still listed, and
+    // says what is wrong when it is opened.
+    let mut head = [0u8; 0x150];
+    let color = {
+        use std::io::Read;
+        let ok = std::fs::File::open(path)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok();
+        if ok && header_ok(&head) {
+            head[0x143] & 0x80 != 0
+        } else {
+            ext == "gbc"
+        }
+    };
+    Some(Game {
+        path: Some(path.to_path_buf()),
+        name: clean_name(stem),
+        key: key_of(&format!("{stem}.{ext}")),
+        color,
+    })
+}
+
+fn walk(dir: &Path, depth: usize, out: &mut Vec<Game>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if out.len() >= MOST {
+            return;
+        }
+        let path = e.path();
+        let hidden = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_none_or(|n| n.starts_with('.'));
+        if hidden {
+            continue;
+        }
+        if path.is_dir() {
+            if depth < DEPTH {
+                walk(&path, depth + 1, out);
+            }
+        } else if let Some(g) = game_at(&path) {
+            out.push(g);
+        }
+    }
+}
+
+/// Every game file under `books`, by name. The same file name in two folders is one game.
+pub fn scan(books: &Path) -> Vec<Game> {
+    let mut out = Vec::new();
+    walk(books, 0, &mut out);
+    out.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    out.dedup_by(|a, b| a.key == b.key);
+    out
+}
+
+/// Write through a temporary file so a power cut leaves the old file whole. Errors are
+/// ignored: a save that cannot be written must not stop the game.
+pub fn write_atomic(path: &Path, bytes: &[u8]) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// What is remembered about one game besides its saves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Meta {
+    /// When it was last played (seconds since 1970); 0 for never.
+    pub last_played: i64,
+    /// How long it has been played, in seconds.
+    pub seconds: u64,
+    /// When each slot was saved.
+    pub slots: [Option<i64>; SLOTS],
+}
+
+/// The files of one game, in the app's own folder.
+#[derive(Clone, Debug)]
+pub struct Saves {
+    dir: PathBuf,
+}
+
+impl Saves {
+    pub fn new(data: &Path, key: &str) -> Saves {
+        Saves {
+            dir: data.join("saves").join(key),
+        }
+    }
+    /// The game's own save (what the cartridge battery kept).
+    pub fn battery(&self) -> PathBuf {
+        self.dir.join("battery.sav")
+    }
+    /// The moment the game was left at.
+    pub fn auto(&self) -> PathBuf {
+        self.dir.join("auto.state")
+    }
+    pub fn auto_shot(&self) -> PathBuf {
+        self.dir.join("auto.shot")
+    }
+    pub fn slot(&self, n: usize) -> PathBuf {
+        self.dir.join(format!("slot{}.state", n + 1))
+    }
+    pub fn slot_shot(&self, n: usize) -> PathBuf {
+        self.dir.join(format!("slot{}.shot", n + 1))
+    }
+    pub fn meta(&self) -> Meta {
+        std::fs::read(self.dir.join("meta.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+    pub fn set_meta(&self, m: &Meta) {
+        write_atomic(
+            &self.dir.join("meta.json"),
+            &serde_json::to_vec(m).unwrap_or_default(),
+        );
+    }
+}
+
+/// A saved picture of the game screen: grey levels, [`W`] by [`H`].
+pub fn read_shot(path: &Path) -> Option<Vec<u8>> {
+    std::fs::read(path).ok().filter(|b| b.len() == W * H)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Picture {
+    /// Black and white dots: the quickest the panel can do.
+    #[default]
+    Fast,
+    /// Four greys: clearer, with fewer pictures a second.
+    Greys,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub picture: Picture,
+    /// How many times real speed "fast forward" runs.
+    pub speed: u32,
+    /// The page keys press A (forward) and B (back).
+    pub page_keys: bool,
+    /// The game last played, for the "Continue" card.
+    pub last: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            picture: Picture::Fast,
+            speed: 3,
+            page_keys: true,
+            last: None,
+        }
+    }
+}
+
+pub const SPEEDS: [u32; 3] = [2, 3, 5];
+
+impl Settings {
+    pub fn load(data: &Path) -> Settings {
+        let mut s: Settings = std::fs::read(data.join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        if !SPEEDS.contains(&s.speed) {
+            s.speed = 3;
+        }
+        s
+    }
+    pub fn save(&self, data: &Path) {
+        write_atomic(
+            &data.join("settings.json"),
+            &serde_json::to_vec(self).unwrap_or_default(),
+        );
+    }
+}
+
+/// "3 h 12 min", "12 min", "under a minute".
+pub fn play_time(seconds: u64) -> String {
+    let (h, m) = (seconds / 3600, seconds / 60 % 60);
+    match (h, m) {
+        (0, 0) => "under a minute".into(),
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_lose_their_tags() {
+        assert_eq!(
+            clean_name("Lantern_Cove (USA, Europe) (Rev 1) [!]"),
+            "Lantern Cove"
+        );
+        assert_eq!(clean_name("moss  runner"), "moss runner");
+        assert_eq!(clean_name("(demo)"), "(demo)");
+    }
+
+    #[test]
+    fn games_are_found_in_folders_and_sorted() {
+        let dir = tempfile::tempdir().unwrap();
+        let rom = crate::practice::rom();
+        let mut color = rom.clone();
+        color[0x143] = 0x80;
+        color[0x14D] = color[0x134..=0x14C]
+            .iter()
+            .fold(0u8, |s, b| s.wrapping_sub(*b).wrapping_sub(1));
+        std::fs::create_dir_all(dir.path().join("Games/more")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".hidden")).unwrap();
+        std::fs::write(dir.path().join("Games/zebra (World).gb"), &rom).unwrap();
+        std::fs::write(dir.path().join("Games/more/Apple.GBC"), &color).unwrap();
+        std::fs::write(dir.path().join("Games/more/zebra (World).gb"), &rom).unwrap();
+        std::fs::write(dir.path().join(".hidden/secret.gb"), &rom).unwrap();
+        std::fs::write(dir.path().join("book.epub"), b"x").unwrap();
+        std::fs::write(dir.path().join("broken.gb"), b"not a game").unwrap();
+        let found = scan(dir.path());
+        let names: Vec<_> = found.iter().map(|g| (g.name.as_str(), g.color)).collect();
+        assert_eq!(
+            names,
+            [("Apple", true), ("broken", false), ("zebra", false)]
+        );
+        assert_eq!(found[0].key, "Apple.gbc");
+    }
+
+    #[test]
+    fn times_read_well() {
+        assert_eq!(play_time(59), "under a minute");
+        assert_eq!(play_time(60 * 12 + 5), "12 min");
+        assert_eq!(play_time(3 * 3600 + 12 * 60), "3 h 12 min");
+        assert_eq!(play_time(7200), "2 h");
+    }
+}

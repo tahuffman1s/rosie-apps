@@ -1,0 +1,2 @@
+# INKBOY_DEMO=load
+wait 100

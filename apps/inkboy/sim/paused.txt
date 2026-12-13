@@ -1,0 +1,2 @@
+# INKBOY_DEMO=paused
+wait 100
