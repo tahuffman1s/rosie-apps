@@ -1132,6 +1132,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-hiddenword"
+version = "0.1.0"
+dependencies = [
+ "rosie-app",
+ "rosie-dict",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rosie-localsend"
 version = "0.2.3"
 dependencies = [

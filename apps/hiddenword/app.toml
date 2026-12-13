@@ -1,0 +1,9 @@
+id          = "eros.hiddenword"
+name        = "Hidden Word"
+version     = "0.1.0"
+exec        = "bin/hiddenword"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "A word-guessing game: find the hidden word in six guesses. A new word every day and as many practice rounds as you like, words of 4 to 7 letters, a hard mode, statistics, and the word's meaning from your installed dictionary. Works offline."
+author      = "eros"
+permissions = ["books-read"]

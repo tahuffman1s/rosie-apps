@@ -1,0 +1,3 @@
+# HIDDENWORD_DEMO=won
+tap 1 1
+wait 1500

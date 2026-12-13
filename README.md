@@ -18,6 +18,7 @@ apps from this repository's signed release index and installs the ones you pick.
 | [Feeds](apps/feeds/README.md) | `eros.feeds` | Feed reader (RSS, Atom, JSON Feed): finds a site's feeds from its address, a directory of feeds to browse by topic, keeps articles for offline reading in pages, full-text fetch, send to the reader, OPML |
 | [MTG](apps/mtg/README.md) | `eros.mtg` | Magic: The Gathering companion: life counter for 2 to 4 players (below zero, poison, commander damage and tax, undo), d6, 2d6, d20 and coin, card lookup on Scryfall with rules text, rulings, legality and the card image, keyword glossary, collection imported from ManaBox |
 | [OPDS](apps/opds/README.md) | `eros.opds` | Browser for OPDS book catalogs (OPDS 1.x and 2.0): add your own Calibre, Kavita or Komga server or a public library, browse and search it, HTTP Basic login, download books into the library and open them in the reader |
+| [Hidden Word](apps/hiddenword/README.md) | `eros.hiddenword` | Word-guessing game: find the hidden word in six guesses, marked in black, grey and white for the panel; a word of the day picked from the date, practice rounds with words of 4 to 7 letters, hard mode, statistics, the word's meaning from an installed dictionary; no network |
 | [NetSurf](apps/netsurf/README.md) | `eros.netsurf` | Web browser: NetSurf 3.11 (GPL-2.0, a separate C program) with a screen and touch backend for eros; pages turn instead of scrolling |
 
 Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
