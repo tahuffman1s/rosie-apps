@@ -255,9 +255,10 @@ impl Bus {
     }
 
     /// Whether a halted processor should wake: an interrupt is waiting, or the picture is
-    /// about to ask for one.
+    /// about to ask for one (the first models look half a cycle later than the colour
+    /// ones).
     pub fn wakes(&self) -> bool {
-        self.ie & self.iflag & 0x1F != 0 || self.ppu.irq_soon(self.ie)
+        self.ie & self.iflag & 0x1F != 0 || (!self.hw_cgb && self.ppu.irq_soon(self.ie))
     }
 
     /// The divider goes to zero; what hangs off a bit that was high sees it fall.
