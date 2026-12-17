@@ -3,6 +3,10 @@
 //! an e-ink panel.
 
 use super::state::{Reader, StateError, Writer};
+use pipeline::Pipe;
+
+#[path = "pipeline.rs"]
+mod pipeline;
 
 pub const W: usize = 160;
 pub const H: usize = 144;
@@ -79,6 +83,9 @@ pub struct Ppu {
     first_frame: bool,
     win_line: u8,
     win_on: bool,
+    /// The window's line was reached with the window switched on (some of the
+    /// circuit's quirks ask for this).
+    wy_hit: bool,
     stat_line: bool,
     off_dots: u32,
     /// The finished picture: 15-bit colour on the colour model, shades 0-3 otherwise.
@@ -86,6 +93,11 @@ pub struct Ppu {
     pub frame_done: bool,
     /// Do everything but draw (the frame will not be shown).
     pub skip: bool,
+    /// The dot-by-dot drawing of the line in hand, once a write in the middle of it has
+    /// called for that.
+    pipe: Pipe,
+    /// Draw every line dot by dot (slow; tests compare the two ways of drawing).
+    pub exact: bool,
 }
 
 impl Ppu {
@@ -133,11 +145,14 @@ impl Ppu {
             first_frame: false,
             win_line: 0,
             win_on: false,
+            wy_hit: false,
             stat_line: false,
             off_dots: 0,
             frame: vec![0; W * H],
             frame_done: false,
             skip: false,
+            pipe: Pipe::default(),
+            exact: false,
         };
         p.blank();
         p
@@ -263,7 +278,10 @@ impl Ppu {
                     self.oam_pulse = false;
                     self.hblank_at =
                         253 + self.drawing_extra() + if self.first_line { 2 } else { 0 };
-                    if !self.skip && !self.first_frame {
+                    self.pipe.on = false;
+                    if self.exact {
+                        self.exact_line();
+                    } else if !self.skip && !self.first_frame {
                         self.render_line();
                     } else if self.window_shows() {
                         self.win_line = self.win_line.wrapping_add(1);
@@ -354,6 +372,7 @@ impl Ppu {
                 // LYC has been compared with 0 since early in line 153.
                 self.win_line = 0;
                 self.win_on = false;
+                self.wy_hit = false;
             } else {
                 self.cmp = -1;
             }
@@ -363,6 +382,7 @@ impl Ppu {
             self.oam_rlock = true;
             if self.line == self.wy {
                 self.win_on = true;
+                self.wy_hit |= self.lcdc & 0x20 != 0;
             }
             self.phase = AT_2;
         } else {
@@ -376,10 +396,17 @@ impl Ppu {
     /// How many dots longer than 172 the drawing of this line takes.
     fn drawing_extra(&self) -> u32 {
         let mut extra = self.scx as u32 & 7;
-        if self.window_shows() {
+        let window = self.window_shows();
+        if window {
             extra += 6;
+            if self.wx == 0 && extra > 6 && !self.cgb {
+                // The first model loses a dot starting a window at the very edge of a
+                // finely scrolled line.
+                extra += 1;
+            }
         }
-        if self.lcdc & 2 == 0 {
+        // (The colour model reads the objects' rows even while objects are off.)
+        if self.lcdc & 2 == 0 && !self.cgb {
             return extra;
         }
         // Each object stops the background for 6 dots, and for up to 5 more when it is
@@ -407,13 +434,16 @@ impl Ppu {
             if x >= 168 {
                 continue;
             }
-            // An object at the very left edge counts as starting a tile.
-            let at = if x == 0 {
-                0
+            // An object at the very left edge counts as starting a tile; one over the
+            // window meets the window's tiles, which start where the window does.
+            let (at, layer) = if x == 0 {
+                (0, 0)
+            } else if window && x > self.wx {
+                ((x - self.wx - 1) as u32, 64)
             } else {
-                x as u32 + (self.scx as u32 & 7)
+                (x as u32 + (self.scx as u32 & 7), 0)
             };
-            let tile = (at >> 3) as u64;
+            let tile = (at >> 3) as u64 + layer;
             extra += 6;
             if met != tile {
                 met = tile;
@@ -447,6 +477,8 @@ impl Ppu {
     }
 
     pub fn write(&mut self, addr: u16, v: u8, iflag: &mut u8) {
+        // A write while a line is being sent shows from that dot on.
+        let mid = (self.phase == AT_84 || self.phase == AT_HBLANK) && self.midline_before(addr, v);
         match addr {
             0xFF40 => {
                 let was = self.on();
@@ -456,6 +488,7 @@ impl Ppu {
                     self.ly = 0;
                     self.win_line = 0;
                     self.win_on = false;
+                    self.wy_hit = false;
                     self.off_dots = 0;
                     self.mode = 0;
                     self.in_hblank = false;
@@ -475,6 +508,7 @@ impl Ppu {
                         self.first_line = true;
                         self.first_frame = true;
                         self.win_on = self.wy == 0;
+                        self.wy_hit = self.win_on && v & 0x20 != 0;
                         self.phase = AT_80;
                         self.next = 80;
                     }
@@ -525,7 +559,25 @@ impl Ppu {
             0xFF6C if self.cgb => self.opri = v & 1,
             _ => return,
         }
+        if matches!(addr, 0xFF40 | 0xFF4A)
+            && self.lcdc & 0xA0 == 0xA0
+            && self.wy == self.line
+            && (self.line as usize) < H
+        {
+            self.wy_hit = true;
+        }
+        if mid {
+            self.midline_after();
+        }
         self.update_stat(iflag);
+    }
+
+    /// The end of the drawing has moved while the line is being drawn.
+    fn retime(&mut self) {
+        self.hblank_at = self.hblank_at.clamp(self.dots + 1, LINE - 4);
+        if self.phase == AT_HBLANK {
+            self.next = self.hblank_at;
+        }
     }
 
     fn window_shows(&self) -> bool {
@@ -706,11 +758,13 @@ impl Ppu {
                 | u16::from(self.first_line) << 7
                 | u16::from(self.oam_wlock) << 8
                 | u16::from(self.vram_wlock) << 9
-                | u16::from(self.first_frame) << 10,
+                | u16::from(self.first_frame) << 10
+                | u16::from(self.wy_hit) << 11,
         );
         for p in &self.frame {
             w.u16(*p);
         }
+        self.pipe.save(w);
     }
 
     /// A state saved by version 0.2 of the app, which kept less about where in a line the
@@ -761,6 +815,7 @@ impl Ppu {
         self.oam_rlock = false;
         self.oam_wlock = false;
         self.win_on = bits & 2 != 0;
+        self.wy_hit = self.win_on && self.lcdc & 0x20 != 0;
         self.stat_line = bits & 4 != 0;
         self.mode = if self.line as usize >= H { 1 } else { 0 };
         let win = (self.win_line, self.win_on);
@@ -776,6 +831,7 @@ impl Ppu {
             self.ly = 0;
         }
         self.palettes();
+        self.pipe = Pipe::default();
         Ok(())
     }
 
@@ -827,6 +883,7 @@ impl Ppu {
         self.oam_wlock = bits & 0x100 != 0;
         self.vram_wlock = bits & 0x200 != 0;
         self.first_frame = bits & 0x400 != 0;
+        self.wy_hit = bits & 0x800 != 0;
         self.first_line = bits & 0x80 != 0;
         for p in self.frame.iter_mut() {
             *p = r.u16()? & 0x7FFF;
@@ -847,6 +904,7 @@ impl Ppu {
         {
             return Err(StateError::Damaged);
         }
+        self.pipe = Pipe::load(r)?;
         self.palettes();
         Ok(())
     }
