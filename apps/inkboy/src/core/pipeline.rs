@@ -772,10 +772,15 @@ impl Ppu {
             (0xFF42, false) => (-2, false),
             (0xFF43, false) => (-2, false),
             (0xFF4B, false) => (0, true),
-            (0xFF40, true) => (-1, self.lcdc & !v & 0x10 != 0 && !self.fast),
+            (0xFF40, true) => (-1, true),
             (0xFF47..=0xFF49, true) => (-1, false),
+            // (At twice the speed a write sits a dot earlier against the picture.)
+            (0xFF42 | 0xFF43, true) if self.fast => (-1, false),
             (0xFF42 | 0xFF43, true) => (0, false),
             (0xFF4B, true) => (1, false),
+            // The window's line is taken a while before the window can begin.
+            (0xFF4A, true) if !self.fast => (5, false),
+            (0xFF4A, _) => (1, false),
             (0xFF69 | 0xFF6B | 0xFF6C, true) => (0, false),
             _ => return false,
         };
@@ -784,7 +789,7 @@ impl Ppu {
             pipe = Pipe::begin(self);
         }
         // What moves the end of the line is measured against the line without it.
-        pipe.timed = matches!(addr, 0xFF40 | 0xFF43 | 0xFF4B);
+        pipe.timed = matches!(addr, 0xFF40 | 0xFF43 | 0xFF4A | 0xFF4B);
         if pipe.timed {
             let mut plain = pipe.clone();
             plain.draw = false;
@@ -818,13 +823,18 @@ impl Ppu {
                 }
                 0xFF40 => {
                     // The colour model lets go of the tile data area a dot after the
-                    // rest, and the row read in that dot comes out wrong.
-                    self.lcdc = v | 0x10;
+                    // rest, and the row read in that dot comes out wrong. A window or
+                    // a background switched on is seen a dot late as well.
+                    let sel = self.lcdc & !v & 0x10 != 0 && !self.fast;
+                    let late = !self.lcdc & v & 0x21 | if sel { 0x10 } else { 0 };
+                    self.lcdc = v ^ late;
                     pipe.run(self, at + 1);
                     self.lcdc = v;
-                    pipe.sel_glitch = true;
-                    pipe.run(self, at + 2);
-                    pipe.sel_glitch = false;
+                    if sel {
+                        pipe.sel_glitch = true;
+                        pipe.run(self, at + 2);
+                        pipe.sel_glitch = false;
+                    }
                 }
                 0xFF4B => {
                     self.wx = v;

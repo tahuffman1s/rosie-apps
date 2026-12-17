@@ -472,6 +472,8 @@ impl Ppu {
             0xFF4B => self.wx,
             0xFF4F if self.cgb => self.vbk | 0xFE,
             0xFF68 if self.cgb => self.bcps | 0x40,
+            // The colours cannot be reached while a line is being sent.
+            0xFF69 | 0xFF6B if self.cgb && self.colours_locked() => 0xFF,
             0xFF69 if self.cgb => self.bg_pal[self.bcps as usize & 63],
             0xFF6A if self.cgb => self.ocps | 0x40,
             0xFF6B if self.cgb => self.obj_pal[self.ocps as usize & 63],
@@ -480,9 +482,34 @@ impl Ppu {
         }
     }
 
+    /// The colour model's palettes are out of reach from a little after a line starts
+    /// to be sent until a little after it has ended.
+    fn colours_locked(&self) -> bool {
+        if !self.on() {
+            return false;
+        }
+        match self.phase {
+            AT_HBLANK => self.dots >= if self.first_line { 86 } else { 84 },
+            AT_HBLANK_2 | AT_END => {
+                (self.line as usize) < H
+                    && self.dots < self.hblank_at + if self.fast { 3 } else { 4 }
+            }
+            _ => false,
+        }
+    }
+
     pub fn write(&mut self, addr: u16, v: u8, iflag: &mut u8) {
         // A write while a line is being sent shows from that dot on.
-        let mid = (self.phase == AT_84 || self.phase == AT_HBLANK) && self.midline_before(addr, v);
+        // (A palette written in the first dots after the line still colours its end.)
+        let mid = match self.phase {
+            AT_84 | AT_HBLANK => true,
+            AT_HBLANK_2 | AT_END => {
+                matches!(addr, 0xFF47..=0xFF49)
+                    && (self.line as usize) < H
+                    && self.dots < self.hblank_at + 2
+            }
+            _ => false,
+        } && self.midline_before(addr, v);
         match addr {
             0xFF40 => {
                 let was = self.on();
@@ -537,15 +564,35 @@ impl Ppu {
             0xFF47 => self.bgp = v,
             0xFF48 => self.obp[0] = v,
             0xFF49 => self.obp[1] = v,
-            0xFF4A => self.wy = v,
+            0xFF4A => {
+                let was = self.wy;
+                self.wy = v;
+                if (self.line as usize) < H && self.on() {
+                    // The line is compared with it all the time, not just as a line
+                    // begins (the colour model stops a few dots before the line's end).
+                    if v == self.line
+                        && (mid || !(self.cgb && self.dots >= if self.fast { 454 } else { 450 }))
+                    {
+                        self.win_on = true;
+                    }
+                    // And a line's first dots have not been compared yet: on the top
+                    // line, and on every line of the first model.
+                    if was == self.line && self.dots < 4 && (self.line == 0 || !self.cgb) {
+                        self.win_on = v == was;
+                        self.wy_hit &= self.win_on;
+                    }
+                }
+            }
             0xFF4B => self.wx = v,
             0xFF4F if self.cgb => self.vbk = v & 1,
             0xFF68 if self.cgb => self.bcps = v & 0xBF,
             0xFF69 if self.cgb => {
                 let i = self.bcps as usize & 63;
-                self.bg_pal[i] = v;
-                self.bg_rgb[i / 2] =
-                    u16::from_le_bytes([self.bg_pal[i & !1], self.bg_pal[i | 1]]) & 0x7FFF;
+                if !self.colours_locked() {
+                    self.bg_pal[i] = v;
+                    self.bg_rgb[i / 2] =
+                        u16::from_le_bytes([self.bg_pal[i & !1], self.bg_pal[i | 1]]) & 0x7FFF;
+                }
                 if self.bcps & 0x80 != 0 {
                     self.bcps = 0x80 | (i as u8 + 1) & 63;
                 }
@@ -553,9 +600,11 @@ impl Ppu {
             0xFF6A if self.cgb => self.ocps = v & 0xBF,
             0xFF6B if self.cgb => {
                 let i = self.ocps as usize & 63;
-                self.obj_pal[i] = v;
-                self.obj_rgb[i / 2] =
-                    u16::from_le_bytes([self.obj_pal[i & !1], self.obj_pal[i | 1]]) & 0x7FFF;
+                if !self.colours_locked() {
+                    self.obj_pal[i] = v;
+                    self.obj_rgb[i / 2] =
+                        u16::from_le_bytes([self.obj_pal[i & !1], self.obj_pal[i | 1]]) & 0x7FFF;
+                }
                 if self.ocps & 0x80 != 0 {
                     self.ocps = 0x80 | (i as u8 + 1) & 63;
                 }
