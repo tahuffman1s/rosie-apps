@@ -29,8 +29,6 @@ const NR44: usize = 0x13;
 const NR52: usize = 0x16;
 const WAVE: usize = 0x20;
 
-/// The volume register of each channel, as an offset from FF10.
-const VOL_REG: [usize; 4] = [NR12, NR22, 0x0C, NR42];
 const LEN_MAX: [u16; 4] = [64, 64, 256, 64];
 
 const DUTY: [u8; 4] = [0b1000_0000, 0b1000_0001, 0b1110_0001, 0b0111_1110];
@@ -206,6 +204,7 @@ pub struct Apu {
     lf_div: bool,
     /// At double speed the envelopes act a cycle after the sequencer's step.
     env_pending: bool,
+    late: bool,
     sq: [Square; 2],
     wave: Wave,
     noise: Noise,
@@ -244,6 +243,7 @@ impl Apu {
             skip: 0,
             lf_div: true,
             env_pending: false,
+            late: false,
             sq: [Square::default(); 2],
             wave: Wave::default(),
             noise: Noise::default(),
@@ -271,6 +271,7 @@ impl Apu {
         self.skip = if skip_first { SKIP } else { 0 };
         self.lf_div = true;
         self.env_pending = false;
+        self.late = false;
         self.sq = [Square {
             countdown: 0xFFFF,
             ..Square::default()
@@ -291,21 +292,23 @@ impl Apu {
         self.restart_hold = 0;
     }
 
+    /// The processor changed speed.
     pub fn set_double(&mut self, double: bool) {
+        if double && !self.double && self.on {
+            self.late = !self.late;
+        }
         self.double = double;
+    }
+
+    /// At double speed the sequencer takes its steps a cycle late: every other time
+    /// that speed is entered with the chip on, until the chip is switched off.
+    pub fn late(&self) -> bool {
+        self.late
     }
 
     /// The envelopes wait for [`Apu::delayed_envelope`], a cycle from now.
     pub fn env_pending(&self) -> bool {
         self.env_pending
-    }
-
-    fn dac(&self, c: usize) -> bool {
-        if c == 2 {
-            self.reg[NR30] & 0x80 != 0
-        } else {
-            self.reg[VOL_REG[c]] & 0xF8 != 0
-        }
     }
 
     // ---- time ----
@@ -569,8 +572,8 @@ impl Apu {
     }
 
     fn tick_envelopes(&mut self) {
-        for i in 0..2 {
-            if self.sq[i].env.clock && self.sq[i].env.tick(self.reg[VOL_REG[i]]) && self.ch_on[i] {
+        for (i, vol) in [NR12, NR22].into_iter().enumerate() {
+            if self.sq[i].env.clock && self.sq[i].env.tick(self.reg[vol]) && self.ch_on[i] {
                 self.square_out(i);
             }
         }
@@ -854,7 +857,7 @@ impl Apu {
     fn square_control(&mut self, c: usize, v: u8) {
         let was_on = self.ch_on[c];
         let lf = u32::from(self.lf_div);
-        let nrx2 = self.reg[VOL_REG[c]];
+        let nrx2 = self.reg[[NR12, NR22][c]];
         let s = &mut self.sq[c];
         if v & 0x80 == 0 && was_on && self.reg[c * 5 + 4] & 7 == 7 && v & 7 != 7 {
             // The top of the frequency dropping just after a step takes the step back.
@@ -875,7 +878,7 @@ impl Apu {
             let mut unsuppress = false;
             // A start can push the duty pattern on by one, depending on how far the
             // frequency counter had come.
-            let far = |back: i32| (s.countdown as i32 - back - s.delay as i32) / 2 & 0x400 == 0;
+            let far = |back: i32| ((s.countdown as i32 - back - s.delay as i32) / 2) & 0x400 == 0;
             if !was_on {
                 if v & 4 == 0 && far(0) {
                     s.index = (s.index + 1) & 7;
@@ -913,8 +916,7 @@ impl Apu {
                 if shift != 0 {
                     // With a shift set, the overflow check is also made on a start.
                     self.sweep_calc = shift;
-                    self.sweep_reload =
-                        2 + u8::from(!was_on) + u8::from(!self.cgb && !self.lf_div);
+                    self.sweep_reload = 2 + u8::from(!was_on) + u8::from(!self.cgb && !self.lf_div);
                     self.sweep_unshifted = false;
                     self.sweep_addend = self.sq[0].freq >> shift;
                 } else {
@@ -1176,14 +1178,17 @@ impl Apu {
         for l in self.len {
             w.u16(l);
         }
-        w.u8((0..4).fold(0, |s, c| s | u8::from(self.ch_on[c]) << c | u8::from(self.len_on[c]) << (c + 4)));
+        w.u8((0..4).fold(0, |s, c| {
+            s | u8::from(self.ch_on[c]) << c | u8::from(self.len_on[c]) << (c + 4)
+        }));
         w.u8(self.seq);
         w.u8(self.skip
             | u8::from(self.on) << 2
             | u8::from(self.lf_div) << 3
             | u8::from(self.env_pending) << 4
             | u8::from(self.sweep_unshifted) << 5
-            | u8::from(self.sweep_instant) << 6);
+            | u8::from(self.sweep_instant) << 6
+            | u8::from(self.late) << 7);
         for s in &self.sq {
             s.env.save(w);
             w.u16(s.freq);
@@ -1206,15 +1211,17 @@ impl Apu {
         w.u32(n.countdown);
         w.u32(n.alignment);
         w.u32(n.delayed_start);
-        w.u16(u16::from(n.narrow)
-            | u16::from(n.lfsr_out) << 1
-            | u16::from(n.did_step) << 2
-            | u16::from(n.reloaded) << 3
-            | u16::from(n.counting) << 4
-            | u16::from(n.background) << 5
-            | u16::from(n.started_silent) << 6
-            | u16::from(n.stepped_narrow) << 7
-            | u16::from(n.bit7_before) << 8);
+        w.u16(
+            u16::from(n.narrow)
+                | u16::from(n.lfsr_out) << 1
+                | u16::from(n.did_step) << 2
+                | u16::from(n.reloaded) << 3
+                | u16::from(n.counting) << 4
+                | u16::from(n.background) << 5
+                | u16::from(n.started_silent) << 6
+                | u16::from(n.stepped_narrow) << 7
+                | u16::from(n.bit7_before) << 8,
+        );
         w.u8(self.sweep_countdown);
         w.u8(self.sweep_calc);
         w.u8(self.sweep_reload);
@@ -1243,6 +1250,7 @@ impl Apu {
         self.env_pending = bits & 0x10 != 0;
         self.sweep_unshifted = bits & 0x20 != 0;
         self.sweep_instant = bits & 0x40 != 0;
+        self.late = bits & 0x80 != 0;
         // No count is ever longer than this; a damaged state must not stall the chip.
         const LONGEST: u32 = 0x2000;
         for s in &mut self.sq {

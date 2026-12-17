@@ -53,6 +53,8 @@ pub struct Bus {
     seq_mask: u16,
     /// Where the divider stood when the sound chip was last brought up to date.
     apu_div: u16,
+    /// A step of the sound sequencer is due a cycle late.
+    seq_late: bool,
     /// Cycles the processor has to wait for a video memory copy.
     pub stall: u32,
     /// The processor is halted (a line-by-line copy waits for it).
@@ -113,6 +115,7 @@ impl Bus {
             busy: true,
             seq_mask: 0x0FFF,
             apu_div: if cgb { 0x1E00 } else { 0xABC8 },
+            seq_late: false,
             stall: 0,
             halted: false,
             misc: [0; 4],
@@ -178,6 +181,12 @@ impl Bus {
     fn apu_edge(&mut self, old_div: u16) {
         self.apu_sync(old_div);
         if self.div & (self.seq_mask + 1) == 0 {
+            if self.double && self.apu.late() {
+                // Out of step with the fast clock, the chip sees it a cycle later.
+                self.seq_late = true;
+                self.busy = true;
+                return;
+            }
             self.apu.div_fall(false);
             self.busy |= self.apu.env_pending();
         } else {
@@ -191,6 +200,11 @@ impl Bus {
         if self.apu.env_pending() {
             self.apu_sync(old_div);
             self.apu.delayed_envelope();
+        }
+        if self.seq_late {
+            self.seq_late = false;
+            self.apu_sync(old_div);
+            self.apu.div_fall(false);
         }
         self.tima_reloaded = self.tima_reload;
         if self.tima_reload {
@@ -214,6 +228,7 @@ impl Bus {
             }
         }
         self.busy = self.tac & 4 != 0
+            || self.apu.env_pending()
             || self.tima_reloaded
             || self.dma_busy
             || self.dma_wait != 0
@@ -272,6 +287,15 @@ impl Bus {
             self.double = !self.double;
             self.apu.set_double(self.double);
             self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
+            // The processor then stands still while the clock settles, as if halted:
+            // 32768 cycles, unless an interrupt is waiting. The divider runs on (and
+            // comes round to zero), and with it the timer and the sound sequencer.
+            for _ in 0..0x8000 {
+                if self.ie & self.iflag & 0x1F != 0 {
+                    break;
+                }
+                self.tick();
+            }
         }
     }
 
@@ -526,7 +550,8 @@ impl Bus {
             | u8::from(self.hdma_on) << 3
             | u8::from(self.tima_reloaded) << 4
             | u8::from(self.dma_on) << 5
-            | u8::from(self.dma_busy) << 6);
+            | u8::from(self.dma_busy) << 6
+            | u8::from(self.seq_late) << 7);
         w.u16(self.dma_src);
         w.u8(self.dma_pos);
         w.u8(self.dma_wait);
@@ -574,6 +599,7 @@ impl Bus {
         self.busy = true;
         if old {
             self.stall = 0;
+            self.seq_late = false;
             self.tima_reloaded = false;
             self.dma_on = false;
             self.dma_busy = false;
@@ -583,6 +609,7 @@ impl Bus {
         self.tima_reloaded = bits & 0x10 != 0;
         self.dma_on = bits & 0x20 != 0;
         self.dma_busy = bits & 0x40 != 0;
+        self.seq_late = bits & 0x80 != 0;
         self.dma_src = r.u16()?;
         self.dma_pos = r.u8()?;
         self.dma_wait = r.u8()?.min(2);
