@@ -35,7 +35,7 @@ fn read_lately(root: &Path) -> Vec<String> {
 
 #[test]
 fn every_scene_draws() {
-    for s in ["home", "empty", "search", "results", "article", "article-2", "table", "contents", "text", "library", "book", "delete", "places", "folder", "sd", "catalog", "languages", "projects", "edition", "edition-small", "downloading", "paused", "offline"] {
+    for s in ["home", "empty", "search", "results", "article", "article-2", "table", "contents", "text", "library", "book", "delete", "places", "folder", "sd", "sd-exfat", "catalog", "languages", "projects", "edition", "edition-small", "downloading", "paused", "offline"] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey pageback\nkey back\nkey back\nkey back\nkey back\n"), 0, "{s}");
@@ -166,4 +166,24 @@ fn a_folder_that_is_gone_falls_back_to_the_reader() {
     assert_eq!(Settings::load(&d.path().join("data")).folder, s.folder);
     std::fs::create_dir_all(d.path().join("sd/wiki")).unwrap();
     assert_eq!(WikiApp::from_env(&env).dir, d.path().join("sd/wiki"));
+}
+
+#[test]
+fn a_card_formatted_as_exfat_takes_the_large_editions() {
+    // On the reader, and on a card formatted as FAT32, the two editions over 4 GB are left
+    // out and the list says why; the note points at a card that would hold them.
+    let d = tempfile::tempdir().unwrap();
+    let mut app = demo::scene(&env_for(d.path()), "sd");
+    assert_eq!(app.max_file(), rosie_wiki::store::MAX_FILE);
+    app.too_large = 2;
+    assert!(app.too_large_note().contains("SD card is formatted as FAT32"), "{}", app.too_large_note());
+
+    let d = tempfile::tempdir().unwrap();
+    let mut app = demo::scene(&env_for(d.path()), "sd-exfat");
+    assert_eq!(app.dir, d.path().join("sd/wiki"));
+    assert_eq!(app.max_file(), u64::MAX);
+    // Back on the reader with such a card in: the note says to save to the card.
+    app.dir = d.path().join("books/wiki");
+    app.too_large = 2;
+    assert!(app.too_large_note().ends_with("Save downloads to the SD card to get them."), "{}", app.too_large_note());
 }

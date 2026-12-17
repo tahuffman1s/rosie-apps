@@ -30,7 +30,9 @@ there is.
   file, so larger editions (the whole English Wikipedia is over 50 GB) are left out; the
   list says how many. What does fit in English: the selections, and whole Wikipedias of
   smaller languages. A card formatted as exFAT has no such limit, and with downloads saved
-  to it the larger editions are listed too.
+  to it the larger editions are listed too. The app reads the format from the card itself;
+  **Save downloads to** shows it for each storage, and the list says why editions are left
+  out. A FAT32 card has to be formatted as exFAT on a computer to hold them.
 - An edition's page has its facts and **Download**. The download goes on while you read
   and shows in the Library; **Stop** keeps what there is and **Go on** takes it up from
   there, also after the reader was switched off. A connection that drops is taken up again

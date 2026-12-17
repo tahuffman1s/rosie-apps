@@ -326,9 +326,7 @@ impl WikiApp {
         for (i, v) in self.places.iter().enumerate() {
             let free = (self.worker.free)(&v.root);
             let mut sub = format!("{} free", size_text(free));
-            if v.fat {
-                sub.push_str("  \u{b7}  files up to 4 GB");
-            }
+            sub.push_str(if v.fat { "  \u{b7}  FAT32, files up to 4 GB" } else { "  \u{b7}  exFAT, files of any size" });
             let mut row = list_row(v.label.clone()).subtitle(sub).on_tap(Msg::Place(i));
             row = if self.dir.starts_with(&v.root) && self.volume_label() == v.label { row.trailing(Trailing::El(icon(Icon::Check).el())) } else { row.trailing(Trailing::Chevron) };
             col = col.push(row.el());
@@ -391,11 +389,7 @@ impl WikiApp {
             _ => return col.flex(1, notice("Asking Kiwix what there is\u{2026}", vec![])).el(),
         };
         if list.is_empty() {
-            let text = if self.too_large > 0 {
-                "Every edition in this language is larger than 4 GB, the most this storage holds in one file. Try another kind of wiki."
-            } else {
-                "Kiwix has nothing of this kind in this language. Try another."
-            };
+            let text = if self.too_large > 0 { self.too_large_note() } else { "Kiwix has nothing of this kind in this language. Try another.".to_string() };
             return col.flex(1, notice(text, vec![])).el();
         }
         let have: Vec<bool> = list.iter().map(|e| self.has_edition(e)).collect();
@@ -407,9 +401,9 @@ impl WikiApp {
         });
         let mut foot = format!("{} free on {}.", size_text(self.free_space()), self.place_name());
         if self.too_large > 0 {
-            foot = format!("{foot} {} larger than 4 GB cannot be stored and {} left out.", self.too_large, if self.too_large == 1 { "is" } else { "are" });
+            foot = format!("{foot} {}", self.too_large_note());
         }
-        col = col.flex(1, rows.el()).push(pad(label(foot, CAPTION).center().lines(2).el()));
+        col = col.flex(1, rows.el()).push(pad(label(foot, CAPTION).center().lines(4).el()));
         col.el()
     }
 
