@@ -223,8 +223,9 @@ pub struct Apu {
 }
 
 impl Apu {
-    /// The chip as the boot program leaves it, its chime just fading.
-    pub fn new(cgb: bool) -> Apu {
+    /// The chip as the boot program leaves it, its `chime` just fading (the Super Game
+    /// Boy plays none).
+    pub fn new(cgb: bool, chime: bool) -> Apu {
         let mut reg = [0; 0x30];
         reg[0x01] = 0x80;
         reg[NR12] = 0xF3;
@@ -235,7 +236,7 @@ impl Apu {
             double: false,
             reg,
             on: true,
-            ch_on: [true, false, false, false],
+            ch_on: [chime, false, false, false],
             sample: [0; 4],
             len: [0; 4],
             len_on: [false; 4],
@@ -258,7 +259,7 @@ impl Apu {
             restart_hold: 0,
         };
         apu.power_on_reset(false);
-        apu.ch_on[0] = true;
+        apu.ch_on[0] = chime;
         apu
     }
 

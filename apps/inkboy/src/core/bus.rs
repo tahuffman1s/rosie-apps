@@ -5,11 +5,19 @@ use super::apu::Apu;
 use super::cart::Cart;
 use super::ppu::Ppu;
 use super::state::{Reader, StateError, Writer};
+use super::Model;
+
+/// How many cycles the processor stands still for a speed switch.
+const SWITCH_PAUSE: u32 = 0x8000;
 
 pub struct Bus {
     pub cart: Cart,
     pub ppu: Ppu,
+    pub model: Model,
+    /// The colour console's extras are there: a colour cartridge in a colour console.
     pub cgb: bool,
+    /// A colour console, whatever the cartridge.
+    hw_cgb: bool,
     wram: Vec<u8>,
     wram_bank: usize,
     hram: [u8; 0x7F],
@@ -57,14 +65,19 @@ pub struct Bus {
     seq_late: bool,
     /// Cycles the processor has to wait for a video memory copy.
     pub stall: u32,
+    /// Cycles left of the standstill after a speed switch.
+    pub pause: u32,
+    /// Cycles the divider is still held at zero after a speed switch.
+    div_hold: u8,
     /// The processor is halted (a line-by-line copy waits for it).
     pub halted: bool,
     misc: [u8; 4],
 }
 
 impl Bus {
-    pub fn new(cart: Cart) -> Bus {
-        let cgb = cart.cgb;
+    pub fn new(cart: Cart, model: Model) -> Bus {
+        let hw_cgb = model.is_color();
+        let cgb = hw_cgb && cart.cgb;
         // Work memory holds whatever it woke up with: noise, the same every time here.
         let mut noise = 0x2545_F491_4F6C_DD1Du64;
         let wram = (0..0x8000)
@@ -75,38 +88,71 @@ impl Bus {
                 (noise >> 32) as u8
             })
             .collect();
-        let mut ppu = Ppu::new(cgb);
-        if !cgb {
+        let mut ppu = Ppu::new(model, cgb);
+        if !hw_cgb {
             ppu.boot_logo(&cart.rom[0x104..0x134]);
         }
+        // The divider has counted since the power came on: how long each boot program
+        // takes is known to the cycle.
+        let div = match model {
+            Model::Dmg0 => 0x182C,
+            Model::Dmg | Model::Mgb => 0xABC8,
+            Model::Sgb | Model::Sgb2 => {
+                // The Super Game Boy sends the cartridge header to the console under it
+                // a bit at a time, and a one goes a cycle quicker than a zero.
+                let ones: u32 = cart.rom[0x104..0x150].iter().map(|b| b.count_ones()).sum();
+                0xDC84u16.wrapping_sub(4 * ones as u16)
+            }
+            Model::Cgb0 if !cgb => 0x2880,
+            Model::Cgb0 | Model::CgbC | Model::Cgb => {
+                if cgb {
+                    0x1E00
+                } else {
+                    0x2674
+                }
+            }
+            Model::Agb => {
+                if cgb {
+                    0x1E04
+                } else {
+                    0x2678
+                }
+            }
+        };
         Bus {
             cart,
             ppu,
+            model,
             cgb,
+            hw_cgb,
             wram,
             wram_bank: 1,
             hram: [0; 0x7F],
             ie: 0,
             iflag: 0x01,
-            div: if cgb { 0x1E00 } else { 0xABC8 },
+            div,
             tima: 0,
             tma: 0,
             tac: 0,
             tima_reload: false,
             tima_reloaded: false,
-            p1: if cgb { 0x30 } else { 0 },
+            p1: if hw_cgb || matches!(model, Model::Sgb | Model::Sgb2) {
+                0x30
+            } else {
+                0
+            },
             buttons: 0,
             sb: 0,
             sc: 0,
             serial_left: 0,
             serial_out: None,
-            apu: Apu::new(cgb),
+            apu: Apu::new(hw_cgb, !matches!(model, Model::Sgb | Model::Sgb2)),
             key1: false,
             double: false,
             hdma: [0xFF; 4],
             hdma_len: 0x7F,
             hdma_on: false,
-            dma: 0xFF,
+            dma: if hw_cgb { 0 } else { 0xFF },
             dma_src: 0,
             dma_pos: 0,
             dma_on: false,
@@ -117,6 +163,8 @@ impl Bus {
             apu_div: if cgb { 0x1E00 } else { 0xABC8 },
             seq_late: false,
             stall: 0,
+            pause: 0,
+            div_hold: 0,
             halted: false,
             misc: [0; 4],
         }
@@ -152,6 +200,13 @@ impl Bus {
     /// One machine cycle passes.
     #[inline]
     pub fn tick(&mut self) {
+        self.tick_clock();
+        let dots = if self.double { 2 } else { 4 };
+        self.tick_picture(dots);
+    }
+
+    #[inline]
+    fn tick_clock(&mut self) {
         let old = self.div;
         self.div = old.wrapping_add(4);
         if self.busy {
@@ -162,7 +217,10 @@ impl Bus {
         if self.div & self.seq_mask == 0 {
             self.apu_edge(old);
         }
-        let dots = if self.double { 2 } else { 4 };
+    }
+
+    #[inline]
+    fn tick_picture(&mut self, dots: u32) {
         if self.ppu.tick(dots, &mut self.iflag) && self.hdma_on && !self.halted {
             self.hdma_block();
         }
@@ -196,7 +254,13 @@ impl Bus {
 
     /// The parts of a cycle that are idle most of the time: the timer, the copy into
     /// object memory and the link cable.
-    fn tick_rest(&mut self, old_div: u16) {
+    fn tick_rest(&mut self, mut old_div: u16) {
+        if self.div_hold != 0 {
+            self.div_hold -= 1;
+            self.div = 0;
+            self.apu_div = 0;
+            old_div = 0;
+        }
         if self.apu.env_pending() {
             self.apu_sync(old_div);
             self.apu.delayed_envelope();
@@ -232,7 +296,8 @@ impl Bus {
             || self.tima_reloaded
             || self.dma_busy
             || self.dma_wait != 0
-            || self.serial_left > 0;
+            || self.serial_left > 0
+            || self.div_hold != 0;
     }
 
     fn dma_tick(&mut self) {
@@ -260,9 +325,10 @@ impl Bus {
     }
 
     /// Whether a halted processor should wake: an interrupt is waiting, or the picture is
-    /// about to ask for one.
+    /// about to ask for one (the first models look half a cycle later than the colour
+    /// ones).
     pub fn wakes(&self) -> bool {
-        self.ie & self.iflag & 0x1F != 0 || self.ppu.irq_soon(self.ie)
+        self.ie & self.iflag & 0x1F != 0 || (!self.hw_cgb && self.ppu.irq_soon(self.ie))
     }
 
     /// The divider goes to zero; what hangs off a bit that was high sees it fall.
@@ -279,24 +345,57 @@ impl Bus {
         self.busy = true;
     }
 
-    /// STOP: carries out a speed switch the program has armed.
-    pub fn stop(&mut self) {
-        if self.cgb && self.key1 {
-            self.key1 = false;
-            self.reset_div();
-            self.double = !self.double;
-            self.apu.set_double(self.double);
-            self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
-            // The processor then stands still while the clock settles, as if halted:
-            // 32768 cycles, unless an interrupt is waiting. The divider runs on (and
-            // comes round to zero), and with it the timer and the sound sequencer.
-            for _ in 0..0x8000 {
-                if self.ie & self.iflag & 0x1F != 0 {
-                    break;
-                }
-                self.tick();
-            }
+    /// Whether STOP will switch speeds.
+    pub fn switch_armed(&self) -> bool {
+        self.cgb && self.key1
+    }
+
+    /// STOP: carries out a speed switch the program has armed, and says whether the
+    /// processor now stands still for it. The clock keeps running meanwhile: the divider
+    /// goes exactly twice round, and with it the timer and the sound sequencer.
+    pub fn stop(&mut self) -> bool {
+        if !self.switch_armed() {
+            return false;
         }
+        let waiting = self.ie & self.iflag & 0x1F != 0;
+        // The divider is cleared a cycle into the switch. A timer bit that rose in that
+        // very cycle is not seen falling: always for the slowest timer, and on the late
+        // revisions for all but the fastest.
+        let before = self.div;
+        let late = matches!(self.model, Model::Cgb | Model::Agb);
+        // The sound chip takes the switch at once: it sees its divider bit fall at the
+        // old speed and runs at the new one from here.
+        self.apu_sync(self.div);
+        if self.div & (self.seq_mask + 1) != 0 {
+            self.apu.div_fall(true);
+        }
+        self.apu.set_double(!self.double);
+        self.seq_mask = u16::MAX;
+        self.tick_clock();
+        // Coming down from double speed the picture loses a dot against the processor,
+        // which from then on meets every line one dot later than before.
+        self.tick_picture(if self.double { 1 } else { 4 });
+        let bit = self.timer_bit();
+        if !waiting && (bit == 0x200 || (late && bit != 8)) && before & bit == 0 {
+            self.div &= !bit;
+        }
+        if self.tac & 4 != 0 && self.div & bit != 0 {
+            self.inc_tima();
+        }
+        self.div = 0;
+        self.apu_div = 0;
+        self.busy = true;
+        self.key1 = false;
+        self.double = !self.double;
+        self.ppu.double = self.double;
+        self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
+        if waiting {
+            // The interrupt is taken at once, and the divider is let go a little later.
+            self.div_hold = if late { 1 } else { 2 };
+            return false;
+        }
+        self.pause = SWITCH_PAUSE;
+        true
     }
 
     #[inline]
@@ -306,13 +405,98 @@ impl Bus {
         if addr.wrapping_sub(0xFF10) < 0x68 {
             self.apu_sync(self.div);
         }
+        if addr & 0xFF00 == 0xFE00 {
+            self.oam_bug(true);
+        }
         self.peek(addr)
     }
 
     #[inline]
     pub fn wr(&mut self, addr: u16, v: u8) {
         self.tick();
+        if addr & 0xFF00 == 0xFE00 {
+            self.oam_bug(false);
+        }
         self.poke(addr, v);
+    }
+
+    /// A cycle in which the processor reads and writes nothing, but still has `addr` on
+    /// its address lines: counting a register pair up or down, moving the stack pointer.
+    #[inline]
+    pub fn idle(&mut self, addr: u16) {
+        self.tick();
+        if addr & 0xFF00 == 0xFE00 {
+            self.oam_bug(false);
+        }
+    }
+
+    /// The first models' object memory is not protected while the picture chip walks
+    /// through it at the start of a line: an address in its range on the processor's
+    /// lines, whether or not anything is read or written, makes the chip scribble over
+    /// the eight bytes it is at with a mixture of them and the eight before. The mixture
+    /// depends on whether the processor was reading. The colour models are free of it.
+    #[cold]
+    fn oam_bug(&mut self, read: bool) {
+        if self.hw_cgb {
+            return;
+        }
+        let Some(row) = self.ppu.scan_row() else {
+            return;
+        };
+        let oam = &mut self.ppu.oam;
+        // Sixteen-bit words, counted back from the row being scanned.
+        let word = |oam: &[u8; 0xA0], back: usize| {
+            let at = row - back * 2;
+            u16::from_le_bytes([oam[at], oam[at + 1]])
+        };
+        let put = |oam: &mut [u8; 0xA0], back: usize, v: u16| {
+            let at = row - back * 2;
+            [oam[at], oam[at + 1]] = v.to_le_bytes();
+        };
+        let (this, before, before3) = (word(oam, 0), word(oam, 4), word(oam, 2));
+        if !read {
+            put(oam, 0, ((this ^ before3) & (before ^ before3)) ^ before3);
+            oam.copy_within(row - 6..row, row + 2);
+            return;
+        }
+        // A read does more damage further up, differently on every fourth row.
+        let spread = match row {
+            0x10 | 0x30 | 0x50 | 0x70 | 0x90 => {
+                let two = word(oam, 8);
+                put(
+                    oam,
+                    4,
+                    (before & (two | this | before3)) | (two & this & before3),
+                );
+                oam.copy_within(row - 8..row, row - 16);
+                false
+            }
+            0x20 | 0x40 | 0x60 | 0x80 => {
+                let (two, four) = (word(oam, 8), word(oam, 16));
+                let all = this & before3 & two & four;
+                let v = match row {
+                    0x20 => (before & (this | before3 | two | four)) | all,
+                    0x40 => {
+                        let (c, d, f) = (before3, word(oam, 3), word(oam, 7));
+                        (before & (four | two | (!d & f) | c | this)) | (c & two & four)
+                    }
+                    0x60 => (before & (this | before3 | two | four)) | (before3 & two & four),
+                    _ => before | all,
+                };
+                put(oam, 4, v);
+                oam.copy_within(row - 8..row, row - 16);
+                oam.copy_within(row - 8..row, row - 32);
+                true
+            }
+            _ => {
+                put(oam, 4, before | (this & before3));
+                false
+            }
+        };
+        oam.copy_within(row - 8..row, row);
+        if spread && row == 0x80 {
+            oam.copy_within(row..row + 8, 0);
+        }
     }
 
     fn wram_at(&self, addr: u16) -> usize {
@@ -408,15 +592,19 @@ impl Bus {
             0xFF10..=0xFF3F => self.apu.read(addr),
             0xFF46 => self.dma,
             0xFF40..=0xFF4B => self.ppu.read(addr),
+            _ if !self.hw_cgb => 0xFF,
+            // These few are there in a colour console whatever the cartridge.
+            0xFF72 | 0xFF73 => self.misc[addr as usize - 0xFF72],
+            0xFF75 => self.misc[3] | 0x8F,
+            0xFF76 | 0xFF77 => self.apu.pcm(addr),
+            0xFF4F | 0xFF68 | 0xFF6A | 0xFF6C => self.ppu.read(addr),
             _ if !self.cgb => 0xFF,
             0xFF4D => u8::from(self.double) << 7 | u8::from(self.key1) | 0x7E,
             0xFF51..=0xFF54 => 0xFF,
             0xFF55 => u8::from(!self.hdma_on) << 7 | self.hdma_len,
             0xFF56 => 0x3E,
             0xFF70 => self.wram_bank as u8 | 0xF8,
-            0xFF72..=0xFF74 => self.misc[addr as usize - 0xFF72],
-            0xFF75 => self.misc[3] | 0x8F,
-            0xFF76 | 0xFF77 => self.apu.pcm(addr),
+            0xFF74 => self.misc[2],
             _ => self.ppu.read(addr),
         }
     }
@@ -466,6 +654,9 @@ impl Bus {
                 self.dma_wait = 2;
             }
             0xFF40..=0xFF4B => self.ppu.write(addr, v, &mut self.iflag),
+            _ if !self.hw_cgb => {}
+            0xFF72 | 0xFF73 | 0xFF75 => self.misc[addr as usize - 0xFF72] = v,
+            0xFF68 | 0xFF6A => self.ppu.write(addr, v, &mut self.iflag),
             _ if !self.cgb => {}
             0xFF4D => self.key1 = v & 1 != 0,
             0xFF51..=0xFF54 => self.hdma[addr as usize - 0xFF51] = v,
@@ -493,7 +684,7 @@ impl Bus {
                 }
             }
             0xFF70 => self.wram_bank = (v as usize & 7).max(1),
-            0xFF72..=0xFF75 => self.misc[addr as usize - 0xFF72] = v,
+            0xFF74 => self.misc[2] = v,
             _ => self.ppu.write(addr, v, &mut self.iflag),
         }
     }
@@ -557,6 +748,8 @@ impl Bus {
         w.u8(self.dma_pos);
         w.u8(self.dma_wait);
         w.u32(self.stall);
+        w.u32(self.pause);
+        w.u8(self.div_hold);
     }
 
     /// `old` reads the layout of version 1 states.
@@ -593,6 +786,7 @@ impl Bus {
         self.tima_reload = bits & 1 != 0;
         self.key1 = bits & 2 != 0;
         self.double = bits & 4 != 0 && self.cgb;
+        self.ppu.double = self.double;
         self.hdma_on = bits & 8 != 0 && self.cgb;
         self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
         self.apu.set_double(self.double);
@@ -601,6 +795,8 @@ impl Bus {
         if old {
             self.stall = 0;
             self.seq_late = false;
+            self.pause = 0;
+            self.div_hold = 0;
             self.tima_reloaded = false;
             self.dma_on = false;
             self.dma_busy = false;
@@ -615,6 +811,8 @@ impl Bus {
         self.dma_pos = r.u8()?;
         self.dma_wait = r.u8()?.min(2);
         self.stall = r.u32()?.min(0x1000);
+        self.pause = r.u32()?.min(SWITCH_PAUSE);
+        self.div_hold = r.u8()?.min(2);
         self.busy = true;
         if self.dma_pos >= 0xA0 || self.dma_src > 0xDF00 {
             return Err(StateError::Damaged);

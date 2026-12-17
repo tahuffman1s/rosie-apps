@@ -3,7 +3,9 @@
 //! step with the program.
 
 use super::bus::Bus;
+use super::cart::Cart;
 use super::state::{Reader, StateError, Writer};
+use super::Model;
 
 const Z: u8 = 0x80;
 const N: u8 = 0x40;
@@ -28,26 +30,60 @@ pub struct Cpu {
     pub halted: bool,
     /// HALT with interrupts off and one pending: the next opcode byte is read twice.
     halt_bug: bool,
+    /// The cycle after HALT has not run yet.
+    halt_first: bool,
     /// `LD B,B` was executed: how test programs say they have finished. Not part of a
     /// saved state.
     pub marker: bool,
 }
 
 impl Cpu {
-    /// The registers as the boot program leaves them.
-    pub fn new(cgb: bool) -> Cpu {
+    /// The registers as the boot program of each console leaves them.
+    pub fn new(model: Model, cart: &Cart) -> Cpu {
         let mut c = Cpu {
             sp: 0xFFFE,
             pc: 0x0100,
             ..Cpu::default()
         };
-        if cgb {
-            (c.a, c.f, c.b, c.c, c.d, c.e, c.h, c.l) =
-                (0x11, 0x80, 0x00, 0x00, 0xFF, 0x56, 0x00, 0x0D);
-        } else {
-            (c.a, c.f, c.b, c.c, c.d, c.e, c.h, c.l) =
-                (0x01, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D);
-        }
+        let regs: [u8; 8] = match model {
+            Model::Dmg0 => [0x01, 0x00, 0xFF, 0x13, 0x00, 0xC1, 0x84, 0x03],
+            Model::Dmg => [0x01, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D],
+            Model::Mgb => [0xFF, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D],
+            Model::Sgb => [0x01, 0x00, 0x00, 0x14, 0x00, 0x00, 0xC0, 0x60],
+            Model::Sgb2 => [0xFF, 0x00, 0x00, 0x14, 0x00, 0x00, 0xC0, 0x60],
+            Model::Cgb0 | Model::CgbC | Model::Cgb | Model::Agb => {
+                let mut r = if cart.cgb {
+                    [0x11, 0x80, 0x00, 0x00, 0xFF, 0x56, 0x00, 0x0D]
+                } else {
+                    // For a plain cartridge the colour console's boot program picks
+                    // colours by the sum of the title of Nintendo's own games, and
+                    // leaves that work in the registers.
+                    let old = cart.rom[0x14B];
+                    let nintendo = old == 0x01 || (old == 0x33 && cart.rom[0x144..0x146] == *b"01");
+                    let sum = if nintendo {
+                        cart.rom[0x134..0x144]
+                            .iter()
+                            .fold(0u8, |a, b| a.wrapping_add(*b))
+                    } else {
+                        0
+                    };
+                    let hl: u16 = if sum == 0x43 || sum == 0x58 {
+                        0x991A
+                    } else {
+                        0x007C
+                    };
+                    [0x11, 0x80, sum, 0x00, 0x00, 0x08, (hl >> 8) as u8, hl as u8]
+                };
+                if model == Model::Agb {
+                    // The Advance adds one to B on its way out, which is how programs
+                    // tell it apart.
+                    r[2] = r[2].wrapping_add(1);
+                    r[1] = if r[2] == 0 { Z } else { 0 } | if r[2] & 0xF == 0 { H } else { 0 };
+                }
+                r
+            }
+        };
+        [c.a, c.f, c.b, c.c, c.d, c.e, c.h, c.l] = regs;
         c
     }
 
@@ -317,10 +353,25 @@ impl Cpu {
         }
         if self.halted {
             bus.tick();
+            if bus.pause != 0 {
+                // A speed switch: only its end or an interrupt gets the processor going.
+                bus.pause -= 1;
+                if bus.pause == 0 || bus.ie & bus.iflag & 0x1F != 0 {
+                    bus.pause = 0;
+                    self.halted = false;
+                    bus.halted = false;
+                }
+                return;
+            }
             if bus.wakes() {
                 self.halted = false;
                 bus.halted = false;
+                // HALT's second cycle already reads the next byte. With an interrupt
+                // waiting by then and interrupts off, the byte is run without moving
+                // on from it, as when the interrupt was there from the start.
+                self.halt_bug = self.halt_first && !self.ime && bus.ie & bus.iflag & 0x1F != 0;
             }
+            self.halt_first = false;
             return;
         }
         let op = bus.rd(self.pc);
@@ -392,12 +443,14 @@ impl Cpu {
                 self.set_hl(hl.wrapping_sub(1));
             }
             0x03 | 0x13 | 0x23 | 0x33 => {
-                self.set_rr(op >> 4, self.rr(op >> 4).wrapping_add(1));
-                bus.tick();
+                let v = self.rr(op >> 4);
+                bus.idle(v);
+                self.set_rr(op >> 4, v.wrapping_add(1));
             }
             0x0B | 0x1B | 0x2B | 0x3B => {
-                self.set_rr(op >> 4, self.rr(op >> 4).wrapping_sub(1));
-                bus.tick();
+                let v = self.rr(op >> 4);
+                bus.idle(v);
+                self.set_rr(op >> 4, v.wrapping_sub(1));
             }
             0x04 | 0x0C | 0x14 | 0x1C | 0x24 | 0x2C | 0x34 | 0x3C => {
                 let v = self.r(bus, op >> 3);
@@ -443,8 +496,16 @@ impl Cpu {
             }
             0x10 => {
                 // STOP: on the colour model it carries out an armed speed switch.
-                self.fetch(bus);
-                bus.stop();
+                // The byte after it is skipped, unless a switch finds an interrupt
+                // waiting.
+                if !(bus.switch_armed() && bus.ie & bus.iflag & 0x1F != 0) {
+                    self.fetch(bus);
+                }
+                if bus.stop() {
+                    self.halted = true;
+                    self.halt_first = false;
+                    bus.halted = true;
+                }
             }
             0x18 => {
                 let e = self.fetch(bus) as i8;
@@ -468,6 +529,7 @@ impl Cpu {
             0x76 => {
                 if bus.ie & bus.iflag & 0x1F == 0 {
                     self.halted = true;
+                    self.halt_first = true;
                     bus.halted = true;
                 } else if !self.ime {
                     self.halt_bug = true;
@@ -511,11 +573,11 @@ impl Cpu {
                 self.f &= 0xF0;
             }
             0xC5 | 0xD5 | 0xE5 => {
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, self.rr(op >> 4));
             }
             0xF5 => {
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, u16::from_be_bytes([self.a, self.f]));
             }
             0xC2 | 0xCA | 0xD2 | 0xDA => {
@@ -533,14 +595,14 @@ impl Cpu {
             0xC4 | 0xCC | 0xD4 | 0xDC => {
                 let at = self.fetch16(bus);
                 if self.cond(op >> 3) {
-                    bus.tick();
+                    bus.idle(self.sp);
                     self.push(bus, self.pc);
                     self.pc = at;
                 }
             }
             0xCD => {
                 let at = self.fetch16(bus);
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, self.pc);
                 self.pc = at;
             }
@@ -549,7 +611,7 @@ impl Cpu {
                 self.alu(op >> 3, v);
             }
             0xC7 | 0xCF | 0xD7 | 0xDF | 0xE7 | 0xEF | 0xF7 | 0xFF => {
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, self.pc);
                 self.pc = (op & 0x38) as u16;
             }
@@ -578,7 +640,7 @@ impl Cpu {
             }
             0xF9 => {
                 self.sp = self.hl();
-                bus.tick();
+                bus.idle(self.sp);
             }
             0xEA => {
                 let at = self.fetch16(bus);
@@ -608,7 +670,10 @@ impl Cpu {
         }
         w.u16(self.sp);
         w.u16(self.pc);
-        w.u8(u8::from(self.ime) | u8::from(self.halted) << 1 | u8::from(self.halt_bug) << 2);
+        w.u8(u8::from(self.ime)
+            | u8::from(self.halted) << 1
+            | u8::from(self.halt_bug) << 2
+            | u8::from(self.halt_first) << 3);
         w.u8(self.ei);
     }
 
@@ -627,6 +692,7 @@ impl Cpu {
         self.ime = bits & 1 != 0;
         self.halted = bits & 2 != 0;
         self.halt_bug = bits & 4 != 0;
+        self.halt_first = bits & 8 != 0;
         self.ei = r.u8()?.min(1);
         Ok(())
     }

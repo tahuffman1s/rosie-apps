@@ -161,6 +161,13 @@ picture in the middle of a line.
 `cargo run --release -p rosie-inkboy --example survey -- <folder of a suite> <fib|micro|serial>`
 prints how every program in a folder goes (`fib` for Mooneye, SameSuite and age).
 
+Many of these programs are written for one model of the console and say so in their file
+name (`boot_regs-mgb`, `ly_lyc-C`, `stat-mode-ncmE`). Both the survey and the test run
+each on the model it names (`core::model_for_test` reads the name): the first Game Boy and
+its early revision, the Pocket, the Super Game Boy and its successor, the Game Boy Color in
+three revisions, with a colour or a first-generation cartridge in it, and the Advance. The
+app itself goes on choosing by the cartridge alone.
+
 `cargo run --release -p rosie-inkboy --example bench -- game.gbc` measures the core. On the
 build machine (a 2.3 GHz Xeon core) it runs a busy colour program at about 80 times real
 speed when every frame is drawn and 130 times when none is; the closer timing of 0.3.0 cost

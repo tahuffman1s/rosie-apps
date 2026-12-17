@@ -3,6 +3,7 @@
 //! an e-ink panel.
 
 use super::state::{Reader, StateError, Writer};
+use super::Model;
 
 pub const W: usize = 160;
 pub const H: usize = 144;
@@ -19,6 +20,7 @@ const AT_END: u8 = 5;
 const V_AT_2: u8 = 6;
 const V_AT_8: u8 = 7;
 const V_AT_12: u8 = 8;
+const FIRST_AT_88: u8 = 9;
 
 /// How many dots ahead a halted processor notices an interrupt (it then takes a cycle to
 /// wake up).
@@ -27,7 +29,15 @@ const HALT_AHEAD: u32 = 2;
 pub struct Ppu {
     pub vram: Vec<u8>,
     pub oam: [u8; 0xA0],
+    /// Colour mode: a colour cartridge in a colour console.
     pub cgb: bool,
+    /// A colour console, whatever the cartridge. With a plain cartridge it draws as the
+    /// first model does, through two stock palettes.
+    hw_cgb: bool,
+    /// A colour console with a chip of revision D or later.
+    late: bool,
+    /// The processor runs at double speed (the picture does not).
+    pub double: bool,
     lcdc: u8,
     stat: u8,
     scy: u8,
@@ -91,36 +101,49 @@ pub struct Ppu {
 impl Ppu {
     /// The picture as the boot program leaves it: near the end of the last line on the
     /// first model, at the start of the blank lines on the colour one.
-    pub fn new(cgb: bool) -> Ppu {
-        let (line, dots) = if cgb { (144, 8) } else { (153, 396) };
+    pub fn new(model: Model, cgb: bool) -> Ppu {
+        let hw_cgb = model.is_color();
+        let (line, dots) = match model {
+            _ if cgb => (144, 8),
+            _ if hw_cgb => (144, 8),
+            // (The oldest boot program is only known to end with line 145 being drawn
+            // somewhere between dots 88 and 252.)
+            Model::Dmg0 => (145, 168),
+            _ => (153, 396),
+        };
+        let plain = hw_cgb && !cgb;
         let mut p = Ppu {
             vram: vec![0; 0x4000],
             oam: [0; 0xA0],
             cgb,
+            hw_cgb,
+            late: matches!(model, Model::Cgb | Model::Agb),
+            double: false,
             lcdc: 0x91,
             stat: 0,
             scy: 0,
             scx: 0,
             lyc: 0,
             bgp: 0xFC,
-            obp: [0xFF; 2],
+            obp: if hw_cgb { [0; 2] } else { [0xFF; 2] },
             wy: 0,
             wx: 0,
             vbk: 0,
-            bcps: 0,
-            ocps: 0,
+            bcps: if plain { 0x88 } else { 0 },
+            ocps: if plain { 0x90 } else { 0 },
             bg_pal: [0xFF; 64],
             obj_pal: [0xFF; 64],
-            opri: 0,
+            opri: u8::from(plain),
             bg_rgb: [0x7FFF; 32],
             obj_rgb: [0x7FFF; 32],
             line,
             dots,
             next: LINE,
             phase: AT_END,
-            ly: if cgb { line } else { 0 },
-            cmp: if cgb { line as i16 } else { 0 },
-            lyc_flag: !cgb,
+            // (Line 153 calls itself line 0 for most of its length.)
+            ly: line % 153,
+            cmp: line as i16 % 153,
+            lyc_flag: line == 153,
             mode: 1,
             hblank_at: 256,
             in_hblank: false,
@@ -139,6 +162,18 @@ impl Ppu {
             frame_done: false,
             skip: false,
         };
+        if plain {
+            // The stock colours for a cartridge the boot program does not know: green
+            // and blue for the background, reds for both object palettes.
+            for (i, c) in [0x7FFFu16, 0x1BEF, 0x6180, 0].iter().enumerate() {
+                p.bg_pal[i * 2..i * 2 + 2].copy_from_slice(&c.to_le_bytes());
+            }
+            for (i, c) in [0x7FFFu16, 0x421F, 0x1CF2, 0].iter().enumerate() {
+                p.obj_pal[i * 2..i * 2 + 2].copy_from_slice(&c.to_le_bytes());
+                p.obj_pal[8 + i * 2..10 + i * 2].copy_from_slice(&c.to_le_bytes());
+            }
+            p.palettes();
+        }
         p.blank();
         p
     }
@@ -183,7 +218,7 @@ impl Ppu {
     }
 
     fn blank(&mut self) {
-        let white = if self.cgb { 0x7FFF } else { 0 };
+        let white = if self.hw_cgb { 0x7FFF } else { 0 };
         self.frame.fill(white);
     }
 
@@ -204,6 +239,13 @@ impl Ppu {
             *iflag |= 2;
         }
         self.stat_line = line;
+    }
+
+    /// The colour console's later chips, and all of them at double speed, keep the answer
+    /// of the line compare in the moments the line number is compared with nothing; the
+    /// others read "different" then.
+    fn keeps_flag(&self) -> bool {
+        self.late || (self.hw_cgb && self.double)
     }
 
     /// Advance by `n` dots. True when the drawing of a visible line just ended (the moment
@@ -240,15 +282,24 @@ impl Ppu {
                 }
                 AT_HBLANK | AT_HBLANK_2 => {
                     if self.phase == AT_HBLANK {
+                        if !self.double {
+                            self.mode = 0;
+                            // The later colour chips keep object memory closed a dot
+                            // longer.
+                            self.oam_rlock = self.late;
+                            self.oam_wlock = false;
+                            self.vram_rlock = false;
+                            self.vram_wlock = false;
+                        }
+                        hblank = true;
+                        self.phase = AT_HBLANK_2;
+                        self.next += 1;
+                    } else {
                         self.mode = 0;
                         self.oam_rlock = false;
                         self.oam_wlock = false;
                         self.vram_rlock = false;
                         self.vram_wlock = false;
-                        hblank = true;
-                        self.phase = AT_HBLANK_2;
-                        self.next += 1;
-                    } else {
                         self.in_hblank = true;
                         self.first_line = false;
                         self.phase = AT_END;
@@ -258,8 +309,11 @@ impl Ppu {
                 AT_80 => {
                     // Four dots in which object memory can be written and, on the first
                     // line, video memory still read.
-                    self.vram_rlock = !self.first_line;
-                    self.oam_wlock = false;
+                    // (The colour console has no such gap.)
+                    if !self.hw_cgb {
+                        self.vram_rlock = !self.first_line;
+                        self.oam_wlock = false;
+                    }
                     self.oam_pulse = false;
                     self.hblank_at =
                         253 + self.drawing_extra() + if self.first_line { 2 } else { 0 };
@@ -269,12 +323,32 @@ impl Ppu {
                         self.win_line = self.win_line.wrapping_add(1);
                     }
                     self.phase = AT_84;
-                    self.next = 84;
+                    // (The first model only ever looks every four dots; the colour
+                    // one, which can look every two, is known to the dot.)
+                    self.next = if self.hw_cgb { 81 } else { 84 };
+                }
+                AT_84 if self.hw_cgb && self.first_line && self.next == 81 => {
+                    // The colour console's first line closes object memory for writing
+                    // two dots before the rest.
+                    self.oam_wlock = true;
+                    self.next = 83;
                 }
                 AT_84 => {
                     self.mode = 3;
                     self.oam_rlock = true;
                     self.oam_wlock = true;
+                    if self.hw_cgb && self.first_line && !self.double {
+                        // And video memory, at the processor's normal speed, later.
+                        self.phase = FIRST_AT_88;
+                        self.next = 88;
+                    } else {
+                        self.vram_rlock = true;
+                        self.vram_wlock = true;
+                        self.phase = AT_HBLANK;
+                        self.next = self.hblank_at;
+                    }
+                }
+                FIRST_AT_88 => {
                     self.vram_rlock = true;
                     self.vram_wlock = true;
                     self.phase = AT_HBLANK;
@@ -296,19 +370,28 @@ impl Ppu {
                     }
                     self.cmp = self.line as i16;
                     if self.line == 153 {
-                        // (Really at dot 4, which is the same to a program.)
-                        self.ly = 0;
+                        if self.keeps_flag() {
+                            // The colour console goes on reading 153 a little longer.
+                            self.next = 5;
+                        } else {
+                            // (Really at dot 3, which is the same to a program.)
+                            self.ly = 0;
+                            self.next = if self.hw_cgb { 5 } else { 8 };
+                        }
                         self.phase = V_AT_8;
-                        self.next = 8;
                     } else {
                         self.phase = AT_END;
                         self.next = LINE;
                     }
                 }
                 V_AT_8 => {
-                    self.cmp = -1;
+                    if self.keeps_flag() {
+                        self.ly = 0;
+                    } else {
+                        self.cmp = -1;
+                    }
+                    self.next = if self.hw_cgb { 9 } else { 12 };
                     self.phase = V_AT_12;
-                    self.next = 12;
                 }
                 _ => {
                     self.cmp = 0;
@@ -316,7 +399,9 @@ impl Ppu {
                     self.next = LINE;
                 }
             }
-            self.lyc_flag = self.cmp == self.lyc as i16;
+            if self.cmp >= 0 || !self.keeps_flag() {
+                self.lyc_flag = self.cmp == self.lyc as i16;
+            }
             self.update_stat(iflag);
         }
         hblank
@@ -357,27 +442,75 @@ impl Ppu {
             } else {
                 self.cmp = -1;
             }
-            self.mode = 0;
+            // On the later colour chips the top line still reads as the blank lines
+            // before it.
+            if self.line != 0 || !self.late {
+                self.mode = 0;
+            }
             // (The top line gives its pulse with the rest, two dots on.)
             self.oam_pulse = self.line != 0;
             self.oam_rlock = true;
+            self.oam_wlock = self.hw_cgb;
             if self.line == self.wy {
                 self.win_on = true;
             }
             self.phase = AT_2;
+            // (On the first model anything up to dot 4 is the same to a program.)
+            self.next = if self.hw_cgb { 1 } else { 2 };
         } else {
             self.cmp = -1;
             self.oam_pulse = self.line as usize == H;
             self.phase = V_AT_2;
+            // (The exact dots are known for the colour console, which can run its
+            // processor at two dots a cycle; the first model only ever looks every four.)
+            self.next = if !self.hw_cgb {
+                2
+            } else if self.late || self.line != 153 {
+                1
+            } else if self.double {
+                3
+            } else {
+                4
+            };
         }
-        self.next = 2;
+    }
+
+    /// Where in object memory the scan before a line's drawing is: the byte offset of
+    /// the eight bytes it has in hand, when a stray address could corrupt them. The
+    /// scan takes four dots for every eight bytes and starts three dots before the
+    /// line's number changes; its first eight bytes are safe.
+    pub fn scan_row(&self) -> Option<usize> {
+        if !self.on() || self.first_line || self.line as usize >= H {
+            return None;
+        }
+        match (self.dots + 1) / 4 {
+            n @ 1..=19 => Some(n as usize * 8),
+            _ => None,
+        }
+    }
+
+    /// LY as a program reads it. A read in the very dot before the number changes
+    /// catches both numbers at once and gets the bits they share; that only happens
+    /// once speed switches have moved the processor off its usual four-dot step. The
+    /// early colour chips are a dot more exposed at normal speed.
+    fn read_ly(&self) -> u8 {
+        let reach = if self.late || self.double { 455 } else { 454 };
+        if self.dots >= reach && self.hw_cgb && self.on() && self.line < 153 {
+            self.ly & (self.line + 1)
+        } else {
+            self.ly
+        }
     }
 
     /// How many dots longer than 172 the drawing of this line takes.
     fn drawing_extra(&self) -> u32 {
         let mut extra = self.scx as u32 & 7;
-        if self.window_shows() {
-            extra += 6;
+        // The window costs its six dots whether or not the first model shows it (it
+        // does not with the background switched off), and one more at the very left
+        // edge over a scrolled background. At 166 the first model never starts it.
+        let edge = if self.hw_cgb { 167 } else { 166 };
+        if self.win_on && self.lcdc & 0x20 != 0 && self.wx < edge {
+            extra += 6 + u32::from(self.wx == 0 && extra != 0);
         }
         if self.lcdc & 2 == 0 {
             return extra;
@@ -429,19 +562,19 @@ impl Ppu {
             0xFF41 => 0x80 | self.stat & 0x78 | u8::from(self.lyc_flag) << 2 | self.mode,
             0xFF42 => self.scy,
             0xFF43 => self.scx,
-            0xFF44 => self.ly,
+            0xFF44 => self.read_ly(),
             0xFF45 => self.lyc,
             0xFF47 => self.bgp,
             0xFF48 => self.obp[0],
             0xFF49 => self.obp[1],
             0xFF4A => self.wy,
             0xFF4B => self.wx,
-            0xFF4F if self.cgb => self.vbk | 0xFE,
-            0xFF68 if self.cgb => self.bcps | 0x40,
+            0xFF4F if self.hw_cgb => self.vbk | 0xFE,
+            0xFF68 if self.hw_cgb => self.bcps | 0x40,
             0xFF69 if self.cgb => self.bg_pal[self.bcps as usize & 63],
-            0xFF6A if self.cgb => self.ocps | 0x40,
+            0xFF6A if self.hw_cgb => self.ocps | 0x40,
             0xFF6B if self.cgb => self.obj_pal[self.ocps as usize & 63],
-            0xFF6C if self.cgb => self.opri | 0xFE,
+            0xFF6C if self.hw_cgb => self.opri | 0xFE,
             _ => 0xFF,
         }
     }
@@ -481,7 +614,7 @@ impl Ppu {
                 }
             }
             0xFF41 => {
-                if !self.cgb && self.stat_causes(0xFF) && !self.stat_line {
+                if !self.hw_cgb && self.stat_causes(0xFF) && !self.stat_line {
                     // The first model enables every cause for a moment on any write.
                     *iflag |= 2;
                     self.stat_line = true;
@@ -491,8 +624,36 @@ impl Ppu {
             0xFF42 => self.scy = v,
             0xFF43 => self.scx = v,
             0xFF45 => {
+                let mut compare = self.on();
+                if self.hw_cgb {
+                    if !self.double {
+                        // At its normal speed the colour console takes the new value a
+                        // dot late: a compare due just then still sees the old one.
+                        while matches!(self.phase, AT_2 | V_AT_2 | V_AT_8 | V_AT_12)
+                            && self.dots + 1 >= self.next
+                        {
+                            let now = self.dots;
+                            self.dots = self.next;
+                            self.advance(iflag);
+                            self.dots = now;
+                        }
+                    }
+                    // While the line number is on the move the colour console leaves
+                    // the compare to the next step of the line.
+                    let lands = self.dots + u32::from(!self.double);
+                    compare &= match self.phase {
+                        AT_END => lands + 3 < LINE || self.line == 152,
+                        V_AT_8 | V_AT_12 => self.line != 153,
+                        _ => true,
+                    };
+                    if self.line == 153 && compare && (self.phase == V_AT_2 || lands < 21) {
+                        // Around its change to 0 the last line still answers to 153.
+                        self.lyc_flag = v == 153;
+                        self.update_stat(iflag);
+                    }
+                }
                 self.lyc = v;
-                if self.on() {
+                if compare && (self.cmp >= 0 || !self.keeps_flag()) {
                     self.lyc_flag = self.cmp == v as i16;
                 }
             }
@@ -502,7 +663,7 @@ impl Ppu {
             0xFF4A => self.wy = v,
             0xFF4B => self.wx = v,
             0xFF4F if self.cgb => self.vbk = v & 1,
-            0xFF68 if self.cgb => self.bcps = v & 0xBF,
+            0xFF68 if self.hw_cgb => self.bcps = v & 0xBF,
             0xFF69 if self.cgb => {
                 let i = self.bcps as usize & 63;
                 self.bg_pal[i] = v;
@@ -512,7 +673,7 @@ impl Ppu {
                     self.bcps = 0x80 | (i as u8 + 1) & 63;
                 }
             }
-            0xFF6A if self.cgb => self.ocps = v & 0xBF,
+            0xFF6A if self.hw_cgb => self.ocps = v & 0xBF,
             0xFF6B if self.cgb => {
                 let i = self.ocps as usize & 63;
                 self.obj_pal[i] = v;
@@ -585,6 +746,10 @@ impl Ppu {
             for (o, p) in out.iter_mut().zip(bg.iter()) {
                 *o = self.bg_rgb[(*p as usize >> 2 & 7) * 4 + (*p as usize & 3)];
             }
+        } else if self.hw_cgb {
+            for (o, p) in out.iter_mut().zip(bg.iter()) {
+                *o = self.bg_rgb[(self.bgp >> ((*p & 3) * 2) & 3) as usize];
+            }
         } else {
             for (o, p) in out.iter_mut().zip(bg.iter()) {
                 *o = (self.bgp >> ((*p & 3) * 2) & 3) as u16;
@@ -652,7 +817,13 @@ impl Ppu {
                 out[x] = if self.cgb {
                     self.obj_rgb[(attr as usize & 7) * 4 + c as usize]
                 } else {
-                    (self.obp[(attr as usize >> 4) & 1] >> (c * 2) & 3) as u16
+                    let pal = (attr as usize >> 4) & 1;
+                    let shade = (self.obp[pal] >> (c * 2) & 3) as usize;
+                    if self.hw_cgb {
+                        self.obj_rgb[pal * 4 + shade]
+                    } else {
+                        shade as u16
+                    }
                 };
             }
         }
@@ -835,9 +1006,9 @@ impl Ppu {
         if self.line > 153
             || self.ly > 153
             || self.mode > 3
-            || self.phase > V_AT_12
-            || (self.phase >= V_AT_2 && visible)
-            || (self.phase < AT_END && !visible)
+            || self.phase > FIRST_AT_88
+            || ((V_AT_2..=V_AT_12).contains(&self.phase) && visible)
+            || ((self.phase < AT_END || self.phase == FIRST_AT_88) && !visible)
             || self.hblank_at < 253
             || self.dots > 2 * LINE
             || self.next > LINE
