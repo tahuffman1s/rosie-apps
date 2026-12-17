@@ -444,12 +444,14 @@ impl Cpu {
                 self.set_hl(hl.wrapping_sub(1));
             }
             0x03 | 0x13 | 0x23 | 0x33 => {
-                self.set_rr(op >> 4, self.rr(op >> 4).wrapping_add(1));
-                bus.tick();
+                let v = self.rr(op >> 4);
+                bus.idle(v);
+                self.set_rr(op >> 4, v.wrapping_add(1));
             }
             0x0B | 0x1B | 0x2B | 0x3B => {
-                self.set_rr(op >> 4, self.rr(op >> 4).wrapping_sub(1));
-                bus.tick();
+                let v = self.rr(op >> 4);
+                bus.idle(v);
+                self.set_rr(op >> 4, v.wrapping_sub(1));
             }
             0x04 | 0x0C | 0x14 | 0x1C | 0x24 | 0x2C | 0x34 | 0x3C => {
                 let v = self.r(bus, op >> 3);
@@ -572,11 +574,11 @@ impl Cpu {
                 self.f &= 0xF0;
             }
             0xC5 | 0xD5 | 0xE5 => {
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, self.rr(op >> 4));
             }
             0xF5 => {
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, u16::from_be_bytes([self.a, self.f]));
             }
             0xC2 | 0xCA | 0xD2 | 0xDA => {
@@ -594,14 +596,14 @@ impl Cpu {
             0xC4 | 0xCC | 0xD4 | 0xDC => {
                 let at = self.fetch16(bus);
                 if self.cond(op >> 3) {
-                    bus.tick();
+                    bus.idle(self.sp);
                     self.push(bus, self.pc);
                     self.pc = at;
                 }
             }
             0xCD => {
                 let at = self.fetch16(bus);
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, self.pc);
                 self.pc = at;
             }
@@ -610,7 +612,7 @@ impl Cpu {
                 self.alu(op >> 3, v);
             }
             0xC7 | 0xCF | 0xD7 | 0xDF | 0xE7 | 0xEF | 0xF7 | 0xFF => {
-                bus.tick();
+                bus.idle(self.sp);
                 self.push(bus, self.pc);
                 self.pc = (op & 0x38) as u16;
             }
@@ -639,7 +641,7 @@ impl Cpu {
             }
             0xF9 => {
                 self.sp = self.hl();
-                bus.tick();
+                bus.idle(self.sp);
             }
             0xEA => {
                 let at = self.fetch16(bus);

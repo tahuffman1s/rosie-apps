@@ -63,7 +63,7 @@ fn main() {
                         && gb.peek(0xA003) == 0x61
                         && gb.peek(0xA000) != 0x80
                     {
-                        text = (0xA004..0xA200)
+                        text = (0xA004..0xC000)
                             .map(|a| gb.peek(a))
                             .take_while(|b| *b != 0)
                             .map(|b| b as char)

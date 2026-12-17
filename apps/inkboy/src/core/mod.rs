@@ -105,6 +105,11 @@ pub fn model_for_test(name: &str) -> Option<Model> {
     if found.is_none() && first.starts_with("mgb_") {
         found = Some(Model::Mgb);
     }
+    // Blargg's programs about the first model's object memory bug are marked as running
+    // on either console, but can only pass on the one that has the bug.
+    if found.is_none() && name.contains("oam_bug") {
+        found = Some(Model::Dmg);
+    }
     found
 }
 

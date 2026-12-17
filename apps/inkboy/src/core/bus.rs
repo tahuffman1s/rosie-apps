@@ -341,13 +341,94 @@ impl Bus {
     #[inline]
     pub fn rd(&mut self, addr: u16) -> u8 {
         self.tick();
+        if addr & 0xFF00 == 0xFE00 {
+            self.oam_bug(true);
+        }
         self.peek(addr)
     }
 
     #[inline]
     pub fn wr(&mut self, addr: u16, v: u8) {
         self.tick();
+        if addr & 0xFF00 == 0xFE00 {
+            self.oam_bug(false);
+        }
         self.poke(addr, v);
+    }
+
+    /// A cycle in which the processor reads and writes nothing, but still has `addr` on
+    /// its address lines: counting a register pair up or down, moving the stack pointer.
+    #[inline]
+    pub fn idle(&mut self, addr: u16) {
+        self.tick();
+        if addr & 0xFF00 == 0xFE00 {
+            self.oam_bug(false);
+        }
+    }
+
+    /// The first models' object memory is not protected while the picture chip walks
+    /// through it at the start of a line: an address in its range on the processor's
+    /// lines, whether or not anything is read or written, makes the chip scribble over
+    /// the eight bytes it is at with a mixture of them and the eight before. The mixture
+    /// depends on whether the processor was reading. The colour models are free of it.
+    #[cold]
+    fn oam_bug(&mut self, read: bool) {
+        if self.hw_cgb {
+            return;
+        }
+        let Some(row) = self.ppu.scan_row() else {
+            return;
+        };
+        let oam = &mut self.ppu.oam;
+        // Sixteen-bit words, counted back from the row being scanned.
+        let word = |oam: &[u8; 0xA0], back: usize| {
+            let at = row - back * 2;
+            u16::from_le_bytes([oam[at], oam[at + 1]])
+        };
+        let put = |oam: &mut [u8; 0xA0], back: usize, v: u16| {
+            let at = row - back * 2;
+            [oam[at], oam[at + 1]] = v.to_le_bytes();
+        };
+        let (this, before, before3) = (word(oam, 0), word(oam, 4), word(oam, 2));
+        if !read {
+            put(oam, 0, ((this ^ before3) & (before ^ before3)) ^ before3);
+            oam.copy_within(row - 6..row, row + 2);
+            return;
+        }
+        // A read does more damage further up, differently on every fourth row.
+        let spread = match row {
+            0x10 | 0x30 | 0x50 | 0x70 | 0x90 => {
+                let two = word(oam, 8);
+                put(oam, 4, (before & (two | this | before3)) | (two & this & before3));
+                oam.copy_within(row - 8..row, row - 16);
+                false
+            }
+            0x20 | 0x40 | 0x60 | 0x80 => {
+                let (two, four) = (word(oam, 8), word(oam, 16));
+                let all = this & before3 & two & four;
+                let v = match row {
+                    0x20 => (before & (this | before3 | two | four)) | all,
+                    0x40 => {
+                        let (c, d, f) = (before3, word(oam, 3), word(oam, 7));
+                        (before & (four | two | (!d & f) | c | this)) | (c & two & four)
+                    }
+                    0x60 => (before & (this | before3 | two | four)) | (before3 & two & four),
+                    _ => before | all,
+                };
+                put(oam, 4, v);
+                oam.copy_within(row - 8..row, row - 16);
+                oam.copy_within(row - 8..row, row - 32);
+                true
+            }
+            _ => {
+                put(oam, 4, before | (this & before3));
+                false
+            }
+        };
+        oam.copy_within(row - 8..row, row);
+        if spread && row == 0x80 {
+            oam.copy_within(row..row + 8, 0);
+        }
     }
 
     fn wram_at(&self, addr: u16) -> usize {

@@ -475,6 +475,20 @@ impl Ppu {
         }
     }
 
+    /// Where in object memory the scan before a line's drawing is: the byte offset of
+    /// the eight bytes it has in hand, when a stray address could corrupt them. The
+    /// scan takes four dots for every eight bytes and starts three dots before the
+    /// line's number changes; its first eight bytes are safe.
+    pub fn scan_row(&self) -> Option<usize> {
+        if !self.on() || self.first_line || self.line as usize >= H {
+            return None;
+        }
+        match (self.dots + 1) / 4 {
+            n @ 1..=19 => Some(n as usize * 8),
+            _ => None,
+        }
+    }
+
     /// LY as a program reads it. A read in the very dot before the number changes
     /// catches both numbers at once and gets the bits they share; that only happens
     /// once speed switches have moved the processor off its usual four-dot step. The
