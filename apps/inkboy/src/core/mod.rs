@@ -42,6 +42,8 @@ pub enum Model {
     /// Super Game Boy and Super Game Boy 2 (without their borders and colours).
     Sgb,
     Sgb2,
+    /// The first Game Boy Color chip, whose boot program takes a little longer.
+    Cgb0,
     /// Game Boy Color with a chip of revision B or C.
     CgbC,
     /// Game Boy Color with the last and most common chip, revision E.
@@ -53,7 +55,7 @@ pub enum Model {
 impl Model {
     /// A colour console. Whether it runs in colour depends on the cartridge too.
     pub fn is_color(self) -> bool {
-        matches!(self, Model::CgbC | Model::Cgb | Model::Agb)
+        matches!(self, Model::Cgb0 | Model::CgbC | Model::Cgb | Model::Agb)
     }
 
     fn code(self) -> u8 {
@@ -90,7 +92,8 @@ pub fn model_for_test(name: &str) -> Option<Model> {
             "sgb" | "S" => Model::Sgb,
             "sgb2" => Model::Sgb2,
             "cgbBC" | "ncmBC" => Model::CgbC,
-            "cgb" | "cgb0" | "cgbABCDE" | "cgbE" | "cgbBCE" | "ncmE" | "ncmBCE" | "C" => Model::Cgb,
+            "cgb0" => Model::Cgb0,
+            "cgb" | "cgbABCDE" | "cgbE" | "cgbBCE" | "ncmE" | "ncmBCE" | "C" => Model::Cgb,
             "A" => Model::Agb,
             _ => continue,
         };

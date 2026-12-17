@@ -85,12 +85,25 @@ impl Bus {
         let div = match model {
             Model::Dmg0 => 0x182C,
             Model::Dmg | Model::Mgb => 0xABC8,
-            Model::Sgb | Model::Sgb2 => 0xD85C,
-            Model::CgbC | Model::Cgb | Model::Agb => {
+            Model::Sgb | Model::Sgb2 => {
+                // The Super Game Boy sends the cartridge header to the console under it
+                // a bit at a time, and a one goes a cycle quicker than a zero.
+                let ones: u32 = cart.rom[0x104..0x150].iter().map(|b| b.count_ones()).sum();
+                0xDC84u16.wrapping_sub(4 * ones as u16)
+            }
+            Model::Cgb0 if !cgb => 0x2880,
+            Model::Cgb0 | Model::CgbC | Model::Cgb => {
                 if cgb {
                     0x1E00
                 } else {
-                    0x267C
+                    0x2674
+                }
+            }
+            Model::Agb => {
+                if cgb {
+                    0x1E04
+                } else {
+                    0x2678
                 }
             }
         };
@@ -121,7 +134,7 @@ impl Bus {
             sc: 0,
             serial_left: 0,
             serial_out: None,
-            apu: Apu::new(hw_cgb),
+            apu: Apu::new(hw_cgb, !matches!(model, Model::Sgb | Model::Sgb2)),
             key1: false,
             double: false,
             hdma: [0xFF; 4],
@@ -264,6 +277,7 @@ impl Bus {
         if self.cgb && self.key1 {
             self.key1 = false;
             self.double = !self.double;
+            self.ppu.double = self.double;
             self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
             self.reset_div();
         }
@@ -561,6 +575,7 @@ impl Bus {
         self.tima_reload = bits & 1 != 0;
         self.key1 = bits & 2 != 0;
         self.double = bits & 4 != 0 && self.cgb;
+        self.ppu.double = self.double;
         self.hdma_on = bits & 8 != 0 && self.cgb;
         self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
         self.busy = true;
