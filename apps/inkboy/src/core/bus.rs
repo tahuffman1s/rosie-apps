@@ -48,8 +48,11 @@ pub struct Bus {
     dma_busy: bool,
     /// Something in [`Bus::tick_rest`] has work to do.
     busy: bool,
-    /// The divider bits below the one that steps the sound sequencer.
+    /// The divider bits below the one that steps the sound sequencer, less the top one:
+    /// all clear when that bit rises or falls.
     seq_mask: u16,
+    /// Where the divider stood when the sound chip was last brought up to date.
+    apu_div: u16,
     /// Cycles the processor has to wait for a video memory copy.
     pub stall: u32,
     /// The processor is halted (a line-by-line copy waits for it).
@@ -108,7 +111,8 @@ impl Bus {
             dma_wait: 0,
             dma_busy: false,
             busy: true,
-            seq_mask: 0x1FFF,
+            seq_mask: 0x0FFF,
+            apu_div: if cgb { 0x1E00 } else { 0xABC8 },
             stall: 0,
             halted: false,
             misc: [0; 4],
@@ -147,12 +151,13 @@ impl Bus {
     pub fn tick(&mut self) {
         let old = self.div;
         self.div = old.wrapping_add(4);
-        // The sound chip's sequencer steps when a high bit of the divider falls.
-        if self.div & self.seq_mask == 0 {
-            self.apu.sequence();
-        }
         if self.busy {
             self.tick_rest(old);
+        }
+        // The sound chip's sequencer steps when a high bit of the divider falls, and
+        // readies its envelopes when it rises.
+        if self.div & self.seq_mask == 0 {
+            self.apu_edge(old);
         }
         let dots = if self.double { 2 } else { 4 };
         if self.ppu.tick(dots, &mut self.iflag) && self.hdma_on && !self.halted {
@@ -160,9 +165,33 @@ impl Bus {
         }
     }
 
+    /// Let the sound chip catch up with the divider, which is its clock too: it has
+    /// to be told at least every time the sequencer's bit changes.
+    fn apu_sync(&mut self, div: u16) {
+        let ticks = div.wrapping_sub(self.apu_div) >> if self.double { 2 } else { 1 };
+        self.apu_div = div;
+        self.apu.run(ticks as u32);
+    }
+
+    /// The sequencer's bit changed in this cycle. The chip sees that before the
+    /// cycle's own ticks.
+    fn apu_edge(&mut self, old_div: u16) {
+        self.apu_sync(old_div);
+        if self.div & (self.seq_mask + 1) == 0 {
+            self.apu.div_fall(false);
+            self.busy |= self.apu.env_pending();
+        } else {
+            self.apu.div_rise();
+        }
+    }
+
     /// The parts of a cycle that are idle most of the time: the timer, the copy into
     /// object memory and the link cable.
     fn tick_rest(&mut self, old_div: u16) {
+        if self.apu.env_pending() {
+            self.apu_sync(old_div);
+            self.apu.delayed_envelope();
+        }
         self.tima_reloaded = self.tima_reload;
         if self.tima_reload {
             self.tima_reload = false;
@@ -226,10 +255,12 @@ impl Bus {
         if self.tac & 4 != 0 && self.div & self.timer_bit() != 0 {
             self.inc_tima();
         }
+        self.apu_sync(self.div);
         if self.div & (self.seq_mask + 1) != 0 {
-            self.apu.sequence();
+            self.apu.div_fall(true);
         }
         self.div = 0;
+        self.apu_div = 0;
         self.busy = true;
     }
 
@@ -237,15 +268,20 @@ impl Bus {
     pub fn stop(&mut self) {
         if self.cgb && self.key1 {
             self.key1 = false;
-            self.double = !self.double;
-            self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
             self.reset_div();
+            self.double = !self.double;
+            self.apu.set_double(self.double);
+            self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
         }
     }
 
     #[inline]
     pub fn rd(&mut self, addr: u16) -> u8 {
         self.tick();
+        // FF10 to FF77: what the sound chip shows depends on the very tick.
+        if addr.wrapping_sub(0xFF10) < 0x68 {
+            self.apu_sync(self.div);
+        }
         self.peek(addr)
     }
 
@@ -356,7 +392,7 @@ impl Bus {
             0xFF70 => self.wram_bank as u8 | 0xF8,
             0xFF72..=0xFF74 => self.misc[addr as usize - 0xFF72],
             0xFF75 => self.misc[3] | 0x8F,
-            0xFF76 | 0xFF77 => 0,
+            0xFF76 | 0xFF77 => self.apu.pcm(addr),
             _ => self.ppu.read(addr),
         }
     }
@@ -397,7 +433,10 @@ impl Bus {
                 }
             }
             0xFF0F => self.iflag = v & 0x1F,
-            0xFF10..=0xFF3F => self.apu.write(addr, v),
+            0xFF10..=0xFF3F => {
+                self.apu_sync(self.div);
+                self.apu.write(addr, v, self.div & (self.seq_mask + 1) != 0);
+            }
             0xFF46 => {
                 self.dma = v;
                 self.dma_wait = 2;
@@ -529,7 +568,9 @@ impl Bus {
         self.key1 = bits & 2 != 0;
         self.double = bits & 4 != 0 && self.cgb;
         self.hdma_on = bits & 8 != 0 && self.cgb;
-        self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
+        self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
+        self.apu.set_double(self.double);
+        self.apu_div = self.div;
         self.busy = true;
         if old {
             self.stall = 0;

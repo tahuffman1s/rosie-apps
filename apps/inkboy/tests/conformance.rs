@@ -147,7 +147,7 @@ fn collected(dir: &Path, name: &str) -> String {
                 if [0xA001, 0xA002, 0xA003].map(|a| gb.peek(a)) == [0xDE, 0xB0, 0x61]
                     && gb.peek(0xA000) != 0x80
                 {
-                    text = (0xA004..0xA200)
+                    text = (0xA004..0xC000)
                         .map(|a| gb.peek(a))
                         .take_while(|b| *b != 0)
                         .map(|b| b as char)
