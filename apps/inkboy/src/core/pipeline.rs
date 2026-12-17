@@ -540,18 +540,13 @@ impl Pipe {
             self.bg_n -= 1;
             (c, self.bg_attr)
         };
-        let mut behind = battr & 0x80 != 0;
-        let mut obj = None;
+        let mut obj = (0, 0);
         if self.ob_n > 0 {
-            let (c, attr) = (self.ob_px[0], self.ob_attr[0]);
+            obj = (self.ob_px[0], self.ob_attr[0]);
             self.ob_px.copy_within(1.., 0);
             self.ob_attr.copy_within(1.., 0);
             self.ob_rank.copy_within(1.., 0);
             self.ob_n -= 1;
-            if c != 0 && lcdc & 2 != 0 {
-                obj = Some((c, attr));
-                behind |= attr & 0x80 != 0;
-            }
         }
         if self.pos < -8 {
             // The dots thrown away at the start: eight, and as many more as the fine
@@ -572,6 +567,9 @@ impl Pipe {
             self.pos += 1;
             return;
         }
+        let (c, attr) = obj;
+        let mut behind = (battr | attr) & 0x80 != 0;
+        let mut obj = c != 0 && lcdc & 2 != 0;
         if lcdc & 1 == 0 {
             if p.cgb {
                 // Bit 0 on the colour model: the background loses its say over objects.
@@ -581,13 +579,13 @@ impl Pipe {
             }
         }
         if bg != 0 && behind {
-            obj = None;
+            obj = false;
         }
-        let colour = match obj {
-            Some((c, attr)) if p.cgb => p.obj_rgb[(attr as usize & 7) * 4 + c as usize],
-            Some((c, attr)) => (p.obp[(attr as usize >> 4) & 1] >> (c * 2) & 3) as u16,
-            None if p.cgb => p.bg_rgb[(battr as usize & 7) * 4 + bg as usize],
-            None => (p.bgp >> (bg * 2) & 3) as u16,
+        let colour = match (obj, p.cgb) {
+            (true, true) => p.obj_rgb[(attr as usize & 7) * 4 + c as usize],
+            (true, false) => (p.obp[(attr as usize >> 4) & 1] >> (c * 2) & 3) as u16,
+            (false, true) => p.bg_rgb[(battr as usize & 7) * 4 + bg as usize],
+            (false, false) => (p.bgp >> (bg * 2) & 3) as u16,
         };
         if self.draw && (self.lcd_x as usize) < W {
             p.frame[p.line as usize * W + self.lcd_x as usize] = colour;
@@ -671,6 +669,7 @@ impl Pipe {
         for a in [&self.ob_px, &self.ob_attr, &self.ob_rank] {
             w.bytes(a);
         }
+
         for a in [&self.obj_x, &self.obj_y, &self.obj_i] {
             w.bytes(a);
         }
@@ -800,7 +799,7 @@ impl Ppu {
                     let mut old = self.lcdc;
                     if pipe.pos == 0 {
                         // The first dot of a line sees the background and the objects
-                        // go off a dot sooner than the others.
+                        // go off at once.
                         old &= v | !3;
                     }
                     if v & 2 == 0 && pipe.in_obj {
@@ -836,7 +835,12 @@ impl Ppu {
                         0xFF48 => &mut self.obp[0],
                         _ => &mut self.obp[1],
                     };
-                    *reg |= v;
+                    if pipe.pos == 0 {
+                        // (But not where the first dot of a line is about to go out.)
+                        *reg = v;
+                    } else {
+                        *reg |= v;
+                    }
                     pipe.run(self, at + 1);
                 }
             }
