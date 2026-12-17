@@ -97,6 +97,9 @@ pub struct Pipe {
     wx_glitch: bool,
     lcdc_soon: bool,
     lcdc_new: u8,
+    /// The circuit as it was when this line's window began (colour model): a window
+    /// switched off in its first dots has never been. Not kept in a saved state.
+    undo: Option<Box<Pipe>>,
 }
 
 impl Pipe {
@@ -186,6 +189,11 @@ impl Pipe {
                     }
                 }
                 if start {
+                    if !dmg {
+                        let mut was = self.clone();
+                        was.undo = None;
+                        self.undo = Some(Box::new(was));
+                    }
                     self.win_row = self.win_line;
                     self.win_line = self.win_line.wrapping_add(1);
                     self.win_tile = 0;
@@ -798,6 +806,19 @@ impl Ppu {
         }
         let at = self.pipe_steps() + early;
         pipe.run(self, at);
+        if addr == 0xFF40 && self.cgb && !self.fast && self.lcdc & !v & 0x20 != 0 {
+            // The colour model's window, switched off in its first dots, has not
+            // begun: go back to before it and come here again without it.
+            if let Some(was) = pipe.undo.take() {
+                if at - was.steps as i32 <= 3 {
+                    let (len, timed) = (pipe.len, pipe.timed);
+                    pipe = *was;
+                    (pipe.len, pipe.timed) = (len, timed);
+                    self.lcdc &= !0x20;
+                    pipe.run(self, at);
+                }
+            }
+        }
         if glitch && !pipe.done {
             match addr {
                 0xFF40 if !self.cgb => {
