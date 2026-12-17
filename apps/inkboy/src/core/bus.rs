@@ -62,6 +62,8 @@ pub struct Bus {
     pub stall: u32,
     /// Cycles left of the standstill after a speed switch.
     pub pause: u32,
+    /// Cycles the divider is still held at zero after a speed switch.
+    div_hold: u8,
     /// The processor is halted (a line-by-line copy waits for it).
     pub halted: bool,
     misc: [u8; 4],
@@ -155,6 +157,7 @@ impl Bus {
             seq_mask: 0x1FFF,
             stall: 0,
             pause: 0,
+            div_hold: 0,
             halted: false,
             misc: [0; 4],
         }
@@ -190,6 +193,13 @@ impl Bus {
     /// One machine cycle passes.
     #[inline]
     pub fn tick(&mut self) {
+        self.tick_clock();
+        let dots = if self.double { 2 } else { 4 };
+        self.tick_picture(dots);
+    }
+
+    #[inline]
+    fn tick_clock(&mut self) {
         let old = self.div;
         self.div = old.wrapping_add(4);
         // The sound chip's sequencer steps when a high bit of the divider falls.
@@ -199,7 +209,10 @@ impl Bus {
         if self.busy {
             self.tick_rest(old);
         }
-        let dots = if self.double { 2 } else { 4 };
+    }
+
+    #[inline]
+    fn tick_picture(&mut self, dots: u32) {
         if self.ppu.tick(dots, &mut self.iflag) && self.hdma_on && !self.halted {
             self.hdma_block();
         }
@@ -207,7 +220,12 @@ impl Bus {
 
     /// The parts of a cycle that are idle most of the time: the timer, the copy into
     /// object memory and the link cable.
-    fn tick_rest(&mut self, old_div: u16) {
+    fn tick_rest(&mut self, mut old_div: u16) {
+        if self.div_hold != 0 {
+            self.div_hold -= 1;
+            self.div = 0;
+            old_div = 0;
+        }
         self.tima_reloaded = self.tima_reload;
         if self.tima_reload {
             self.tima_reload = false;
@@ -233,7 +251,8 @@ impl Bus {
             || self.tima_reloaded
             || self.dma_busy
             || self.dma_wait != 0
-            || self.serial_left > 0;
+            || self.serial_left > 0
+            || self.div_hold != 0;
     }
 
     fn dma_tick(&mut self) {
@@ -279,21 +298,30 @@ impl Bus {
         self.busy = true;
     }
 
+    /// Whether STOP will switch speeds.
+    pub fn switch_armed(&self) -> bool {
+        self.cgb && self.key1
+    }
+
     /// STOP: carries out a speed switch the program has armed, and says whether the
     /// processor now stands still for it. The clock keeps running meanwhile: the divider
     /// goes exactly twice round.
     pub fn stop(&mut self) -> bool {
-        if !(self.cgb && self.key1) {
+        if !self.switch_armed() {
             return false;
         }
+        let waiting = self.ie & self.iflag & 0x1F != 0;
         // The divider is cleared a cycle into the switch. A timer bit that rose in that
         // very cycle is not seen falling: always for the slowest timer, and on the late
         // revisions for all but the fastest.
         let before = self.div;
-        self.tick();
-        let bit = self.timer_bit();
         let late = matches!(self.model, Model::Cgb | Model::Agb);
-        if (bit == 0x200 || (late && bit != 8)) && before & bit == 0 {
+        self.tick_clock();
+        // Coming down from double speed the picture loses a dot against the processor,
+        // which from then on meets every line one dot later than before.
+        self.tick_picture(if self.double { 1 } else { 4 });
+        let bit = self.timer_bit();
+        if !waiting && (bit == 0x200 || (late && bit != 8)) && before & bit == 0 {
             self.div &= !bit;
         }
         self.key1 = false;
@@ -301,7 +329,9 @@ impl Bus {
         self.ppu.double = self.double;
         self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
         self.reset_div();
-        if self.ie & self.iflag & 0x1F != 0 {
+        if waiting {
+            // The interrupt is taken at once, and the divider is let go a little later.
+            self.div_hold = if late { 1 } else { 2 };
             return false;
         }
         self.pause = SWITCH_PAUSE;
@@ -565,6 +595,7 @@ impl Bus {
         w.u8(self.dma_wait);
         w.u32(self.stall);
         w.u32(self.pause);
+        w.u8(self.div_hold);
     }
 
     /// `old` reads the layout of version 1 states.
@@ -608,6 +639,7 @@ impl Bus {
         if old {
             self.stall = 0;
             self.pause = 0;
+            self.div_hold = 0;
             self.tima_reloaded = false;
             self.dma_on = false;
             self.dma_busy = false;
@@ -622,6 +654,7 @@ impl Bus {
         self.dma_wait = r.u8()?.min(2);
         self.stall = r.u32()?.min(0x1000);
         self.pause = r.u32()?.min(SWITCH_PAUSE);
+        self.div_hold = r.u8()?.min(2);
         self.busy = true;
         if self.dma_pos >= 0xA0 || self.dma_src > 0xDF00 {
             return Err(StateError::Damaged);

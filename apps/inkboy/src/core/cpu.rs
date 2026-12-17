@@ -495,7 +495,11 @@ impl Cpu {
             }
             0x10 => {
                 // STOP: on the colour model it carries out an armed speed switch.
-                self.fetch(bus);
+                // The byte after it is skipped, unless a switch finds an interrupt
+                // waiting.
+                if !(bus.switch_armed() && bus.ie & bus.iflag & 0x1F != 0) {
+                    self.fetch(bus);
+                }
                 if bus.stop() {
                     self.halted = true;
                     self.halt_first = false;

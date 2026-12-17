@@ -467,9 +467,24 @@ impl Ppu {
                 2
             } else if self.late || self.line != 153 {
                 1
-            } else {
+            } else if self.double {
                 3
+            } else {
+                4
             };
+        }
+    }
+
+    /// LY as a program reads it. A read in the very dot before the number changes
+    /// catches both numbers at once and gets the bits they share; that only happens
+    /// once speed switches have moved the processor off its usual four-dot step. The
+    /// early colour chips are a dot more exposed at normal speed.
+    fn read_ly(&self) -> u8 {
+        let reach = if self.late || self.double { 455 } else { 454 };
+        if self.dots >= reach && self.hw_cgb && self.on() && self.line < 153 {
+            self.ly & (self.line + 1)
+        } else {
+            self.ly
         }
     }
 
@@ -533,7 +548,7 @@ impl Ppu {
             0xFF41 => 0x80 | self.stat & 0x78 | u8::from(self.lyc_flag) << 2 | self.mode,
             0xFF42 => self.scy,
             0xFF43 => self.scx,
-            0xFF44 => self.ly,
+            0xFF44 => self.read_ly(),
             0xFF45 => self.lyc,
             0xFF47 => self.bgp,
             0xFF48 => self.obp[0],
