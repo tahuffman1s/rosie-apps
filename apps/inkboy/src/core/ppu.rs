@@ -616,6 +616,7 @@ impl Ppu {
             && self.lcdc & 0xA0 == 0xA0
             && self.wy == self.line
             && (self.line as usize) < H
+            && (mid || !(self.cgb && self.dots >= if self.fast { 454 } else { 450 }))
         {
             self.wy_hit = true;
         }
@@ -640,9 +641,10 @@ impl Ppu {
     }
 
     /// The window's own line counter moves on after this line. (At the very right
-    /// edge the first model counts a window it neither reads nor shows.)
+    /// edge the first model counts a window it neither reads nor shows.) A window
+    /// begins only once a line has met its line register while it was switched on.
     fn window_counts(&self) -> bool {
-        self.win_on && self.lcdc & 0x20 != 0 && self.wx < 167
+        self.wy_hit && self.lcdc & 0x20 != 0 && self.wx < 167
     }
 
     /// One row of a tile map into `out` from `x` on: colour in bits 0-1, palette in 2-4,

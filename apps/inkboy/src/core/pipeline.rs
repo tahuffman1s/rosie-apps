@@ -173,7 +173,7 @@ impl Pipe {
         let dmg = !p.cgb;
         if self.stage == S_DOT {
             self.stage = S_OBJECTS;
-            if !self.win && p.win_on && self.win_enabled(p) {
+            if !self.win && p.wy_hit && self.win_enabled(p) {
                 let (wx, pos) = (p.wx as i16, self.pos);
                 let mut start = false;
                 if wx == 0 {
