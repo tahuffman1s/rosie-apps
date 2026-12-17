@@ -353,6 +353,16 @@ impl Cpu {
         }
         if self.halted {
             bus.tick();
+            if bus.pause != 0 {
+                // A speed switch: only its end or an interrupt gets the processor going.
+                bus.pause -= 1;
+                if bus.pause == 0 || bus.ie & bus.iflag & 0x1F != 0 {
+                    bus.pause = 0;
+                    self.halted = false;
+                    bus.halted = false;
+                }
+                return;
+            }
             if bus.wakes() {
                 self.halted = false;
                 bus.halted = false;
@@ -486,7 +496,11 @@ impl Cpu {
             0x10 => {
                 // STOP: on the colour model it carries out an armed speed switch.
                 self.fetch(bus);
-                bus.stop();
+                if bus.stop() {
+                    self.halted = true;
+                    self.halt_first = false;
+                    bus.halted = true;
+                }
             }
             0x18 => {
                 let e = self.fetch(bus) as i8;

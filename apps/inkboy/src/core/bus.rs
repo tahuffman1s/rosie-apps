@@ -7,6 +7,9 @@ use super::ppu::Ppu;
 use super::state::{Reader, StateError, Writer};
 use super::Model;
 
+/// How many cycles the processor stands still for a speed switch.
+const SWITCH_PAUSE: u32 = 0x8000;
+
 pub struct Bus {
     pub cart: Cart,
     pub ppu: Ppu,
@@ -57,6 +60,8 @@ pub struct Bus {
     seq_mask: u16,
     /// Cycles the processor has to wait for a video memory copy.
     pub stall: u32,
+    /// Cycles left of the standstill after a speed switch.
+    pub pause: u32,
     /// The processor is halted (a line-by-line copy waits for it).
     pub halted: bool,
     misc: [u8; 4],
@@ -149,6 +154,7 @@ impl Bus {
             busy: true,
             seq_mask: 0x1FFF,
             stall: 0,
+            pause: 0,
             halted: false,
             misc: [0; 4],
         }
@@ -273,15 +279,33 @@ impl Bus {
         self.busy = true;
     }
 
-    /// STOP: carries out a speed switch the program has armed.
-    pub fn stop(&mut self) {
-        if self.cgb && self.key1 {
-            self.key1 = false;
-            self.double = !self.double;
-            self.ppu.double = self.double;
-            self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
-            self.reset_div();
+    /// STOP: carries out a speed switch the program has armed, and says whether the
+    /// processor now stands still for it. The clock keeps running meanwhile: the divider
+    /// goes exactly twice round.
+    pub fn stop(&mut self) -> bool {
+        if !(self.cgb && self.key1) {
+            return false;
         }
+        // The divider is cleared a cycle into the switch. A timer bit that rose in that
+        // very cycle is not seen falling: always for the slowest timer, and on the late
+        // revisions for all but the fastest.
+        let before = self.div;
+        self.tick();
+        let bit = self.timer_bit();
+        let late = matches!(self.model, Model::Cgb | Model::Agb);
+        if (bit == 0x200 || (late && bit != 8)) && before & bit == 0 {
+            self.div &= !bit;
+        }
+        self.key1 = false;
+        self.double = !self.double;
+        self.ppu.double = self.double;
+        self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
+        self.reset_div();
+        if self.ie & self.iflag & 0x1F != 0 {
+            return false;
+        }
+        self.pause = SWITCH_PAUSE;
+        true
     }
 
     #[inline]
@@ -540,6 +564,7 @@ impl Bus {
         w.u8(self.dma_pos);
         w.u8(self.dma_wait);
         w.u32(self.stall);
+        w.u32(self.pause);
     }
 
     /// `old` reads the layout of version 1 states.
@@ -582,6 +607,7 @@ impl Bus {
         self.busy = true;
         if old {
             self.stall = 0;
+            self.pause = 0;
             self.tima_reloaded = false;
             self.dma_on = false;
             self.dma_busy = false;
@@ -595,6 +621,7 @@ impl Bus {
         self.dma_pos = r.u8()?;
         self.dma_wait = r.u8()?.min(2);
         self.stall = r.u32()?.min(0x1000);
+        self.pause = r.u32()?.min(SWITCH_PAUSE);
         self.busy = true;
         if self.dma_pos >= 0xA0 || self.dma_src > 0xDF00 {
             return Err(StateError::Damaged);
