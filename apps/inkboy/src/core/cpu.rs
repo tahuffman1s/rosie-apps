@@ -23,11 +23,14 @@ pub struct Cpu {
     pub sp: u16,
     pub pc: u16,
     pub ime: bool,
-    /// Steps until EI takes effect (it does after the instruction that follows it).
+    /// EI was the last instruction: interrupts are on after the one that follows it.
     ei: u8,
     pub halted: bool,
     /// HALT with interrupts off and one pending: the next opcode byte is read twice.
     halt_bug: bool,
+    /// `LD B,B` was executed: how test programs say they have finished. Not part of a
+    /// saved state.
+    pub marker: bool,
 }
 
 impl Cpu {
@@ -303,39 +306,57 @@ impl Cpu {
     }
 
     /// One instruction, or one interrupt entered, or one idle cycle while halted.
+    ///
+    /// The processor looks for interrupts while it fetches an opcode: one that arrives in
+    /// that very cycle is taken, and the opcode is fetched again after the handler.
     pub fn step(&mut self, bus: &mut Bus) {
-        if self.ei > 0 {
-            self.ei -= 1;
-            if self.ei == 0 {
-                self.ime = true;
-            }
-        }
-        let pending = bus.ie & bus.iflag & 0x1F;
-        if self.halted {
-            if pending == 0 {
-                bus.tick();
-                return;
-            }
-            self.halted = false;
-        }
-        if self.ime && pending != 0 {
-            self.ime = false;
-            bus.tick();
-            bus.tick();
-            self.push(bus, self.pc);
-            // The interrupt is chosen after the push (which may have changed IE).
-            let now = bus.ie & bus.iflag & 0x1F;
-            let n = now.trailing_zeros() as u16;
-            if now == 0 {
-                self.pc = 0;
-            } else {
-                bus.iflag &= !(1 << n);
-                self.pc = 0x40 + n * 8;
-            }
+        if bus.stall != 0 {
+            bus.stall -= 1;
             bus.tick();
             return;
         }
-        let op = self.fetch(bus);
+        if self.halted {
+            bus.tick();
+            if bus.wakes() {
+                self.halted = false;
+                bus.halted = false;
+            }
+            return;
+        }
+        let op = bus.rd(self.pc);
+        if self.ime && bus.ie & bus.iflag & 0x1F != 0 {
+            self.ime = false;
+            self.ei = 0;
+            self.halt_bug = false;
+            bus.tick();
+            bus.tick();
+            let [hi, lo] = self.pc.to_be_bytes();
+            self.sp = self.sp.wrapping_sub(1);
+            bus.wr(self.sp, hi);
+            // The interrupt is chosen after the first half of the push, which may have
+            // landed on IE; the second half comes too late to change it.
+            let now = bus.ie & bus.iflag & 0x1F;
+            self.sp = self.sp.wrapping_sub(1);
+            bus.wr(self.sp, lo);
+            if now == 0 {
+                self.pc = 0;
+            } else {
+                let n = now.trailing_zeros() as u16;
+                bus.iflag &= !(1 << n);
+                self.pc = 0x40 + n * 8;
+            }
+            return;
+        }
+        if self.ei != 0 {
+            // EI of the instruction before: on from the next fetch.
+            self.ei = 0;
+            self.ime = true;
+        }
+        if self.halt_bug {
+            self.halt_bug = false;
+        } else {
+            self.pc = self.pc.wrapping_add(1);
+        }
         self.exec(bus, op);
     }
 
@@ -445,13 +466,20 @@ impl Cpu {
             0x37 => self.f = (self.f & Z) | C,
             0x3F => self.f = (self.f & Z) | if self.flag(C) { 0 } else { C },
             0x76 => {
-                if !self.ime && bus.ie & bus.iflag & 0x1F != 0 {
+                if bus.ie & bus.iflag & 0x1F == 0 {
+                    self.halted = true;
+                    bus.halted = true;
+                } else if !self.ime {
                     self.halt_bug = true;
                 } else {
-                    self.halted = true;
+                    // Only after EI: the interrupt is taken, and comes back to this
+                    // HALT.
+                    self.pc = self.pc.wrapping_sub(1);
                 }
             }
             0x40..=0x7F => {
+                // LD B,B does nothing; test programs use it to say they are done.
+                self.marker |= op == 0x40;
                 let v = self.r(bus, op);
                 self.w(bus, op >> 3, v);
             }
@@ -564,9 +592,10 @@ impl Cpu {
                 self.ime = false;
                 self.ei = 0;
             }
-            0xFB if !self.ime && self.ei == 0 => self.ei = 2,
-            0xFB => {}
-            // Opcodes the processor does not have (it locks up on them): passed over.
+            0xFB => self.ei = 1,
+            // Opcodes the processor does not have (it locks up on them): passed over. Older
+            // test programs end on one of them.
+            0xED => self.marker = true,
             _ => {}
         }
     }
@@ -598,7 +627,7 @@ impl Cpu {
         self.ime = bits & 1 != 0;
         self.halted = bits & 2 != 0;
         self.halt_bug = bits & 4 != 0;
-        self.ei = r.u8()?.min(2);
+        self.ei = r.u8()?.min(1);
         Ok(())
     }
 }

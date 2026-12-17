@@ -5,6 +5,13 @@
 //! Expected layout (any of it may be missing):
 //!   cpu_instrs/*.gb, instr_timing.gb, mem_timing/*.gb, halt_bug.gb   report "Passed" on the link cable
 //!   dmg-acid2.gb + dmg-acid2.bin, cgb-acid2.gbc + cgb-acid2.bin      picture after 120 frames
+//!
+//! `INKBOY_TEST_SUITES` is for the whole collection (github.com/c-sp/game-boy-test-roms,
+//! unpacked): every program named in `tests/passing.txt` must still pass. The list is what
+//! passes today, not what should; `cargo run --release --example survey -- <folder> <kind>`
+//! shows the rest.
+//!
+//! One test needs nothing: a state saved by the first version of the core still loads.
 
 use inkboy::core::GameBoy;
 use std::path::{Path, PathBuf};
@@ -103,4 +110,119 @@ fn the_picture_tests() {
     let Some(dir) = roms() else { return };
     picture(&dir, "dmg-acid2.gb", "dmg-acid2.bin");
     picture(&dir, "cgb-acid2.gbc", "cgb-acid2.bin");
+}
+
+/// How a program from the collection went, by the custom of its suite.
+fn collected(dir: &Path, name: &str) -> String {
+    let Ok(rom) = std::fs::read(dir.join(name)) else {
+        return "missing".into();
+    };
+    let mut gb = GameBoy::new(rom, None).unwrap();
+    gb.listen_serial();
+    let suite = name.split('/').next().unwrap();
+    match suite {
+        // A do-nothing instruction with a known row of numbers in the registers.
+        "mooneye-test-suite" | "mooneye-test-suite-wilbertpol" | "same-suite" | "age-test-roms" => {
+            match gb.run_to_marker(7200) {
+                Some([3, 5, 8, 13, 21, 34]) => "Passed".into(),
+                Some(r) => format!("registers {r:02x?}"),
+                None => "no verdict".into(),
+            }
+        }
+        // A byte in memory: 1 for yes, FF for no.
+        "gbmicrotest" => {
+            for _ in 0..4 {
+                gb.run_frame(false);
+            }
+            match gb.peek(0xFF82) {
+                1 => "Passed".into(),
+                _ => format!("got {:02x}, want {:02x}", gb.peek(0xFF80), gb.peek(0xFF81)),
+            }
+        }
+        // Words on the link cable, or in the cartridge's memory after a signature.
+        _ => {
+            for _ in 0..7200 {
+                gb.run_frame(false);
+                let mut text = String::from_utf8_lossy(gb.serial()).to_string();
+                if [0xA001, 0xA002, 0xA003].map(|a| gb.peek(a)) == [0xDE, 0xB0, 0x61]
+                    && gb.peek(0xA000) != 0x80
+                {
+                    text = (0xA004..0xA200)
+                        .map(|a| gb.peek(a))
+                        .take_while(|b| *b != 0)
+                        .map(|b| b as char)
+                        .collect();
+                }
+                if text.contains("Passed") || text.contains("Failed") {
+                    return text;
+                }
+            }
+            "no verdict".into()
+        }
+    }
+}
+
+#[test]
+fn what_passed_still_passes() {
+    let Some(dir) = std::env::var_os("INKBOY_TEST_SUITES").map(PathBuf::from) else {
+        return;
+    };
+    let mut failed = Vec::new();
+    for name in include_str!("passing.txt").lines() {
+        let v = collected(&dir, name);
+        if !v.contains("Passed") {
+            failed.push(format!("{name}: {}", v.trim().replace('\n', " | ")));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// A game that counts in memory for ever, with the timer running.
+fn counting_game() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x8000];
+    let code = [
+        0x3E, 0x05, 0xE0, 0x07, // TAC = 5
+        0x21, 0x00, 0xC0, // HL = C000
+        0x34, // loop: INC (HL)
+        0x20, 0xFD, // JR NZ, loop
+        0x2C, 0x34, 0x2D, // INC L; INC (HL); DEC L
+        0x18, 0xF8, // JR loop
+    ];
+    rom[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]);
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    rom[0x14D] = rom[0x134..0x14D]
+        .iter()
+        .fold(0u8, |a, b| a.wrapping_sub(*b).wrapping_sub(1));
+    rom
+}
+
+#[test]
+fn a_state_from_the_first_version_still_loads() {
+    // Saved by version 0.2.1 half a second into the counting game; kept as runs of
+    // (length, byte).
+    let state: Vec<u8> = include_bytes!("v1-state.rle")
+        .chunks(3)
+        .flat_map(|c| std::iter::repeat_n(c[2], u16::from_le_bytes([c[0], c[1]]) as usize))
+        .collect();
+    assert_eq!((state.len(), state[4]), (95798, 1));
+    let mut gb = GameBoy::new(counting_game(), None).unwrap();
+    gb.load_state(&state).unwrap();
+    // It was half a second in: the slow counter had moved, and the timer was set.
+    let high = gb.peek(0xC001);
+    assert!(high > 0, "the count came back");
+    assert_eq!(gb.peek(0xFF07) & 7, 5);
+    // And it goes on counting from there.
+    for _ in 0..30 {
+        gb.run_frame(true);
+    }
+    assert!(gb.peek(0xC001) > high);
+    // What is saved now is the new kind, and comes back as the same moment.
+    let now = gb.save_state();
+    assert_eq!(now[4], 2);
+    let mut other = GameBoy::new(counting_game(), None).unwrap();
+    other.load_state(&now).unwrap();
+    assert_eq!(other.save_state(), now);
+    // A cut-off old state is refused and changes nothing.
+    assert!(other.load_state(&state[..state.len() - 1]).is_err());
+    assert_eq!(other.save_state(), now);
 }

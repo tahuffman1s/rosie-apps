@@ -2,6 +2,7 @@
 //! few pictures a second: no sound is made (the reader has no speaker), and frames nobody
 //! will see are not drawn.
 
+mod apu;
 mod bus;
 mod cart;
 mod cpu;
@@ -30,7 +31,7 @@ pub mod button {
 }
 
 const MAGIC: &[u8; 4] = b"INKB";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 pub struct GameBoy {
     cpu: Cpu,
@@ -123,7 +124,11 @@ impl GameBoy {
     /// Go back to a saved moment. On an error the game is left as it was.
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), StateError> {
         let mut r = Reader::new(data);
-        if r.take(4).map_err(|_| StateError::Format)? != MAGIC || r.u8()? != VERSION {
+        if r.take(4).map_err(|_| StateError::Format)? != MAGIC {
+            return Err(StateError::Format);
+        }
+        let version = r.u8()?;
+        if !(1..=VERSION).contains(&version) {
             return Err(StateError::Format);
         }
         if r.u64()? != self.bus.cart.id {
@@ -131,7 +136,7 @@ impl GameBoy {
         }
         // Checked on a copy first: a damaged state must not leave half a machine behind.
         let before = self.save_state();
-        let result = self.load_inner(&mut r).and_then(|_| {
+        let result = self.load_inner(&mut r, version).and_then(|_| {
             if r.done() {
                 Ok(())
             } else {
@@ -140,14 +145,16 @@ impl GameBoy {
         });
         if result.is_err() {
             let mut r = Reader::new(&before[13..]);
-            let _ = self.load_inner(&mut r);
+            let _ = self.load_inner(&mut r, VERSION);
         }
         result
     }
 
-    fn load_inner(&mut self, r: &mut Reader) -> Result<(), StateError> {
+    fn load_inner(&mut self, r: &mut Reader, version: u8) -> Result<(), StateError> {
         self.cpu.load(r)?;
-        self.bus.load(r)
+        self.bus.load(r, version == 1)?;
+        self.bus.halted = self.cpu.halted;
+        Ok(())
     }
 
     /// Collect what the program sends down the link cable (test programs report this way).
@@ -157,5 +164,34 @@ impl GameBoy {
 
     pub fn serial(&self) -> &[u8] {
         self.bus.serial_out.as_deref().unwrap_or(&[])
+    }
+
+    /// Run for at most `frames` pictures, or until the program executes `LD B,B`, which is
+    /// how many test programs say they have finished: then the registers B, C, D, E, H
+    /// and L are given (3, 5, 8, 13, 21, 34 for a pass).
+    pub fn run_to_marker(&mut self, frames: u32) -> Option<[u8; 6]> {
+        self.cpu.marker = false;
+        self.bus.ppu.skip = true;
+        for _ in 0..frames {
+            self.bus.ppu.frame_done = false;
+            while !self.bus.ppu.frame_done {
+                self.cpu.step(&mut self.bus);
+                if self.cpu.marker {
+                    let c = &self.cpu;
+                    return Some([c.b, c.c, c.d, c.e, c.h, c.l]);
+                }
+            }
+        }
+        None
+    }
+
+    /// A byte of video memory whatever the picture is doing (tests read text off it).
+    pub fn vram(&self, addr: u16) -> u8 {
+        self.bus.ppu.vram[addr as usize & 0x1FFF]
+    }
+
+    /// A byte of memory as the program would read it, without time passing (tests).
+    pub fn peek(&self, addr: u16) -> u8 {
+        self.bus.peek(addr)
     }
 }

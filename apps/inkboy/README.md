@@ -88,14 +88,16 @@ makes no sound and can run a frame without drawing it.
 
 | Part | State |
 |---|---|
-| Processor | every instruction, with the timing of each memory access |
+| Processor | every instruction, with the timing of each memory access; interrupts and HALT to the cycle |
 | Picture | background, window and objects a line at a time, for both consoles; colour palettes, both halves of video memory, per-tile attributes |
-| Timers and interrupts | yes |
-| Colour console extras | double speed, the two kinds of video memory copy, banked work memory |
-| Cartridges | plain, MBC1, MBC2, MBC3 (with clock), MBC5 (also the rumble ones, without rumble) |
-| Sound | registers can be read and written; nothing is played |
-| Link cable | nothing connected: a transfer ends with no answer |
-| Not there | multi-game MBC1 carts, MBC6, MBC7 (tilt), HuC1, HuC3, the camera, infrared, Super Game Boy borders, changes to the picture in the middle of a line |
+| Picture timing | the screen's states, its interrupts and the moments video and object memory are closed to the game, to the dot on the Game Boy; the length of a line's drawing follows scrolling, the window and the objects on it |
+| Timers and interrupts | yes, with the odd cases of writing to a timer as it reloads |
+| Object memory copy | a byte a cycle after its start-up delay, with object memory closed meanwhile |
+| Colour console extras | double speed, the two kinds of video memory copy (with the time they take), banked work memory |
+| Cartridges | plain, MBC1 (also the collections of several games), MBC2, MBC3 (with clock), MBC5 (also the rumble ones, without rumble), HuC1 (its infrared port sees nothing) |
+| Sound | nothing is played, but the registers behave: channels switch on and off, the length counters and the sweep run, so a game that waits for a sound to end goes on |
+| Link cable | nothing connected: a transfer takes its time and ends with no answer |
+| Not there | MBC6, MBC7 (tilt), HuC3, the camera, infrared, Super Game Boy borders, changes to the picture in the middle of a line, the corruption of object memory by certain instructions on the Game Boy |
 
 A game on a cartridge type that is not there is listed and says so when tapped. A Game Boy
 game is played as on a Game Boy (four shades), not as on a Game Boy Color with added colours.
@@ -115,6 +117,9 @@ in the state that program leaves it in.
   leaving and going on, slots, games found in the books folder, a broken file, keys and a
   keyboard, sleep, and every scene below.
 
+It also checks that a state saved by 0.2.1 still loads (states are of a new kind since
+0.3.0; old ones are read, and the game goes on from them).
+
 The core was also run against the community's test programs, which are not in this
 repository. With `INKBOY_TEST_ROMS` set to a folder that holds them, `tests/conformance.rs`
 runs them; without it, it does nothing. These pass:
@@ -122,9 +127,33 @@ runs them; without it, it does nothing. These pass:
 - Blargg's `cpu_instrs` (all 11), `instr_timing` and `mem_timing` (all 3);
 - `dmg-acid2` and `cgb-acid2` (Matt Currie), compared dot for dot with reference pictures.
 
+With `INKBOY_TEST_SUITES` set to the unpacked collection
+[c-sp/game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms) (7.0), the same file
+checks that every program named in `tests/passing.txt` still passes. That list is what
+passes, 726 programs. Leaving out wilbertpol's additions, which were not measured before,
+it is 631 programs where 0.2.1 passed 356.
+
+| Suite | Passes | Before 0.3.0 | What is left |
+|---|---|---|---|
+| Mooneye | 95 of 115 | 62 | programs for other models of the console, one to be judged by eye, two that never end |
+| Mooneye, wilbertpol's additions | 95 of 121 | not measured | the same kinds, and colour-console-only ones |
+| gbmicrotest | 479 of 513 | 265 | mostly programs that give no verdict; three real misses |
+| Blargg, all of it | 43 of 58 | 23 | the wave channel's timing (3) and the object memory corruption (6), each with the collections that contain them |
+| SameSuite | 8 of 78 | 4 | nearly all of it measures sound as it is played, or the Super Game Boy |
+| age | 6 of 47 | 2 | timing on the colour console, in double speed and in the middle of a line |
+
+Compared by picture, by hand and not by the test: `mbc3-tester`, `firstwhite` and five of
+the scribbltests agree with their references; `cgb-acid-hell` (two dots off),
+`strikethrough`, `bully` and most of the mealybug tearoom tests do not. Those change the
+picture in the middle of a line.
+
+`cargo run --release -p rosie-inkboy --example survey -- <folder of a suite> <fib|micro|serial>`
+prints how every program in a folder goes (`fib` for Mooneye, SameSuite and age).
+
 `cargo run --release -p rosie-inkboy --example bench -- game.gbc` measures the core. On the
-build machine (a 2.3 GHz Xeon core) it runs a busy colour program at about 100 times real
-speed when every frame is drawn and 130 times when none is.
+build machine (a 2.3 GHz Xeon core) it runs a busy colour program at about 80 times real
+speed when every frame is drawn and 130 times when none is; the closer timing of 0.3.0 cost
+a few percent.
 
 ## What is not known yet
 

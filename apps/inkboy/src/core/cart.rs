@@ -7,9 +7,14 @@ use super::state::{Reader, StateError, Writer};
 pub enum Mbc {
     None,
     Mbc1,
+    /// Several games behind one MBC1, wired to pick a game with its upper bits.
+    MultiMbc1,
     Mbc2,
     Mbc3,
     Mbc5,
+    /// Hudson's chip: an MBC1 without the mode switch and with an infrared port, which
+    /// here never sees light.
+    Huc1,
 }
 
 /// Why a file could not be started as a game.
@@ -227,10 +232,19 @@ impl Cart {
             0x1C => (Mbc::Mbc5, false, false, false, true),
             0x1D => (Mbc::Mbc5, true, false, false, true),
             0x1E => (Mbc::Mbc5, true, true, false, true),
+            0xFF => (Mbc::Huc1, true, true, false, false),
             t => return Err(LoadError::Unsupported(t)),
         };
         let size = rom.len().next_power_of_two().max(0x8000);
         rom.resize(size, 0xFF);
+        // A collection is known by a second game's header, logo and all, at the start
+        // of its second quarter megabyte.
+        let mbc =
+            if mbc == Mbc::Mbc1 && size == 1 << 20 && rom[0x40104..0x40134] == rom[0x104..0x134] {
+                Mbc::MultiMbc1
+            } else {
+                mbc
+            };
         let ram_len = match (mbc, has_ram, rom[0x149]) {
             (Mbc::Mbc2, _, _) => 512,
             (_, false, _) => 0,
@@ -307,6 +321,25 @@ impl Cart {
                     0
                 };
             }
+            Mbc::MultiMbc1 => {
+                let hi = (self.r2 as usize & 3) << 4;
+                let lo = if self.r1 & 0x1F == 0 {
+                    1
+                } else {
+                    self.r1 as usize & 0xF
+                };
+                self.off1 = bank(hi | lo);
+                self.off0 = if self.mode { bank(hi) } else { 0 };
+                self.ram_off = if self.mode {
+                    (self.r2 as usize & 3) % ram_banks * 0x2000
+                } else {
+                    0
+                };
+            }
+            Mbc::Huc1 => {
+                self.off1 = bank((self.r1 as usize & 0x3F).max(1));
+                self.ram_off = (self.r2 as usize & 3) % ram_banks * 0x2000;
+            }
             Mbc::Mbc2 => self.off1 = bank((self.r1 as usize & 0xF).max(1)),
             Mbc::Mbc3 => {
                 self.off1 = bank((self.r1 as usize & 0xFF).max(1));
@@ -332,6 +365,12 @@ impl Cart {
                 }
             }
             (Mbc::Mbc2, _) => return,
+            // On Hudson's chip the same register turns the save memory into the
+            // infrared port.
+            (Mbc::Huc1, 0) => {
+                self.ram_on = true;
+                self.mode = v & 0xF == 0xE;
+            }
             (_, 0) => self.ram_on = v & 0xF == 0xA,
             (Mbc::Mbc5, 1) => {
                 if addr & 0x1000 == 0 {
@@ -342,7 +381,7 @@ impl Cart {
             }
             (_, 1) => self.r1 = v as u16,
             (_, 2) => self.r2 = v,
-            (Mbc::Mbc1, _) => self.mode = v & 1 != 0,
+            (Mbc::Mbc1 | Mbc::MultiMbc1, _) => self.mode = v & 1 != 0,
             (Mbc::Mbc3, _) => {
                 if self.has_rtc {
                     self.rtc.latch(v);
@@ -360,6 +399,8 @@ impl Cart {
         let a = addr as usize & 0x1FFF;
         match self.mbc {
             Mbc::Mbc2 => self.ram[a & 0x1FF] | 0xF0,
+            // The infrared port: nothing is shining on it.
+            Mbc::Huc1 if self.mode => 0xC0,
             Mbc::Mbc3 if self.r2 >= 8 => {
                 if self.has_rtc && self.r2 <= 0x0C {
                     self.rtc.latched[self.r2 as usize - 8]
@@ -381,6 +422,7 @@ impl Cart {
                 self.ram[a & 0x1FF] = v & 0xF;
                 self.dirty = true;
             }
+            Mbc::Huc1 if self.mode => {}
             Mbc::Mbc3 if self.r2 >= 8 => {
                 if self.has_rtc && self.r2 <= 0x0C {
                     self.rtc.write(self.r2 as usize - 8, v);

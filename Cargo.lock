@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkboy"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "rosie-app",
  "serde",

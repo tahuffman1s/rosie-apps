@@ -1,15 +1,10 @@
 //! Everything the processor talks to: memory, the cartridge, timers, buttons and the
 //! picture. Each access is one machine cycle, and the rest of the machine moves with it.
 
+use super::apu::Apu;
 use super::cart::Cart;
 use super::ppu::Ppu;
 use super::state::{Reader, StateError, Writer};
-
-/// What a sound register reads back besides what was written (the write-only bits).
-const SOUND_MASK: [u8; 0x17] = [
-    0x80, 0x3F, 0x00, 0xFF, 0xBF, 0xFF, 0x3F, 0x00, 0xFF, 0xBF, 0x7F, 0xFF, 0x9F, 0xFF, 0xBF, 0xFF,
-    0xFF, 0x00, 0x00, 0xBF, 0x00, 0x00, 0x70,
-];
 
 pub struct Bus {
     pub cart: Cart,
@@ -25,54 +20,97 @@ pub struct Bus {
     tma: u8,
     tac: u8,
     tima_reload: bool,
+    /// TIMA took TMA's value in this very cycle: a write to it now is lost.
+    tima_reloaded: bool,
     p1: u8,
     /// Held buttons: right, left, up, down, A, B, select, start from bit 0.
     buttons: u8,
     sb: u8,
     sc: u8,
+    /// Bits still to go of a transfer on the link cable, clocked off the divider.
     serial_left: u32,
     /// What the program sent down the link cable, when someone is listening (tests).
     pub serial_out: Option<Vec<u8>>,
-    sound: [u8; 0x30],
+    apu: Apu,
     key1: bool,
     pub double: bool,
     hdma: [u8; 4],
     hdma_len: u8,
     hdma_on: bool,
     dma: u8,
+    /// The copy into object memory: a cycle to start, then a byte a cycle for 160 cycles,
+    /// during which the program cannot reach object memory.
+    dma_src: u16,
+    dma_pos: u8,
+    dma_on: bool,
+    dma_wait: u8,
+    /// Object memory is busy with the copy in this cycle.
+    dma_busy: bool,
+    /// Something in [`Bus::tick_rest`] has work to do.
+    busy: bool,
+    /// The divider bits below the one that steps the sound sequencer.
+    seq_mask: u16,
+    /// Cycles the processor has to wait for a video memory copy.
+    pub stall: u32,
+    /// The processor is halted (a line-by-line copy waits for it).
+    pub halted: bool,
     misc: [u8; 4],
 }
 
 impl Bus {
     pub fn new(cart: Cart) -> Bus {
         let cgb = cart.cgb;
+        // Work memory holds whatever it woke up with: noise, the same every time here.
+        let mut noise = 0x2545_F491_4F6C_DD1Du64;
+        let wram = (0..0x8000)
+            .map(|_| {
+                noise ^= noise << 13;
+                noise ^= noise >> 7;
+                noise ^= noise << 17;
+                (noise >> 32) as u8
+            })
+            .collect();
+        let mut ppu = Ppu::new(cgb);
+        if !cgb {
+            ppu.boot_logo(&cart.rom[0x104..0x134]);
+        }
         Bus {
             cart,
-            ppu: Ppu::new(cgb),
+            ppu,
             cgb,
-            wram: vec![0; 0x8000],
+            wram,
             wram_bank: 1,
             hram: [0; 0x7F],
             ie: 0,
             iflag: 0x01,
-            div: 0xAB00,
+            div: if cgb { 0x1E00 } else { 0xABC8 },
             tima: 0,
             tma: 0,
             tac: 0,
             tima_reload: false,
-            p1: 0x30,
+            tima_reloaded: false,
+            p1: if cgb { 0x30 } else { 0 },
             buttons: 0,
             sb: 0,
             sc: 0,
             serial_left: 0,
             serial_out: None,
-            sound: [0; 0x30],
+            apu: Apu::new(cgb),
             key1: false,
             double: false,
             hdma: [0xFF; 4],
             hdma_len: 0x7F,
             hdma_on: false,
             dma: 0xFF,
+            dma_src: 0,
+            dma_pos: 0,
+            dma_on: false,
+            dma_wait: 0,
+            dma_busy: false,
+            busy: true,
+            seq_mask: 0x1FFF,
+            stall: 0,
+            halted: false,
             misc: [0; 4],
         }
     }
@@ -88,6 +126,16 @@ impl Bus {
         [1 << 9, 1 << 3, 1 << 5, 1 << 7][self.tac as usize & 3]
     }
 
+    /// The divider bit whose fall shifts one bit down the link cable: 8192 a second, or
+    /// 32 times that on the colour model's fast clock.
+    fn serial_bit(&self) -> u16 {
+        if self.cgb && self.sc & 2 != 0 {
+            1 << 3
+        } else {
+            1 << 8
+        }
+    }
+
     fn inc_tima(&mut self) {
         let (v, over) = self.tima.overflowing_add(1);
         self.tima = v;
@@ -97,17 +145,37 @@ impl Bus {
     /// One machine cycle passes.
     #[inline]
     pub fn tick(&mut self) {
+        let old = self.div;
+        self.div = old.wrapping_add(4);
+        // The sound chip's sequencer steps when a high bit of the divider falls.
+        if self.div & self.seq_mask == 0 {
+            self.apu.sequence();
+        }
+        if self.busy {
+            self.tick_rest(old);
+        }
+        let dots = if self.double { 2 } else { 4 };
+        if self.ppu.tick(dots, &mut self.iflag) && self.hdma_on && !self.halted {
+            self.hdma_block();
+        }
+    }
+
+    /// The parts of a cycle that are idle most of the time: the timer, the copy into
+    /// object memory and the link cable.
+    fn tick_rest(&mut self, old_div: u16) {
+        self.tima_reloaded = self.tima_reload;
         if self.tima_reload {
             self.tima_reload = false;
             self.tima = self.tma;
             self.iflag |= 4;
         }
-        let old = self.div;
-        self.div = old.wrapping_add(4);
-        if self.tac & 4 != 0 && old & !self.div & self.timer_bit() != 0 {
+        if self.dma_busy || self.dma_wait != 0 {
+            self.dma_tick();
+        }
+        if self.tac & 4 != 0 && old_div & !self.div & self.timer_bit() != 0 {
             self.inc_tima();
         }
-        if self.serial_left > 0 {
+        if self.serial_left > 0 && old_div & !self.div & self.serial_bit() != 0 {
             self.serial_left -= 1;
             if self.serial_left == 0 {
                 // Nobody on the other end of the cable: all ones come back.
@@ -116,10 +184,53 @@ impl Bus {
                 self.iflag |= 8;
             }
         }
-        let dots = if self.double { 2 } else { 4 };
-        if self.ppu.tick(dots, &mut self.iflag) && self.hdma_on {
-            self.hdma_block();
+        self.busy = self.tac & 4 != 0
+            || self.tima_reloaded
+            || self.dma_busy
+            || self.dma_wait != 0
+            || self.serial_left > 0;
+    }
+
+    fn dma_tick(&mut self) {
+        if self.dma_wait != 0 {
+            self.dma_wait -= 1;
+            if self.dma_wait == 0 {
+                self.dma_on = true;
+                self.dma_pos = 0;
+                let hi = if self.dma >= 0xE0 {
+                    self.dma - 0x20
+                } else {
+                    self.dma
+                };
+                self.dma_src = (hi as u16) << 8;
+            }
         }
+        self.dma_busy = self.dma_on;
+        if self.dma_on {
+            self.ppu.oam[self.dma_pos as usize] = self.peek_raw(self.dma_src + self.dma_pos as u16);
+            self.dma_pos += 1;
+            if self.dma_pos == 0xA0 {
+                self.dma_on = false;
+            }
+        }
+    }
+
+    /// Whether a halted processor should wake: an interrupt is waiting, or the picture is
+    /// about to ask for one.
+    pub fn wakes(&self) -> bool {
+        self.ie & self.iflag & 0x1F != 0 || self.ppu.irq_soon(self.ie)
+    }
+
+    /// The divider goes to zero; what hangs off a bit that was high sees it fall.
+    fn reset_div(&mut self) {
+        if self.tac & 4 != 0 && self.div & self.timer_bit() != 0 {
+            self.inc_tima();
+        }
+        if self.div & (self.seq_mask + 1) != 0 {
+            self.apu.sequence();
+        }
+        self.div = 0;
+        self.busy = true;
     }
 
     /// STOP: carries out a speed switch the program has armed.
@@ -127,7 +238,8 @@ impl Bus {
         if self.cgb && self.key1 {
             self.key1 = false;
             self.double = !self.double;
-            self.div = 0;
+            self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
+            self.reset_div();
         }
     }
 
@@ -153,7 +265,19 @@ impl Bus {
     }
 
     /// Read without time passing.
+    #[inline]
     pub fn peek(&self, addr: u16) -> u8 {
+        match addr {
+            // Most reads are the program itself.
+            0x0000..=0x3FFF => self.cart.rom[self.cart.off0 + addr as usize],
+            0x4000..=0x7FFF => self.cart.rom[self.cart.off1 + (addr as usize - 0x4000)],
+            0x8000..=0x9FFF if self.ppu.vram_rlock => 0xFF,
+            0xFE00..=0xFE9F if self.dma_busy || self.ppu.oam_rlock => 0xFF,
+            _ => self.peek_raw(addr),
+        }
+    }
+
+    fn peek_raw(&self, addr: u16) -> u8 {
         match addr >> 12 {
             0x0..=0x3 => self.cart.rom[self.cart.off0 + addr as usize],
             0x4..=0x7 => self.cart.rom[self.cart.off1 + (addr as usize - 0x4000)],
@@ -175,7 +299,9 @@ impl Bus {
         match addr >> 12 {
             0x0..=0x7 => self.cart.control(addr, v),
             0x8 | 0x9 => {
-                self.ppu.vram[self.ppu.vbk as usize * 0x2000 + (addr as usize & 0x1FFF)] = v
+                if !self.ppu.vram_wlock {
+                    self.ppu.vram[self.ppu.vbk as usize * 0x2000 + (addr as usize & 0x1FFF)] = v
+                }
             }
             0xA | 0xB => self.cart.ram_write(addr, v),
             0xC..=0xE => {
@@ -187,7 +313,11 @@ impl Bus {
                     let at = self.wram_at(addr);
                     self.wram[at] = v;
                 }
-                0xFE00..=0xFE9F => self.ppu.oam[addr as usize - 0xFE00] = v,
+                0xFE00..=0xFE9F => {
+                    if !self.dma_busy && !self.ppu.oam_wlock {
+                        self.ppu.oam[addr as usize - 0xFE00] = v
+                    }
+                }
                 0xFEA0..=0xFEFF => {}
                 0xFF80..=0xFFFE => self.hram[addr as usize - 0xFF80] = v,
                 0xFFFF => self.ie = v,
@@ -215,10 +345,7 @@ impl Bus {
             0xFF06 => self.tma,
             0xFF07 => self.tac | 0xF8,
             0xFF0F => self.iflag | 0xE0,
-            0xFF10..=0xFF26 => {
-                self.sound[addr as usize - 0xFF10] | SOUND_MASK[addr as usize - 0xFF10]
-            }
-            0xFF30..=0xFF3F => self.sound[addr as usize - 0xFF10],
+            0xFF10..=0xFF3F => self.apu.read(addr),
             0xFF46 => self.dma,
             0xFF40..=0xFF4B => self.ppu.read(addr),
             _ if !self.cgb => 0xFF,
@@ -235,6 +362,7 @@ impl Bus {
     }
 
     fn io_write(&mut self, addr: u16, v: u8) {
+        self.busy = true;
         match addr {
             0xFF00 => self.p1 = v & 0x30,
             0xFF01 => self.sb = v,
@@ -244,20 +372,22 @@ impl Bus {
                     if let Some(out) = &mut self.serial_out {
                         out.push(self.sb);
                     }
-                    self.serial_left = 1024;
+                    self.serial_left = 8;
                 }
             }
-            0xFF04 => {
-                if self.tac & 4 != 0 && self.div & self.timer_bit() != 0 {
-                    self.inc_tima();
-                }
-                self.div = 0;
-            }
+            0xFF04 => self.reset_div(),
             0xFF05 => {
-                self.tima = v;
-                self.tima_reload = false;
+                if !self.tima_reloaded {
+                    self.tima = v;
+                    self.tima_reload = false;
+                }
             }
-            0xFF06 => self.tma = v,
+            0xFF06 => {
+                self.tma = v;
+                if self.tima_reloaded {
+                    self.tima = v;
+                }
+            }
             0xFF07 => {
                 let was = self.tac & 4 != 0 && self.div & self.timer_bit() != 0;
                 self.tac = v & 7;
@@ -267,31 +397,31 @@ impl Bus {
                 }
             }
             0xFF0F => self.iflag = v & 0x1F,
-            0xFF10..=0xFF3F => self.sound[addr as usize - 0xFF10] = v,
+            0xFF10..=0xFF3F => self.apu.write(addr, v),
             0xFF46 => {
                 self.dma = v;
-                let from = (if v >= 0xE0 { v - 0x20 } else { v } as u16) << 8;
-                for i in 0..0xA0 {
-                    self.ppu.oam[i] = self.peek(from + i as u16);
-                }
+                self.dma_wait = 2;
             }
             0xFF40..=0xFF4B => self.ppu.write(addr, v, &mut self.iflag),
             _ if !self.cgb => {}
             0xFF4D => self.key1 = v & 1 != 0,
             0xFF51..=0xFF54 => self.hdma[addr as usize - 0xFF51] = v,
             0xFF55 => {
+                self.hdma_len = v & 0x7F;
                 if self.hdma_on && v & 0x80 == 0 {
+                    // A line-by-line copy is stopped where it stands.
                     self.hdma_on = false;
                     return;
                 }
-                self.hdma_len = v & 0x7F;
                 if v & 0x80 == 0 {
-                    while self.hdma_len != 0x7F {
+                    // All at once: the processor waits while it runs.
+                    loop {
                         self.hdma_block();
+                        if self.hdma_len == 0x7F {
+                            break;
+                        }
                     }
-                    self.hdma_block();
                     self.hdma_on = false;
-                    self.hdma_len = 0x7F;
                 } else {
                     self.hdma_on = true;
                     if !self.ppu.lcd_on() || self.ppu.mode() == 0 {
@@ -322,6 +452,8 @@ impl Bus {
         } else {
             self.hdma_len = self.hdma_len.wrapping_sub(1) & 0x7F;
         }
+        // Sixteen bytes take 32 dots, whatever the processor's speed.
+        self.stall += if self.double { 16 } else { 8 };
     }
 
     pub fn save(&mut self, w: &mut Writer) {
@@ -329,7 +461,7 @@ impl Bus {
         self.ppu.save(w);
         w.bytes(&self.wram);
         w.bytes(&self.hram);
-        w.bytes(&self.sound);
+        self.apu.save(w);
         w.bytes(&self.hdma);
         w.bytes(&self.misc);
         for v in [
@@ -352,15 +484,31 @@ impl Bus {
         w.u8(u8::from(self.tima_reload)
             | u8::from(self.key1) << 1
             | u8::from(self.double) << 2
-            | u8::from(self.hdma_on) << 3);
+            | u8::from(self.hdma_on) << 3
+            | u8::from(self.tima_reloaded) << 4
+            | u8::from(self.dma_on) << 5
+            | u8::from(self.dma_busy) << 6);
+        w.u16(self.dma_src);
+        w.u8(self.dma_pos);
+        w.u8(self.dma_wait);
+        w.u32(self.stall);
     }
 
-    pub fn load(&mut self, r: &mut Reader) -> Result<(), StateError> {
+    /// `old` reads the layout of version 1 states.
+    pub fn load(&mut self, r: &mut Reader, old: bool) -> Result<(), StateError> {
         self.cart.load(r)?;
-        self.ppu.load(r)?;
+        if old {
+            self.ppu.load_v1(r)?;
+        } else {
+            self.ppu.load(r)?;
+        }
         r.bytes(&mut self.wram)?;
         r.bytes(&mut self.hram)?;
-        r.bytes(&mut self.sound)?;
+        if old {
+            self.apu.load_registers(r)?;
+        } else {
+            self.apu.load(r)?;
+        }
         r.bytes(&mut self.hdma)?;
         r.bytes(&mut self.misc)?;
         self.wram_bank = (r.u8()? as usize & 7).max(1);
@@ -375,12 +523,33 @@ impl Bus {
         self.hdma_len = r.u8()? & 0x7F;
         self.dma = r.u8()?;
         self.div = r.u16()?;
-        self.serial_left = r.u32()?.min(1024);
+        self.serial_left = r.u32()?.min(8);
         let bits = r.u8()?;
         self.tima_reload = bits & 1 != 0;
         self.key1 = bits & 2 != 0;
         self.double = bits & 4 != 0 && self.cgb;
         self.hdma_on = bits & 8 != 0 && self.cgb;
+        self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
+        self.busy = true;
+        if old {
+            self.stall = 0;
+            self.tima_reloaded = false;
+            self.dma_on = false;
+            self.dma_busy = false;
+            self.dma_wait = 0;
+            return Ok(());
+        }
+        self.tima_reloaded = bits & 0x10 != 0;
+        self.dma_on = bits & 0x20 != 0;
+        self.dma_busy = bits & 0x40 != 0;
+        self.dma_src = r.u16()?;
+        self.dma_pos = r.u8()?;
+        self.dma_wait = r.u8()?.min(2);
+        self.stall = r.u32()?.min(0x1000);
+        self.busy = true;
+        if self.dma_pos >= 0xA0 || self.dma_src > 0xDF00 {
+            return Err(StateError::Damaged);
+        }
         Ok(())
     }
 }
