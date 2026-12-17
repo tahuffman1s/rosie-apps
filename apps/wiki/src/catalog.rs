@@ -78,9 +78,14 @@ impl Edition {
         if clean.to_ascii_lowercase().ends_with(".zim") && clean.len() > 4 { clean } else { format!("{}.zim", if self.name.is_empty() { "wiki" } else { &self.name }) }
     }
 
-    /// Whether the reader's storage can hold a file this large at all.
+    /// Whether storage that holds files of at most `limit` bytes can hold this one at all.
+    pub fn fits(&self, limit: u64) -> bool {
+        self.size <= limit
+    }
+
+    /// Whether storage formatted as FAT32 (the reader's own, most cards) can hold it.
     pub fn fits_storage(&self) -> bool {
-        self.size <= store::MAX_FILE
+        self.fits(store::MAX_FILE)
     }
 
     /// "Introductions only  ·  312 MB  ·  June 2024"

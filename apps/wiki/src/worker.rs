@@ -66,8 +66,8 @@ pub enum Job {
     /// The files of a project in a language.
     Editions { tag: u64, lang: String, project: String },
     Languages,
-    /// Download an edition into `dir`.
-    Download { tag: u64, edition: Edition, dir: PathBuf, progress: Arc<Progress> },
+    /// Download an edition into `dir`, whose storage holds files of at most `limit` bytes.
+    Download { tag: u64, edition: Edition, dir: PathBuf, limit: u64, progress: Arc<Progress> },
 }
 
 #[derive(Debug)]
@@ -150,7 +150,7 @@ enum Step {
 }
 
 /// One request: the bytes from where the part ends, written to it.
-fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, progress: &Progress) -> Result<Step, NetError> {
+fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, limit: u64, progress: &Progress) -> Result<Step, NetError> {
     let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     let resp = t.open(url, have)?;
     let from = match (resp.status, have) {
@@ -162,7 +162,7 @@ fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, progress: &Pr
     };
     // The list rounds sizes; the server knows the real one.
     let size = resp.len.map(|l| from + l);
-    if size.is_some_and(|s| s > store::MAX_FILE) {
+    if size.is_some_and(|s| s > limit) {
         return Err(NetError::TooLarge);
     }
     let total = size.unwrap_or(estimate.max(from));
@@ -185,7 +185,7 @@ fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, progress: &Pr
                 return if got > from { Ok(Step::Again) } else { Err(classify_text(&e.to_string())) };
             }
         };
-        if got + n as u64 > size.unwrap_or(store::MAX_FILE) {
+        if got + n as u64 > size.unwrap_or(limit) {
             drop(file);
             let _ = fs::remove_file(part);
             return Err(NetError::Damaged);
@@ -206,12 +206,12 @@ fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, progress: &Pr
 /// How often a download that keeps breaking off is taken up again by itself.
 const RETRIES: usize = 12;
 
-/// Download `e` into `dir`. An earlier part is gone on with; network trouble and stopping
+/// Download `e` into `dir`, whose storage holds files of at most `limit` bytes. An earlier part is gone on with; network trouble and stopping
 /// keep the part, a wrong checksum deletes it.
-pub fn download(t: &dyn Transport, e: &Edition, dir: &Path, free: &dyn Fn(&Path) -> u64, progress: &Progress) -> Result<PathBuf, NetError> {
+pub fn download(t: &dyn Transport, e: &Edition, dir: &Path, limit: u64, free: &dyn Fn(&Path) -> u64, progress: &Progress) -> Result<PathBuf, NetError> {
     fs::create_dir_all(dir).map_err(disk)?;
     let (part, dest) = (part_path(dir, e), dir.join(e.file_name()));
-    if e.size > store::MAX_FILE {
+    if e.size > limit {
         return Err(NetError::TooLarge);
     }
     let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
@@ -227,7 +227,7 @@ pub fn download(t: &dyn Transport, e: &Edition, dir: &Path, free: &dyn Fn(&Path)
     let want = urls.iter().find_map(|u| t.get(&format!("{u}.sha256"), 4096).ok().and_then(|b| catalog::parse_sha256(&String::from_utf8_lossy(&b))));
     let (mut at, mut tries) = (0, 0);
     let size = loop {
-        match fetch(t, &urls[at], &part, e.size, progress) {
+        match fetch(t, &urls[at], &part, e.size, limit, progress) {
             Ok(Step::Whole(size)) => break size,
             Ok(Step::Again) if tries < RETRIES => {
                 tries += 1;
@@ -289,7 +289,7 @@ impl Worker {
             let done = match job {
                 Job::Editions { tag, lang, project } => Done::Editions(tag, editions(t, &lang, &project)),
                 Job::Languages => Done::Languages(t.get(&catalog::languages_url(), MAX_FEED).ok().and_then(|b| catalog::parse_languages(&String::from_utf8_lossy(&b)))),
-                Job::Download { tag, edition, dir, progress } => Done::Download(tag, download(t, &edition, &dir, &|p| free(p), &progress)),
+                Job::Download { tag, edition, dir, limit, progress } => Done::Download(tag, download(t, &edition, &dir, limit, &|p| free(p), &progress)),
             };
             let _ = tx.send(done);
         };

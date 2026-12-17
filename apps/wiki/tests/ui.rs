@@ -35,7 +35,7 @@ fn read_lately(root: &Path) -> Vec<String> {
 
 #[test]
 fn every_scene_draws() {
-    for s in ["home", "empty", "search", "results", "article", "article-2", "table", "contents", "text", "library", "book", "delete", "catalog", "languages", "projects", "edition", "edition-small", "downloading", "paused", "offline"] {
+    for s in ["home", "empty", "search", "results", "article", "article-2", "table", "contents", "text", "library", "book", "delete", "places", "folder", "sd", "catalog", "languages", "projects", "edition", "edition-small", "downloading", "paused", "offline"] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey pageback\nkey back\nkey back\nkey back\nkey back\n"), 0, "{s}");
@@ -88,7 +88,7 @@ fn an_edition_is_downloaded_from_the_list_and_read() {
     let d = tempfile::tempdir().unwrap();
     let app = demo::scene(&env_for(d.path()), "catalog");
     // The list arrives; its first (smallest) edition; Download; then the button reads.
-    assert_eq!(run(d.path(), app, "wait 1500\ntap 300 300\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\ntap 412 625\nwait 1500\nkey home\n"), 0);
+    assert_eq!(run(d.path(), app, "wait 1500\ntap 300 370\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\ntap 412 625\nwait 1500\nkey home\n"), 0);
     let file = d.path().join("books/wiki/wikipedia_en_knots_maxi_2026-10.zim");
     assert_eq!(Zim::open(&file).unwrap().metadata("Title").as_deref(), Some("Coast Wiki"));
     assert!(!d.path().join("data/download.json").exists(), "nothing is left to go on with");
@@ -101,7 +101,7 @@ fn the_first_wiki_downloaded_is_the_one_read() {
     let app = demo::scene(&env_for(d.path()), "empty");
     // "Get a wiki" on the empty first screen; the first edition; Download; back to the
     // start, the Read tab, "Main page".
-    assert_eq!(run(d.path(), app, "tap 412 297\nwait 1500\ntap 300 300\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\nkey back\nkey back\ntap 206 1150\ntap 220 345\nwait 1500\nkey home\n"), 0);
+    assert_eq!(run(d.path(), app, "tap 412 297\nwait 1500\ntap 300 370\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\nkey back\nkey back\ntap 206 1150\ntap 220 345\nwait 1500\nkey home\n"), 0);
     assert_eq!(read_lately(d.path()), ["Coast Wiki"]);
 }
 
@@ -129,4 +129,41 @@ fn a_wiki_is_deleted_after_asking() {
     assert_eq!(run(d.path(), app, "long 300 167\ntap 412 728\ntap 412 355\nkey home\n"), 0);
     assert!(!file.exists());
     assert!(read_lately(d.path()).is_empty(), "what was read in it is forgotten");
+}
+
+#[test]
+fn downloads_go_to_a_folder_made_on_the_card() {
+    let d = tempfile::tempdir().unwrap();
+    // The card's folders are shown: "Make a wiki folder here". Then, from the library,
+    // "Get a wiki"; the first edition; Download.
+    let app = demo::scene(&env_for(d.path()), "folder");
+    assert_eq!(run(d.path(), app, "tap 412 1080\ntap 412 1055\nwait 1500\ntap 300 370\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\nkey home\n"), 0);
+    let folder = d.path().join("sd/wiki");
+    assert_eq!(Settings::load(&d.path().join("data")).folder, folder.to_string_lossy());
+    assert!(Zim::open(&folder.join("wikipedia_en_knots_maxi_2026-10.zim")).is_ok());
+    assert!(!d.path().join("books/wiki/wikipedia_en_knots_maxi_2026-10.zim").exists());
+
+    // Next time the wikis of both places are in the library, and the reader can be chosen
+    // again: the list of storage, Reader, its wiki folder, "Save here".
+    let app = WikiApp::from_env(&env_for(d.path()));
+    assert_eq!(app.books.len(), 2);
+    assert_eq!(app.dir, folder);
+    assert_eq!(run(d.path(), app, "tap 617 1150\ntap 300 970\ntap 300 167\ntap 300 205\ntap 412 1135\nkey home\n"), 0);
+    assert_eq!(Settings::load(&d.path().join("data")).folder, "");
+}
+
+#[test]
+fn a_folder_that_is_gone_falls_back_to_the_reader() {
+    let d = tempfile::tempdir().unwrap();
+    let env = env_for(d.path());
+    std::fs::create_dir_all(d.path().join("data")).unwrap();
+    let s = Settings { folder: d.path().join("sd/wiki").to_string_lossy().into_owned(), ..Default::default() };
+    s.save(&d.path().join("data"));
+    let app = WikiApp::from_env(&env);
+    assert_eq!(app.dir, d.path().join("books/wiki"));
+    assert!(app.lib_note.as_deref().unwrap_or("").contains("not there"));
+    // The setting is kept for when the card is back.
+    assert_eq!(Settings::load(&d.path().join("data")).folder, s.folder);
+    std::fs::create_dir_all(d.path().join("sd/wiki")).unwrap();
+    assert_eq!(WikiApp::from_env(&env).dir, d.path().join("sd/wiki"));
 }

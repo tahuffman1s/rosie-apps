@@ -4,6 +4,7 @@ use std::path::Path;
 
 use rosie_wiki::catalog::Edition;
 use rosie_wiki::net::NetError;
+use rosie_wiki::store::MAX_FILE;
 use rosie_wiki::ui::demo::{fixture_dir, FixtureTransport, SMALL_URL};
 use rosie_wiki::worker::{download, editions, part_path, sources, Progress, SPARE};
 use rosie_wiki::zim::Zim;
@@ -16,7 +17,7 @@ fn small(t: &FixtureTransport) -> Edition {
 }
 
 fn get(t: &FixtureTransport, e: &Edition, dir: &Path, free: u64) -> Result<std::path::PathBuf, NetError> {
-    download(t, e, dir, &|_| free, &Progress::default())
+    download(t, e, dir, MAX_FILE, &|_| free, &Progress::default())
 }
 
 fn asked(t: &FixtureTransport) -> Vec<String> {
@@ -44,7 +45,7 @@ fn a_file_is_downloaded_checked_and_named() {
     let t = FixtureTransport::new(fixture_dir());
     let e = small(&t);
     let p = Progress::default();
-    let path = download(&t, &e, d.path(), &|_| ROOMY, &p).unwrap();
+    let path = download(&t, &e, d.path(), MAX_FILE, &|_| ROOMY, &p).unwrap();
     assert_eq!(path, d.path().join("wikipedia_en_knots_maxi_2026-10.zim"));
     assert_eq!(std::fs::read(&path).unwrap(), t.file);
     assert!(!part_path(d.path(), &e).exists());
@@ -89,7 +90,7 @@ fn a_stopped_download_goes_on_where_it_was() {
     // Stopped before it began: nothing is asked for.
     let p = Progress::default();
     p.cancel();
-    assert_eq!(download(&t, &e, d.path(), &|_| ROOMY, &p), Err(NetError::Cancelled));
+    assert_eq!(download(&t, &e, d.path(), MAX_FILE, &|_| ROOMY, &p), Err(NetError::Cancelled));
     assert!(!d.path().join(e.file_name()).exists());
     // A part from last time.
     std::fs::write(part_path(d.path(), &e), &t.file[..3000]).unwrap();
@@ -160,6 +161,9 @@ fn no_room_is_said_before_anything_is_fetched() {
     // Larger than the storage can hold in one file.
     let big = Edition { size: 5 << 30, ..e };
     assert_eq!(get(&t, &big, d.path(), ROOMY), Err(NetError::TooLarge));
+    assert!(!big.fits_storage() && big.fits(u64::MAX));
+    // Storage without that limit (a card formatted as exFAT) is only asked for room.
+    assert!(matches!(download(&t, &big, d.path(), u64::MAX, &|_| 1 << 30, &Progress::default()), Err(NetError::NoSpace(..))));
 }
 
 #[test]

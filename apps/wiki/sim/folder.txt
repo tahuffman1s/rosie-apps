@@ -1,0 +1,3 @@
+# WIKI_DEMO=folder
+tap 1 1
+wait 1500

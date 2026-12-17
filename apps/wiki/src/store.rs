@@ -91,11 +91,14 @@ pub struct Settings {
     /// The file last read (its name in the folder), opened again at the next start.
     #[serde(default)]
     pub last: String,
+    /// The folder downloads are saved to; empty for the `wiki` folder of the reader's books.
+    #[serde(default)]
+    pub folder: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { size: TextSize::Medium, serif: true, lang: english(), project: wikipedia(), last: String::new() }
+        Settings { size: TextSize::Medium, serif: true, lang: english(), project: wikipedia(), last: String::new(), folder: String::new() }
     }
 }
 
@@ -206,6 +209,34 @@ pub fn library(dir: &Path) -> Vec<Book> {
         out.push(b);
     }
     out.sort_by(|a, b| (a.title.to_lowercase(), &a.name).cmp(&(b.title.to_lowercase(), &b.name)));
+    out
+}
+
+/// The ZIM files of several folders as one list, by title (a folder named twice counts once).
+pub fn libraries(dirs: &[PathBuf]) -> Vec<Book> {
+    let mut seen: Vec<&PathBuf> = Vec::new();
+    let mut out = Vec::new();
+    for d in dirs {
+        if !seen.contains(&d) {
+            seen.push(d);
+            out.extend(library(d));
+        }
+    }
+    out.sort_by(|a, b| (a.title.to_lowercase(), &a.name).cmp(&(b.title.to_lowercase(), &b.name)));
+    out
+}
+
+/// The folders inside `dir` to pick from, by name. Hidden and system folders are left out.
+pub fn subfolders(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.') && !n.eq_ignore_ascii_case("system") && !n.eq_ignore_ascii_case("System Volume Information") && !n.eq_ignore_ascii_case("LOST.DIR"))
+        .collect();
+    out.sort_by_key(|n| n.to_lowercase());
     out
 }
 

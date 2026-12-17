@@ -26,9 +26,11 @@ there is.
   *Introductions only* (the first section of each article), *Without pictures*, *With
   pictures*, its size and its date. Besides the whole Wikipedia there are selections: a
   best-of, medicine, physics, chemistry, history, single subjects.
-- The reader's storage holds at most 4 GB in one file, so larger editions (the whole
-  English Wikipedia is over 50 GB) are left out; the list says how many. What does fit in
-  English: the selections, and whole Wikipedias of smaller languages.
+- Storage formatted as FAT32 (the reader's own, and most cards) holds at most 4 GB in one
+  file, so larger editions (the whole English Wikipedia is over 50 GB) are left out; the
+  list says how many. What does fit in English: the selections, and whole Wikipedias of
+  smaller languages. A card formatted as exFAT has no such limit, and with downloads saved
+  to it the larger editions are listed too.
 - An edition's page has its facts and **Download**. The download goes on while you read
   and shows in the Library; **Stop** keeps what there is and **Go on** takes it up from
   there, also after the reader was switched off. A connection that drops is taken up again
@@ -36,8 +38,22 @@ there is.
   is thrown away.
 - Not enough room is said before anything is fetched.
 
-ZIM files you copy into the `wiki` folder of the books folder yourself (over USB, or with the
-Files app) are found too.
+### Where downloads are saved
+
+Downloads go to the `wiki` folder of the reader's books unless you choose otherwise. **Save
+downloads to** (in the Library and above the list of editions) shows the reader's storage and,
+when one is in, the SD card (or a USB drive), each with its free space. Tap one to see its
+folders; go into any folder and **Save here**, or **Make a "wiki" folder here** to give the
+wikis a folder of their own.
+
+- The Library lists the wikis of the folder you chose, of the reader's own `wiki` folder and
+  of the `wiki` folder of every storage, so changing the folder hides none of them.
+- With the card out, downloads go to the reader until it is back; the choice is kept.
+- The folder cannot be changed while a download runs; an unfinished one is given up when it
+  changes.
+
+ZIM files you copy into one of those folders yourself (over USB, or with the Files app) are
+found too.
 
 ### Reading
 
@@ -67,6 +83,8 @@ details (articles, date, size, file) and **Delete** (asked first).
 ![contents](../../docs/screenshots/wiki-contents.png)
 ![text](../../docs/screenshots/wiki-text.png)
 ![library](../../docs/screenshots/wiki-library.png)
+![places](../../docs/screenshots/wiki-places.png)
+![folder](../../docs/screenshots/wiki-folder.png)
 ![catalog](../../docs/screenshots/wiki-catalog.png)
 ![edition](../../docs/screenshots/wiki-edition.png)
 ![downloading](../../docs/screenshots/wiki-downloading.png)
@@ -99,7 +117,8 @@ details (articles, date, size, file) and **Delete** (asked first).
 - Formulas are shown as their pictures where the edition has them, else as their TeX source.
 - The reader has fonts for Latin, Greek and Cyrillic writing. Words in other writings inside
   an article show as boxes.
-- One file can be at most 4 GB (FAT32).
+- One file can be at most 4 GB on FAT32 storage. Files larger than that (on an exFAT card)
+  have not been tried on the device.
 - One download at a time.
 
 ## Development

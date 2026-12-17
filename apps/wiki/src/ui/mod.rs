@@ -7,11 +7,12 @@ pub mod page;
 mod views;
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rosie_app::rosie_platform::storage::{self, Medium};
 use rosie_app::rosie_platform::Key;
 use rosie_app::rosie_ui::gesture::Dir;
 use rosie_app::rosie_ui::refresh::Change;
@@ -63,6 +64,55 @@ pub enum Screen {
     /// One file of the library.
     Book(usize),
     DeleteBook(usize),
+    /// Where downloads are saved: the storage to pick a folder on.
+    Places,
+    /// A folder of that storage, to save to or to go further into.
+    Folder,
+}
+
+/// A storage volume: the reader's own, an SD card, a USB drive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Volume {
+    /// "Reader", "SD card", "USB drive".
+    pub label: String,
+    pub root: PathBuf,
+    /// Formatted as FAT32: no file of 4 GB or more.
+    pub fat: bool,
+}
+
+/// The reader's own storage and what else is mounted (asked anew whenever it is shown: a
+/// card may have come or gone). In the sim the card is `<ROSIE_SIM_ROOT>/sd` when it exists.
+fn volumes_of(env: &AppEnv) -> Box<dyn Fn() -> Vec<Volume>> {
+    let internal = match (&env.sim_root, env.books == Path::new("/mnt/ext1")) {
+        (Some(r), true) => r.join("books"),
+        _ => env.books.clone(),
+    };
+    let reader = move |fat: bool| Volume { label: "Reader".into(), root: internal.clone(), fat };
+    match env.sim_root.clone() {
+        Some(r) => Box::new(move || {
+            let mut v = vec![reader(true)];
+            let sd = r.join("sd");
+            if sd.is_dir() {
+                v.push(Volume { label: "SD card".into(), root: sd, fat: true });
+            }
+            v
+        }),
+        None => Box::new(move || {
+            let mounts = storage::mounts();
+            let own = reader(true);
+            let fat = mounts.iter().find(|m| m.path == own.root).is_none_or(|m| m.fstype != "exfat");
+            let mut v = vec![Volume { fat, ..own.clone() }];
+            for m in mounts.into_iter().filter(|m| m.path != own.root) {
+                let label = match m.medium {
+                    Medium::Sd => "SD card",
+                    Medium::Usb => "USB drive",
+                    _ => "Storage",
+                };
+                v.push(Volume { label: label.into(), fat: m.fstype != "exfat", root: m.path });
+            }
+            v
+        }),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +177,15 @@ pub enum Msg {
     Discard,
     Retry,
     WifiOn,
+    // Where downloads are saved.
+    OpenPlaces,
+    Place(usize),
+    /// Into a folder of the one shown.
+    Into(usize),
+    /// Save to the folder shown.
+    UseFolder,
+    /// Make a `wiki` folder in the one shown and save to it.
+    MakeFolder,
     PagePrev,
     PageNext,
     /// Something arrived from the worker, or the article is set to its end.
@@ -136,8 +195,17 @@ pub enum Msg {
 
 pub struct WikiApp {
     data: PathBuf,
-    /// The folder with the ZIM files.
+    /// The folder downloads are saved to.
     pub dir: PathBuf,
+    /// The `wiki` folder of the reader's books: where they are saved unless set otherwise.
+    home_dir: PathBuf,
+    volumes: Box<dyn Fn() -> Vec<Volume>>,
+    /// The storage as it was when last shown.
+    pub places: Vec<Volume>,
+    /// The folder shown by the folder screen (inside `places[place]`).
+    pub browse: PathBuf,
+    pub place: usize,
+    pub folders: Vec<String>,
     pub settings: Settings,
     pub history: History,
     pub books: Vec<Book>,
@@ -188,11 +256,24 @@ pub struct WikiApp {
 impl WikiApp {
     pub fn new(env: &AppEnv, worker: Worker) -> WikiApp {
         let data = env.data.clone();
-        let dir = env.books.join(store::SUBDIR);
+        let home_dir = env.books.join(store::SUBDIR);
+        let settings = Settings::load(&data);
+        // The folder that was set, while it is there (a card may be out: then the reader's
+        // own folder is used and the setting kept for when the card is back).
+        let set = Some(PathBuf::from(&settings.folder)).filter(|p| !settings.folder.is_empty() && p.is_dir());
+        let away = !settings.folder.is_empty() && set.is_none();
+        let dir = set.unwrap_or_else(|| home_dir.clone());
+        let volumes = volumes_of(env);
         let sim = env.platform == "sim";
         let seed = if sim { 0x9e37_79b9_7f4a_7c15 } else { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64 | 1) };
         let mut app = WikiApp {
-            settings: Settings::load(&data),
+            settings,
+            places: volumes(),
+            volumes,
+            home_dir,
+            browse: PathBuf::new(),
+            place: 0,
+            folders: Vec::new(),
             history: History::load(&data),
             books: Vec::new(),
             zim: None,
@@ -227,6 +308,9 @@ impl WikiApp {
             data,
             dir,
         };
+        if away {
+            app.lib_note = Some(format!("The folder set for downloads ({}) is not there now. They are saved on the reader until it is back.", app.settings.folder));
+        }
         app.rescan();
         // The file read last, else the only one there is.
         let last = app.books.iter().position(|b| b.name == app.settings.last && b.broken.is_none());
@@ -243,8 +327,115 @@ impl WikiApp {
         WikiApp::new(env, Worker::system())
     }
 
+    /// The wikis of the folder downloads go to, of the reader's own folder and of the `wiki`
+    /// folder of every storage there is, so that changing the folder hides none.
     pub fn rescan(&mut self) {
-        self.books = store::library(&self.dir);
+        self.places = (self.volumes)();
+        let mut dirs = vec![self.dir.clone(), self.home_dir.clone()];
+        dirs.extend(self.places.iter().map(|v| v.root.join(store::SUBDIR)));
+        self.books = store::libraries(&dirs);
+    }
+
+    /// The storage that holds a path (the one with the longest root).
+    fn volume_of(&self, path: &Path) -> Option<&Volume> {
+        self.places.iter().filter(|v| path.starts_with(&v.root)).max_by_key(|v| v.root.as_os_str().len())
+    }
+
+    /// A path as it is shown: "SD card / wiki".
+    pub fn shown(&self, path: &Path) -> String {
+        match self.volume_of(path) {
+            Some(v) => {
+                let rest: Vec<String> = path.strip_prefix(&v.root).map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+                std::iter::once(v.label.clone()).chain(rest).collect::<Vec<_>>().join(" / ")
+            }
+            None => path.to_string_lossy().into_owned(),
+        }
+    }
+
+    /// "the reader", "the SD card": where downloads go.
+    pub fn place_name(&self) -> String {
+        format!("the {}", self.volume_of(&self.dir).map_or("reader".to_string(), |v| if v.label == "Reader" { "reader".into() } else { v.label.clone() }))
+    }
+
+    /// The largest file the storage downloads go to can hold.
+    pub fn max_file(&self) -> u64 {
+        if self.volume_of(&self.dir).is_none_or(|v| v.fat) { store::MAX_FILE } else { u64::MAX }
+    }
+
+    pub fn downloading(&self) -> bool {
+        matches!(self.dl, Dl::Running { .. })
+    }
+
+    fn browse_to(&mut self, path: PathBuf) -> Flow {
+        self.folders = store::subfolders(&path);
+        self.browse = path;
+        self.go(Screen::Folder)
+    }
+
+    /// The messages of the screens that choose where downloads go.
+    fn place_msg(&mut self, msg: Msg) -> Flow {
+        if self.downloading() {
+            return Flow::Stay;
+        }
+        match msg {
+            Msg::OpenPlaces => {
+                self.places = (self.volumes)();
+                self.go(Screen::Places)
+            }
+            Msg::Place(i) => match self.places.get(i).map(|v| v.root.clone()) {
+                Some(root) => {
+                    self.place = i;
+                    self.browse_to(root)
+                }
+                None => Flow::Stay,
+            },
+            Msg::Into(i) => match self.folders.get(i) {
+                Some(name) => self.browse_to(self.browse.join(name)),
+                None => Flow::Stay,
+            },
+            Msg::UseFolder => self.set_folder(self.browse.clone()),
+            Msg::MakeFolder => {
+                let path = self.browse.join(store::SUBDIR);
+                match std::fs::create_dir_all(&path) {
+                    Ok(()) => self.set_folder(path),
+                    Err(e) => {
+                        self.lib_note = Some(format!("The folder could not be made: {e}."));
+                        self.tab = Tab::Library;
+                        self.go(Screen::Home)
+                    }
+                }
+            }
+            _ => Flow::Stay,
+        }
+    }
+
+    /// Demo scenes: what a tap on the screens that choose the folder does.
+    pub(crate) fn handle_demo(&mut self, msg: Msg) -> Flow {
+        self.place_msg(msg)
+    }
+
+    /// Save downloads to `path` from now on.
+    fn set_folder(&mut self, path: PathBuf) -> Flow {
+        if self.downloading() || !path.is_dir() {
+            return Flow::Stay;
+        }
+        if path != self.dir {
+            // What was begun in the old folder is given up.
+            if let Some(e) = self.pending.take() {
+                let _ = std::fs::remove_file(worker::part_path(&self.dir, &e));
+                self.set_pending(None);
+            }
+            self.dl = Dl::Idle;
+            self.settings.folder = if path == self.home_dir { String::new() } else { path.to_string_lossy().into_owned() };
+            self.settings.save(&self.data);
+            self.dir = path;
+            // What fits may be different there.
+            self.editions = Load::Idle;
+        }
+        self.rescan();
+        self.lib_note = Some(format!("Downloads are saved to {}.", self.shown(&self.dir)));
+        self.tab = Tab::Library;
+        self.go(Screen::Home)
     }
 
     fn set_pending(&mut self, e: Option<Edition>) {
@@ -541,7 +732,7 @@ impl WikiApp {
         progress.set(self.part_size(&edition), edition.size);
         self.set_pending(Some(edition.clone()));
         self.lib_note = None;
-        self.worker.request(Job::Download { tag, edition: edition.clone(), dir: self.dir.clone(), progress: progress.clone() });
+        self.worker.request(Job::Download { tag, edition: edition.clone(), dir: self.dir.clone(), limit: self.max_file(), progress: progress.clone() });
         self.dl = Dl::Running { edition, tag, progress, shown: 0 };
         Flow::Redraw(Change::Content)
     }
@@ -555,8 +746,9 @@ impl WikiApp {
                 self.waiting = None;
                 self.editions = match r {
                     Ok(list) => {
-                        self.too_large = list.iter().filter(|e| !e.fits_storage()).count();
-                        Load::Ready(Rc::new(list.into_iter().filter(Edition::fits_storage).collect()))
+                        let limit = self.max_file();
+                        self.too_large = list.iter().filter(|e| !e.fits(limit)).count();
+                        Load::Ready(Rc::new(list.into_iter().filter(|e| e.fits(limit)).collect()))
                     }
                     Err(e) => Load::Failed(e.message()),
                 };
@@ -619,7 +811,7 @@ impl WikiApp {
     fn paged(&self) -> bool {
         match self.screen {
             Screen::Search => !self.typing,
-            Screen::Text | Screen::DeleteBook(_) | Screen::Book(_) => false,
+            Screen::Text | Screen::DeleteBook(_) | Screen::Book(_) | Screen::Places => false,
             _ => true,
         }
     }
@@ -651,7 +843,15 @@ impl WikiApp {
             Screen::Contents | Screen::Text => self.go(Screen::Article),
             Screen::Languages | Screen::Projects | Screen::Edition(_) => self.go(Screen::Catalog),
             Screen::DeleteBook(i) => self.go(Screen::Book(i)),
-            Screen::Catalog | Screen::Book(_) => {
+            Screen::Folder => {
+                // Up a folder; from the top of the storage, back to the list of storage.
+                let top = self.places.get(self.place).is_none_or(|v| v.root == self.browse);
+                match (top, self.browse.parent().map(Path::to_path_buf)) {
+                    (false, Some(up)) => self.browse_to(up),
+                    _ => self.go(Screen::Places),
+                }
+            }
+            Screen::Catalog | Screen::Book(_) | Screen::Places => {
                 self.tab = Tab::Library;
                 self.go(Screen::Home)
             }
@@ -842,6 +1042,7 @@ impl WikiApp {
                 }
                 Flow::Redraw(Change::Content)
             }
+            Msg::OpenPlaces | Msg::Place(_) | Msg::Into(_) | Msg::UseFolder | Msg::MakeFolder => self.place_msg(msg),
             Msg::PagePrev | Msg::PageNext if self.screen == Screen::Article => self.turn(if matches!(msg, Msg::PageNext) { 1 } else { -1 }, cx),
             Msg::PagePrev => self.turn_list(-1),
             Msg::PageNext => self.turn_list(1),

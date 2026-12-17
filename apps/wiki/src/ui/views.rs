@@ -105,6 +105,14 @@ impl WikiApp {
                     .el();
                 app_frame(cx, "Delete wiki", Msg::Back, body)
             }
+            Screen::Places => {
+                let body = self.places_view();
+                app_frame(cx, "Save downloads to", Msg::Back, body)
+            }
+            Screen::Folder => {
+                let body = self.folder_view();
+                app_frame(cx, "Save downloads to", Msg::Back, body)
+            }
             _ => {
                 let body = match self.tab {
                     Tab::Read => self.read_view(),
@@ -253,8 +261,8 @@ impl WikiApp {
         let mut col = column(vec![]).gap(M).padding(Insets::new(S, 0, M, 0));
         let card = self.download_card();
         if self.books.is_empty() && card.is_none() {
-            let text = self.lib_note.clone().unwrap_or_else(|| format!("No wiki is on the reader yet. Downloads are kept in the {SUBDIR} folder of the library; ZIM files you copy there yourself are found too."));
-            return notice(text, vec![primary("Get a wiki", Msg::OpenCatalog).icon(Icon::Download).el()]);
+            let text = self.lib_note.clone().unwrap_or_else(|| format!("No wiki is on the reader yet. Downloads are saved to {}; ZIM files you copy there yourself are found too.", self.shown(&self.dir)));
+            return notice(text, vec![primary("Get a wiki", Msg::OpenCatalog).icon(Icon::Download).el(), secondary("Save downloads to\u{2026}", Msg::OpenPlaces).el()]);
         }
         if let Some(card) = card {
             col = col.push(pad(card)).push(divider().el());
@@ -276,9 +284,10 @@ impl WikiApp {
             }
             row.el()
         });
-        let foot = self.lib_note.clone().unwrap_or_else(|| format!("Tap a wiki to read it, hold it for more. {} free.", size_text(self.free_space())));
+        let foot = self.lib_note.clone().unwrap_or_else(|| format!("Tap a wiki to read it, hold it for more. {} free on {}.", size_text(self.free_space()), self.place_name()));
         col.flex(1, paged(self.list_page(), Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).items(rows.collect::<Vec<_>>()).el())
-            .push(pad(label(foot, CAPTION).center().lines(2).el()))
+            .push(pad(label(foot, CAPTION).center().lines(3).el()))
+            .push(self.save_to_row())
             .push(pad(secondary("Get a wiki", Msg::OpenCatalog).icon(Icon::Download).el()))
             .el()
     }
@@ -297,11 +306,68 @@ impl WikiApp {
                 col = col.push(list_row("As of").trailing(Trailing::Text(d)).el());
             }
         }
-        col = col.push(list_row("Size").trailing(Trailing::Text(size_text(b.size))).el()).push(list_row("File").subtitle(format!("{SUBDIR}/{}", b.name)).el());
+        col = col.push(list_row("Size").trailing(Trailing::Text(size_text(b.size))).el()).push(list_row("File").subtitle(self.shown(&b.path)).el());
         if b.broken.is_none() {
             col = col.push(pad(primary("Read", Msg::OpenBook(i)).icon(Icon::Book).el()));
         }
         col.push(pad(secondary("Delete", Msg::AskDelete(i)).icon(Icon::Trash).el())).spacer().el()
+    }
+
+    // ---------------------------------------------------------------- where downloads go
+
+    /// The row that tells where downloads are saved and opens the choice.
+    fn save_to_row(&self) -> El<Msg> {
+        let row = list_row("Save downloads to").trailing(Trailing::Text(shorten(&self.shown(&self.dir), 30)));
+        if self.downloading() { row.el() } else { row.on_tap(Msg::OpenPlaces).el() }
+    }
+
+    fn places_view(&self) -> El<Msg> {
+        let mut col = column(vec![]).padding(Insets::new(S, 0, M, 0));
+        for (i, v) in self.places.iter().enumerate() {
+            let free = (self.worker.free)(&v.root);
+            let mut sub = format!("{} free", size_text(free));
+            if v.fat {
+                sub.push_str("  \u{b7}  files up to 4 GB");
+            }
+            let mut row = list_row(v.label.clone()).subtitle(sub).on_tap(Msg::Place(i));
+            row = if self.dir.starts_with(&v.root) && self.volume_label() == v.label { row.trailing(Trailing::El(icon(Icon::Check).el())) } else { row.trailing(Trailing::Chevron) };
+            col = col.push(row.el());
+        }
+        let mut text = format!("Downloads are saved to {} now. Pick where the folder is to be.", self.shown(&self.dir));
+        if self.places.len() < 2 {
+            text.push_str(" With an SD card in the reader, the card is offered here too.");
+        }
+        if self.pending.is_some() {
+            text.push_str(" The unfinished download is given up when the folder changes.");
+        }
+        col.push(padding(Insets::xy(MARGIN, M), label(text, CAPTION).center().el()).el()).spacer().el()
+    }
+
+    fn folder_view(&self) -> El<Msg> {
+        let here = self.browse == self.dir;
+        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, M, 0)).push(pad(label(self.shown(&self.browse), TITLE).lines(2).el()));
+        if self.folders.is_empty() {
+            col = col.push(pad(label("No folders in here.", CAPTION).el())).spacer();
+        } else {
+            let rows = self.folders.iter().enumerate().map(|(i, name)| list_row(name.clone()).trailing(Trailing::Chevron).on_tap(Msg::Into(i)).el()).collect::<Vec<_>>();
+            col = col.flex(1, paged(self.list_page(), Msg::PagePrev, Msg::PageNext).report(self.sink.clone()).items(rows).el());
+        }
+        let hint = if here { "Downloads are saved here now.".to_string() } else { "Tap a folder to look inside it.".to_string() };
+        col = col.push(pad(label(hint, CAPTION).center().lines(1).el()));
+        // A folder of its own keeps the wikis apart from books: offered where there is none.
+        let own = self.browse.file_name().is_some_and(|n| n.eq_ignore_ascii_case(SUBDIR)) || self.folders.iter().any(|f| f.eq_ignore_ascii_case(SUBDIR));
+        if !own {
+            col = col.push(pad(primary(format!("Make a \u{201c}{SUBDIR}\u{201d} folder here"), Msg::MakeFolder).icon(Icon::Plus).el()));
+            col = col.push(pad(secondary("Save right here", Msg::UseFolder).el()));
+        } else if !here {
+            col = col.push(pad(primary("Save here", Msg::UseFolder).icon(Icon::Check).el()));
+        }
+        col.el()
+    }
+
+    /// The label of the storage downloads go to.
+    fn volume_label(&self) -> String {
+        self.shown(&self.dir).split(" / ").next().unwrap_or("").to_string()
     }
 
     // ---------------------------------------------------------------- the catalogue
@@ -311,7 +377,8 @@ impl WikiApp {
         let mut col = column(vec![])
             .padding(Insets::new(S, 0, M, 0))
             .push(list_row("Language").trailing(Trailing::Text(lang)).on_tap(Msg::OpenLanguages).el())
-            .push(list_row("Kind of wiki").trailing(Trailing::Text(catalog::project_name(&self.settings.project).to_string())).on_tap(Msg::OpenProjects).el());
+            .push(list_row("Kind of wiki").trailing(Trailing::Text(catalog::project_name(&self.settings.project).to_string())).on_tap(Msg::OpenProjects).el())
+            .push(self.save_to_row());
         let list = match &self.editions {
             Load::Ready(list) => list.clone(),
             Load::Failed(why) => {
@@ -325,7 +392,7 @@ impl WikiApp {
         };
         if list.is_empty() {
             let text = if self.too_large > 0 {
-                "Every edition in this language is larger than 4 GB, the most the reader's storage holds in one file. Try another kind of wiki."
+                "Every edition in this language is larger than 4 GB, the most this storage holds in one file. Try another kind of wiki."
             } else {
                 "Kiwix has nothing of this kind in this language. Try another."
             };
@@ -338,7 +405,7 @@ impl WikiApp {
             let row = list_row(e.title.clone()).subtitle(e.facts()).on_tap(Msg::OpenEdition(i));
             if have[i] { row.trailing(Trailing::El(icon(Icon::Check).el())).el() } else { row.trailing(Trailing::Chevron).el() }
         });
-        let mut foot = format!("{} free on the reader.", size_text(self.free_space()));
+        let mut foot = format!("{} free on {}.", size_text(self.free_space()), self.place_name());
         if self.too_large > 0 {
             foot = format!("{foot} {} larger than 4 GB cannot be stored and {} left out.", self.too_large, if self.too_large == 1 { "is" } else { "are" });
         }
@@ -380,14 +447,14 @@ impl WikiApp {
         } else if running {
             col = col.push(pad(label("Another download is under way. Stop it in the library to get this one.", BODY.color(INK_2)).center().el()));
         } else if e.size.saturating_sub(part) + crate::worker::SPARE > free {
-            let text = format!("Not enough room: this edition needs {}, the reader has {} free. Delete books or another wiki first.", size_text(e.size), size_text(free));
+            let text = format!("Not enough room: this edition needs {}, {} has {} free. Delete something first, or save downloads somewhere else.", size_text(e.size), self.place_name(), size_text(free));
             col = col.push(pad(label(text, BODY.weight(500)).el()));
         } else {
             col = col.push(pad(primary(format!("Download {}", size_text(e.size)), Msg::Download(i)).icon(Icon::Download).el()));
             if let Dl::Failed(why) = &self.dl {
                 col = col.push(pad(label(why.clone(), BODY.weight(500)).el()));
             } else {
-                let mut text = format!("{} free on the reader.", size_text(free));
+                let mut text = format!("{} free on {}.", size_text(free), self.place_name());
                 if self.pending.is_some() {
                     text.push_str(" The unfinished download in the library is given up.");
                 }

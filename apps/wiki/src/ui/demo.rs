@@ -2,7 +2,7 @@
 //! wiki and a fixture transport (the catalogue from `tests/fixtures`, no network).
 //!
 //! Scenes: home, empty, search, results, article, article-2, table, contents, text, library,
-//! book, delete, catalog, languages, projects, edition, edition-small (the one the fixture
+//! book, delete, places, folder, sd (downloads go to the card), catalog, languages, projects, edition, edition-small (the one the fixture
 //! transport has the file of), downloading, paused, offline.
 
 use std::io::Cursor;
@@ -278,6 +278,14 @@ const EMPTY_FEED: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmln
 /// Build the app for a scene (unknown names give the home screen).
 pub fn scene(env: &AppEnv, scene: &str) -> WikiApp {
     let _ = std::fs::create_dir_all(&env.data);
+    if matches!(scene, "places" | "folder" | "sd") {
+        // A card with a few folders on it.
+        if let Some(r) = &env.sim_root {
+            for d in ["Books", "Comics", "Music", ".Trash"] {
+                let _ = std::fs::create_dir_all(r.join("sd").join(d));
+            }
+        }
+    }
     if scene != "empty" {
         seed_wiki(&env.books);
     }
@@ -309,6 +317,19 @@ pub fn scene(env: &AppEnv, scene: &str) -> WikiApp {
             };
         }
         "library" => app.tab = Tab::Library,
+        "places" => {
+            let _ = app.handle_demo(super::Msg::OpenPlaces);
+        }
+        "folder" => {
+            let _ = app.handle_demo(super::Msg::OpenPlaces);
+            let _ = app.handle_demo(super::Msg::Place(1));
+        }
+        "sd" => {
+            // Downloads go to a wiki folder on the card.
+            let _ = app.handle_demo(super::Msg::OpenPlaces);
+            let _ = app.handle_demo(super::Msg::Place(1));
+            let _ = app.handle_demo(super::Msg::MakeFolder);
+        }
         "book" => app.screen = Screen::Book(0),
         "delete" => app.screen = Screen::DeleteBook(0),
         "catalog" | "offline" => app.demo_catalog(Screen::Catalog),

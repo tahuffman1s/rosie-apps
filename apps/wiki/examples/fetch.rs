@@ -110,7 +110,7 @@ fn main() {
     }
     let Some(e) = list.first() else { return };
     let p = Progress::default();
-    let path = download(&t, e, std::path::Path::new(dir), &|d| store::free_space(d).unwrap_or(u64::MAX), &p).expect("the download");
+    let path = download(&t, e, std::path::Path::new(dir), store::MAX_FILE, &|d| store::free_space(d).unwrap_or(u64::MAX), &p).expect("the download");
     let z = Zim::open(&path).expect("a ZIM file");
     println!("{} ({} bytes, listed as {}): {:?}, {:?} articles, main page {:?}", path.display(), p.got(), e.size, z.metadata("Title"), z.article_count(), z.main_page().map(|e| e.title));
 }
