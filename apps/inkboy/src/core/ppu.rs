@@ -111,7 +111,6 @@ impl Ppu {
             Model::Dmg0 => (145, 168),
             _ => (153, 396),
         };
-        let (line, dots) = match std::env::var("XPOS") { Ok(v) => { let mut i = v.split(','); (i.next().unwrap().parse().unwrap(), i.next().unwrap().parse().unwrap()) }, _ => (line, dots) };
         let plain = hw_cgb && !cgb;
         let mut p = Ppu {
             vram: vec![0; 0x4000],

@@ -30,6 +30,8 @@ pub struct Cpu {
     pub halted: bool,
     /// HALT with interrupts off and one pending: the next opcode byte is read twice.
     halt_bug: bool,
+    /// The cycle after HALT has not run yet.
+    halt_first: bool,
     /// `LD B,B` was executed: how test programs say they have finished. Not part of a
     /// saved state.
     pub marker: bool,
@@ -354,7 +356,13 @@ impl Cpu {
             if bus.wakes() {
                 self.halted = false;
                 bus.halted = false;
+                // HALT's second cycle already reads the next byte. With an interrupt
+                // waiting by then and interrupts off, the byte is run without moving
+                // on from it, as when the interrupt was there from the start.
+                self.halt_bug =
+                    self.halt_first && !self.ime && bus.ie & bus.iflag & 0x1F != 0;
             }
+            self.halt_first = false;
             return;
         }
         let op = bus.rd(self.pc);
@@ -502,6 +510,7 @@ impl Cpu {
             0x76 => {
                 if bus.ie & bus.iflag & 0x1F == 0 {
                     self.halted = true;
+                    self.halt_first = true;
                     bus.halted = true;
                 } else if !self.ime {
                     self.halt_bug = true;
@@ -642,7 +651,8 @@ impl Cpu {
         }
         w.u16(self.sp);
         w.u16(self.pc);
-        w.u8(u8::from(self.ime) | u8::from(self.halted) << 1 | u8::from(self.halt_bug) << 2);
+        w.u8(u8::from(self.ime) | u8::from(self.halted) << 1 | u8::from(self.halt_bug) << 2
+                | u8::from(self.halt_first) << 3);
         w.u8(self.ei);
     }
 
@@ -661,6 +671,7 @@ impl Cpu {
         self.ime = bits & 1 != 0;
         self.halted = bits & 2 != 0;
         self.halt_bug = bits & 4 != 0;
+        self.halt_first = bits & 8 != 0;
         self.ei = r.u8()?.min(1);
         Ok(())
     }
