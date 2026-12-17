@@ -4,6 +4,10 @@
 
 use super::state::{Reader, StateError, Writer};
 use super::Model;
+use pipeline::Pipe;
+
+#[path = "pipeline.rs"]
+mod pipeline;
 
 pub const W: usize = 160;
 pub const H: usize = 144;
@@ -89,6 +93,9 @@ pub struct Ppu {
     first_frame: bool,
     win_line: u8,
     win_on: bool,
+    /// The window's line was reached with the window switched on (some of the
+    /// circuit's quirks ask for this).
+    wy_hit: bool,
     stat_line: bool,
     off_dots: u32,
     /// The finished picture: 15-bit colour on the colour model, shades 0-3 otherwise.
@@ -96,6 +103,14 @@ pub struct Ppu {
     pub frame_done: bool,
     /// Do everything but draw (the frame will not be shown).
     pub skip: bool,
+    /// The dot-by-dot drawing of the line in hand, once a write in the middle of it has
+    /// called for that.
+    pipe: Pipe,
+    /// Draw every line dot by dot (slow; tests compare the two ways of drawing).
+    pub exact: bool,
+    /// The processor runs at twice the speed (the bus says so); a write then lands on
+    /// the picture a little differently.
+    pub fast: bool,
 }
 
 impl Ppu {
@@ -156,11 +171,15 @@ impl Ppu {
             first_frame: false,
             win_line: 0,
             win_on: false,
+            wy_hit: false,
             stat_line: false,
             off_dots: 0,
             frame: vec![0; W * H],
             frame_done: false,
             skip: false,
+            pipe: Pipe::default(),
+            exact: false,
+            fast: false,
         };
         if plain {
             // The stock colours for a cartridge the boot program does not know: green
@@ -317,9 +336,12 @@ impl Ppu {
                     self.oam_pulse = false;
                     self.hblank_at =
                         253 + self.drawing_extra() + if self.first_line { 2 } else { 0 };
-                    if !self.skip && !self.first_frame {
+                    self.pipe.on = false;
+                    if self.exact {
+                        self.exact_line();
+                    } else if !self.skip && !self.first_frame {
                         self.render_line();
-                    } else if self.window_shows() {
+                    } else if self.window_counts() {
                         self.win_line = self.win_line.wrapping_add(1);
                     }
                     self.phase = AT_84;
@@ -439,6 +461,7 @@ impl Ppu {
                 // LYC has been compared with 0 since early in line 153.
                 self.win_line = 0;
                 self.win_on = false;
+                self.wy_hit = false;
             } else {
                 self.cmp = -1;
             }
@@ -453,6 +476,7 @@ impl Ppu {
             self.oam_wlock = self.hw_cgb;
             if self.line == self.wy {
                 self.win_on = true;
+                self.wy_hit |= self.lcdc & 0x20 != 0;
             }
             self.phase = AT_2;
             // (On the first model anything up to dot 4 is the same to a program.)
@@ -505,14 +529,17 @@ impl Ppu {
     /// How many dots longer than 172 the drawing of this line takes.
     fn drawing_extra(&self) -> u32 {
         let mut extra = self.scx as u32 & 7;
-        // The window costs its six dots whether or not the first model shows it (it
-        // does not with the background switched off), and one more at the very left
-        // edge over a scrolled background. At 166 the first model never starts it.
-        let edge = if self.hw_cgb { 167 } else { 166 };
-        if self.win_on && self.lcdc & 0x20 != 0 && self.wx < edge {
-            extra += 6 + u32::from(self.wx == 0 && extra != 0);
+        let window = self.window_shows();
+        if window {
+            extra += 6;
+            if self.wx == 0 && extra > 6 {
+                // The first model loses a dot starting a window at the very edge of a
+                // finely scrolled line.
+                extra += 1;
+            }
         }
-        if self.lcdc & 2 == 0 {
+        // (The colour model reads the objects' rows even while objects are off.)
+        if self.lcdc & 2 == 0 && !self.cgb {
             return extra;
         }
         // Each object stops the background for 6 dots, and for up to 5 more when it is
@@ -540,13 +567,16 @@ impl Ppu {
             if x >= 168 {
                 continue;
             }
-            // An object at the very left edge counts as starting a tile.
-            let at = if x == 0 {
-                0
+            // An object at the very left edge counts as starting a tile; one over the
+            // window meets the window's tiles, which start where the window does.
+            let (at, layer) = if x == 0 {
+                (0, 0)
+            } else if window && x > self.wx {
+                ((x - self.wx - 1) as u32, 64)
             } else {
-                x as u32 + (self.scx as u32 & 7)
+                (x as u32 + (self.scx as u32 & 7), 0)
             };
-            let tile = (at >> 3) as u64;
+            let tile = (at >> 3) as u64 + layer;
             extra += 6;
             if met != tile {
                 met = tile;
@@ -571,6 +601,8 @@ impl Ppu {
             0xFF4B => self.wx,
             0xFF4F if self.hw_cgb => self.vbk | 0xFE,
             0xFF68 if self.hw_cgb => self.bcps | 0x40,
+            // The colours cannot be reached while a line is being sent.
+            0xFF69 | 0xFF6B if self.cgb && self.colours_locked() => 0xFF,
             0xFF69 if self.cgb => self.bg_pal[self.bcps as usize & 63],
             0xFF6A if self.hw_cgb => self.ocps | 0x40,
             0xFF6B if self.cgb => self.obj_pal[self.ocps as usize & 63],
@@ -579,7 +611,34 @@ impl Ppu {
         }
     }
 
+    /// The colour model's palettes are out of reach from a little after a line starts
+    /// to be sent until a little after it has ended.
+    fn colours_locked(&self) -> bool {
+        if !self.on() {
+            return false;
+        }
+        match self.phase {
+            AT_HBLANK => self.dots >= if self.first_line { 86 } else { 84 },
+            AT_HBLANK_2 | AT_END => {
+                (self.line as usize) < H
+                    && self.dots < self.hblank_at + if self.fast { 3 } else { 4 }
+            }
+            _ => false,
+        }
+    }
+
     pub fn write(&mut self, addr: u16, v: u8, iflag: &mut u8) {
+        // A write while a line is being sent shows from that dot on.
+        // (A palette written in the first dots after the line still colours its end.)
+        let mid = match self.phase {
+            AT_84 | AT_HBLANK => true,
+            AT_HBLANK_2 | AT_END => {
+                matches!(addr, 0xFF47..=0xFF49)
+                    && (self.line as usize) < H
+                    && self.dots < self.hblank_at + 2
+            }
+            _ => false,
+        } && self.midline_before(addr, v);
         match addr {
             0xFF40 => {
                 let was = self.on();
@@ -589,6 +648,7 @@ impl Ppu {
                     self.ly = 0;
                     self.win_line = 0;
                     self.win_on = false;
+                    self.wy_hit = false;
                     self.off_dots = 0;
                     self.mode = 0;
                     self.in_hblank = false;
@@ -608,6 +668,7 @@ impl Ppu {
                         self.first_line = true;
                         self.first_frame = true;
                         self.win_on = self.wy == 0;
+                        self.wy_hit = self.win_on && v & 0x20 != 0;
                         self.phase = AT_80;
                         self.next = 80;
                     }
@@ -660,15 +721,35 @@ impl Ppu {
             0xFF47 => self.bgp = v,
             0xFF48 => self.obp[0] = v,
             0xFF49 => self.obp[1] = v,
-            0xFF4A => self.wy = v,
+            0xFF4A => {
+                let was = self.wy;
+                self.wy = v;
+                if (self.line as usize) < H && self.on() {
+                    // The line is compared with it all the time, not just as a line
+                    // begins (the colour model stops a few dots before the line's end).
+                    if v == self.line
+                        && (mid || !(self.cgb && self.dots >= if self.fast { 454 } else { 450 }))
+                    {
+                        self.win_on = true;
+                    }
+                    // And a line's first dots have not been compared yet: on the top
+                    // line, and on every line of the first model.
+                    if was == self.line && self.dots < 4 && (self.line == 0 || !self.cgb) {
+                        self.win_on = v == was;
+                        self.wy_hit &= self.win_on;
+                    }
+                }
+            }
             0xFF4B => self.wx = v,
             0xFF4F if self.cgb => self.vbk = v & 1,
             0xFF68 if self.hw_cgb => self.bcps = v & 0xBF,
             0xFF69 if self.cgb => {
                 let i = self.bcps as usize & 63;
-                self.bg_pal[i] = v;
-                self.bg_rgb[i / 2] =
-                    u16::from_le_bytes([self.bg_pal[i & !1], self.bg_pal[i | 1]]) & 0x7FFF;
+                if !self.colours_locked() {
+                    self.bg_pal[i] = v;
+                    self.bg_rgb[i / 2] =
+                        u16::from_le_bytes([self.bg_pal[i & !1], self.bg_pal[i | 1]]) & 0x7FFF;
+                }
                 if self.bcps & 0x80 != 0 {
                     self.bcps = 0x80 | (i as u8 + 1) & 63;
                 }
@@ -676,9 +757,11 @@ impl Ppu {
             0xFF6A if self.hw_cgb => self.ocps = v & 0xBF,
             0xFF6B if self.cgb => {
                 let i = self.ocps as usize & 63;
-                self.obj_pal[i] = v;
-                self.obj_rgb[i / 2] =
-                    u16::from_le_bytes([self.obj_pal[i & !1], self.obj_pal[i | 1]]) & 0x7FFF;
+                if !self.colours_locked() {
+                    self.obj_pal[i] = v;
+                    self.obj_rgb[i / 2] =
+                        u16::from_le_bytes([self.obj_pal[i & !1], self.obj_pal[i | 1]]) & 0x7FFF;
+                }
                 if self.ocps & 0x80 != 0 {
                     self.ocps = 0x80 | (i as u8 + 1) & 63;
                 }
@@ -686,11 +769,39 @@ impl Ppu {
             0xFF6C if self.cgb => self.opri = v & 1,
             _ => return,
         }
+        if matches!(addr, 0xFF40 | 0xFF4A)
+            && self.lcdc & 0xA0 == 0xA0
+            && self.wy == self.line
+            && (self.line as usize) < H
+            && (mid || !(self.cgb && self.dots >= if self.fast { 454 } else { 450 }))
+        {
+            self.wy_hit = true;
+        }
+        if mid {
+            self.midline_after();
+        }
         self.update_stat(iflag);
     }
 
+    /// The end of the drawing has moved while the line is being drawn.
+    fn retime(&mut self) {
+        self.hblank_at = self.hblank_at.clamp(self.dots + 1, LINE - 4);
+        if self.phase == AT_HBLANK {
+            self.next = self.hblank_at;
+        }
+    }
+
+    /// The window is read on this line. (The first model reads it, and takes the time
+    /// for it, even while the background and with it the window are blank.)
     fn window_shows(&self) -> bool {
-        self.win_on && self.lcdc & 0x20 != 0 && self.wx < 167 && (self.cgb || self.lcdc & 1 != 0)
+        self.window_counts() && (self.hw_cgb || self.wx < 166)
+    }
+
+    /// The window's own line counter moves on after this line. (At the very right
+    /// edge the first model counts a window it neither reads nor shows.) A window
+    /// begins only once a line has met its line register while it was switched on.
+    fn window_counts(&self) -> bool {
+        self.wy_hit && self.lcdc & 0x20 != 0 && self.wx < 167
     }
 
     /// One row of a tile map into `out` from `x` on: colour in bits 0-1, palette in 2-4,
@@ -733,11 +844,13 @@ impl Ppu {
             let map = if lcdc & 8 != 0 { 0x1C00 } else { 0x1800 };
             self.tile_row(&mut bg, map, self.scx, self.scy.wrapping_add(ly), 0);
         }
-        if self.window_shows() {
+        if self.window_counts() {
             let map = if lcdc & 0x40 != 0 { 0x1C00 } else { 0x1800 };
             let left = self.wx as i32 - 7;
             let x = left.max(0) as usize;
-            self.tile_row(&mut bg, map, (x as i32 - left) as u8, self.win_line, x);
+            if self.window_shows() && (self.cgb || lcdc & 1 != 0) {
+                self.tile_row(&mut bg, map, (x as i32 - left) as u8, self.win_line, x);
+            }
             self.win_line = self.win_line.wrapping_add(1);
         }
 
@@ -877,11 +990,13 @@ impl Ppu {
                 | u16::from(self.first_line) << 7
                 | u16::from(self.oam_wlock) << 8
                 | u16::from(self.vram_wlock) << 9
-                | u16::from(self.first_frame) << 10,
+                | u16::from(self.first_frame) << 10
+                | u16::from(self.wy_hit) << 11,
         );
         for p in &self.frame {
             w.u16(*p);
         }
+        self.pipe.save(w);
     }
 
     /// A state saved by version 0.2 of the app, which kept less about where in a line the
@@ -932,6 +1047,7 @@ impl Ppu {
         self.oam_rlock = false;
         self.oam_wlock = false;
         self.win_on = bits & 2 != 0;
+        self.wy_hit = self.win_on && self.lcdc & 0x20 != 0;
         self.stat_line = bits & 4 != 0;
         self.mode = if self.line as usize >= H { 1 } else { 0 };
         let win = (self.win_line, self.win_on);
@@ -947,6 +1063,7 @@ impl Ppu {
             self.ly = 0;
         }
         self.palettes();
+        self.pipe = Pipe::default();
         Ok(())
     }
 
@@ -998,6 +1115,7 @@ impl Ppu {
         self.oam_wlock = bits & 0x100 != 0;
         self.vram_wlock = bits & 0x200 != 0;
         self.first_frame = bits & 0x400 != 0;
+        self.wy_hit = bits & 0x800 != 0;
         self.first_line = bits & 0x80 != 0;
         for p in self.frame.iter_mut() {
             *p = r.u16()? & 0x7FFF;
@@ -1018,6 +1136,7 @@ impl Ppu {
         {
             return Err(StateError::Damaged);
         }
+        self.pipe = Pipe::load(r)?;
         self.palettes();
         Ok(())
     }

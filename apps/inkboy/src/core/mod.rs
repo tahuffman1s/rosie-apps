@@ -294,6 +294,29 @@ impl GameBoy {
         None
     }
 
+    /// Like [`GameBoy::run_to_marker`], drawing every picture on the way: for the test
+    /// programs that are judged by what they show. True when the marker was reached.
+    pub fn draw_to_marker(&mut self, frames: u32) -> bool {
+        self.cpu.marker = false;
+        self.bus.ppu.skip = false;
+        for _ in 0..frames {
+            self.bus.ppu.frame_done = false;
+            while !self.bus.ppu.frame_done {
+                self.cpu.step(&mut self.bus);
+                if self.cpu.marker {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Draw every line dot by dot, as lines with a write in the middle of them always
+    /// are. Much slower, and the same picture: tests use it to check just that.
+    pub fn draw_exactly(&mut self, on: bool) {
+        self.bus.ppu.exact = on;
+    }
+
     /// A byte of video memory whatever the picture is doing (tests read text off it).
     pub fn vram(&self, addr: u16) -> u8 {
         self.bus.ppu.vram[addr as usize & 0x1FFF]

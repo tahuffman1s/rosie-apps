@@ -100,7 +100,7 @@ makes no sound and can run a frame without drawing it.
 | Part | State |
 |---|---|
 | Processor | every instruction, with the timing of each memory access; interrupts and HALT to the cycle |
-| Picture | background, window and objects a line at a time, for both consoles; colour palettes, both halves of video memory, per-tile attributes |
+| Picture | background, window and objects a line at a time, for both consoles; colour palettes, both halves of video memory, per-tile attributes. A line the game writes to while it is being sent (scroll, palettes, the control register, the window's place) is drawn dot by dot from that write on, as the console's own circuit does it, with its oddities |
 | Picture timing | the screen's states, its interrupts and the moments video and object memory are closed to the game, to the dot on the Game Boy; the length of a line's drawing follows scrolling, the window and the objects on it |
 | Timers and interrupts | yes, with the odd cases of writing to a timer as it reloads |
 | Object memory copy | a byte a cycle after its start-up delay, with object memory closed meanwhile |
@@ -108,7 +108,7 @@ makes no sound and can run a frame without drawing it.
 | Cartridges | plain, MBC1 (also the collections of several games), MBC2, MBC3 (with clock), MBC5 (also the rumble ones, without rumble), HuC1 (its infrared port sees nothing) |
 | Sound | nothing is played, but the chip runs to the tick of its own clock: the four channels with their frequency counters, envelopes, sweep, noise register and wave table, the sequencer off the divider, and the level registers of the colour console (as its last chip revision, CPU CGB E, has them). It is only worked out when a game looks, so it costs no speed |
 | Link cable | nothing connected: a transfer takes its time and ends with no answer |
-| Not there | MBC6, MBC7 (tilt), HuC3, the camera, infrared, Super Game Boy borders, changes to the picture in the middle of a line, the corruption of object memory by certain instructions on the Game Boy |
+| Not there | MBC6, MBC7 (tilt), HuC3, the camera, infrared, Super Game Boy borders, what a copy into object memory does to the objects of the line being sent |
 
 A game on a cartridge type that is not there is listed and says so when tapped. A Game Boy
 game is played as on a Game Boy (four shades), not as on a Game Boy Color with added colours.
@@ -141,22 +141,27 @@ runs them; without it, it does nothing. These pass:
 With `INKBOY_TEST_SUITES` set to the unpacked collection
 [c-sp/game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms) (7.0), the same file
 checks that every program named in `tests/passing.txt` still passes. That list is what
-passes, 726 programs. Leaving out wilbertpol's additions, which were not measured before,
-it is 631 programs where 0.2.1 passed 356.
+passes, 871 programs; 0.2.1 passed 356 of them.
 
-| Suite | Passes | Before 0.3.0 | What is left |
-|---|---|---|---|
-| Mooneye | 95 of 115 | 62 | programs for other models of the console, one to be judged by eye, two that never end |
-| Mooneye, wilbertpol's additions | 95 of 121 | not measured | the same kinds, and colour-console-only ones |
-| gbmicrotest | 479 of 513 | 265 | mostly programs that give no verdict; three real misses |
-| Blargg, all of it | 43 of 58 | 23 | the wave channel's timing (3) and the object memory corruption (6), each with the collections that contain them |
-| SameSuite | 8 of 78 | 4 | nearly all of it measures sound as it is played, or the Super Game Boy |
-| age | 6 of 47 | 2 | timing on the colour console, in double speed and in the middle of a line |
+| Suite | Passes | In 0.3.0 | In 0.2.1 | What is left |
+|---|---|---|---|---|
+| Mooneye | 112 of 115 | 95 | 62 | a glitch of the Game Boy Pocket alone, one judged by eye (its picture matches), one that is a tool |
+| Mooneye, wilbertpol's additions | 115 of 121 | 95 | not measured | the same two, three for a logic analyser that give no verdict, one tool |
+| gbmicrotest | 479 of 513 | 479 | 265 | programs that give no verdict; two expect what their own notes contradict |
+| Blargg, all of it | 57 of 58 | 43 | 23 | `oam_bug` single 7 writes its report over its own code and never ends; the collection passes the same check |
+| SameSuite | 69 of 78 | 8 | 4 | seven for other revisions of the sound chip than the one modelled (CGB E), two for the Super Game Boy |
+| age | 39 of 47 | 6 | 2 | five judged by picture (they match, see below), two more pictures for other models, and `oam-write-dmgC`, one column of which its author could not explain either |
 
-Compared by picture, by hand and not by the test: `mbc3-tester`, `firstwhite` and five of
-the scribbltests agree with their references; `cgb-acid-hell` (two dots off),
-`strikethrough`, `bully` and most of the mealybug tearoom tests do not. Those change the
-picture in the middle of a line.
+Pictures are checked by the test too: `tests/pictures.txt` holds a sum of the picture of
+each program whose picture matched the collection's reference, taken at that moment, and
+the test draws each both ways (a line at a time, and every line dot by dot) and wants the
+same sum from both. 41 programs: `dmg-acid2`, `cgb-acid2`, `mbc3-tester`, `firstwhite`,
+`bully`, five scribbltests, two turtle-tests, all 24 mealybug tearoom tests that have a
+reference for the first Game Boy, and age's `m3-bg-bgp`, `m3-bg-lcdc` and `m3-bg-scx` (the
+last two also in double speed). `cgb-acid-hell` matches too, which makes 42. `strikethrough` does not match (objects during a copy into
+object memory). Of the Gambatte programs that the collection can judge for the console
+their header asks for, 2400 of 3283 give the expected picture (2032 before the dot-by-dot
+drawing).
 
 `cargo run --release -p rosie-inkboy --example survey -- <folder of a suite> <fib|micro|serial>`
 prints how every program in a folder goes (`fib` for Mooneye, SameSuite and age).

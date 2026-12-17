@@ -388,6 +388,7 @@ impl Bus {
         self.key1 = false;
         self.double = !self.double;
         self.ppu.double = self.double;
+        self.ppu.fast = self.double;
         self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
         if waiting {
             // The interrupt is taken at once, and the divider is let go a little later.
@@ -511,12 +512,41 @@ impl Bus {
     /// Read without time passing.
     #[inline]
     pub fn peek(&self, addr: u16) -> u8 {
+        if self.dma_busy {
+            return self.peek_in_dma(addr);
+        }
         match addr {
             // Most reads are the program itself.
             0x0000..=0x3FFF => self.cart.rom[self.cart.off0 + addr as usize],
             0x4000..=0x7FFF => self.cart.rom[self.cart.off1 + (addr as usize - 0x4000)],
             0x8000..=0x9FFF if self.ppu.vram_rlock => 0xFF,
-            0xFE00..=0xFE9F if self.dma_busy || self.ppu.oam_rlock => 0xFF,
+            0xFE00..=0xFE9F if self.ppu.oam_rlock => 0xFF,
+            _ => self.peek_raw(addr),
+        }
+    }
+
+    /// A read while the copy into object memory runs. The copy holds the wires it reads
+    /// its bytes over, and a read over the same wires gets the copy's byte instead of
+    /// its own. The cartridge and work memory share wires on the first model; on the
+    /// colour model work memory has its own, and video memory has on both.
+    fn peek_in_dma(&self, addr: u16) -> u8 {
+        let wires = |a: u16| match a >> 13 {
+            4 => 1,
+            6 | 7 if self.cgb => 2,
+            _ => 0,
+        };
+        let last = self.dma_src + (self.dma_pos as u16).wrapping_sub(1);
+        match addr {
+            0x8000..=0x9FFF if self.ppu.vram_rlock => 0xFF,
+            0xFE00..=0xFE9F => 0xFF,
+            0xFEA0..=0xFFFF => self.peek_raw(addr),
+            _ if self.dma_pos == 0 => self.peek_raw(addr),
+            // The colour model's work memory answers a copy from the cartridge with
+            // the byte at its own address in the copy's bank.
+            0xC000..=0xFDFF if self.cgb && wires(last) == 0 => {
+                self.peek_raw(last & 0x1000 | addr & 0xFFF | 0xC000)
+            }
+            _ if wires(addr) == wires(last) => self.peek_raw(last),
             _ => self.peek_raw(addr),
         }
     }
@@ -787,6 +817,7 @@ impl Bus {
         self.key1 = bits & 2 != 0;
         self.double = bits & 4 != 0 && self.cgb;
         self.ppu.double = self.double;
+        self.ppu.fast = self.double;
         self.hdma_on = bits & 8 != 0 && self.cgb;
         self.seq_mask = if self.double { 0x1FFF } else { 0x0FFF };
         self.apu.set_double(self.double);

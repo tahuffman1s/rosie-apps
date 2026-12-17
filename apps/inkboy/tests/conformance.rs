@@ -182,6 +182,51 @@ fn what_passed_still_passes() {
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
+/// The picture a program from the collection ends on, as one number. `how` is a count of
+/// pictures to run for, or `marker` for programs that say when they are done.
+fn shown(dir: &Path, name: &str, how: &str, exact: bool) -> Option<u64> {
+    let mut gb = GameBoy::new(std::fs::read(dir.join(name)).ok()?, None).unwrap();
+    gb.draw_exactly(exact);
+    match how.parse::<u32>() {
+        Ok(frames) => (0..frames).for_each(|_| gb.run_frame(true)),
+        Err(_) => {
+            gb.draw_to_marker(2000);
+        }
+    }
+    let mut sum = 0xcbf2_9ce4_8422_2325u64;
+    for b in gb.frame().iter().flat_map(|p| p.to_le_bytes()) {
+        sum = (sum ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    Some(sum)
+}
+
+/// `tests/pictures.txt` lists programs that are judged by eye, each with the sum of the
+/// picture that was once compared, dot for dot, with the reference picture that comes
+/// with the collection. Every one must still give that picture, drawn a line at a time
+/// and drawn dot by dot.
+#[test]
+fn the_pictures_still_match() {
+    let Some(dir) = std::env::var_os("INKBOY_TEST_SUITES").map(PathBuf::from) else {
+        return;
+    };
+    let mut failed = Vec::new();
+    for line in include_str!("pictures.txt").lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() != 3 || f[0].starts_with('#') {
+            continue;
+        }
+        let want = u64::from_str_radix(f[0], 16).unwrap();
+        for exact in [false, true] {
+            match shown(&dir, f[2], f[1], exact) {
+                Some(got) if got == want => {}
+                Some(got) => failed.push(format!("{} (exact: {exact}): {got:016x}", f[2])),
+                None => failed.push(format!("{}: missing", f[2])),
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// A game that counts in memory for ever, with the timer running.
 fn counting_game() -> Vec<u8> {
     let mut rom = vec![0u8; 0x8000];
