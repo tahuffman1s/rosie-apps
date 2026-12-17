@@ -5,11 +5,16 @@ use super::apu::Apu;
 use super::cart::Cart;
 use super::ppu::Ppu;
 use super::state::{Reader, StateError, Writer};
+use super::Model;
 
 pub struct Bus {
     pub cart: Cart,
     pub ppu: Ppu,
+    pub model: Model,
+    /// The colour console's extras are there: a colour cartridge in a colour console.
     pub cgb: bool,
+    /// A colour console, whatever the cartridge.
+    hw_cgb: bool,
     wram: Vec<u8>,
     wram_bank: usize,
     hram: [u8; 0x7F],
@@ -58,8 +63,9 @@ pub struct Bus {
 }
 
 impl Bus {
-    pub fn new(cart: Cart) -> Bus {
-        let cgb = cart.cgb;
+    pub fn new(cart: Cart, model: Model) -> Bus {
+        let hw_cgb = model.is_color();
+        let cgb = hw_cgb && cart.cgb;
         // Work memory holds whatever it woke up with: noise, the same every time here.
         let mut noise = 0x2545_F491_4F6C_DD1Du64;
         let wram = (0..0x8000)
@@ -70,38 +76,58 @@ impl Bus {
                 (noise >> 32) as u8
             })
             .collect();
-        let mut ppu = Ppu::new(cgb);
-        if !cgb {
+        let mut ppu = Ppu::new(model, cgb);
+        if !hw_cgb {
             ppu.boot_logo(&cart.rom[0x104..0x134]);
         }
+        // The divider has counted since the power came on: how long each boot program
+        // takes is known to the cycle.
+        let div = match model {
+            Model::Dmg0 => 0x182C,
+            Model::Dmg | Model::Mgb => 0xABC8,
+            Model::Sgb | Model::Sgb2 => 0xD85C,
+            Model::CgbC | Model::Cgb | Model::Agb => {
+                if cgb {
+                    0x1E00
+                } else {
+                    0x267C
+                }
+            }
+        };
         Bus {
             cart,
             ppu,
+            model,
             cgb,
+            hw_cgb,
             wram,
             wram_bank: 1,
             hram: [0; 0x7F],
             ie: 0,
             iflag: 0x01,
-            div: if cgb { 0x1E00 } else { 0xABC8 },
+            div,
             tima: 0,
             tma: 0,
             tac: 0,
             tima_reload: false,
             tima_reloaded: false,
-            p1: if cgb { 0x30 } else { 0 },
+            p1: if hw_cgb || matches!(model, Model::Sgb | Model::Sgb2) {
+                0x30
+            } else {
+                0
+            },
             buttons: 0,
             sb: 0,
             sc: 0,
             serial_left: 0,
             serial_out: None,
-            apu: Apu::new(cgb),
+            apu: Apu::new(hw_cgb),
             key1: false,
             double: false,
             hdma: [0xFF; 4],
             hdma_len: 0x7F,
             hdma_on: false,
-            dma: 0xFF,
+            dma: if hw_cgb { 0 } else { 0xFF },
             dma_src: 0,
             dma_pos: 0,
             dma_on: false,
@@ -348,15 +374,19 @@ impl Bus {
             0xFF10..=0xFF3F => self.apu.read(addr),
             0xFF46 => self.dma,
             0xFF40..=0xFF4B => self.ppu.read(addr),
+            _ if !self.hw_cgb => 0xFF,
+            // These few are there in a colour console whatever the cartridge.
+            0xFF72 | 0xFF73 => self.misc[addr as usize - 0xFF72],
+            0xFF75 => self.misc[3] | 0x8F,
+            0xFF76 | 0xFF77 => 0,
+            0xFF4F | 0xFF68 | 0xFF6A | 0xFF6C => self.ppu.read(addr),
             _ if !self.cgb => 0xFF,
             0xFF4D => u8::from(self.double) << 7 | u8::from(self.key1) | 0x7E,
             0xFF51..=0xFF54 => 0xFF,
             0xFF55 => u8::from(!self.hdma_on) << 7 | self.hdma_len,
             0xFF56 => 0x3E,
             0xFF70 => self.wram_bank as u8 | 0xF8,
-            0xFF72..=0xFF74 => self.misc[addr as usize - 0xFF72],
-            0xFF75 => self.misc[3] | 0x8F,
-            0xFF76 | 0xFF77 => 0,
+            0xFF74 => self.misc[2],
             _ => self.ppu.read(addr),
         }
     }
@@ -403,6 +433,9 @@ impl Bus {
                 self.dma_wait = 2;
             }
             0xFF40..=0xFF4B => self.ppu.write(addr, v, &mut self.iflag),
+            _ if !self.hw_cgb => {}
+            0xFF72 | 0xFF73 | 0xFF75 => self.misc[addr as usize - 0xFF72] = v,
+            0xFF68 | 0xFF6A => self.ppu.write(addr, v, &mut self.iflag),
             _ if !self.cgb => {}
             0xFF4D => self.key1 = v & 1 != 0,
             0xFF51..=0xFF54 => self.hdma[addr as usize - 0xFF51] = v,
@@ -430,7 +463,7 @@ impl Bus {
                 }
             }
             0xFF70 => self.wram_bank = (v as usize & 7).max(1),
-            0xFF72..=0xFF75 => self.misc[addr as usize - 0xFF72] = v,
+            0xFF74 => self.misc[2] = v,
             _ => self.ppu.write(addr, v, &mut self.iflag),
         }
     }

@@ -3,6 +3,7 @@
 //! an e-ink panel.
 
 use super::state::{Reader, StateError, Writer};
+use super::Model;
 
 pub const W: usize = 160;
 pub const H: usize = 144;
@@ -27,7 +28,11 @@ const HALT_AHEAD: u32 = 2;
 pub struct Ppu {
     pub vram: Vec<u8>,
     pub oam: [u8; 0xA0],
+    /// Colour mode: a colour cartridge in a colour console.
     pub cgb: bool,
+    /// A colour console, whatever the cartridge. With a plain cartridge it draws as the
+    /// first model does, through two stock palettes.
+    hw_cgb: bool,
     lcdc: u8,
     stat: u8,
     scy: u8,
@@ -91,36 +96,43 @@ pub struct Ppu {
 impl Ppu {
     /// The picture as the boot program leaves it: near the end of the last line on the
     /// first model, at the start of the blank lines on the colour one.
-    pub fn new(cgb: bool) -> Ppu {
-        let (line, dots) = if cgb { (144, 8) } else { (153, 396) };
+    pub fn new(model: Model, cgb: bool) -> Ppu {
+        let hw_cgb = model.is_color();
+        let (line, dots) = match model {
+            _ if cgb => (144, 8),
+            _ if hw_cgb => (144, 8),
+            _ => (153, 396),
+        };
+        let plain = hw_cgb && !cgb;
         let mut p = Ppu {
             vram: vec![0; 0x4000],
             oam: [0; 0xA0],
             cgb,
+            hw_cgb,
             lcdc: 0x91,
             stat: 0,
             scy: 0,
             scx: 0,
             lyc: 0,
             bgp: 0xFC,
-            obp: [0xFF; 2],
+            obp: if hw_cgb { [0; 2] } else { [0xFF; 2] },
             wy: 0,
             wx: 0,
             vbk: 0,
-            bcps: 0,
-            ocps: 0,
+            bcps: if plain { 0x88 } else { 0 },
+            ocps: if plain { 0x90 } else { 0 },
             bg_pal: [0xFF; 64],
             obj_pal: [0xFF; 64],
-            opri: 0,
+            opri: u8::from(plain),
             bg_rgb: [0x7FFF; 32],
             obj_rgb: [0x7FFF; 32],
             line,
             dots,
             next: LINE,
             phase: AT_END,
-            ly: if cgb { line } else { 0 },
-            cmp: if cgb { line as i16 } else { 0 },
-            lyc_flag: !cgb,
+            ly: if hw_cgb { line } else { 0 },
+            cmp: if hw_cgb { line as i16 } else { 0 },
+            lyc_flag: !hw_cgb,
             mode: 1,
             hblank_at: 256,
             in_hblank: false,
@@ -139,6 +151,18 @@ impl Ppu {
             frame_done: false,
             skip: false,
         };
+        if plain {
+            // The stock colours for a cartridge the boot program does not know: green
+            // and blue for the background, reds for both object palettes.
+            for (i, c) in [0x7FFFu16, 0x1BEF, 0x6180, 0].iter().enumerate() {
+                p.bg_pal[i * 2..i * 2 + 2].copy_from_slice(&c.to_le_bytes());
+            }
+            for (i, c) in [0x7FFFu16, 0x421F, 0x1CF2, 0].iter().enumerate() {
+                p.obj_pal[i * 2..i * 2 + 2].copy_from_slice(&c.to_le_bytes());
+                p.obj_pal[8 + i * 2..10 + i * 2].copy_from_slice(&c.to_le_bytes());
+            }
+            p.palettes();
+        }
         p.blank();
         p
     }
@@ -183,7 +207,7 @@ impl Ppu {
     }
 
     fn blank(&mut self) {
-        let white = if self.cgb { 0x7FFF } else { 0 };
+        let white = if self.hw_cgb { 0x7FFF } else { 0 };
         self.frame.fill(white);
     }
 
@@ -436,12 +460,12 @@ impl Ppu {
             0xFF49 => self.obp[1],
             0xFF4A => self.wy,
             0xFF4B => self.wx,
-            0xFF4F if self.cgb => self.vbk | 0xFE,
-            0xFF68 if self.cgb => self.bcps | 0x40,
+            0xFF4F if self.hw_cgb => self.vbk | 0xFE,
+            0xFF68 if self.hw_cgb => self.bcps | 0x40,
             0xFF69 if self.cgb => self.bg_pal[self.bcps as usize & 63],
-            0xFF6A if self.cgb => self.ocps | 0x40,
+            0xFF6A if self.hw_cgb => self.ocps | 0x40,
             0xFF6B if self.cgb => self.obj_pal[self.ocps as usize & 63],
-            0xFF6C if self.cgb => self.opri | 0xFE,
+            0xFF6C if self.hw_cgb => self.opri | 0xFE,
             _ => 0xFF,
         }
     }
@@ -481,7 +505,7 @@ impl Ppu {
                 }
             }
             0xFF41 => {
-                if !self.cgb && self.stat_causes(0xFF) && !self.stat_line {
+                if !self.hw_cgb && self.stat_causes(0xFF) && !self.stat_line {
                     // The first model enables every cause for a moment on any write.
                     *iflag |= 2;
                     self.stat_line = true;
@@ -502,7 +526,7 @@ impl Ppu {
             0xFF4A => self.wy = v,
             0xFF4B => self.wx = v,
             0xFF4F if self.cgb => self.vbk = v & 1,
-            0xFF68 if self.cgb => self.bcps = v & 0xBF,
+            0xFF68 if self.hw_cgb => self.bcps = v & 0xBF,
             0xFF69 if self.cgb => {
                 let i = self.bcps as usize & 63;
                 self.bg_pal[i] = v;
@@ -512,7 +536,7 @@ impl Ppu {
                     self.bcps = 0x80 | (i as u8 + 1) & 63;
                 }
             }
-            0xFF6A if self.cgb => self.ocps = v & 0xBF,
+            0xFF6A if self.hw_cgb => self.ocps = v & 0xBF,
             0xFF6B if self.cgb => {
                 let i = self.ocps as usize & 63;
                 self.obj_pal[i] = v;
@@ -585,6 +609,10 @@ impl Ppu {
             for (o, p) in out.iter_mut().zip(bg.iter()) {
                 *o = self.bg_rgb[(*p as usize >> 2 & 7) * 4 + (*p as usize & 3)];
             }
+        } else if self.hw_cgb {
+            for (o, p) in out.iter_mut().zip(bg.iter()) {
+                *o = self.bg_rgb[(self.bgp >> ((*p & 3) * 2) & 3) as usize];
+            }
         } else {
             for (o, p) in out.iter_mut().zip(bg.iter()) {
                 *o = (self.bgp >> ((*p & 3) * 2) & 3) as u16;
@@ -652,7 +680,13 @@ impl Ppu {
                 out[x] = if self.cgb {
                     self.obj_rgb[(attr as usize & 7) * 4 + c as usize]
                 } else {
-                    (self.obp[(attr as usize >> 4) & 1] >> (c * 2) & 3) as u16
+                    let pal = (attr as usize >> 4) & 1;
+                    let shade = (self.obp[pal] >> (c * 2) & 3) as usize;
+                    if self.hw_cgb {
+                        self.obj_rgb[pal * 4 + shade]
+                    } else {
+                        shade as u16
+                    }
                 };
             }
         }

@@ -30,6 +30,81 @@ pub mod button {
     pub const START: u8 = 0x80;
 }
 
+/// Which console the game is put into. They differ in what the built-in start-up program
+/// leaves behind, and the colour ones in their timing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// The first Game Boys sold in Japan, with an older start-up program.
+    Dmg0,
+    Dmg,
+    /// Game Boy Pocket.
+    Mgb,
+    /// Super Game Boy and Super Game Boy 2 (without their borders and colours).
+    Sgb,
+    Sgb2,
+    /// Game Boy Color with a chip of revision B or C.
+    CgbC,
+    /// Game Boy Color with the last and most common chip, revision E.
+    Cgb,
+    /// Game Boy Advance playing a Game Boy cartridge.
+    Agb,
+}
+
+impl Model {
+    /// A colour console. Whether it runs in colour depends on the cartridge too.
+    pub fn is_color(self) -> bool {
+        matches!(self, Model::CgbC | Model::Cgb | Model::Agb)
+    }
+
+    fn code(self) -> u8 {
+        self as u8
+    }
+}
+
+/// The console a test program is written for, from its file name, or `None` when the
+/// name says nothing (the cartridge header decides then). Where a name allows several,
+/// the one this core follows best is taken.
+///
+/// Mooneye names end in `-dmg0`, `-mgb`, `-sgb`, `-cgb`, or a group: `-G` (Game Boy and
+/// Pocket), `-S` (both Super Game Boys), `-C` (the colour consoles), `-A` (Advance).
+/// The age programs carry `dmgC`, `cgbBCE` and the like, or `ncm..` for a plain
+/// cartridge in a colour console.
+pub fn model_for_test(name: &str) -> Option<Model> {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    let mut parts = stem.split('-');
+    let first = parts.next()?;
+    let mut found: Option<Model> = None;
+    // Earlier in this list is better followed.
+    let rank = |m: Model| match m {
+        Model::Dmg => 0,
+        Model::Cgb => 1,
+        Model::CgbC => 2,
+        _ => 3,
+    };
+    for part in parts {
+        let model = match part {
+            "dmg0" => Model::Dmg0,
+            "dmg" | "dmgABC" | "dmgABCmgb" | "dmgC" | "G" | "GS" => Model::Dmg,
+            "mgb" => Model::Mgb,
+            "sgb" | "S" => Model::Sgb,
+            "sgb2" => Model::Sgb2,
+            "cgbBC" | "ncmBC" => Model::CgbC,
+            "cgb" | "cgb0" | "cgbABCDE" | "cgbE" | "cgbBCE" | "ncmE" | "ncmBCE" | "C" => Model::Cgb,
+            "A" => Model::Agb,
+            _ => continue,
+        };
+        if found.is_none_or(|f| rank(model) < rank(f)) {
+            found = Some(model);
+        }
+    }
+    // One Mooneye program has its console in front.
+    if found.is_none() && first.starts_with("mgb_") {
+        found = Some(Model::Mgb);
+    }
+    found
+}
+
 const MAGIC: &[u8; 4] = b"INKB";
 const VERSION: u8 = 2;
 
@@ -42,14 +117,34 @@ impl GameBoy {
     /// Start a game from its file, with the game's own save if there is one.
     pub fn new(rom: Vec<u8>, sav: Option<&[u8]>) -> Result<GameBoy, LoadError> {
         let cart = Cart::new(rom, sav)?;
-        Ok(GameBoy {
-            cpu: Cpu::new(cart.cgb),
-            bus: Bus::new(cart),
-        })
+        let model = if cart.cgb { Model::Cgb } else { Model::Dmg };
+        Ok(GameBoy::start(cart, model))
     }
 
+    /// Start a game in a console of choice: a colour game in a first Game Boy plays in
+    /// four shades, and a colour console gives a plain game its stock colours.
+    pub fn with_model(
+        rom: Vec<u8>,
+        sav: Option<&[u8]>,
+        model: Model,
+    ) -> Result<GameBoy, LoadError> {
+        Ok(GameBoy::start(Cart::new(rom, sav)?, model))
+    }
+
+    fn start(cart: Cart, model: Model) -> GameBoy {
+        GameBoy {
+            cpu: Cpu::new(model, &cart),
+            bus: Bus::new(cart, model),
+        }
+    }
+
+    pub fn model(&self) -> Model {
+        self.bus.model
+    }
+
+    /// Whether the picture is in colour (see [`GameBoy::frame`]).
     pub fn is_color(&self) -> bool {
-        self.bus.cgb
+        self.bus.model.is_color()
     }
 
     pub fn title(&self) -> String {
@@ -80,15 +175,15 @@ impl GameBoy {
         }
     }
 
-    /// The last drawn picture, [`W`] by [`H`]: 15-bit colour (red in the low bits) for a
-    /// colour game, shades 0 (lightest) to 3 otherwise.
+    /// The last drawn picture, [`W`] by [`H`]: 15-bit colour (red in the low bits) on a
+    /// colour console, shades 0 (lightest) to 3 otherwise.
     pub fn frame(&self) -> &[u16] {
         &self.bus.ppu.frame
     }
 
     /// The last drawn picture as grey levels, white 255.
     pub fn grey(&self, out: &mut [u8]) {
-        if self.bus.cgb {
+        if self.is_color() {
             for (o, p) in out.iter_mut().zip(self.frame()) {
                 let (r, g, b) = (*p as u32 & 31, *p as u32 >> 5 & 31, *p as u32 >> 10 & 31);
                 // Luma, scaled from 0..31 to 0..255.
@@ -116,6 +211,7 @@ impl GameBoy {
         w.bytes(MAGIC);
         w.u8(VERSION);
         w.u64(self.bus.cart.id);
+        w.u8(self.bus.model.code());
         self.cpu.save(&mut w);
         self.bus.save(&mut w);
         w.0
@@ -134,6 +230,11 @@ impl GameBoy {
         if r.u64()? != self.bus.cart.id {
             return Err(StateError::OtherGame);
         }
+        // A state goes on in the console it was saved in (the first version knew two,
+        // chosen by the cartridge as now).
+        if version > 1 && r.u8()? != self.bus.model.code() {
+            return Err(StateError::OtherGame);
+        }
         // Checked on a copy first: a damaged state must not leave half a machine behind.
         let before = self.save_state();
         let result = self.load_inner(&mut r, version).and_then(|_| {
@@ -144,7 +245,7 @@ impl GameBoy {
             }
         });
         if result.is_err() {
-            let mut r = Reader::new(&before[13..]);
+            let mut r = Reader::new(&before[14..]);
             let _ = self.load_inner(&mut r, VERSION);
         }
         result

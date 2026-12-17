@@ -13,7 +13,7 @@
 //!
 //! One test needs nothing: a state saved by the first version of the core still loads.
 
-use inkboy::core::GameBoy;
+use inkboy::core::{model_for_test, GameBoy};
 use std::path::{Path, PathBuf};
 
 fn roms() -> Option<PathBuf> {
@@ -117,7 +117,12 @@ fn collected(dir: &Path, name: &str) -> String {
     let Ok(rom) = std::fs::read(dir.join(name)) else {
         return "missing".into();
     };
-    let mut gb = GameBoy::new(rom, None).unwrap();
+    // The file name may say which console the program is written for.
+    let mut gb = match model_for_test(name) {
+        Some(model) => GameBoy::with_model(rom, None, model),
+        None => GameBoy::new(rom, None),
+    }
+    .unwrap();
     gb.listen_serial();
     let suite = name.split('/').next().unwrap();
     match suite {

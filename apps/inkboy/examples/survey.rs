@@ -1,5 +1,5 @@
 //! Runs every test program under a folder and prints one line each.
-use inkboy::core::GameBoy;
+use inkboy::core::{model_for_test, GameBoy};
 use std::path::{Path, PathBuf};
 
 fn find(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -23,7 +23,12 @@ fn main() {
     for p in all {
         let rom = std::fs::read(&p).unwrap();
         let name = p.strip_prefix(&dir).unwrap().display().to_string();
-        let Ok(mut gb) = GameBoy::new(rom, None) else {
+        // The file name may say which console the program is written for.
+        let made = match model_for_test(&name) {
+            Some(model) => GameBoy::with_model(rom, None, model),
+            None => GameBoy::new(rom, None),
+        };
+        let Ok(mut gb) = made else {
             println!("SKIP {name}");
             continue;
         };

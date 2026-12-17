@@ -3,6 +3,8 @@
 //! step with the program.
 
 use super::bus::Bus;
+use super::cart::Cart;
+use super::Model;
 use super::state::{Reader, StateError, Writer};
 
 const Z: u8 = 0x80;
@@ -34,20 +36,52 @@ pub struct Cpu {
 }
 
 impl Cpu {
-    /// The registers as the boot program leaves them.
-    pub fn new(cgb: bool) -> Cpu {
+    /// The registers as the boot program of each console leaves them.
+    pub fn new(model: Model, cart: &Cart) -> Cpu {
         let mut c = Cpu {
             sp: 0xFFFE,
             pc: 0x0100,
             ..Cpu::default()
         };
-        if cgb {
-            (c.a, c.f, c.b, c.c, c.d, c.e, c.h, c.l) =
-                (0x11, 0x80, 0x00, 0x00, 0xFF, 0x56, 0x00, 0x0D);
-        } else {
-            (c.a, c.f, c.b, c.c, c.d, c.e, c.h, c.l) =
-                (0x01, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D);
-        }
+        let regs: [u8; 8] = match model {
+            Model::Dmg0 => [0x01, 0x00, 0xFF, 0x13, 0x00, 0xC1, 0x84, 0x03],
+            Model::Dmg => [0x01, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D],
+            Model::Mgb => [0xFF, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D],
+            Model::Sgb => [0x01, 0x00, 0x00, 0x14, 0x00, 0x00, 0xC0, 0x60],
+            Model::Sgb2 => [0xFF, 0x00, 0x00, 0x14, 0x00, 0x00, 0xC0, 0x60],
+            Model::CgbC | Model::Cgb | Model::Agb => {
+                let mut r = if cart.cgb {
+                    [0x11, 0x80, 0x00, 0x00, 0xFF, 0x56, 0x00, 0x0D]
+                } else {
+                    // For a plain cartridge the colour console's boot program picks
+                    // colours by the sum of the title of Nintendo's own games, and
+                    // leaves that work in the registers.
+                    let old = cart.rom[0x14B];
+                    let nintendo = old == 0x01 || (old == 0x33 && cart.rom[0x144..0x146] == *b"01");
+                    let sum = if nintendo {
+                        cart.rom[0x134..0x144]
+                            .iter()
+                            .fold(0u8, |a, b| a.wrapping_add(*b))
+                    } else {
+                        0
+                    };
+                    let hl: u16 = if sum == 0x43 || sum == 0x58 {
+                        0x991A
+                    } else {
+                        0x007C
+                    };
+                    [0x11, 0x80, sum, 0x00, 0x00, 0x08, (hl >> 8) as u8, hl as u8]
+                };
+                if model == Model::Agb {
+                    // The Advance adds one to B on its way out, which is how programs
+                    // tell it apart.
+                    r[2] = r[2].wrapping_add(1);
+                    r[1] = if r[2] == 0 { Z } else { 0 } | if r[2] & 0xF == 0 { H } else { 0 };
+                }
+                r
+            }
+        };
+        [c.a, c.f, c.b, c.c, c.d, c.e, c.h, c.l] = regs;
         c
     }
 
