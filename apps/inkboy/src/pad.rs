@@ -8,10 +8,10 @@
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::text::Text;
 use rosie_app::rosie_ui::theme::*;
-use rosie_app::rosie_ui::widget::TextAlign;
 use rosie_app::rosie_ui::Rect;
 
 use crate::core::{button, H, W};
+use crate::pixel;
 
 pub const SCALE: i32 = 5;
 /// Where the picture is on the 825 by 1200 screen.
@@ -82,108 +82,103 @@ pub fn hit(x: i32, y: i32) -> Hit {
     Hit::Buttons(0)
 }
 
-fn mid(text: &mut Text, c: &mut Canvas, s: &str, st: &TextStyle, r: Rect) {
-    let (_, h) = text.measure(s, st, None, Some(1));
-    let y = r.y + (r.h as i32 - h as i32) / 2;
-    text.draw(
-        c,
-        s,
-        st,
-        Rect::new(r.x, y, r.w, h + h / 4),
-        TextAlign::Center,
-        Some(1),
-    );
-}
-
-fn pill(text: &mut Text, c: &mut Canvas, r: Rect, s: &str, on: bool) {
-    let rad = r.h as f32 / 2.0;
+/// A small button with a word on it: black while it is on.
+fn key(c: &mut Canvas, r: Rect, s: &str, on: bool) {
+    c.fill_rect(r, PAPER);
     if on {
-        c.fill_rounded(r, rad, INK);
+        pixel::block(c, r, 4, INK);
     } else {
-        c.fill_rounded(r, rad, PAPER);
-        c.stroke_rounded(Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2), rad, 2.0, INK);
+        pixel::raised(c, r, 4, PAPER);
     }
-    mid(
-        text,
+    let face = Rect::new(r.x, r.y, r.w - 4, r.h - 4);
+    pixel::mid_of(
         c,
         s,
-        &LABEL.weight(600).color(if on { PAPER } else { INK }),
-        r,
+        if on { r } else { face },
+        2,
+        if on { PAPER } else { INK },
+        true,
     );
 }
 
 /// The "Fast" button alone (it changes while playing); returns its place.
-pub fn draw_fast(text: &mut Text, c: &mut Canvas, on: bool, speed: u32) -> Rect {
-    let label = if on {
-        format!("\u{d7}{speed} on")
+pub fn draw_fast(_text: &mut Text, c: &mut Canvas, on: bool, speed: u32) -> Rect {
+    if on {
+        key(c, FAST, &format!("\u{d7}{speed} ON"), true);
     } else {
-        "Fast".to_string()
-    };
-    pill(text, c, FAST, &label, on);
+        key(c, FAST, "FAST", false);
+    }
     FAST
 }
 
-/// Everything on the game screen but the picture.
+/// Everything on the game screen but the picture: the front of a console.
 pub fn draw_frame(text: &mut Text, c: &mut Canvas, name: &str, fast: bool, speed: u32) {
     c.fill(PAPER);
-    // Below the top strip, which is Rosie's.
-    text.draw(
-        c,
-        name,
-        &LABEL.color(INK_2),
-        Rect::new(MARGIN, 40, 825 - 2 * MARGIN as u32, 26),
-        TextAlign::Center,
-        Some(1),
-    );
-    c.stroke_rounded(grown(PICTURE, 3), 4.0, 2.0, INK);
+    // Below the top strip, which is Rosie's: the game's name between two rows of dots.
+    let cols = (825 - 2 * MARGIN) / (7 * 2) - 8;
+    let shown = pixel::wrap(name, cols as usize, 1);
+    let shown = shown.first().map_or("", |s| s.as_str());
+    let w = pixel::width_of(shown, 2, true);
+    let x = (825 - w) / 2;
+    pixel::text_of(c, shown, x, 46, 2, INK, true);
+    pixel::dotted(c, MARGIN, 51, x - MARGIN - 12, 4, INK_3);
+    pixel::dotted(c, x + w + 14, 51, 825 - MARGIN - x - w - 14, 4, INK_3);
+    // The screen's bezel.
+    pixel::frame(c, grown(PICTURE, 4), 4, INK, PAPER);
 
-    pill(text, c, MENU, "Menu", false);
+    key(c, MENU, "MENU", false);
     draw_fast(text, c, fast, speed);
-    pill(text, c, SELECT, "Select", false);
-    pill(text, c, START, "Start", false);
+    key(c, SELECT, "SELECT", false);
+    key(c, START, "START", false);
 
-    // The direction pad: a cross with an arrow head on each arm.
+    // The direction pad: a cross of square dots with a pointer on each arm, standing on
+    // its shadow.
     let (x, y) = DPAD;
-    c.fill_rounded(
-        Rect::new(x - ARM, y - ARM_W / 2, 2 * ARM as u32, ARM_W as u32),
-        14.0,
-        INK,
-    );
-    c.fill_rounded(
-        Rect::new(x - ARM_W / 2, y - ARM, ARM_W as u32, 2 * ARM as u32),
-        14.0,
-        INK,
-    );
+    let cross = |c: &mut Canvas, dx: i32, dy: i32, grey: u8| {
+        let across = Rect::new(
+            x - ARM + dx,
+            y - ARM_W / 2 + dy,
+            2 * ARM as u32,
+            ARM_W as u32,
+        );
+        let down = Rect::new(
+            x - ARM_W / 2 + dx,
+            y - ARM + dy,
+            ARM_W as u32,
+            2 * ARM as u32,
+        );
+        pixel::block(c, across, 8, grey);
+        pixel::block(c, down, 8, grey);
+    };
+    cross(c, 8, 8, LINE);
+    cross(c, 0, 0, INK);
     for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        let (tx, ty) = ((x + dx * (ARM - 30)) as f32, (y + dy * (ARM - 30)) as f32);
-        let (px, py) = (dy as f32, dx as f32);
-        for (sx, sy) in [(1.0, 1.0), (-1.0, -1.0)] {
-            c.line(
-                tx + dx as f32 * 12.0,
-                ty + dy as f32 * 12.0,
-                tx - dx as f32 * 6.0 + px * 18.0 * sx,
-                ty - dy as f32 * 6.0 + py * 18.0 * sy,
-                5.0,
-                PAPER,
-            );
+        // A pointer of five steps, widest towards the middle.
+        let (tx, ty) = (x + dx * (ARM - 26), y + dy * (ARM - 26));
+        for step in 0..5 {
+            let half = (5 - step) * 6;
+            let along = (step - 2) * 6;
+            let r = if dx != 0 {
+                Rect::new(tx + dx * along - 3, ty - half, 6, 2 * half as u32)
+            } else {
+                Rect::new(tx - half, ty + dy * along - 3, 2 * half as u32, 6)
+            };
+            c.fill_rect(r, PAPER);
         }
     }
-    c.fill_circle(x as f32, y as f32, 16.0, INK_2);
+    pixel::checker(c, Rect::new(x - 16, y - 16, 32, 32), 8, INK, INK_3);
 
     for (at, name) in [(A, "A"), (B, "B")] {
-        c.fill_circle(at.0 as f32, at.1 as f32, ROUND as f32, INK);
-        let st = TextStyle::new(Family::Sans, 26.0, 700, 1.0).color(PAPER);
-        mid(
-            text,
+        pixel::disc(c, at.0 + 8, at.1 + 8, ROUND, 8, LINE);
+        pixel::disc(c, at.0, at.1, ROUND, 8, INK);
+        let side = 2 * ROUND as u32;
+        pixel::mid_of(
             c,
             name,
-            &st,
-            Rect::new(
-                at.0 - ROUND,
-                at.1 - ROUND,
-                2 * ROUND as u32,
-                2 * ROUND as u32,
-            ),
+            Rect::new(at.0 - ROUND, at.1 - ROUND, side, side),
+            7,
+            PAPER,
+            true,
         );
     }
 }

@@ -1,6 +1,6 @@
 # INKBOY_DEMO=play
 # Resume, switch fast forward on, and walk: the part that moved is in black and white dots.
-tap 400 535
+tap 400 590
 wait 300
 tap 470 840
 long 290 995

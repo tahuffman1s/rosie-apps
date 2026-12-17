@@ -2,6 +2,7 @@
 //! itself runs in `crate::play`.
 
 pub mod demo;
+mod kit;
 mod views;
 
 use std::collections::HashMap;
@@ -259,7 +260,7 @@ impl RosieApp for InkApp {
                 };
                 if self.screen == Screen::Slots(true) {
                     s.save_slot(n, now);
-                    self.notice = Some(format!("Saved in slot {}.", n + 1));
+                    self.notice = Some(format!("Saved in file {}.", n + 1));
                     self.screen = Screen::Paused;
                     Flow::Redraw(Change::Screen)
                 } else {

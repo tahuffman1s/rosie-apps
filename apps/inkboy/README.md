@@ -13,7 +13,7 @@ The timings of the picture are still to be tuned by eye on the device. See
 ## Using it
 
 - **Getting games onto the reader**: copy files ending in `.gb` or `.gbc` into the books
-  folder from a computer, in any folder up to five deep. "Look again" in the list finds them.
+  folder from a computer, in any folder up to five deep. "LOOK AGAIN" in the list finds them.
   The list shows each game by its file name without tags such as "(USA)" or "[!]", says
   whether it is a Game Boy or a Game Boy Color game, and how long it has been played.
 - **Starting**: tap a game. The game you played last is offered at the top with a picture of
@@ -40,13 +40,24 @@ The timings of the picture are still to be tuned by eye on the device. See
   the game changing it. It is the `.sav` format other emulators use, including the clock of
   games that have one, which runs on while the reader is off. A `.sav` file lying next to a
   game file is picked up the first time the game is played; after that Inkboy keeps its own.
-- **Three slots** in the menu keep moments to come back to, each with its picture and the
-  time it was saved. Loading a slot goes on from it at once.
-- **Start over** switches the game off and on: the game's own save and the slots stay.
+- **Three files** in the pause menu keep moments to come back to, each with its picture and
+  the time it was saved. Loading a file goes on from it at once.
+- **Start over** switches the game off and on: the game's own save and the files stay.
 
 Everything is in the app's data folder, under `saves/<file name of the game>/`: `battery.sav`,
 `auto.state` and `auto.shot`, `slot1.state` to `slot3.state` with their `.shot` pictures, and
 `meta.json`. Removing the app removes them.
+
+## The look
+
+Everything around the game is drawn in big square dots, as on the consoles it plays
+(`src/pixel.rs`, `src/ui/kit.rs`): letters of the app's own (`src/font.rs`, five dots by
+seven), frames with stepped corners, buttons standing on hard shadows, checkered greys, and
+a direction pad and round keys made of squares. A game not played yet is a wrapped
+cartridge marked NEW; one that has been played shows where it was left and a level, which
+goes up by one for every half hour played and means nothing. Under the list is a tip, a
+different one on each page. Nothing is animated: the panel is slow, and what stands still
+stays sharp.
 
 ## The picture on e-ink
 
@@ -173,7 +184,7 @@ Nothing here has run on the PB970. In particular:
 |---|---|
 | ![The list of games](../../docs/screenshots/inkboy-library.png) | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) |
 | ![Playing with fast forward, picture moving](../../docs/screenshots/inkboy-moving.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-paused.png) |
-| ![Loading a slot](../../docs/screenshots/inkboy-load.png) | ![A reader without games](../../docs/screenshots/inkboy-empty.png) |
+| ![Loading a file](../../docs/screenshots/inkboy-load.png) | ![A reader without games](../../docs/screenshots/inkboy-empty.png) |
 
 Also in `docs/screenshots`: `inkboy-save`, `inkboy-restart`, `inkboy-settings`, `inkboy-help`.
 The games in the pictures are the practice room under made-up names.

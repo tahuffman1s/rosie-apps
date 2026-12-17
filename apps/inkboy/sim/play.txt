@@ -1,6 +1,6 @@
 # INKBOY_DEMO=play
 # Resume, walk right and up, then stand still: the picture turns to clean greys.
-tap 400 535
+tap 400 590
 wait 300
 long 290 995
 long 195 900

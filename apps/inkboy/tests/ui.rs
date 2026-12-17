@@ -64,17 +64,17 @@ fn figure(shot: &[u8]) -> (usize, usize) {
 }
 
 /// The practice room is the only row of a reader without games.
-const ROOM_ROW: &str = "tap 300 435\n";
+const ROOM_ROW: &str = "tap 300 475\n";
 /// The "Continue" card at the top of the list.
-const CONTINUE: &str = "tap 580 345\n";
+const CONTINUE: &str = "tap 580 380\n";
 const RIGHT: &str = "long 290 995\n";
 const UP: &str = "long 195 900\n";
 const PICTURE: &str = "tap 400 400\n";
 const MENU: &str = "tap 350 840\n";
-const RESUME: &str = "tap 400 535\n";
-const SAVE: &str = "tap 220 615\n";
-const LOAD: &str = "tap 600 615\n";
-const SLOT_1: &str = "tap 400 280\n";
+const RESUME: &str = "tap 400 585\n";
+const SAVE: &str = "tap 220 667\n";
+const LOAD: &str = "tap 600 667\n";
+const SLOT_1: &str = "tap 400 267\n";
 
 #[test]
 fn the_practice_room_is_played_left_and_gone_on_with() {
