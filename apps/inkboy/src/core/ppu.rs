@@ -355,11 +355,11 @@ impl Ppu {
                     if self.line == 153 {
                         if self.keeps_flag() {
                             // The colour console goes on reading 153 a little longer.
-                            self.next = 6;
+                            self.next = 5;
                         } else {
-                            // (Really at dot 4, which is the same to a program.)
+                            // (Really at dot 3, which is the same to a program.)
                             self.ly = 0;
-                            self.next = 8;
+                            self.next = if self.hw_cgb { 5 } else { 8 };
                         }
                         self.phase = V_AT_8;
                     } else {
@@ -370,11 +370,10 @@ impl Ppu {
                 V_AT_8 => {
                     if self.keeps_flag() {
                         self.ly = 0;
-                        self.next = 10;
                     } else {
                         self.cmp = -1;
-                        self.next = 12;
                     }
+                    self.next = if self.hw_cgb { 9 } else { 12 };
                     self.phase = V_AT_12;
                 }
                 _ => {
@@ -438,12 +437,22 @@ impl Ppu {
                 self.win_on = true;
             }
             self.phase = AT_2;
+            // (On the first model anything up to dot 4 is the same to a program.)
+            self.next = if self.hw_cgb { 1 } else { 2 };
         } else {
             self.cmp = -1;
             self.oam_pulse = self.line as usize == H;
             self.phase = V_AT_2;
+            // (The exact dots are known for the colour console, which can run its
+            // processor at two dots a cycle; the first model only ever looks every four.)
+            self.next = if !self.hw_cgb {
+                2
+            } else if self.late || self.line != 153 {
+                1
+            } else {
+                3
+            };
         }
-        self.next = 2;
     }
 
     /// How many dots longer than 172 the drawing of this line takes.
@@ -564,8 +573,36 @@ impl Ppu {
             0xFF42 => self.scy = v,
             0xFF43 => self.scx = v,
             0xFF45 => {
+                let mut compare = self.on();
+                if self.hw_cgb {
+                    if !self.double {
+                        // At its normal speed the colour console takes the new value a
+                        // dot late: a compare due just then still sees the old one.
+                        while matches!(self.phase, AT_2 | V_AT_2 | V_AT_8 | V_AT_12)
+                            && self.dots + 1 >= self.next
+                        {
+                            let now = self.dots;
+                            self.dots = self.next;
+                            self.advance(iflag);
+                            self.dots = now;
+                        }
+                    }
+                    // While the line number is on the move the colour console leaves
+                    // the compare to the next step of the line.
+                    let lands = self.dots + u32::from(!self.double);
+                    compare &= match self.phase {
+                        AT_END => lands + 3 < LINE || self.line == 152,
+                        V_AT_8 | V_AT_12 => self.line != 153,
+                        _ => true,
+                    };
+                    if self.line == 153 && compare && (self.phase == V_AT_2 || lands < 21) {
+                        // Around its change to 0 the last line still answers to 153.
+                        self.lyc_flag = v == 153;
+                        self.update_stat(iflag);
+                    }
+                }
                 self.lyc = v;
-                if self.on() && (self.cmp >= 0 || !self.keeps_flag()) {
+                if compare && (self.cmp >= 0 || !self.keeps_flag()) {
                     self.lyc_flag = self.cmp == v as i16;
                 }
             }
