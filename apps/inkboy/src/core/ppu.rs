@@ -20,6 +20,7 @@ const AT_END: u8 = 5;
 const V_AT_2: u8 = 6;
 const V_AT_8: u8 = 7;
 const V_AT_12: u8 = 8;
+const FIRST_AT_88: u8 = 9;
 
 /// How many dots ahead a halted processor notices an interrupt (it then takes a cycle to
 /// wake up).
@@ -309,11 +310,8 @@ impl Ppu {
                 AT_80 => {
                     // Four dots in which object memory can be written and, on the first
                     // line, video memory still read.
-                    if self.hw_cgb {
-                        // The colour console has no such gap; on the first line it
-                        // closes object memory here.
-                        self.oam_wlock = true;
-                    } else {
+                    // (The colour console has no such gap.)
+                    if !self.hw_cgb {
                         self.vram_rlock = !self.first_line;
                         self.oam_wlock = false;
                     }
@@ -326,12 +324,32 @@ impl Ppu {
                         self.win_line = self.win_line.wrapping_add(1);
                     }
                     self.phase = AT_84;
-                    self.next = 84;
+                    // (The first model only ever looks every four dots; the colour
+                    // one, which can look every two, is known to the dot.)
+                    self.next = if self.hw_cgb { 81 } else { 84 };
+                }
+                AT_84 if self.hw_cgb && self.first_line && self.next == 81 => {
+                    // The colour console's first line closes object memory for writing
+                    // two dots before the rest.
+                    self.oam_wlock = true;
+                    self.next = 83;
                 }
                 AT_84 => {
                     self.mode = 3;
                     self.oam_rlock = true;
                     self.oam_wlock = true;
+                    if self.hw_cgb && self.first_line && !self.double {
+                        // And video memory, at the processor's normal speed, later.
+                        self.phase = FIRST_AT_88;
+                        self.next = 88;
+                    } else {
+                        self.vram_rlock = true;
+                        self.vram_wlock = true;
+                        self.phase = AT_HBLANK;
+                        self.next = self.hblank_at;
+                    }
+                }
+                FIRST_AT_88 => {
                     self.vram_rlock = true;
                     self.vram_wlock = true;
                     self.phase = AT_HBLANK;
@@ -425,8 +443,9 @@ impl Ppu {
             } else {
                 self.cmp = -1;
             }
-            // The colour console's top line still reads as the blank lines before it.
-            if self.line != 0 || !self.hw_cgb {
+            // On the later colour chips the top line still reads as the blank lines
+            // before it.
+            if self.line != 0 || !self.late {
                 self.mode = 0;
             }
             // (The top line gives its pulse with the rest, two dots on.)
@@ -955,9 +974,9 @@ impl Ppu {
         if self.line > 153
             || self.ly > 153
             || self.mode > 3
-            || self.phase > V_AT_12
-            || (self.phase >= V_AT_2 && visible)
-            || (self.phase < AT_END && !visible)
+            || self.phase > FIRST_AT_88
+            || ((V_AT_2..=V_AT_12).contains(&self.phase) && visible)
+            || ((self.phase < AT_END || self.phase == FIRST_AT_88) && !visible)
             || self.hblank_at < 253
             || self.dots > 2 * LINE
             || self.next > LINE
