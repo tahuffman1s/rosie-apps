@@ -477,8 +477,12 @@ impl Ppu {
     /// How many dots longer than 172 the drawing of this line takes.
     fn drawing_extra(&self) -> u32 {
         let mut extra = self.scx as u32 & 7;
-        if self.window_shows() {
-            extra += 6;
+        // The window costs its six dots whether or not the first model shows it (it
+        // does not with the background switched off), and one more at the very left
+        // edge over a scrolled background. At 166 the first model never starts it.
+        let edge = if self.hw_cgb { 167 } else { 166 };
+        if self.win_on && self.lcdc & 0x20 != 0 && self.wx < edge {
+            extra += 6 + u32::from(self.wx == 0 && extra != 0);
         }
         if self.lcdc & 2 == 0 {
             return extra;
