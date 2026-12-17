@@ -1,6 +1,6 @@
 id          = "eros.wiki"
 name        = "Wiki"
-version     = "0.2.0"
+version     = "0.2.1"
 exec        = "bin/wiki"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"

@@ -212,6 +212,31 @@ pub fn library(dir: &Path) -> Vec<Book> {
     out
 }
 
+/// Whether a volume holds files of 4 GB and more: told from its first sector, which names the
+/// file system whatever driver mounted it (some kernels mount exFAT cards under another
+/// name); when that cannot be read, from the name it is mounted under.
+pub fn large_files(device: &Path, fstype: &str) -> bool {
+    let mut sector = [0u8; 512];
+    let read = std::fs::File::open(device).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sector));
+    match read {
+        Ok(()) => sector_large_files(&sector).unwrap_or(fstype != "vfat" && fstype != "msdos"),
+        Err(_) => !matches!(fstype, "vfat" | "msdos" | ""),
+    }
+}
+
+/// What the first sector of a volume says: exFAT and NTFS hold large files, FAT does not.
+/// None when it names none of them.
+pub fn sector_large_files(sector: &[u8]) -> Option<bool> {
+    let at = |from: usize, name: &[u8]| sector.get(from..from + name.len()) == Some(name);
+    if at(3, b"EXFAT   ") || at(3, b"NTFS    ") {
+        Some(true)
+    } else if at(82, b"FAT32   ") || at(54, b"FAT16   ") || at(54, b"FAT12   ") || at(54, b"FAT     ") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// The ZIM files of several folders as one list, by title (a folder named twice counts once).
 pub fn libraries(dirs: &[PathBuf]) -> Vec<Book> {
     let mut seen: Vec<&PathBuf> = Vec::new();
@@ -310,6 +335,22 @@ pub fn free_space(path: &Path) -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_sector_tells_the_file_system() {
+        let mut s = [0u8; 512];
+        assert_eq!(sector_large_files(&s), None);
+        s[3..11].copy_from_slice(b"EXFAT   ");
+        assert_eq!(sector_large_files(&s), Some(true));
+        let mut s = [0u8; 512];
+        s[3..11].copy_from_slice(b"MSDOS5.0");
+        s[82..90].copy_from_slice(b"FAT32   ");
+        assert_eq!(sector_large_files(&s), Some(false));
+        assert_eq!(sector_large_files(&s[..40]), None);
+        // A device that cannot be read: the name of the mount decides.
+        let none = Path::new("/nonexistent/device");
+        assert!(large_files(none, "exfat") && large_files(none, "sdfat") && !large_files(none, "vfat"));
+    }
 
     #[test]
     fn texts() {

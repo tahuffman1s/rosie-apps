@@ -93,14 +93,16 @@ fn volumes_of(env: &AppEnv) -> Box<dyn Fn() -> Vec<Volume>> {
             let mut v = vec![reader(true)];
             let sd = r.join("sd");
             if sd.is_dir() {
-                v.push(Volume { label: "SD card".into(), root: sd, fat: true });
+                // A card formatted as exFAT, for the demo scenes and tests: one with this file on it.
+                let fat = !sd.join(".exfat").exists();
+                v.push(Volume { label: "SD card".into(), root: sd, fat });
             }
             v
         }),
         None => Box::new(move || {
             let mounts = storage::mounts();
             let own = reader(true);
-            let fat = mounts.iter().find(|m| m.path == own.root).is_none_or(|m| m.fstype != "exfat");
+            let fat = mounts.iter().find(|m| m.path == own.root).is_none_or(|m| !store::large_files(Path::new(&m.device), &m.fstype));
             let mut v = vec![Volume { fat, ..own.clone() }];
             for m in mounts.into_iter().filter(|m| m.path != own.root) {
                 let label = match m.medium {
@@ -108,7 +110,7 @@ fn volumes_of(env: &AppEnv) -> Box<dyn Fn() -> Vec<Volume>> {
                     Medium::Usb => "USB drive",
                     _ => "Storage",
                 };
-                v.push(Volume { label: label.into(), fat: m.fstype != "exfat", root: m.path });
+                v.push(Volume { label: label.into(), fat: !store::large_files(Path::new(&m.device), &m.fstype), root: m.path });
             }
             v
         }),
@@ -360,6 +362,20 @@ impl WikiApp {
     /// The largest file the storage downloads go to can hold.
     pub fn max_file(&self) -> u64 {
         if self.volume_of(&self.dir).is_none_or(|v| v.fat) { store::MAX_FILE } else { u64::MAX }
+    }
+
+    /// Why editions were left out of the list, and what would bring them in.
+    pub fn too_large_note(&self) -> String {
+        let n = self.too_large;
+        let (are, them) = if n == 1 { ("edition is", "it") } else { ("editions are", "them") };
+        let here = self.volume_of(&self.dir).map_or("Reader".to_string(), |v| v.label.clone());
+        let fmt = if here == "Reader" { "The reader's storage is".to_string() } else { format!("The {here} is formatted as") };
+        let lead = format!("{n} larger {are} left out: {fmt} FAT32, which holds no file over 4 GB.");
+        match self.places.iter().find(|v| !v.fat) {
+            Some(v) => format!("{lead} Save downloads to the {} to get {them}.", v.label),
+            None if here == "Reader" && self.places.len() < 2 => format!("{lead} A card formatted as exFAT holds {them}."),
+            None => format!("{lead} A card formatted as exFAT (on a computer) holds {them}."),
+        }
     }
 
     pub fn downloading(&self) -> bool {

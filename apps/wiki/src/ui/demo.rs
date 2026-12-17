@@ -2,7 +2,7 @@
 //! wiki and a fixture transport (the catalogue from `tests/fixtures`, no network).
 //!
 //! Scenes: home, empty, search, results, article, article-2, table, contents, text, library,
-//! book, delete, places, folder, sd (downloads go to the card), catalog, languages, projects, edition, edition-small (the one the fixture
+//! book, delete, places, folder, sd (downloads go to the card), sd-exfat (a card without the 4 GB limit), catalog, languages, projects, edition, edition-small (the one the fixture
 //! transport has the file of), downloading, paused, offline.
 
 use std::io::Cursor;
@@ -278,7 +278,7 @@ const EMPTY_FEED: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmln
 /// Build the app for a scene (unknown names give the home screen).
 pub fn scene(env: &AppEnv, scene: &str) -> WikiApp {
     let _ = std::fs::create_dir_all(&env.data);
-    if matches!(scene, "places" | "folder" | "sd") {
+    if matches!(scene, "places" | "folder" | "sd" | "sd-exfat") {
         // A card with a few folders on it.
         if let Some(r) = &env.sim_root {
             for d in ["Books", "Comics", "Music", ".Trash"] {
@@ -324,7 +324,12 @@ pub fn scene(env: &AppEnv, scene: &str) -> WikiApp {
             let _ = app.handle_demo(super::Msg::OpenPlaces);
             let _ = app.handle_demo(super::Msg::Place(1));
         }
-        "sd" => {
+        "sd" | "sd-exfat" => {
+            if scene == "sd-exfat" {
+                if let Some(r) = &env.sim_root {
+                    let _ = std::fs::write(r.join("sd/.exfat"), b"");
+                }
+            }
             // Downloads go to a wiki folder on the card.
             let _ = app.handle_demo(super::Msg::OpenPlaces);
             let _ = app.handle_demo(super::Msg::Place(1));
