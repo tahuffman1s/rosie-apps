@@ -4,8 +4,8 @@
 
 use super::bus::Bus;
 use super::cart::Cart;
-use super::Model;
 use super::state::{Reader, StateError, Writer};
+use super::Model;
 
 const Z: u8 = 0x80;
 const N: u8 = 0x40;
@@ -369,8 +369,7 @@ impl Cpu {
                 // HALT's second cycle already reads the next byte. With an interrupt
                 // waiting by then and interrupts off, the byte is run without moving
                 // on from it, as when the interrupt was there from the start.
-                self.halt_bug =
-                    self.halt_first && !self.ime && bus.ie & bus.iflag & 0x1F != 0;
+                self.halt_bug = self.halt_first && !self.ime && bus.ie & bus.iflag & 0x1F != 0;
             }
             self.halt_first = false;
             return;
@@ -671,8 +670,10 @@ impl Cpu {
         }
         w.u16(self.sp);
         w.u16(self.pc);
-        w.u8(u8::from(self.ime) | u8::from(self.halted) << 1 | u8::from(self.halt_bug) << 2
-                | u8::from(self.halt_first) << 3);
+        w.u8(u8::from(self.ime)
+            | u8::from(self.halted) << 1
+            | u8::from(self.halt_bug) << 2
+            | u8::from(self.halt_first) << 3);
         w.u8(self.ei);
     }
 

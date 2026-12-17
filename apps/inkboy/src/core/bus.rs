@@ -399,7 +399,11 @@ impl Bus {
         let spread = match row {
             0x10 | 0x30 | 0x50 | 0x70 | 0x90 => {
                 let two = word(oam, 8);
-                put(oam, 4, (before & (two | this | before3)) | (two & this & before3));
+                put(
+                    oam,
+                    4,
+                    (before & (two | this | before3)) | (two & this & before3),
+                );
                 oam.copy_within(row - 8..row, row - 16);
                 false
             }
