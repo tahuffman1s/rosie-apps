@@ -95,7 +95,7 @@ makes no sound and can run a frame without drawing it.
 | Object memory copy | a byte a cycle after its start-up delay, with object memory closed meanwhile |
 | Colour console extras | double speed, the two kinds of video memory copy (with the time they take), banked work memory |
 | Cartridges | plain, MBC1 (also the collections of several games), MBC2, MBC3 (with clock), MBC5 (also the rumble ones, without rumble), HuC1 (its infrared port sees nothing) |
-| Sound | nothing is played, but the registers behave: channels switch on and off, the length counters and the sweep run, so a game that waits for a sound to end goes on |
+| Sound | nothing is played, but the chip runs to the tick of its own clock: the four channels with their frequency counters, envelopes, sweep, noise register and wave table, the sequencer off the divider, and the level registers of the colour console (as its last chip revision, CPU CGB E, has them). It is only worked out when a game looks, so it costs no speed |
 | Link cable | nothing connected: a transfer takes its time and ends with no answer |
 | Not there | MBC6, MBC7 (tilt), HuC3, the camera, infrared, Super Game Boy borders, changes to the picture in the middle of a line, the corruption of object memory by certain instructions on the Game Boy |
 

@@ -439,9 +439,7 @@ impl Apu {
                 if bit < 14 && self.ch_on[3] {
                     let (half, whole) = (1u32 << bit, 2u32 << bit);
                     let rises = (from + steps + half) / whole - (from + half) / whole;
-                    for _ in 0..rises {
-                        self.step_lfsr();
-                    }
+                    self.clock_lfsr(rises);
                 }
             } else {
                 n.countdown -= ticks;
@@ -482,17 +480,30 @@ impl Apu {
     }
 
     fn step_lfsr(&mut self) {
+        self.clock_lfsr(1);
+    }
+
+    /// The shift register moves on `steps` places.
+    fn clock_lfsr(&mut self, steps: u32) {
+        if steps == 0 {
+            return;
+        }
         let n = &mut self.noise;
         let high = if n.narrow { 0x4040 } else { 0x4000 };
-        let feedback = (n.lfsr ^ n.lfsr >> 1 ^ 1) & 1 != 0;
-        n.bit7_before = n.lfsr & 0x80 != 0;
-        n.lfsr >>= 1;
-        if feedback {
-            n.lfsr |= high;
-        } else {
-            // Not idle: the register may have been switched between its two widths.
-            n.lfsr &= !high;
+        let (mut lfsr, mut before) = (n.lfsr, n.lfsr);
+        for _ in 0..steps {
+            before = lfsr;
+            let feedback = (lfsr ^ lfsr >> 1 ^ 1) & 1 != 0;
+            lfsr >>= 1;
+            if feedback {
+                lfsr |= high;
+            } else {
+                // Not idle: the register may have been switched between its two widths.
+                lfsr &= !high;
+            }
         }
+        n.lfsr = lfsr;
+        n.bit7_before = before & 0x80 != 0;
         n.stepped_narrow = n.narrow;
         self.noise_out();
     }

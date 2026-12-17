@@ -520,6 +520,7 @@ impl Bus {
     }
 
     pub fn save(&mut self, w: &mut Writer) {
+        self.apu_sync(self.div);
         self.cart.save(w);
         self.ppu.save(w);
         w.bytes(&self.wram);
