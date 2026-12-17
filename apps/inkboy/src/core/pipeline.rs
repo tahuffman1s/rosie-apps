@@ -108,7 +108,7 @@ impl Pipe {
             bg_n: 8,
             draw: !p.skip && !p.first_frame,
             // The line renderer has counted this line's window row already.
-            win_line: p.win_line.wrapping_sub(u8::from(p.window_shows())),
+            win_line: p.win_line.wrapping_sub(u8::from(p.window_counts())),
             ..Pipe::default()
         };
         if p.first_line {
@@ -193,8 +193,8 @@ impl Pipe {
                     self.win = true;
                     self.fstate = F_TILE;
                     self.win_first = true;
-                    if wx == 0 && p.scx & 7 != 0 && dmg {
-                        // (One dot is lost here on the first model.)
+                    if wx == 0 && p.scx & 7 != 0 {
+                        // (One dot is lost here.)
                         return;
                     }
                 } else if dmg && wx == 166 && pos == 159 {
@@ -772,7 +772,7 @@ impl Ppu {
             (0xFF42, false) => (-2, false),
             (0xFF43, false) => (-2, false),
             (0xFF4B, false) => (0, true),
-            (0xFF40, true) => (0, self.lcdc & !v & 0x10 != 0),
+            (0xFF40, true) => (-1, self.lcdc & !v & 0x10 != 0 && !self.fast),
             (0xFF47..=0xFF49, true) => (-1, false),
             (0xFF42 | 0xFF43, true) => (0, false),
             (0xFF4B, true) => (1, false),
@@ -817,9 +817,13 @@ impl Ppu {
                     pipe.lcdc_write(self, v);
                 }
                 0xFF40 => {
+                    // The colour model lets go of the tile data area a dot after the
+                    // rest, and the row read in that dot comes out wrong.
+                    self.lcdc = v | 0x10;
+                    pipe.run(self, at + 1);
                     self.lcdc = v;
                     pipe.sel_glitch = true;
-                    pipe.run(self, at + 1);
+                    pipe.run(self, at + 2);
                     pipe.sel_glitch = false;
                 }
                 0xFF4B => {
@@ -851,7 +855,7 @@ impl Ppu {
 
     /// A whole line drawn dot by dot.
     pub(super) fn exact_line(&mut self) {
-        if self.window_shows() {
+        if self.window_counts() {
             self.win_line = self.win_line.wrapping_add(1);
         }
         let mut pipe = Pipe::begin(self);

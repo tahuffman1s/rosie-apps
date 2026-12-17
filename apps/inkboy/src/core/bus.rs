@@ -238,6 +238,7 @@ impl Bus {
         if self.cgb && self.key1 {
             self.key1 = false;
             self.double = !self.double;
+            self.ppu.fast = self.double;
             self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
             self.reset_div();
         }
@@ -557,6 +558,7 @@ impl Bus {
         self.tima_reload = bits & 1 != 0;
         self.key1 = bits & 2 != 0;
         self.double = bits & 4 != 0 && self.cgb;
+        self.ppu.fast = self.double;
         self.hdma_on = bits & 8 != 0 && self.cgb;
         self.seq_mask = if self.double { 0x3FFF } else { 0x1FFF };
         self.busy = true;

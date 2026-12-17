@@ -98,6 +98,9 @@ pub struct Ppu {
     pipe: Pipe,
     /// Draw every line dot by dot (slow; tests compare the two ways of drawing).
     pub exact: bool,
+    /// The processor runs at twice the speed (the bus says so); a write then lands on
+    /// the picture a little differently.
+    pub fast: bool,
 }
 
 impl Ppu {
@@ -153,6 +156,7 @@ impl Ppu {
             skip: false,
             pipe: Pipe::default(),
             exact: false,
+            fast: false,
         };
         p.blank();
         p
@@ -283,7 +287,7 @@ impl Ppu {
                         self.exact_line();
                     } else if !self.skip && !self.first_frame {
                         self.render_line();
-                    } else if self.window_shows() {
+                    } else if self.window_counts() {
                         self.win_line = self.win_line.wrapping_add(1);
                     }
                     self.phase = AT_84;
@@ -399,7 +403,7 @@ impl Ppu {
         let window = self.window_shows();
         if window {
             extra += 6;
-            if self.wx == 0 && extra > 6 && !self.cgb {
+            if self.wx == 0 && extra > 6 {
                 // The first model loses a dot starting a window at the very edge of a
                 // finely scrolled line.
                 extra += 1;
@@ -580,8 +584,16 @@ impl Ppu {
         }
     }
 
+    /// The window is read on this line. (The first model reads it, and takes the time
+    /// for it, even while the background and with it the window are blank.)
     fn window_shows(&self) -> bool {
-        self.win_on && self.lcdc & 0x20 != 0 && self.wx < 167 && (self.cgb || self.lcdc & 1 != 0)
+        self.window_counts() && (self.cgb || self.wx < 166)
+    }
+
+    /// The window's own line counter moves on after this line. (At the very right
+    /// edge the first model counts a window it neither reads nor shows.)
+    fn window_counts(&self) -> bool {
+        self.win_on && self.lcdc & 0x20 != 0 && self.wx < 167
     }
 
     /// One row of a tile map into `out` from `x` on: colour in bits 0-1, palette in 2-4,
@@ -624,11 +636,13 @@ impl Ppu {
             let map = if lcdc & 8 != 0 { 0x1C00 } else { 0x1800 };
             self.tile_row(&mut bg, map, self.scx, self.scy.wrapping_add(ly), 0);
         }
-        if self.window_shows() {
+        if self.window_counts() {
             let map = if lcdc & 0x40 != 0 { 0x1C00 } else { 0x1800 };
             let left = self.wx as i32 - 7;
             let x = left.max(0) as usize;
-            self.tile_row(&mut bg, map, (x as i32 - left) as u8, self.win_line, x);
+            if self.window_shows() && (self.cgb || lcdc & 1 != 0) {
+                self.tile_row(&mut bg, map, (x as i32 - left) as u8, self.win_line, x);
+            }
             self.win_line = self.win_line.wrapping_add(1);
         }
 

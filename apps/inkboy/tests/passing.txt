@@ -724,3 +724,5 @@ age-test-roms/speed-switch/spsw-div-cgbBCE.gb
 age-test-roms/stat-interrupt/stat-int-dmgC-cgbBCE.gb
 age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb
 age-test-roms/stat-mode-sprites/stat-mode-sprites-dmgC-cgbBCE.gb
+age-test-roms/stat-mode-window/stat-mode-window-cgbBCE.gb
+age-test-roms/stat-mode-window/stat-mode-window-dmgC.gb
