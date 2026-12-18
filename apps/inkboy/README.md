@@ -30,8 +30,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   (or a tap on the box) plays it, from the moment it was left, after the console's
   intro again, the same as switching on. Any button skips it. Select or Menu opens the
   options. The shelf opens at the game played last.
-- **The buttons** are below the screen, on the console's grey body, with the console's name raised from a pill of the body's
-  own colour pressed into the body at the bottom right: a direction pad, A and B, Select and Start. A button
+- **The buttons** are below the screen, on the console's grey body: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and

@@ -366,11 +366,9 @@ fn shown_name(name: &str, room: i32) -> String {
 /// Everything on the game screen but the picture: the front of a console.
 pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
     // The console's body, from edge to edge, the buttons on it.
-    let body = BODY_GREY;
-    c.fill(body);
+    c.fill(BODY_GREY);
     draw_bezel(c, name, color, art);
     draw_controls(c, 0, fast, speed);
-    draw_emboss(c, body);
 }
 
 /// The grey of the console's body, the first console's, for every game.
@@ -460,26 +458,6 @@ fn slanted(c: &mut Canvas, s: &str, x: i32, y: i32, size: i32, grey: u8, bold: b
             }
         }
     }
-}
-
-/// The name of the console at the bottom right, raised from a pill pressed into the body:
-/// lit from the top left.
-fn draw_emboss(c: &mut Canvas, body: u8) {
-    let (name, size) = ("INKBOY", 3);
-    let w = pixel::width_of(name, size, true);
-    let (x, y) = (BEZEL.right() - 40 - w, 1162);
-    let light = LINE;
-    let r = Rect::new(x - 18, y - 12, (w + 36) as u32, 7 * size as u32 + 24);
-    // Pressed into the body, of the body's own colour: its wall in shadow at the top left,
-    // lit at the bottom right.
-    let round = [(r.h as i32 / 2) & !3; 4];
-    let moved = |d: i32| Rect::new(r.x + d, r.y + d, r.w, r.h);
-    plate(c, moved(-4), round, 4, INK);
-    plate(c, moved(4), round, 4, light);
-    plate(c, r, round, 4, body);
-    pixel::text_of(c, name, x + 2, y + 2, size, INK, true);
-    pixel::text_of(c, name, x - 2, y - 2, size, light, true);
-    pixel::text_of(c, name, x, y, size, body, true);
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
