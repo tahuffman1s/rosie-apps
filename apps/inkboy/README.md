@@ -208,7 +208,7 @@ in the state that program leaves it in.
 A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
 R as white tabs against the sides right under the glass (A and S on a keyboard). Under
 the glass the controller is drawn raised, lit from above: a bright rim along its top and
-left, a dark one along its right and bottom. The buttons come up right under L and R, the room left over at the bottom. Its picture is drawn as the Game Boy's is:
+left, a dark one along its right and bottom. The other buttons are in the middle of the controller, between L and R and its bottom. Its picture is drawn as the Game Boy's is:
 in the same four greys, each the same pattern of panel dots, and as wide as the screen, 240
 game dots across 800 panel dots (three or four each) and 534 down, at the top as the
 Game Boy's picture is. The glass closes in under that wider, shorter picture; while a

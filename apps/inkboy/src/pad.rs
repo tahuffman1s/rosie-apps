@@ -159,10 +159,10 @@ const SHOULDER_HELD: i32 = 6;
 /// Where the buttons under the front are, on the Game Boy.
 const CONTROLS: Rect = Rect::new(0, 884, 825, 316);
 
-/// How far up the buttons are on a look: on the Advance, whose front is shorter, they come
-/// up to its shoulder buttons, the room left over at the bottom.
+/// How far up the buttons are on a look: on the Advance, whose front is shorter, they are
+/// in the middle of the controller between its shoulder buttons and its bottom.
 fn rise(look: Look) -> i32 {
-    if look == Look::Advance { 128 } else { 0 }
+    if look == Look::Advance { 72 } else { 0 }
 }
 
 fn raised(r: Rect, look: Look) -> Rect {
@@ -942,7 +942,7 @@ mod tests {
         assert_eq!(hit(40, 720, Look::Advance), Hit::Buttons(button::L));
         assert_eq!(hit(780, 720, Look::Advance), Hit::Buttons(button::R));
         assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
-        assert_eq!(hit(712, 840, Look::Advance), Hit::Buttons(button::A));
+        assert_eq!(hit(712, 896, Look::Advance), Hit::Buttons(button::A));
         assert_eq!(hit(40, 740, Look::AdvanceWide), Hit::Screen(28, 636));
     }
 
