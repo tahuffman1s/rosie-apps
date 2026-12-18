@@ -416,7 +416,14 @@ fn huffman(bus: &mut Bus, src: u32, dst: u32) {
         }
     }
     out.truncate(size);
-    emit(bus, dst, &out, false);
+    // The BIOS writes its Huffman output a word at a time, so it may go straight to video
+    // memory (where a single byte would land in both halves of its halfword).
+    for (i, w) in out.chunks(4).enumerate() {
+        let mut b = [0u8; 4];
+        b[..w.len()].copy_from_slice(w);
+        bus.store32(dst + i as u32 * 4, u32::from_le_bytes(b));
+    }
+    bus.idle(out.len() as u64);
 }
 
 fn diff8(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
@@ -441,5 +448,35 @@ fn diff16(bus: &mut Bus, mut src: u32, mut dst: u32) {
         src += 2;
         bus.store16(dst, v);
         dst += 2;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::{Kind, Save};
+
+    /// Huffman data for `bytes` with 8-bit symbols and a tree of one node: two leaves, 0x41
+    /// for a 0 bit and 0x42 for a 1.
+    fn ab_stream(bits: u32, n: usize) -> Vec<u8> {
+        let mut d = vec![];
+        d.extend_from_slice(&((n as u32) << 8 | 0x28).to_le_bytes());
+        // The tree: its size ((1 + 1) * 2 bytes), the root, its two leaves.
+        d.extend_from_slice(&[1, 0xC0, 0x41, 0x42]);
+        d.extend_from_slice(&bits.to_le_bytes());
+        d
+    }
+
+    #[test]
+    fn huffman_goes_to_video_memory_whole() {
+        let mut bus = Bus::new(vec![0; 0x200], Save::new(Kind::None, None));
+        // ABBA ABAB: the bits from the top.
+        let data = ab_stream(0b0110_0101 << 24, 8);
+        for (i, b) in data.iter().enumerate() {
+            bus.store8(0x0200_0000 + i as u32, *b);
+        }
+        huffman(&mut bus, 0x0200_0000, 0x0600_0000);
+        let got: Vec<u8> = (0..8).map(|i| bus.load8(0x0600_0000 + i)).collect();
+        assert_eq!(got, b"ABBAABAB");
     }
 }
