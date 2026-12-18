@@ -109,6 +109,10 @@ pub struct Bus {
     /// The bus was used for data (or the pipeline is refilled): the processor's next
     /// fetch is not sequential, and costs a nonsequential access.
     pub nonseq: bool,
+    /// The pipeline is refilled (after a jump): the next fetch is nonsequential.
+    pub refill: bool,
+    /// WAITCNT's prefetch buffer is on.
+    prefetch_on: bool,
     /// Recompiled code's clocks not yet added to `cycles` (they are when its block ends):
     /// handed to the bus around a slow access so that the access happens at its time.
     pub pending: u32,
@@ -166,6 +170,8 @@ impl Bus {
             prefetch: 0x0800_0008,
             prefetch_thumb: false,
             nonseq: false,
+            refill: false,
+            prefetch_on: false,
             pending: 0,
             code_pages: vec![false; CODE_PAGES],
             dirty: Vec::new(),
@@ -190,6 +196,9 @@ impl Bus {
     /// The clocks of each memory region from WAITCNT.
     fn set_waits(&mut self, w: u16) {
         const N: [u8; 4] = [4, 3, 2, 8];
+        let on = w & (1 << 14) != 0;
+        self.waits_changed |= self.prefetch_on != on;
+        self.prefetch_on = on;
         let w = w as usize;
         for r in 0..16 {
             let (n16, s16, n32, s32) = match r {
@@ -236,13 +245,19 @@ impl Bus {
     /// data): for the recompiler.
     pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
+        // With the prefetch buffer on, the cartridge's code is read ahead while the bus
+        // carries data: the fetch after it is not held up (mGBA turns it sequential).
+        if self.prefetch_on && (8..=0xD).contains(&r) {
+            return 0;
+        }
         if thumb { (self.n16[r] - self.s16[r]) as u32 } else { (self.n32[r] - self.s32[r]) as u32 }
     }
 
     /// The clocks to refill the pipeline at `addr`: a nonsequential fetch, then a
-    /// sequential one.
+    /// sequential one (a jump empties the prefetch buffer).
     pub fn refill_cost(&self, addr: u32, thumb: bool) -> u32 {
-        2 * self.code_cost(addr, thumb) + self.nonseq_cost(addr, thumb)
+        let r = ((addr >> 24) & 15) as usize;
+        if thumb { (self.n16[r] + self.s16[r]) as u32 } else { (self.n32[r] + self.s32[r]) as u32 }
     }
 
     /// The clocks a word read from `addr` takes: for the recompiler.
@@ -359,8 +374,13 @@ impl Bus {
     #[inline]
     pub fn fetch32(&mut self, addr: u32) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        self.cycles += if self.nonseq { self.n32[r] } else { self.s32[r] } as u64;
+        self.cycles += if self.refill {
+            self.n32[r] as u64
+        } else {
+            (self.s32[r] as u32 + if self.nonseq { self.nonseq_cost(addr, false) } else { 0 }) as u64
+        };
         self.nonseq = false;
+        self.refill = false;
         if r == 0 {
             self.in_bios = true;
             // Outside the BIOS, reading it gives what the pipeline last took from it.
@@ -374,8 +394,13 @@ impl Bus {
     #[inline]
     pub fn fetch16(&mut self, addr: u32) -> u16 {
         let r = ((addr >> 24) & 15) as usize;
-        self.cycles += if self.nonseq { self.n16[r] } else { self.s16[r] } as u64;
+        self.cycles += if self.refill {
+            self.n16[r] as u64
+        } else {
+            (self.s16[r] as u32 + if self.nonseq { self.nonseq_cost(addr, true) } else { 0 }) as u64
+        };
         self.nonseq = false;
+        self.refill = false;
         if r == 0 {
             self.in_bios = true;
             self.bios_latch = self.read_bios32(addr & !3);
