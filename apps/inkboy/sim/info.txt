@@ -1,0 +1,4 @@
+# INKBOY_DEMO=info
+# The shelf's game, looked up: what the database says, and what its file says.
+wait 10
+wait 500

@@ -1,7 +1,7 @@
 //! Demo scenes: screenshots in the sim, and the starting points of the UI tests.
 //!
-//! Scenes: boot (switching on), empty, shelf, play, menu, save, load, rewind, restart,
-//! options. The console is already on in each but the first, at the screen of its name.
+//! Scenes: boot (switching on), empty, shelf, info, play, menu, save, load, rewind,
+//! restart, options. The console is already on in each but the first, at the screen of its name.
 //!
 //! The "games" of the scenes are copies of the practice room under made-up names: there is
 //! no game in this repository but that one.
@@ -44,6 +44,25 @@ pub fn plant_games(books: &Path) {
     }
 }
 
+/// Kept database lists that know the made-up Lantern Cove (made up too).
+fn plant_lists(data: &Path) {
+    let crc = crate::meta::crc32(&game_file(true));
+    let dir = data.join("meta").join("Nintendo - Game Boy Color");
+    let _ = std::fs::create_dir_all(&dir);
+    for (field, line) in [
+        ("developer", "developer \"Little Lamp Works\""),
+        ("publisher", "publisher \"Inkboy Press\""),
+        ("releaseyear", "releaseyear \"2001\""),
+        ("genre", "genre \"Action-Adventure\""),
+        ("maxusers", "users 1"),
+    ] {
+        let text = format!(
+            "game (\n\tcomment \"Lantern Cove (World)\"\n\t{line}\n\trom ( crc {crc:08X} )\n)\n"
+        );
+        let _ = std::fs::write(dir.join(format!("{field}.dat")), text);
+    }
+}
+
 /// Play a game for a while without a screen, so it has a place, a picture and a play time.
 fn played(con: &Console, key: &str, walk: &[(u16, u32)], seconds: u64, now: i64) {
     let Some(game) = con.games.iter().find(|g| g.key == key).cloned() else {
@@ -71,6 +90,7 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     let now = 1_796_722_860;
     let _ = std::fs::remove_dir_all(env.data.join("saves"));
     let _ = std::fs::remove_dir_all(env.data.join("art"));
+    let _ = std::fs::remove_dir_all(env.data.join("meta"));
     let _ = std::fs::remove_file(env.data.join("settings.json"));
     let _ = std::fs::remove_dir_all(env.books.join("Games"));
     if name != "empty" && name != "play" && name != "file" {
@@ -116,6 +136,11 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     }
     if name == "options" {
         con.mode = Mode::Options;
+        return InkApp::with(con);
+    }
+    if name == "info" {
+        plant_lists(&env.data);
+        con.mode = Mode::Info;
         return InkApp::with(con);
     }
     let game = con

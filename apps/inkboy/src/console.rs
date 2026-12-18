@@ -20,6 +20,7 @@ use rosie_app::{AppEnv, Ctx};
 use crate::art::{self, Art};
 use crate::core::{H, W};
 use crate::machine::button;
+use crate::meta;
 use crate::lcd::{self, Lcd, SH, SW};
 use crate::pixel;
 use rosie_app::rosie_ui::theme::{INK, PAPER};
@@ -84,6 +85,8 @@ pub enum Mode {
     Restart,
     /// Going back in time: the moment shown.
     Rewind(usize),
+    /// What is known about the game in the middle of the shelf.
+    Info,
 }
 
 /// What the player asked for.
@@ -159,6 +162,10 @@ pub struct Console {
     /// The boxes were asked for (since the games were last looked for).
     boxes_asked: bool,
     metas: HashMap<String, Meta>,
+    /// What is known about games (by key): from the file, then from the database.
+    infos: HashMap<String, meta::News>,
+    /// The game being looked up, and what comes of it.
+    info_rx: Option<(String, Receiver<meta::News>)>,
     /// The shelf is sliding: from which side, since when (ms).
     slide: Option<(i32, u64)>,
     /// When it was switched on (ms).
@@ -180,6 +187,16 @@ fn now_label(then: i64, now: i64) -> String {
         3600..=86_399 => format!("{} HR AGO", ago / 3600),
         86_400..=172_799 => "YESTERDAY".into(),
         _ => format!("{} DAYS AGO", ago / 86_400),
+    }
+}
+
+/// A file's size: "8 MB", "512 KB".
+fn size_label(bytes: u64) -> String {
+    if bytes >= 1 << 20 {
+        let tenths = bytes * 10 / (1 << 20);
+        if tenths.is_multiple_of(10) { format!("{} MB", tenths / 10) } else { format!("{}.{} MB", tenths / 10, tenths % 10) }
+    } else {
+        format!("{} KB", bytes.div_ceil(1024))
     }
 }
 
@@ -214,6 +231,8 @@ impl Console {
             boxes_rx: None,
             boxes_asked: false,
             metas: HashMap::new(),
+            infos: HashMap::new(),
+            info_rx: None,
             slide: None,
             boot_ms: 0,
             scrub: 0,
@@ -327,6 +346,7 @@ impl Console {
             ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
         ];
         if self.session.is_none() {
+            out.push(("GAME INFO", String::new()));
             out.push(("FIND GAMES", String::new()));
             out.push(("POWER OFF", String::new()));
         }
@@ -432,8 +452,18 @@ impl Console {
                         self.slide = Some((1, now_ms));
                     }
                     Act::A | Act::Start => return self.open(now_ms),
+                    Act::B if n > 0 => self.go(Mode::Info),
                     Act::Select | Act::Menu => self.go(Mode::Options),
                     _ => {}
+                }
+                Go::Stay
+            }
+            Mode::Info => {
+                let n = self.games.len().max(1);
+                match act {
+                    Act::Left | Act::Prev | Act::Up => self.at = (self.at + n - 1) % n,
+                    Act::Right | Act::Next | Act::Down => self.at = (self.at + 1) % n,
+                    _ => self.go(Mode::Shelf),
                 }
                 Go::Stay
             }
@@ -610,7 +640,9 @@ impl Console {
                         crate::machine::set_recompile(self.settings.recompile);
                     }
                     4 => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
-                    5 => {
+                    5 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
+                    5 => self.go(Mode::Info),
+                    6 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {
@@ -649,6 +681,46 @@ impl Console {
                 .cloned()
                 .collect();
             self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
+        }
+    }
+
+    /// Look up the game in the middle of the shelf, if it is not known yet.
+    fn ask_info(&mut self, sim: bool) {
+        let Some(game) = self.games.get(self.at).cloned() else { return };
+        if self.infos.contains_key(&game.key) || self.info_rx.as_ref().is_some_and(|(k, _)| *k == game.key) {
+            return;
+        }
+        let rx = meta::fetch(game.clone(), &self.data, self.settings.art && !sim);
+        self.info_rx = Some((game.key, rx));
+    }
+
+    /// What came of the look-up so far: shown when it is of the game shown.
+    fn new_info(&mut self) {
+        let Some((key, rx)) = self.info_rx.as_ref() else { return };
+        loop {
+            match rx.try_recv() {
+                Ok((facts, found)) => {
+                    let had = self.infos.entry(key.clone()).or_insert((None, None));
+                    if facts.is_some() {
+                        had.0 = facts;
+                    }
+                    if found.is_some() {
+                        had.1 = found;
+                    }
+                    if self.mode == Mode::Info {
+                        self.dirty = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    // Kept only when it came to something: an unfinished one is asked again.
+                    if self.infos.get(key).is_none_or(|i| i.1.is_none()) {
+                        self.infos.remove(key);
+                    }
+                    self.info_rx = None;
+                    return;
+                }
+            }
         }
     }
 
@@ -788,6 +860,7 @@ impl Console {
             }
             Mode::Slots(save) => self.draw_slots(l, save),
             Mode::Rewind(i) => self.draw_rewind(l, i, now_ms),
+            Mode::Info => self.draw_info(l, now_ms),
         }
         if let Some(note) = self.note.clone() {
             let lines = lcd::wrap(&note, 22, 4);
@@ -1074,12 +1147,127 @@ impl Console {
         l.rect((SW - tw) / 2 + 8, ty, tw - 16, 42, true);
         l.rect((SW - tw) / 2, ty + 8, tw, 26, true);
         l.text_mid(&tag, 0, SW, ty + 11, 3, false);
+        // The tag opens what is known about the game.
+        self.targets.push((((SW - tw) / 2 - 20, ty - 10, tw + 40, 62), Target::Act(Act::B)));
         if n > 1 {
             let page = format!("\u{25c0}  {}/{n}  \u{25b6}", self.at + 1);
             l.text_mid(&page, 0, SW, l.h - 56, 4, true);
             self.targets.push(((0, l.h - 110, 260, 110), Target::Act(Act::Left)));
             self.targets.push(((SW - 260, l.h - 110, 260, 110), Target::Act(Act::Right)));
         }
+    }
+
+    /// What is known about the game in the middle of the shelf, in a box over the shelf.
+    fn draw_info(&mut self, l: &mut Lcd, now_ms: u64) {
+        self.draw_shelf(l, now_ms);
+        l.fade();
+        self.targets.clear();
+        let Some(game) = self.games.get(self.at).cloned() else { return };
+        let (facts, found) = self.infos.get(&game.key).cloned().unwrap_or((None, None));
+        let played = self.meta(&game.key);
+        let mut rows: Vec<(&str, String)> = Vec::new();
+        let mut status = None;
+        match &found {
+            Some(meta::Lookup::Found(d)) => {
+                for (k, v) in [
+                    ("DEVELOPER", d.developer.clone()),
+                    ("PUBLISHER", d.publisher.clone()),
+                    ("RELEASED", d.year.clone()),
+                    ("GENRE", d.genre.clone()),
+                    ("PLAYERS", d.players.clone()),
+                    ("REGION", d.region()),
+                ] {
+                    if !v.is_empty() {
+                        rows.push((k, v));
+                    }
+                }
+            }
+            Some(meta::Lookup::NotFound) => status = Some("NOT IN THE DATABASE"),
+            Some(meta::Lookup::Offline) => status = Some("OFFLINE"),
+            None => status = Some("LOOKING IT UP..."),
+        }
+        let console = match game.look() {
+            pad::Look::Advance => "Game Boy Advance",
+            pad::Look::Color => "Game Boy Color",
+            pad::Look::GameBoy => "Game Boy",
+        };
+        let mut own: Vec<(&str, String)> = vec![("CONSOLE", console.into())];
+        if let Some(f) = &facts {
+            if !f.title.is_empty() {
+                let title = if f.code.is_empty() { f.title.clone() } else { format!("{} \u{b7} {}", f.title, f.code) };
+                own.push(("HEADER", title));
+            }
+            own.push(("FILE", f.file.clone()));
+            own.push(("SIZE", size_label(f.bytes)));
+            own.push(("CHECKSUM", format!("{:08X}", f.crc)));
+        }
+        own.push((
+            "PLAYED",
+            match (played.seconds, played.last_played) {
+                (0, 0) => "Never".into(),
+                (s, 0) => played_label(s),
+                (s, last) => format!("{} \u{b7} {}", played_label(s), now_label(last, self.unix)),
+            },
+        ));
+
+        // Two columns: names, and their values in up to two lines.
+        let (x, w) = (30, SW - 60);
+        let (size, line) = (3, 34);
+        let vx = x + 40 + lcd::width("DEVELOPER", size) + 32;
+        let chars = ((x + w - 36 - vx) / (lcd::width("M", size) + 3)).max(8) as usize;
+        let mut most = 2;
+        let title = lcd::wrap(found.as_ref().map_or(&game.name, |f| match f {
+            meta::Lookup::Found(d) if !d.name.is_empty() => &d.name,
+            _ => &game.name,
+        }), 26, 2);
+        let gap = 26;
+        let height = |most: usize| {
+            let body = |rows: &[(&str, String)]| {
+                rows.iter().map(|(_, v)| lcd::wrap(v, chars, most).len().max(1) as i32).sum::<i32>() * line
+            };
+            40 + title.len() as i32 * 40 + 26 + if status.is_some() { line + 8 } else { body(&rows) } + gap + body(&own) + 30
+        };
+        // Long values in two lines where that fits, else cut to one.
+        if height(most) > l.h - 8 {
+            most = 1;
+        }
+        let lines = |v: &str| lcd::wrap(v, chars, most);
+        let h = height(most);
+        let y = ((l.h - h) / 2).max(4);
+        l.window(x, y, w, h);
+        let mut ty = y + 30;
+        for t in &title {
+            l.text_mid(t, x, w, ty, 4, true);
+            ty += 40;
+        }
+        l.rect(x + 24, ty, w - 48, 3, true);
+        ty += 22;
+        let put = |l: &mut Lcd, rows: &[(&str, String)], ty: &mut i32| {
+            for (k, v) in rows {
+                l.text(k, x + 40, *ty, size, true);
+                for part in lines(v) {
+                    l.text(&part, vx, *ty, size, true);
+                    *ty += line;
+                }
+            }
+        };
+        if let Some(st) = status {
+            l.text_mid(st, x, w, ty, size, true);
+            ty += line + 8;
+        } else {
+            put(l, &rows, &mut ty);
+        }
+        // What the file itself says, under a dotted line.
+        let mid = ty + gap / 2 - 4;
+        let mut dx = x + 24;
+        while dx < x + w - 24 {
+            l.rect(dx, mid, 6, 3, true);
+            dx += 14;
+        }
+        ty += gap;
+        put(l, &own, &mut ty);
+        // Anywhere closes it.
+        self.targets.push(((0, 0, SW, SH), Target::Act(Act::B)));
     }
 
     /// A list in a box in the middle: a title, and rows of a name and a value, the chosen
@@ -1306,7 +1494,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 let into = now_ms % BEAT_MS;
                 w = w.min(if into < BEAT_DIM_MS { BEAT_DIM_MS - into } else { BEAT_MS - into });
             }
-            if con.boxes_rx.is_some() {
+            if con.boxes_rx.is_some() || con.info_rx.is_some() {
                 w = w.min(200);
             }
             w
@@ -1616,6 +1804,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 con.ask_boxes(sim);
             }
             con.new_boxes();
+            if con.mode == Mode::Info {
+                con.ask_info(sim);
+            }
+            con.new_info();
         }
         match go {
             Go::Stay => {}
@@ -1692,6 +1884,17 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         // The picture of the sim is taken from the app's own canvas: give it ours, with
         // everything waiting to go out painted in.
         if con.mode != Mode::Play {
+            // A look-up under way is waited for (it reads kept lists only, in the sim).
+            if con.mode == Mode::Info {
+                con.ask_info(true);
+                for _ in 0..200 {
+                    con.new_info();
+                    if con.info_rx.is_none() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
             con.draw(&mut lcd, now / 1000);
             show.look_screen(cx, now / 1000, &lcd.c.pixels);
         } else if let Some(s) = con.session.as_ref() {
@@ -1768,6 +1971,9 @@ mod tests {
         assert_eq!(now_label(0, 3 * 86_400), "3 DAYS AGO");
         assert_eq!(played_label(47 * 60), "47M");
         assert_eq!(played_label(3 * 3600 + 5 * 60), "3H 05M");
+        assert_eq!(size_label(32 * 1024), "32 KB");
+        assert_eq!(size_label(16 << 20), "16 MB");
+        assert_eq!(size_label(3 << 19), "1.5 MB");
     }
 }
 

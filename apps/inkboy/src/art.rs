@@ -40,7 +40,7 @@ const LIST_FOR_S: u64 = 30 * 24 * 3600;
 const MAX_PICTURE: usize = 8 << 20;
 const MAX_LIST: usize = 16 << 20;
 /// Before this (2024-01-01) the clock is taken as not set: certificates cannot be checked.
-const CLOCK_SET_AFTER: u64 = 1_704_067_200;
+pub(crate) const CLOCK_SET_AFTER: u64 = 1_704_067_200;
 
 /// What the art is, and its picture: greys, white where it was transparent.
 #[derive(Clone, Debug)]
@@ -98,7 +98,7 @@ pub enum NetError {
 /// Fetches a URL's body.
 pub type Get<'a> = &'a dyn Fn(&str, usize) -> Result<Vec<u8>, NetError>;
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .user_agent(concat!(
             "rosie-inkboy/",
@@ -194,13 +194,13 @@ pub fn shrink(img: &GreyImage, w: u32, h: u32) -> GreyImage {
     GreyImage { width: nw, height: nh, pixels }
 }
 
-fn now_s() -> u64 {
+pub(crate) fn now_s() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
-fn fetch(agent: &ureq::Agent, url: &str, max: usize) -> Result<Vec<u8>, NetError> {
+pub(crate) fn fetch(agent: &ureq::Agent, url: &str, max: usize) -> Result<Vec<u8>, NetError> {
     if now_s() < CLOCK_SET_AFTER {
         return Err(NetError::Offline);
     }

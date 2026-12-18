@@ -30,7 +30,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   (or a tap on the box) plays it, from the moment it was left, after the console's
   intro again, the same as switching on; for a colour game "COLOR" then drops in under the
   name, its round letters one by one, each with a bounce, as on the front of a colour console. Any button skips it. Select or Menu opens the
-  options. The shelf opens at the game played last.
+  options. B (or a tap on the tag, or "Game info" in the options) shows what is known
+  about the game in the middle (below). The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's grey body: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
@@ -66,7 +67,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   until it stands still again.
 - **Options**: fast forward's speed, the page keys, the game art, the Advance's
   recompiler, and SHADES (how dark Advance pictures are, a slider of nine steps: left and
-  right, or a finger on a step); on the shelf also "Find games" and "Power off".
+  right, or a finger on a step); on the shelf also "Game info", "Find games" and "Power off".
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
   for five minutes pauses itself.
@@ -113,6 +114,22 @@ the words of its file name, then of the title in its header (all of them must be
 shortest name wins, the USA or world release first). Art kept from before is there at once; new art arrives while the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
 have none of a kind is asked about again a week later; while offline nothing is kept and
 nothing waits. "Game art" in the options switches it off. The boxes belong to their makers; none comes with the app.
+
+### Game info
+
+What is known about a game, in a box over the shelf: its developer, publisher, year,
+genre, players and region from the [libretro database](https://github.com/libretro/libretro-database)
+(`metadat/`), then what its own file says: the console, the title in its header, the
+file's name, size and checksum, and how long and when it was last played. Left and right go
+to the next game's; any other button or a tap closes it.
+
+A game is found in the database by the checksum (CRC-32) of its file, so a renamed file is
+still found; a Game Boy game is looked for in the Game Boy lists, then the Color ones (and
+the other way round for a colour game). The database has a list for each kind of fact and
+each console (about 100 to 350 KB each). Each is fetched from GitHub the first time it is
+needed, kept in `meta/` in the app's data folder, and fetched again a month later
+(`src/meta.rs`). While offline, or with "Game art" switched off, only kept lists are used:
+the box says OFFLINE until they are had.
 
 ## The look
 
@@ -401,12 +418,13 @@ Nothing here has run on the PB970. In particular:
 | ![Switching on](../../docs/screenshots/inkboy-boot.png) | ![The shelf of games](../../docs/screenshots/inkboy-shelf.png) |
 | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-menu.png) |
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
+| ![What is known about a game](../../docs/screenshots/inkboy-info.png) | ![The options](../../docs/screenshots/inkboy-options.png) |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
-`inkboy-options`, `inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong
+`inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong
 on the Advance, drawn by hand rather than from a script in `sim/`).
 The games in the pictures are the practice room (a small program used by the tests, where
-a figure walks around) under made-up names.
+a figure walks around) under made-up names; the facts about Lantern Cove are made up too.
 
 To draw them again:
 
