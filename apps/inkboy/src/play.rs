@@ -634,6 +634,35 @@ impl Show {
         self.send.redrawn();
     }
 
+    /// The console's own screen, `px` (panel dots), a step of an animation: all of what
+    /// changed goes to the panel now, as one picture in the quick mode.
+    pub fn step_screen(&mut self, cx: &mut Ctx, px: &[u8]) {
+        if !self.on_hi {
+            self.switch(cx, Pic::Screen(px));
+            return;
+        }
+        let mut changed: Option<Rect> = None;
+        for ty in 0..ROWS {
+            for tx in 0..COLS {
+                let differs = (0..HI_TILE).any(|y| {
+                    let o = (ty * HI_TILE + y) * HI_W + tx * HI_TILE;
+                    self.hi[o..o + HI_TILE] != px[o..o + HI_TILE]
+                });
+                if differs {
+                    let t = HI_TILE as i32;
+                    let r = Rect::new(pad::PICTURE.x + tx as i32 * t, pad::PICTURE.y + ty as i32 * t, t as u32, t as u32);
+                    changed = Some(changed.map_or(r, |c| c.union(&r)));
+                }
+            }
+        }
+        self.hi.copy_from_slice(px);
+        let Some(rect) = changed.map(|r| r.intersect(&self.game_area)) else {
+            return;
+        };
+        paint_hi(&mut self.canvas.pixels, self.canvas.width as usize, &self.hi, rect);
+        self.present(cx, rect, self.quick, false);
+    }
+
     /// The console's own screen, `px` (panel dots): the tiles of it that changed are
     /// marked, to go to the panel with [`flush`](Self::flush).
     pub fn look_screen(&mut self, cx: &mut Ctx, now_ms: u64, px: &[u8]) {

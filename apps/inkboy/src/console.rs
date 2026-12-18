@@ -41,7 +41,7 @@ const SLIDE_STEP_MS: u64 = 130;
 const BOOT_MS: u64 = 1700;
 /// A game starts with the same intro as the console (as long, [`BOOT_MS`]); a colour
 /// game's lasts this long, while "COLOR" comes in.
-const START_MS: u64 = 1900;
+const START_MS: u64 = 2100;
 /// An Advance game's intro: a light runs along and leaves the name behind it, bursts, and
 /// "ADVANCE" comes in under it.
 const ADVANCE_MS: u64 = 2300;
@@ -789,9 +789,7 @@ impl Console {
                 l.sparkle(sx, sy, r);
             }
         }
-        // A colour game: "COLOR" in round letters, popping up one a step where they stay
-        // (a letter moving would be drawn again and again, more than the quick mode keeps
-        // up with), a sparkle over the newest.
+        // A colour game: "COLOR" in round letters, dropping in one by one and bouncing.
         if color && landed {
             let (bsize, puff) = (17, 8);
             let letters = ["C", "O", "L", "O", "R"];
@@ -801,11 +799,9 @@ impl Console {
             for (i, c) in letters.iter().enumerate() {
                 let age = after - i as i32;
                 if age >= 0 {
+                    let bounce = [-50, 12, 0][(age as usize).min(2)];
                     let sit = [6, -6, 6, -6, 6][i];
-                    l.bubble(c, lx, top + sit, bsize, puff, i % 2 == 1);
-                    if age == 0 {
-                        l.sparkle(lx + Lcd::bubble_width(c, bsize, puff) - 8, top + sit - 10, 18);
-                    }
+                    l.bubble(c, lx, top + sit + bounce, bsize, puff, i % 2 == 1);
                 }
                 lx += Lcd::bubble_width(c, bsize, puff) - 4;
             }
@@ -859,7 +855,7 @@ impl Console {
             let at = w - (after - 2) * (w + 60) / 3;
             l.shine(x, y, w, h, at, 26);
         }
-        // "ADVANCE" under it, a letter a step, each where it stays.
+        // "ADVANCE" under it, a letter a step, each coming up from below.
         let word = "ADVANCE";
         let asize = 6;
         let aw = pixel::width_of(word, asize, true);
@@ -868,7 +864,9 @@ impl Console {
         let shown = (after - 3).clamp(0, word.len() as i32);
         let adv = pixel::width_of("AA", asize, true) - pixel::width_of("A", asize, true);
         for (i, ch) in word.chars().enumerate().take(shown as usize) {
-            pixel::text_of(&mut l.c, &ch.to_string(), ax + i as i32 * adv, ay, asize, INK, true);
+            let age = after - 3 - i as i32;
+            let lift = [24, 8, 0][(age as usize).min(2)];
+            pixel::text_of(&mut l.c, &ch.to_string(), ax + i as i32 * adv, ay + lift, asize, INK, true);
         }
         if shown == word.len() as i32 {
             let age = after - 3 - word.len() as i32;
@@ -1551,7 +1549,13 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             if con.dirty || con.moving(now_ms) {
                 con.dirty = false;
                 con.draw(&mut lcd, now_ms);
-                show.look_screen(cx, now_ms, &lcd.c.pixels);
+                if matches!(con.mode, Mode::Boot | Mode::Start) && front == con.front_id() {
+                    // An intro: each of its steps goes out whole the moment it is drawn,
+                    // as one picture, not paced tile by tile as a game's.
+                    show.step_screen(cx, &lcd.c.pixels);
+                } else {
+                    show.look_screen(cx, now_ms, &lcd.c.pixels);
+                }
             }
         }
         // The front: the game's or the console's own.

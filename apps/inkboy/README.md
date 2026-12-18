@@ -28,9 +28,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   between two lines on each side, and a black tag with its console and how long it has
   been played. A or Start
   (or a tap on the box) plays it, from the moment it was left, after the console's
-  intro again, the same as switching on; for a colour game "COLOR" then pops up under the
-  name, its round letters one a step where they stay (a letter moving is more than the
-  panel's quick mode keeps up with), as on the front of a colour console. Any button skips it. Select or Menu opens the
+  intro again, the same as switching on; for a colour game "COLOR" then drops in under the
+  name, its round letters one by one, each with a bounce, as on the front of a colour console. Any button skips it. Select or Menu opens the
   options. The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's grey body: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
@@ -223,7 +222,9 @@ darkened as the Advance's screen showed it, and each goes to the nearest of the 
 
 An Advance game starts with an intro of its own, after the Advance's: a ball of light runs
 along the line of the name and leaves "INKBOY" behind it, bursts in a ring, a shine runs
-back across the name, and "ADVANCE" appears under it letter by letter.
+back across the name, and "ADVANCE" comes up under it letter by letter. Each step of an intro goes to the
+panel whole, as one picture, the moment it is drawn: not paced tile by tile as a game's
+picture is, which held back the tiles that changed at every step.
 
 | Part | State |
 |---|---|
