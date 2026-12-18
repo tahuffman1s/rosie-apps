@@ -1474,7 +1474,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             con.draw(&mut lcd, now / 1000);
             show.look_screen(cx, now / 1000, &lcd.c.pixels);
         } else if let Some(s) = con.session.as_ref() {
-            show.look(cx, now / 1000, |b| s.gb.grey(b));
+            show.look(cx, now / 1000, s.gb.size(), |b| s.gb.grey(b));
         }
         show.paint_all();
         let px = show.canvas.pixels.clone();

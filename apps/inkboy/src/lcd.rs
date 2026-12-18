@@ -164,17 +164,18 @@ impl Lcd {
         self.rect(cx - d / 2, cy - d / 2, d, d, true);
     }
 
-    /// A picture of the game (`W` by `H` greys) at `x, y`, `w` by `h`; the whole screen
-    /// in the same dots as when it plays.
+    /// A picture of the game (greys, of a size a machine has) at `x, y`, `w` by `h`; the
+    /// whole screen in the same dots as when it plays.
     pub fn game(&mut self, grey: &[u8], x: i32, y: i32, w: i32, h: i32) {
         if (x, y, w, h) == (0, 0, SW, SH) {
             let width = self.c.width as usize;
-            pad::paint_at(&mut self.c.pixels, width, (0, 0), grey, (0, 0, W, H));
+            pad::paint_at(&mut self.c.pixels, width, (0, 0), grey, (0, 0, SW as usize, SH as usize));
             return;
         }
+        let v = pad::View::for_len(grey.len());
         let img = GreyImage {
-            width: W as u32,
-            height: H as u32,
+            width: v.w as u32,
+            height: v.h as u32,
             pixels: grey.to_vec(),
         };
         self.image(&img, x, y, w, h);

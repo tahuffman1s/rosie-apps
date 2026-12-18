@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::{header_ok, H, W};
+use crate::core::header_ok;
 
 /// Name of the built-in practice room in the save folder.
 pub const PRACTICE_KEY: &str = "practice-room";
@@ -286,9 +286,9 @@ impl Saves {
     }
 }
 
-/// A saved picture of the game screen: grey levels, [`W`] by [`H`].
+/// A saved picture of the game screen: grey levels, of a size a machine has.
 pub fn read_shot(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path).ok().filter(|b| b.len() == W * H)
+    std::fs::read(path).ok().filter(|b| crate::pad::View::known(b.len()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

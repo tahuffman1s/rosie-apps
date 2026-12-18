@@ -190,7 +190,8 @@ impl Session {
 
     /// The picture now, as greys.
     pub fn shot(&self) -> Vec<u8> {
-        let mut out = vec![0; W * H];
+        let (w, h) = self.gb.size();
+        let mut out = vec![0; w * h];
         self.gb.grey(&mut out);
         out
     }
@@ -402,15 +403,16 @@ impl Show {
         if self.on_hi {
             paint_hi(&mut self.canvas.pixels, w, &self.hi, pad::PICTURE);
         } else {
-            pad::paint(&mut self.canvas.pixels, w, &self.grey, (0, 0, W, H));
+            pad::paint(&mut self.canvas.pixels, w, &self.grey, pad::PICTURE);
         }
     }
 
     fn take(&mut self, pic: Pic) {
         match pic {
             Pic::Game(grey) => {
-                self.grey.copy_from_slice(grey);
-                self.next.copy_from_slice(grey);
+                self.grey.clear();
+                self.grey.extend_from_slice(grey);
+                self.next.clone_from(&self.grey);
                 self.on_hi = false;
             }
             Pic::Screen(px) => {
@@ -485,9 +487,11 @@ impl Show {
 
     /// A new picture of the game, put in `next` by `fill`: the tiles of it that changed are
     /// marked, to go to the panel with [`flush`](Self::flush).
-    pub fn look(&mut self, cx: &mut Ctx, now_ms: u64, fill: impl FnOnce(&mut [u8])) {
+    pub fn look(&mut self, cx: &mut Ctx, now_ms: u64, size: (usize, usize), fill: impl FnOnce(&mut [u8])) {
+        let resized = self.next.len() != size.0 * size.1;
+        self.next.resize(size.0 * size.1, 255);
         fill(&mut self.next);
-        if self.on_hi {
+        if self.on_hi || resized {
             // From the console's own screen to the game's: all of it at once.
             self.grey.copy_from_slice(&self.next);
             self.on_hi = false;
@@ -497,17 +501,21 @@ impl Show {
             return;
         }
         let (old, new) = (&self.grey, &self.next);
+        let v = pad::View::of(size.0, size.1);
+        let w = v.w;
         let mut changes = 0;
         for ty in 0..ROWS {
-            let band = ty * TILE * W..(ty + 1) * TILE * W;
+            let (y0, y1) = v.dots_down(ty * HI_TILE, (ty + 1) * HI_TILE);
+            let band = y0 * w..y1 * w;
             if old[band.clone()] == new[band] {
                 // Most pictures change in a few places: a whole row of tiles at once.
                 continue;
             }
             for tx in 0..COLS {
-                let differs = (0..TILE).any(|y| {
-                    let o = (ty * TILE + y) * W + tx * TILE;
-                    old[o..o + TILE] != new[o..o + TILE]
+                let (x0, x1) = v.dots_across(tx * HI_TILE, (tx + 1) * HI_TILE);
+                let differs = (y0..y1).any(|y| {
+                    let o = y * w;
+                    old[o + x0..o + x1] != new[o + x0..o + x1]
                 });
                 if differs {
                     self.send.mark(tx, ty);
@@ -530,8 +538,7 @@ impl Show {
             if self.on_hi {
                 paint_hi(&mut self.canvas.pixels, width, &self.hi, rect);
             } else {
-                let area = (c.col * TILE, c.row * TILE, c.cols * TILE, c.rows * TILE);
-                pad::paint(&mut self.canvas.pixels, width, &self.grey, area);
+                pad::paint(&mut self.canvas.pixels, width, &self.grey, rect);
             }
         }
         // Tiles drawn by a full redraw first go in the mode that also drives a pixel from
@@ -558,7 +565,7 @@ impl Show {
     }
 }
 
-/// Tiles across and down the picture (of 8 game dots, 40 panel dots).
+/// Tiles across and down the picture's area, of 40 panel dots (8 of the Game Boy's dots).
 pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
 /// The least time between two updates of the same tile (ms): what the quick mode takes to
@@ -938,7 +945,7 @@ impl Pace {
         if look {
             show.poke = false;
             show.due_ms = now_ms + SHOW_EVERY_MS;
-            show.look(cx, now_ms, |b| s.gb.grey(b));
+            show.look(cx, now_ms, s.gb.size(), |b| s.gb.grey(b));
         }
     }
 }
