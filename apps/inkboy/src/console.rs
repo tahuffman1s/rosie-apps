@@ -155,8 +155,6 @@ pub struct Console {
     /// The pictures of the save files, while they are shown.
     slot_shots: Vec<Option<Vec<u8>>>,
     boxes: HashMap<String, Art>,
-    /// The games' logos, for their names on the shelf.
-    logos: HashMap<String, Art>,
     boxes_rx: Option<Receiver<(String, Art)>>,
     /// The boxes were asked for (since the games were last looked for).
     boxes_asked: bool,
@@ -213,7 +211,6 @@ impl Console {
             paused: vec![255; W * H],
             slot_shots: Vec::new(),
             boxes: HashMap::new(),
-            logos: HashMap::new(),
             boxes_rx: None,
             boxes_asked: false,
             metas: HashMap::new(),
@@ -648,7 +645,7 @@ impl Console {
             let games: Vec<Game> = self
                 .games
                 .iter()
-                .filter(|g| !(self.boxes.contains_key(&g.key) && self.logos.contains_key(&g.key)))
+                .filter(|g| !self.boxes.contains_key(&g.key))
                 .cloned()
                 .collect();
             self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
@@ -661,10 +658,9 @@ impl Console {
         loop {
             match rx.try_recv() {
                 Ok((key, art)) => {
-                    match art {
-                        Art::Logo(_) => self.logos.insert(key, art),
-                        Art::Cover(_) => self.boxes.insert(key, art),
-                    };
+                    if let Art::Cover(_) = art {
+                        self.boxes.insert(key, art);
+                    }
                     if self.mode == Mode::Shelf {
                         self.dirty = true;
                     }
@@ -953,7 +949,6 @@ impl Console {
                 l.frame(ix - 4, iy - 4, iw + 8, ih + 8, 4);
             }
             _ => {
-                let art = self.logos.get(&game.key);
                 l.rect(x, y, w, h, false);
                 l.frame(x, y, w, h, 4);
                 // A band across the top with the console it is for.
@@ -970,24 +965,16 @@ impl Console {
                     l.text_mid(word, x, w, y + 4 + (band - 7 * size) / 2, size, false);
                 }
                 let room = (x + 14, y + band + 14, w - 28, h - band - 44);
-                match art {
-                    Some(Art::Logo(img)) => {
-                        let (iw, ih) = fit(img, room.2, room.3);
-                        l.image(img, room.0 + (room.2 - iw) / 2, room.1 + (room.3 - ih) / 2, iw, ih);
-                    }
-                    _ => {
-                        // As big as lets every word fit on a line.
-                        let longest = game.name.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as i32;
-                        let size = (1..=4).rev().find(|z| longest * 7 * z <= room.2).unwrap_or(1);
-                        let (adv, line) = (7 * size, 11 * size);
-                        let cols = ((room.2 + size) / adv).max(1) as usize;
-                        let most = (room.3 / line).max(1) as usize;
-                        let lines = lcd::wrap(&game.name, cols, most);
-                        let top = room.1 + (room.3 - lines.len() as i32 * line) / 2 + 2 * size;
-                        for (i, text) in lines.iter().enumerate() {
-                            l.text_mid(text, room.0, room.2, top + i as i32 * line, size, true);
-                        }
-                    }
+                // Its name, as big as lets every word fit on a line.
+                let longest = game.name.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as i32;
+                let size = (1..=4).rev().find(|z| longest * 7 * z <= room.2).unwrap_or(1);
+                let (adv, line) = (7 * size, 11 * size);
+                let cols = ((room.2 + size) / adv).max(1) as usize;
+                let most = (room.3 / line).max(1) as usize;
+                let lines = lcd::wrap(&game.name, cols, most);
+                let top = room.1 + (room.3 - lines.len() as i32 * line) / 2 + 2 * size;
+                for (i, text) in lines.iter().enumerate() {
+                    l.text_mid(text, room.0, room.2, top + i as i32 * line, size, true);
                 }
                 // A stripe along the bottom.
                 for i in 0..3 {
@@ -1045,16 +1032,10 @@ impl Console {
         let floor = (top + bh) as i32 + 8;
         l.rect(0, floor, SW, 4, true);
         let game = self.games[self.at].clone();
-        // Its name plate: its logo (else its name) between two lines on each side, as
-        // the label on the console's front.
+        // Its name plate: its name between two lines on each side.
         let plate_y = floor + 18;
         let plate_h = 124;
-        let (lx, lw) = if let Some(Art::Logo(img)) = self.logos.get(&game.key) {
-            let (iw, ih) = fit(img, 560, plate_h);
-            let x = (SW - iw) / 2;
-            l.image_strong(img, x, plate_y + (plate_h - ih) / 2, iw, ih);
-            (x, iw)
-        } else {
+        let (lx, lw) = {
             let lines = lcd::wrap(&game.name, 20, 2);
             let size = if lines.len() == 1 && lcd::width(&lines[0], 5) <= 560 { 5 } else { 4 };
             let lines = if size == 5 { lines } else { lcd::wrap(&game.name, 20, 2) };

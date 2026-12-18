@@ -129,7 +129,7 @@ pub fn header_title(path: &Path) -> String {
         .collect()
 }
 
-/// The boxes and the logos of `games`, one after the other on a thread of their own, each
+/// The boxes of `games`, one after the other on a thread of their own, each
 /// made small enough for the shelf. Only what was kept when `net` is off.
 pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)> {
     let dir = data.join("art");
@@ -146,8 +146,8 @@ pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)
                     continue;
                 };
                 let title = header_title(path);
-                // The box, and the logo for its name (each where there is one).
-                for (kind, w, h) in [(Kind::Cover, 340, 380), (Kind::Logo, 680, 110)] {
+                // The box, where there is one.
+                for (kind, w, h) in [(Kind::Cover, 340, 380)] {
                     let Some(art) = find(&dir, &game.key, &stem, &title, repos(game.color, game.advance), &[kind], now_s(), get) else {
                         continue;
                     };
