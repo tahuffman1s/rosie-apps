@@ -641,6 +641,10 @@ name = "inkboy-gb"
 version = "0.9.9"
 
 [[package]]
+name = "inkboy-gba"
+version = "0.1.0"
+
+[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

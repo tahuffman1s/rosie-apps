@@ -1,0 +1,196 @@
+//! Inkboy's Game Boy Advance core: the ARM7TDMI processor, memory, the picture, timers, DMA
+//! and the cartridge's save, with the BIOS's calls done in Rust. It knows nothing of the
+//! front end: it runs a picture at a time and hands back its colours or greys.
+//!
+//! The processor is interpreted here, an instruction at a time; a recompiler that turns the
+//! game's code into the reader's own goes over it, as a quicker way to the same results.
+
+mod bios;
+mod bus;
+mod cpu;
+mod ppu;
+mod save;
+mod snap;
+
+use bus::Bus;
+use cpu::Cpu;
+use snap::Snap;
+
+pub use save::Kind as SaveKind;
+
+/// The picture's size.
+pub const W: usize = ppu::W;
+pub const H: usize = ppu::H;
+
+/// Clocks in a picture (228 lines of 1232) at 16.78 MHz: 59.73 pictures a second.
+pub const FRAME_CLOCKS: u64 = 280_896;
+
+/// The buttons, one bit each as the console has them (KEYINPUT, set while held).
+pub mod key {
+    pub const A: u16 = 1 << 0;
+    pub const B: u16 = 1 << 1;
+    pub const SELECT: u16 = 1 << 2;
+    pub const START: u16 = 1 << 3;
+    pub const RIGHT: u16 = 1 << 4;
+    pub const LEFT: u16 = 1 << 5;
+    pub const UP: u16 = 1 << 6;
+    pub const DOWN: u16 = 1 << 7;
+    pub const R: u16 = 1 << 8;
+    pub const L: u16 = 1 << 9;
+}
+
+/// The start of a save state, and its version.
+const MAGIC: &[u8; 4] = b"IBGA";
+const VERSION: u8 = 1;
+
+pub struct Gba {
+    cpu: Cpu,
+    bus: Bus,
+}
+
+impl Gba {
+    /// A console with the game `rom` in it, and its save if it has one.
+    pub fn new(rom: Vec<u8>, sav: Option<&[u8]>) -> Result<Gba, String> {
+        if rom.len() < 0xC0 {
+            return Err("This file is too short to be a Game Boy Advance game.".into());
+        }
+        if rom.len() > 0x0200_0000 {
+            return Err("This file is too long to be a Game Boy Advance game.".into());
+        }
+        let kind = save::detect(&rom);
+        let save = save::Save::new(kind, sav);
+        Ok(Gba { cpu: Cpu::new(), bus: Bus::new(rom, save) })
+    }
+
+    /// The title in the game's header.
+    pub fn title(&self) -> String {
+        header_title(&self.bus.rom)
+    }
+
+    /// What kind of save the game has.
+    pub fn save_kind(&self) -> SaveKind {
+        self.bus.save.kind
+    }
+
+    /// The buttons held now (bits of [`key`]).
+    pub fn set_keys(&mut self, held: u16) {
+        self.bus.set_keys(held & 0x3FF);
+    }
+
+    /// Run until the next picture is finished; `draw`: draw it (else only run, quicker).
+    pub fn run_frame(&mut self, draw: bool) {
+        self.bus.draw = draw;
+        self.bus.frame_done = false;
+        let limit = self.bus.cycles + FRAME_CLOCKS * 2;
+        while !self.bus.frame_done && self.bus.cycles < limit {
+            self.step();
+        }
+    }
+
+    #[inline]
+    fn step(&mut self) {
+        let (cpu, bus) = (&mut self.cpu, &mut self.bus);
+        if bus.irq_line && cpu.irq() {
+            bus.halted = false;
+        }
+        if bus.halted {
+            bus.skip();
+        } else {
+            cpu.step(bus);
+            if let Some(n) = cpu.swi.take() {
+                bios::call(cpu, bus, n);
+            }
+        }
+        if bus.cycles >= bus.next_event {
+            bus.events();
+        }
+    }
+
+    /// The last picture, in the console's colours: 5 bits each of red, green and blue.
+    pub fn frame(&self) -> &[u16] {
+        &self.bus.ppu.frame
+    }
+
+    /// The last picture as greys, 0 black to 255 white, [`W`] by [`H`].
+    pub fn grey(&self, out: &mut [u8]) {
+        for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
+            *o = luma(*c);
+        }
+    }
+
+    /// The game's save, when it changed since the last call.
+    pub fn changed_save(&mut self) -> Option<Vec<u8>> {
+        if !self.bus.save.dirty {
+            return None;
+        }
+        self.bus.save.dirty = false;
+        Some(self.bus.save.data.clone())
+    }
+
+    /// Everything, to go on later from this exact moment.
+    pub fn save_state(&mut self) -> Vec<u8> {
+        let mut s = Snap::writer();
+        s.data.extend_from_slice(MAGIC);
+        s.data.push(VERSION);
+        self.cpu.snap(&mut s);
+        self.bus.snap(&mut s);
+        s.data
+    }
+
+    /// Back to a moment kept with [`save_state`](Self::save_state).
+    pub fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
+        if data.len() < 5 || &data[..4] != MAGIC || data[4] != VERSION {
+            return Err("This saved moment is not of this console.".into());
+        }
+        let backup = self.save_state();
+        if self.apply(&data[5..]) {
+            self.bus.save.dirty = true;
+            return Ok(());
+        }
+        self.apply(&backup[5..]);
+        Err("This saved moment is cut short.".into())
+    }
+
+    fn apply(&mut self, data: &[u8]) -> bool {
+        let mut s = Snap::reader(data);
+        self.cpu.snap(&mut s);
+        self.bus.snap(&mut s);
+        !s.short
+    }
+
+    /// A register of the processor (for tests).
+    pub fn reg(&self, n: usize) -> u32 {
+        self.cpu.r[n]
+    }
+
+    /// Where the processor goes next (for tests).
+    pub fn pc(&self) -> u32 {
+        self.cpu.next
+    }
+}
+
+/// The grey of a colour as the eye sees it.
+pub fn luma(c: u16) -> u8 {
+    let (r, g, b) = ((c & 31) as u32, ((c >> 5) & 31) as u32, ((c >> 10) & 31) as u32);
+    ((r * 77 + g * 150 + b * 29) * 255 / (31 * 256)) as u8
+}
+
+/// The title in a game's header, if the file has one.
+pub fn header_title(rom: &[u8]) -> String {
+    rom.get(0xA0..0xAC)
+        .map(|t| t.iter().take_while(|b| **b != 0).map(|b| *b as char).collect::<String>())
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+/// Whether a file looks like a Game Boy Advance game: its header's fixed byte is there and
+/// its check sum adds up.
+pub fn header_ok(rom: &[u8]) -> bool {
+    if rom.len() < 0xC0 || rom[0xB2] != 0x96 {
+        return false;
+    }
+    let sum = rom[0xA0..0xBD].iter().fold(0u8, |a, b| a.wrapping_sub(*b)).wrapping_sub(0x19);
+    sum == rom[0xBD]
+}
+

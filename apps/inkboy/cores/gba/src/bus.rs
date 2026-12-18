@@ -1,0 +1,922 @@
+//! Everything the processor reaches through the bus: memory, the I/O registers, the timers,
+//! DMA, interrupts, the cartridge and its save, and the clock that drives the screen.
+
+use crate::ppu::Ppu;
+use crate::save::Save;
+use crate::snap::Snap;
+
+/// Clocks in a line of the screen, and before its horizontal blank.
+pub const LINE: u64 = 1232;
+pub const HDRAW: u64 = 960;
+pub const LINES: u32 = 228;
+pub const VISIBLE: u32 = 160;
+
+pub const IRQ_VBLANK: u16 = 1 << 0;
+pub const IRQ_HBLANK: u16 = 1 << 1;
+pub const IRQ_VCOUNT: u16 = 1 << 2;
+pub const IRQ_TIMER0: u16 = 1 << 3;
+pub const IRQ_DMA0: u16 = 1 << 8;
+pub const IRQ_KEYPAD: u16 = 1 << 12;
+
+/// The BIOS this core uses in place of Nintendo's: only what a game can see run, the
+/// interrupt handler, as the real one has it. Software interrupts are stood in for.
+const BIOS: &[u32] = &[
+    0xE3A0_F302, // 0x00 reset: mov pc, #0x08000000
+    0xEAFF_FFFE, // 0x04 undefined: b .
+    0xE1B0_F00E, // 0x08 swi: movs pc, lr
+    0xE25E_F004, // 0x0C prefetch abort: subs pc, lr, #4
+    0xE25E_F008, // 0x10 data abort: subs pc, lr, #8
+    0xEAFF_FFFE, // 0x14
+    0xEA00_0042, // 0x18 irq: b 0x128
+    0xE25E_F004, // 0x1C fiq: subs pc, lr, #4
+];
+const BIOS_IRQ: &[u32] = &[
+    0xE92D_500F, // 0x128 stmfd sp!, {r0-r3, r12, lr}
+    0xE3A0_0301, // mov r0, #0x04000000
+    0xE28F_E000, // add lr, pc, #0
+    0xE510_F004, // ldr pc, [r0, #-4]
+    0xE8BD_500F, // ldmfd sp!, {r0-r3, r12, lr}
+    0xE25E_F004, // subs pc, lr, #4
+    // Never run: what a read of the BIOS gives after an interrupt, as on the console.
+    0xE1A0_0000,
+    0xE55E_C002,
+];
+
+#[derive(Clone, Copy, Default)]
+struct Timer {
+    reload: u16,
+    ctrl: u16,
+    /// The count at clock `since`.
+    count: u16,
+    since: u64,
+    /// When it next overflows, if it counts on its own.
+    at: u64,
+}
+
+const PRESCALE: [u32; 4] = [0, 6, 8, 10];
+
+#[derive(Clone, Copy, Default)]
+struct Dma {
+    src: u32,
+    dst: u32,
+    count: u32,
+    ctrl: u16,
+}
+
+pub struct Bus {
+    pub bios: Vec<u8>,
+    pub ewram: Vec<u8>,
+    pub iwram: Vec<u8>,
+    pub io: Vec<u8>,
+    pub ppu: Ppu,
+    pub rom: Vec<u8>,
+    pub save: Save,
+
+    /// Clocks since power on.
+    pub cycles: u64,
+    /// When something next happens: [`Bus::events`] is due.
+    pub next_event: u64,
+    /// The start of the current line.
+    line_start: u64,
+    in_hblank: bool,
+    pub vcount: u32,
+    /// A picture finished (the vertical blank began) since this was last cleared.
+    pub frame_done: bool,
+    /// Draw the lines of the picture (else only run).
+    pub draw: bool,
+
+    pub halted: bool,
+    /// In the BIOS's wait for an interrupt: it has forgotten the old ones already.
+    pub waiting: bool,
+    /// An interrupt is asked for and enabled: the processor takes it.
+    pub irq_line: bool,
+    timers: [Timer; 4],
+    dma: [Dma; 4],
+    fifo: [u8; 2],
+    /// Buttons held (bits of KEYINPUT, set when held).
+    pub keys: u16,
+    bios_latch: u32,
+    in_bios: bool,
+    /// Clocks per access by region (address bits 24 to 27): 16-bit, 32-bit, sequential.
+    n16: [u8; 16],
+    n32: [u8; 16],
+    s16: [u8; 16],
+    s32: [u8; 16],
+}
+
+impl Bus {
+    pub fn new(rom: Vec<u8>, save: Save) -> Bus {
+        let mut bios = vec![0u8; 0x4000];
+        for (i, w) in BIOS.iter().enumerate() {
+            bios[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        for (i, w) in BIOS_IRQ.iter().enumerate() {
+            bios[0x128 + i * 4..0x128 + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let mut b = Bus {
+            bios,
+            ewram: vec![0; 0x40000],
+            iwram: vec![0; 0x8000],
+            io: vec![0; 0x400],
+            ppu: Ppu::new(),
+            rom,
+            save,
+            cycles: 0,
+            next_event: HDRAW,
+            line_start: 0,
+            in_hblank: false,
+            vcount: 0,
+            frame_done: false,
+            draw: true,
+            halted: false,
+            waiting: false,
+            irq_line: false,
+            timers: [Timer::default(); 4],
+            dma: [Dma::default(); 4],
+            fifo: [0; 2],
+            keys: 0,
+            bios_latch: 0xE129_F000,
+            in_bios: false,
+            n16: [1; 16],
+            n32: [1; 16],
+            s16: [1; 16],
+            s32: [1; 16],
+        };
+        b.set_waits(0);
+        b.io[0x88] = 0x00; // SOUNDBIAS
+        b.io[0x89] = 0x02;
+        b.io[0x300] = 1; // POSTFLG: past the BIOS's start-up
+        // The affine backgrounds at one to one, as the BIOS leaves them.
+        for at in [0x20, 0x26, 0x30, 0x36] {
+            b.io[at + 1] = 1;
+        }
+        b
+    }
+
+    /// The clocks of each memory region from WAITCNT.
+    fn set_waits(&mut self, w: u16) {
+        const N: [u8; 4] = [4, 3, 2, 8];
+        let w = w as usize;
+        for r in 0..16 {
+            let (n16, s16, n32, s32) = match r {
+                0 => (1, 1, 1, 1),
+                2 => (3, 3, 6, 6),
+                3 | 4 | 7 => (1, 1, 1, 1),
+                5 | 6 => (1, 1, 2, 2),
+                8..=13 => {
+                    let ws = (r - 8) / 2;
+                    let n = N[(w >> (2 + ws * 3)) & 3] + 1;
+                    let s = match (ws, (w >> (4 + ws * 3)) & 1) {
+                        (0, 0) => 3,
+                        (0, _) => 2,
+                        (1, 0) => 5,
+                        (1, _) => 2,
+                        (_, 0) => 9,
+                        _ => 2,
+                    };
+                    // The prefetch buffer reads ahead: code runs from it at a clock a halfword.
+                    let s = if w & (1 << 14) != 0 { 1 } else { s };
+                    (n, s, n + s, s * 2)
+                }
+                14 | 15 => {
+                    let n = N[w & 3] + 1;
+                    (n, n, n, n)
+                }
+                _ => (1, 1, 1, 1),
+            };
+            self.n16[r] = n16;
+            self.s16[r] = s16;
+            self.n32[r] = n32;
+            self.s32[r] = s32;
+        }
+    }
+
+    /// After a BIOS call: what the real BIOS's way out leaves to be read.
+    pub fn after_swi(&mut self) {
+        self.bios_latch = 0xE3A0_2004;
+    }
+
+    #[inline]
+    pub fn idle(&mut self, n: u64) {
+        self.cycles += n;
+    }
+
+    // The processor's view.
+
+    #[inline]
+    pub fn fetch32(&mut self, addr: u32) -> u32 {
+        let r = ((addr >> 24) & 15) as usize;
+        self.cycles += self.s32[r] as u64;
+        if r == 0 {
+            self.in_bios = true;
+            // Outside the BIOS, reading it gives what the pipeline last took from it.
+            self.bios_latch = self.read_bios32(addr);
+            return self.bios_latch;
+        }
+        self.in_bios = false;
+        self.load32(addr)
+    }
+
+    #[inline]
+    pub fn fetch16(&mut self, addr: u32) -> u16 {
+        let r = ((addr >> 24) & 15) as usize;
+        self.cycles += self.s16[r] as u64;
+        if r == 0 {
+            self.in_bios = true;
+            self.bios_latch = self.read_bios32(addr & !3);
+            let v = self.read_bios32(addr & !3);
+            return (v >> ((addr & 2) * 8)) as u16;
+        }
+        self.in_bios = false;
+        self.load16(addr)
+    }
+
+    pub fn read8(&mut self, addr: u32) -> u8 {
+        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.load8(addr)
+    }
+
+    pub fn read16(&mut self, addr: u32) -> u16 {
+        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.load16(addr)
+    }
+
+    pub fn read32(&mut self, addr: u32) -> u32 {
+        self.cycles += self.n32[((addr >> 24) & 15) as usize] as u64;
+        self.load32(addr)
+    }
+
+    pub fn write8(&mut self, addr: u32, v: u8) {
+        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.store8(addr, v);
+    }
+
+    pub fn write16(&mut self, addr: u32, v: u16) {
+        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.store16(addr, v);
+    }
+
+    pub fn write32(&mut self, addr: u32, v: u32) {
+        self.cycles += self.n32[((addr >> 24) & 15) as usize] as u64;
+        self.store32(addr, v);
+    }
+
+    fn read_bios32(&self, addr: u32) -> u32 {
+        if addr >= 0x4000 {
+            return 0;
+        }
+        let a = (addr & 0x3FFC) as usize;
+        u32::from_le_bytes(self.bios[a..a + 4].try_into().unwrap())
+    }
+
+    // Memory without clocks.
+
+    pub fn load8(&mut self, addr: u32) -> u8 {
+        match addr >> 24 {
+            0 => {
+                let w = if self.in_bios { self.read_bios32(addr & !3) } else { self.bios_latch };
+                (w >> ((addr & 3) * 8)) as u8
+            }
+            2 => self.ewram[(addr & 0x3FFFF) as usize],
+            3 => self.iwram[(addr & 0x7FFF) as usize],
+            4 => self.io_read8(addr),
+            5 => self.ppu.palette[(addr & 0x3FF) as usize],
+            6 => self.ppu.vram[vram_index(addr)],
+            7 => self.ppu.oam[(addr & 0x3FF) as usize],
+            8..=0xD => {
+                if self.save.eeprom_at(addr, self.rom.len()) {
+                    return self.save.eeprom_read() as u8;
+                }
+                let a = (addr & 0x01FF_FFFF) as usize;
+                match self.rom.get(a) {
+                    Some(b) => *b,
+                    None => ((addr >> 1) >> ((addr & 1) * 8)) as u8,
+                }
+            }
+            0xE | 0xF => self.save.read8(addr & 0xFFFF),
+            _ => 0,
+        }
+    }
+
+    pub fn load16(&mut self, raw: u32) -> u16 {
+        let addr = raw & !1;
+        match addr >> 24 {
+            0 => {
+                let w = if self.in_bios { self.read_bios32(addr & !3) } else { self.bios_latch };
+                (w >> ((addr & 2) * 8)) as u16
+            }
+            2 => {
+                let a = (addr & 0x3FFFE) as usize;
+                u16::from_le_bytes([self.ewram[a], self.ewram[a + 1]])
+            }
+            3 => {
+                let a = (addr & 0x7FFE) as usize;
+                u16::from_le_bytes([self.iwram[a], self.iwram[a + 1]])
+            }
+            4 => self.io_read16(addr),
+            5 => {
+                let a = (addr & 0x3FE) as usize;
+                u16::from_le_bytes([self.ppu.palette[a], self.ppu.palette[a + 1]])
+            }
+            6 => {
+                let a = vram_index(addr);
+                u16::from_le_bytes([self.ppu.vram[a], self.ppu.vram[a + 1]])
+            }
+            7 => {
+                let a = (addr & 0x3FE) as usize;
+                u16::from_le_bytes([self.ppu.oam[a], self.ppu.oam[a + 1]])
+            }
+            8..=0xD => {
+                if self.save.eeprom_at(addr, self.rom.len()) {
+                    return self.save.eeprom_read();
+                }
+                let a = (addr & 0x01FF_FFFE) as usize;
+                match self.rom.get(a..a + 2) {
+                    Some(b) => u16::from_le_bytes([b[0], b[1]]),
+                    None => (addr >> 1) as u16,
+                }
+            }
+            0xE | 0xF => self.save.read8(raw & 0xFFFF) as u16 * 0x0101,
+            _ => 0,
+        }
+    }
+
+    pub fn load32(&mut self, raw: u32) -> u32 {
+        let addr = raw & !3;
+        match addr >> 24 {
+            0 => {
+                if self.in_bios {
+                    self.read_bios32(addr)
+                } else {
+                    self.bios_latch
+                }
+            }
+            2 => {
+                let a = (addr & 0x3FFFC) as usize;
+                u32::from_le_bytes(self.ewram[a..a + 4].try_into().unwrap())
+            }
+            3 => {
+                let a = (addr & 0x7FFC) as usize;
+                u32::from_le_bytes(self.iwram[a..a + 4].try_into().unwrap())
+            }
+            8..=0xC => {
+                let a = (addr & 0x01FF_FFFC) as usize;
+                match self.rom.get(a..a + 4) {
+                    Some(b) => u32::from_le_bytes(b.try_into().unwrap()),
+                    None => ((addr >> 1) & 0xFFFF) | (((addr + 2) >> 1) << 16),
+                }
+            }
+            0xE | 0xF => self.save.read8(raw & 0xFFFF) as u32 * 0x0101_0101,
+            _ => self.load16(addr) as u32 | (self.load16(addr + 2) as u32) << 16,
+        }
+    }
+
+    pub fn store8(&mut self, addr: u32, v: u8) {
+        match addr >> 24 {
+            2 => self.ewram[(addr & 0x3FFFF) as usize] = v,
+            3 => self.iwram[(addr & 0x7FFF) as usize] = v,
+            4 => self.io_write8(addr, v),
+            5 => self.store16(addr & !1, v as u16 * 0x0101),
+            6 => {
+                // A byte to the backgrounds goes to both halves; to the objects, nowhere.
+                let a = vram_index(addr);
+                let bitmap = self.io[0] & 7 >= 3;
+                if a < if bitmap { 0x14000 } else { 0x10000 } {
+                    self.ppu.vram[a & !1] = v;
+                    self.ppu.vram[a | 1] = v;
+                }
+            }
+            0xE | 0xF => self.save.write8(addr & 0xFFFF, v),
+            _ => {}
+        }
+    }
+
+    pub fn store16(&mut self, raw: u32, v: u16) {
+        let addr = raw & !1;
+        let [lo, hi] = v.to_le_bytes();
+        match addr >> 24 {
+            2 => {
+                let a = (addr & 0x3FFFE) as usize;
+                self.ewram[a] = lo;
+                self.ewram[a + 1] = hi;
+            }
+            3 => {
+                let a = (addr & 0x7FFE) as usize;
+                self.iwram[a] = lo;
+                self.iwram[a + 1] = hi;
+            }
+            4 => {
+                self.io_write8(addr, lo);
+                self.io_write8(addr + 1, hi);
+            }
+            5 => {
+                let a = (addr & 0x3FE) as usize;
+                self.ppu.palette[a] = lo;
+                self.ppu.palette[a + 1] = hi;
+            }
+            6 => {
+                let a = vram_index(addr);
+                self.ppu.vram[a] = lo;
+                self.ppu.vram[a + 1] = hi;
+            }
+            7 => {
+                let a = (addr & 0x3FE) as usize;
+                self.ppu.oam[a] = lo;
+                self.ppu.oam[a + 1] = hi;
+            }
+            8..=0xD => {
+                if self.save.eeprom_at(addr, self.rom.len()) {
+                    self.save.eeprom_write(v);
+                }
+            }
+            0xE | 0xF => self.save.write8(raw & 0xFFFF, (v >> ((raw & 1) * 8)) as u8),
+            _ => {}
+        }
+    }
+
+    pub fn store32(&mut self, raw: u32, v: u32) {
+        let addr = raw & !3;
+        match addr >> 24 {
+            2 => {
+                let a = (addr & 0x3FFFC) as usize;
+                self.ewram[a..a + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            3 => {
+                let a = (addr & 0x7FFC) as usize;
+                self.iwram[a..a + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            0xE | 0xF => self.save.write8(raw & 0xFFFF, (v >> ((raw & 3) * 8)) as u8),
+            _ => {
+                self.store16(addr, v as u16);
+                self.store16(addr + 2, (v >> 16) as u16);
+            }
+        }
+    }
+
+    // The I/O registers.
+
+    fn reg16(&self, at: usize) -> u16 {
+        u16::from_le_bytes([self.io[at], self.io[at + 1]])
+    }
+
+    fn set_reg16(&mut self, at: usize, v: u16) {
+        self.io[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    pub fn ie(&self) -> u16 {
+        self.reg16(0x200)
+    }
+
+    pub fn iflags(&self) -> u16 {
+        self.reg16(0x202)
+    }
+
+    /// Ask for interrupts `bits`.
+    pub fn request(&mut self, bits: u16) {
+        let f = self.iflags() | bits;
+        self.set_reg16(0x202, f);
+        self.update_irq();
+    }
+
+    fn update_irq(&mut self) {
+        let pending = self.ie() & self.iflags() & 0x3FFF != 0;
+        if pending {
+            self.halted = false;
+        }
+        self.irq_line = pending && self.io[0x208] & 1 != 0;
+    }
+
+    fn io_read16(&mut self, addr: u32) -> u16 {
+        self.io_read8(addr) as u16 | (self.io_read8(addr + 1) as u16) << 8
+    }
+
+    fn io_read8(&mut self, addr: u32) -> u8 {
+        let a = (addr & 0x00FF_FFFF) as usize;
+        if a >= 0x400 {
+            // Mirrors of 0x04000800 every 64K; the rest reads nothing.
+            if a & 0xFFFF == 0x800 || a & 0xFFFF == 0x801 {
+                return self.io[0x300 + (a & 1)];
+            }
+            return 0;
+        }
+        match a {
+            0x004 => {
+                let mut v = self.io[4] & 0xF8;
+                if (VISIBLE..LINES - 1).contains(&self.vcount) {
+                    v |= 1;
+                }
+                if self.in_hblank {
+                    v |= 2;
+                }
+                if self.vcount == self.io[5] as u32 {
+                    v |= 4;
+                }
+                v
+            }
+            0x006 => self.vcount as u8,
+            0x007 => 0,
+            0x100..=0x10F => {
+                let t = (a - 0x100) / 4;
+                if a & 3 < 2 {
+                    let c = self.timer_count(t);
+                    (c >> ((a & 1) * 8)) as u8
+                } else {
+                    (self.timers[t].ctrl >> ((a & 1) * 8)) as u8
+                }
+            }
+            0x130 => !(self.keys as u8),
+            0x131 => !((self.keys >> 8) as u8) & 3,
+            // Write-only.
+            0x010..=0x01F | 0x028..=0x047 | 0x04C..=0x04F | 0x054..=0x05F => 0,
+            0x0B0..=0x0B9 | 0x0BC..=0x0C5 | 0x0C8..=0x0D1 | 0x0D4..=0x0DD => 0,
+            0x0A0..=0x0A7 => 0,
+            _ => self.io[a],
+        }
+    }
+
+    fn io_write8(&mut self, addr: u32, v: u8) {
+        let a = (addr & 0x00FF_FFFF) as usize;
+        if a >= 0x400 {
+            return;
+        }
+        match a {
+            0x004 => self.io[4] = (self.io[4] & 7) | (v & 0xF8),
+            0x006 | 0x007 => {}
+            0x028..=0x02F => {
+                self.io[a] = v;
+                self.ppu.latch_ref(&self.io, 2);
+            }
+            0x038..=0x03F => {
+                self.io[a] = v;
+                self.ppu.latch_ref(&self.io, 3);
+            }
+            0x0A0..=0x0A7 => {
+                self.io[a] = v;
+                let f = (a - 0xA0) / 4;
+                self.fifo[f] = (self.fifo[f] + 1).min(32);
+            }
+            0x0B0..=0x0DF => {
+                self.io[a] = v;
+                let ch = (a - 0xB0) / 12;
+                if a == 0xBB + ch * 12 {
+                    self.dma_control(ch);
+                }
+            }
+            0x100..=0x10F => {
+                let t = (a - 0x100) / 4;
+                match a & 3 {
+                    0 => self.timers[t].reload = (self.timers[t].reload & 0xFF00) | v as u16,
+                    1 => self.timers[t].reload = (self.timers[t].reload & 0xFF) | (v as u16) << 8,
+                    2 => self.timer_control(t, v as u16),
+                    _ => {}
+                }
+            }
+            0x130 | 0x131 => {}
+            0x132 | 0x133 => {
+                self.io[a] = v;
+                self.check_keypad();
+            }
+            0x200 | 0x201 => {
+                self.io[a] = v;
+                self.update_irq();
+            }
+            0x202 | 0x203 => {
+                self.io[a] &= !v;
+                self.update_irq();
+            }
+            0x204 | 0x205 => {
+                self.io[a] = v;
+                let w = self.reg16(0x204);
+                self.set_waits(w);
+            }
+            0x208 => {
+                self.io[a] = v & 1;
+                self.update_irq();
+            }
+            0x301 => {
+                // HALTCNT: halt (stop is the same here).
+                self.halted = true;
+                self.update_irq();
+            }
+            _ => self.io[a] = v,
+        }
+    }
+
+    /// The buttons now (bits of KEYINPUT, held set).
+    pub fn set_keys(&mut self, keys: u16) {
+        self.keys = keys;
+        self.check_keypad();
+    }
+
+    fn check_keypad(&mut self) {
+        let cnt = self.reg16(0x132);
+        if cnt & (1 << 14) == 0 {
+            return;
+        }
+        let want = cnt & 0x3FF;
+        let hit = if cnt & (1 << 15) != 0 { self.keys & want == want } else { self.keys & want != 0 };
+        if hit && want != 0 {
+            self.request(IRQ_KEYPAD);
+        }
+    }
+
+    // Timers.
+
+    fn timer_count(&self, t: usize) -> u16 {
+        let tm = &self.timers[t];
+        if tm.ctrl & 0x80 == 0 || (t > 0 && tm.ctrl & 4 != 0) {
+            return tm.count;
+        }
+        let shift = PRESCALE[(tm.ctrl & 3) as usize];
+        let n = (self.cycles.saturating_sub(tm.since)) >> shift;
+        (tm.count as u64 + n).min(0xFFFF) as u16
+    }
+
+    fn timer_control(&mut self, t: usize, v: u16) {
+        let now = self.cycles;
+        let count = self.timer_count(t);
+        let tm = &mut self.timers[t];
+        let was_on = tm.ctrl & 0x80 != 0;
+        tm.count = count;
+        tm.since = now;
+        tm.ctrl = v & 0xC7;
+        if !was_on && v & 0x80 != 0 {
+            tm.count = tm.reload;
+        }
+        self.schedule_timer(t);
+    }
+
+    fn schedule_timer(&mut self, t: usize) {
+        let tm = &mut self.timers[t];
+        if tm.ctrl & 0x80 == 0 || (t > 0 && tm.ctrl & 4 != 0) {
+            tm.at = u64::MAX;
+            return;
+        }
+        let shift = PRESCALE[(tm.ctrl & 3) as usize];
+        tm.at = tm.since + ((0x10000 - tm.count as u64) << shift);
+        self.next_event = self.next_event.min(tm.at);
+    }
+
+    /// Timer `t` overflowed at `when`.
+    fn timer_overflow(&mut self, t: usize, when: u64) {
+        let tm = &mut self.timers[t];
+        tm.count = tm.reload;
+        tm.since = when;
+        let irq = tm.ctrl & 0x40 != 0;
+        self.schedule_timer(t);
+        if irq {
+            self.request(IRQ_TIMER0 << t);
+        }
+        if t < 2 {
+            self.fifo_tick(t);
+        }
+        if t < 3 {
+            let next = &mut self.timers[t + 1];
+            if next.ctrl & 0x84 == 0x84 {
+                next.count = next.count.wrapping_add(1);
+                if next.count == 0 {
+                    self.timer_overflow(t + 1, when);
+                }
+            }
+        }
+    }
+
+    /// A sound timer went by: each FIFO it drives plays a sample, and asks DMA for more
+    /// when half empty.
+    fn fifo_tick(&mut self, t: usize) {
+        let cnt = self.reg16(0x82);
+        if self.io[0x84] & 0x80 == 0 {
+            return;
+        }
+        for f in 0..2 {
+            let timer = (cnt >> (10 + f * 4)) & 1;
+            let on = cnt & (3 << (8 + f * 4)) != 0;
+            if timer as usize != t || !on {
+                continue;
+            }
+            self.fifo[f] = self.fifo[f].saturating_sub(1);
+            if self.fifo[f] <= 16 {
+                let target = 0x0400_00A0 + f as u32 * 4;
+                for ch in 1..3 {
+                    let d = self.dma[ch];
+                    if d.ctrl & 0x8000 != 0 && (d.ctrl >> 12) & 3 == 3 && d.dst == target {
+                        self.run_dma(ch);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // DMA.
+
+    fn dma_control(&mut self, ch: usize) {
+        let base = 0xB0 + ch * 12;
+        let ctrl = self.reg16(base + 10);
+        let was = self.dma[ch].ctrl & 0x8000 != 0;
+        self.dma[ch].ctrl = ctrl;
+        if ctrl & 0x8000 == 0 || was {
+            return;
+        }
+        let src = u32::from_le_bytes(self.io[base..base + 4].try_into().unwrap());
+        let dst = u32::from_le_bytes(self.io[base + 4..base + 8].try_into().unwrap());
+        let d = &mut self.dma[ch];
+        d.src = src & if ch == 0 { 0x07FF_FFFF } else { 0x0FFF_FFFF };
+        d.dst = dst & if ch == 3 { 0x0FFF_FFFF } else { 0x07FF_FFFF };
+        self.reload_count(ch);
+        if (ctrl >> 12) & 3 == 0 {
+            self.run_dma(ch);
+        }
+    }
+
+    fn reload_count(&mut self, ch: usize) {
+        let base = 0xB0 + ch * 12;
+        let n = self.reg16(base + 8) as u32;
+        self.dma[ch].count = match (ch, n) {
+            (3, 0) => 0x10000,
+            (_, 0) => 0x4000,
+            (3, n) => n,
+            (_, n) => n & 0x3FFF,
+        };
+    }
+
+    /// The DMA channels waiting for `timing` (1 vertical blank, 2 horizontal) go.
+    fn dma_on(&mut self, timing: u16) {
+        for ch in 0..4 {
+            let c = self.dma[ch].ctrl;
+            if c & 0x8000 != 0 && (c >> 12) & 3 == timing {
+                self.run_dma(ch);
+            }
+        }
+    }
+
+    fn run_dma(&mut self, ch: usize) {
+        let d = self.dma[ch];
+        let ctrl = d.ctrl;
+        let timing = (ctrl >> 12) & 3;
+        let fifo = timing == 3 && (ch == 1 || ch == 2);
+        let word = ctrl & (1 << 10) != 0 || fifo;
+        let size = if word { 4 } else { 2 };
+        let (count, dst_step) = if fifo {
+            (4, 0i32)
+        } else {
+            let step = match (ctrl >> 5) & 3 {
+                0 | 3 => size,
+                1 => -size,
+                _ => 0,
+            };
+            (d.count, step)
+        };
+        let src_step = match (ctrl >> 7) & 3 {
+            _ if (0x0800_0000..0x0E00_0000).contains(&d.src) => size,
+            0 | 3 => size,
+            1 => -size,
+            _ => 0,
+        };
+        if ch == 3 && self.save.is_eeprom() && (0x0D00_0000..0x0E00_0000).contains(&d.dst) {
+            self.save.eeprom_dma(count);
+        }
+        let (mut src, mut dst) = (d.src, d.dst);
+        self.cycles += 2;
+        for _ in 0..count {
+            if word {
+                let v = self.read32(src & !3);
+                self.write32(dst & !3, v);
+            } else {
+                let v = self.read16(src & !1);
+                self.write16(dst & !1, v);
+            }
+            src = src.wrapping_add(src_step as u32);
+            dst = dst.wrapping_add(dst_step as u32);
+        }
+        if fifo {
+            let f = ((d.dst - 0x0400_00A0) / 4) as usize;
+            self.fifo[f] = (self.fifo[f] + 16).min(32);
+        }
+        self.dma[ch].src = src;
+        self.dma[ch].dst = if fifo { d.dst } else { dst };
+        if ctrl & (1 << 14) != 0 {
+            self.request(IRQ_DMA0 << ch);
+        }
+        if ctrl & (1 << 9) != 0 && timing != 0 {
+            self.reload_count(ch);
+            if (ctrl >> 5) & 3 == 3 {
+                let base = 0xB0 + ch * 12 + 4;
+                let dst = u32::from_le_bytes(self.io[base..base + 4].try_into().unwrap());
+                self.dma[ch].dst = dst & if ch == 3 { 0x0FFF_FFFF } else { 0x07FF_FFFF };
+            }
+        } else {
+            self.dma[ch].ctrl &= !0x8000;
+            let at = 0xB0 + ch * 12 + 11;
+            self.io[at] &= 0x7F;
+        }
+    }
+
+    // The clock.
+
+    /// Do what is due: the screen's lines, the timers.
+    pub fn events(&mut self) {
+        loop {
+            let mut next = u64::MAX;
+            for t in 0..4 {
+                let at = self.timers[t].at;
+                if at <= self.cycles {
+                    self.timer_overflow(t, at);
+                }
+                next = next.min(self.timers[t].at);
+            }
+            let screen = self.line_start + if self.in_hblank { LINE } else { HDRAW };
+            if screen <= self.cycles {
+                self.screen_event(screen);
+                continue;
+            }
+            self.next_event = next.min(screen);
+            if self.next_event > self.cycles {
+                break;
+            }
+        }
+    }
+
+    fn screen_event(&mut self, when: u64) {
+        if !self.in_hblank {
+            self.in_hblank = true;
+            if self.vcount < VISIBLE {
+                if self.draw {
+                    self.ppu.render_line(&self.io, self.vcount);
+                }
+                self.ppu.next_line(&self.io);
+                self.dma_on(2);
+            }
+            if self.io[4] & 0x10 != 0 {
+                self.request(IRQ_HBLANK);
+            }
+            return;
+        }
+        self.in_hblank = false;
+        self.line_start = when;
+        self.vcount = (self.vcount + 1) % LINES;
+        if self.vcount == VISIBLE {
+            self.frame_done = true;
+            self.ppu.vblank(&self.io);
+            if self.io[4] & 0x08 != 0 {
+                self.request(IRQ_VBLANK);
+            }
+            self.dma_on(1);
+        }
+        if self.vcount == self.io[5] as u32 && self.io[4] & 0x20 != 0 {
+            self.request(IRQ_VCOUNT);
+        }
+    }
+
+    /// Halted: wait to the next event.
+    pub fn skip(&mut self) {
+        if self.next_event > self.cycles {
+            self.cycles = self.next_event;
+        }
+    }
+
+    pub fn snap(&mut self, s: &mut Snap) {
+        s.bytes(&mut self.ewram);
+        s.bytes(&mut self.iwram);
+        s.bytes(&mut self.io);
+        self.ppu.snap(s);
+        self.save.snap(s);
+        s.u64(&mut self.cycles);
+        s.u64(&mut self.next_event);
+        s.u64(&mut self.line_start);
+        s.bool(&mut self.in_hblank);
+        s.u32(&mut self.vcount);
+        s.bool(&mut self.halted);
+        s.bool(&mut self.waiting);
+        s.bool(&mut self.irq_line);
+        for t in &mut self.timers {
+            s.u16(&mut t.reload);
+            s.u16(&mut t.ctrl);
+            s.u16(&mut t.count);
+            s.u64(&mut t.since);
+            s.u64(&mut t.at);
+        }
+        for d in &mut self.dma {
+            s.u32(&mut d.src);
+            s.u32(&mut d.dst);
+            s.u32(&mut d.count);
+            s.u16(&mut d.ctrl);
+        }
+        s.bytes(&mut self.fifo);
+        s.u32(&mut self.bios_latch);
+        s.bool(&mut self.in_bios);
+        let w = self.reg16(0x204);
+        self.set_waits(w);
+    }
+}
+
+/// Where a video memory address is: 96K, the last 32K mirrored over the 128K.
+#[inline]
+fn vram_index(addr: u32) -> usize {
+    let a = (addr & 0x1FFFF) as usize;
+    if a >= 0x18000 {
+        a - 0x8000
+    } else {
+        a
+    }
+}
