@@ -84,27 +84,20 @@ game, Game Boy or colour, a dark lens around the picture with the console's name
 the real ones have theirs ("INKBOY" in light slanted letters, and for a colour game "COLOR"
 after it in round puffed-up letters, each its own grey and at its own height) and a power light that comes on when the console starts,
 beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
-and goes out when it is switched off. In the band above the
-screen is a label, white with a black edge on a shadow, like a sticker on the console: "INKBOY"
-on the shelf, the game's art while it is open (`src/art.rs`), its greys spread from black to
-white so that art made for colour prints strong. The picture sits under a glass with a white
-margin above and below it:
+and goes out when it is switched off, with two lines across the top beside it. The picture
+sits under a dark glass.
 
-- its **logo**, from the [libretro thumbnail collection](https://github.com/libretro-thumbnails)
-  (`Named_Logos`, which only the Game Boy set has);
-- else the **front of its box** (`Named_Boxarts`) beside its name;
-- else its **name**, in the app's letters.
-
-The boxes on the shelf are the fronts of the games' boxes from the same collection (else a
-box drawn by the app, with the game's logo or name on it), and the name under the box in
-the middle is the game's logo.
+The boxes on the shelf are the fronts of the games' boxes from the [libretro thumbnail
+collection](https://github.com/libretro-thumbnails) (`Named_Boxarts`; else a box drawn by
+the app, with the game's logo or name on it), and the name under the box in the middle is
+the game's logo (`Named_Logos`, which only the Game Boy set has), else its name. Art is
+only looked for on the shelf (`src/art.rs`), not while a game plays.
 
 The collection names its pictures after the No-Intro name of the game, which is what most
 game files are called: that name is asked for straight away. Otherwise the collection's list
 of names is fetched once from GitHub (kept for a month) and the game is looked for in it by
 the words of its file name, then of the title in its header (all of them must be there; the
-shortest name wins, the USA or world release first). Art kept from before is there when the game opens; new art arrives while the game plays
-or the shelf is looked at (the label's band is then redrawn whole, with a flash), and is kept in `art/` in the app's data folder; a game found to
+shortest name wins, the USA or world release first). Art kept from before is there at once; new art arrives while the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
 have none of a kind is asked about again a week later; while offline nothing is kept and
 nothing waits. "Game art" in the options switches it off. The logos and boxes belong to
 their makers; none comes with the app.

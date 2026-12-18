@@ -665,7 +665,7 @@ impl Console {
             (Mode::Start, Some(s)) if s.game.color => Some(("#colour console".into(), false, look)),
             (Mode::Start, Some(s)) if s.game.advance => Some(("#advance console".into(), false, look)),
             (Mode::Boot | Mode::Start | Mode::Shelf, _) | (_, None) => None,
-            (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some(), look)),
+            (_, Some(s)) => Some((s.game.key.clone(), false, look)),
         }
     }
 
@@ -685,9 +685,9 @@ impl Console {
 
     fn draw_front(&self, c: &mut Canvas) {
         match (self.front_id(), self.session.as_ref()) {
-            (Some(_), Some(_)) if self.mode == Mode::Start => pad::draw_frame(c, "INKBOY", self.front_look(), None, false, self.settings.speed),
-            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, self.front_look(), s.art.as_ref(), s.fast, self.settings.speed),
-            _ => pad::draw_frame(c, "INKBOY", pad::Look::GameBoy, None, false, self.settings.speed),
+            (Some(_), Some(_)) if self.mode == Mode::Start => pad::draw_frame(c, self.front_look(), false, self.settings.speed),
+            (Some(_), Some(s)) => pad::draw_frame(c, self.front_look(), s.fast, self.settings.speed),
+            _ => pad::draw_frame(c, pad::Look::GameBoy, false, self.settings.speed),
         }
     }
 
@@ -1179,9 +1179,6 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     con.boot_ms = 0;
     con.ask_boxes(sim);
     if let Some(s) = con.session.as_mut() {
-        if con.settings.art && !sim {
-            s.ask_art();
-        }
         if con.mode != Mode::Play {
             con.paused = s.shot();
         }
@@ -1471,16 +1468,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 con.pause();
                 pace.release();
             } else {
-                let look = con.front_look();
                 let s = con.session.as_mut().expect("a game is open");
                 pace.frames(s, &mut show, cx, &con.settings, now, sim, unix0);
-                if s.new_art() {
-                    let r = pad::draw_art(&mut show.canvas, &s.game.name, look, s.art.as_ref());
-                    // Every dot of the band driven afresh: none of the name it replaces
-                    // stays behind.
-                    show.present(cx, r, Waveform::Gc16, true);
-                    front = Some((s.game.key.clone(), true, look));
-                }
                 if now.saturating_sub(last_battery) >= 2_000_000 {
                     last_battery = now;
                     s.keep_battery();
@@ -1535,11 +1524,6 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 play_from = now;
                 last_input = now;
                 show.poke = true;
-                if let Some(s) = con.session.as_mut() {
-                    if con.settings.art && !sim {
-                        s.ask_art();
-                    }
-                }
             }
         }
         if con.mode != Mode::Play {
