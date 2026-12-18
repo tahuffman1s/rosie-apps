@@ -14,15 +14,15 @@ use crate::core::{button, H, W};
 use crate::pixel;
 
 pub const SCALE: i32 = 5;
-/// The console's front around the picture, on the 825 by 1200 screen: below Rosie's top
-/// strip, with the game's label in the band above the picture.
-pub const BEZEL: Rect = Rect::new(2, 40, 821, 816);
+/// The console's front around the picture, on the 825 by 1200 screen: from the top edge
+/// and side to side, with the game's label in the band above the picture.
+pub const BEZEL: Rect = Rect::new(0, 0, 825, 856);
 /// Where the picture is.
 pub const PICTURE: Rect = Rect::new(12, 122, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
 /// The band above the picture, inside the bezel: where the game's label is.
 const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (PICTURE.y - 4 - BEZEL.y) as u32);
 /// The label's height, and the most it may be wide.
-const LABEL_H: i32 = 72;
+const LABEL_H: i32 = 92;
 const LABEL_MAX_W: i32 = 600;
 /// Everything below the bezel: the buttons. Redrawn whole when one is pressed.
 const CONTROLS: Rect = Rect::new(0, 860, 825, 340);
@@ -193,20 +193,21 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// shows the game's art, or its name.
 fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
     let (body, led) = if color { (INK, LINE) } else { (INK_2, INK) };
-    let radii = if color { [32, 32, 32, 32] } else { [8, 8, 40, 8] };
+    // Square at the top, where it meets the edge of the screen.
+    let radii = if color { [0, 0, 32, 32] } else { [0, 0, 40, 8] };
     plate(c, BEZEL, radii, 4, body);
     let label = draw_label(c, name, art, false);
     if !color {
-        // Two lines across the top, broken by the label.
-        for (dy, grey) in [(14, INK), (24, LINE)] {
-            let y = BAND.y + dy;
+        // Two lines across the top, broken by the label, level with its middle.
+        for (dy, grey) in [(-10, INK), (2, LINE)] {
+            let y = label.y + LABEL_H / 2 + dy;
             c.fill_rect(Rect::new(BEZEL.x + 20, y, (label.x - 16 - BEZEL.x - 20) as u32, 4), grey);
             let from = label.right() + 16;
             c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
         }
     }
     // The power light, at the left of the band.
-    let (lx, ly) = (BEZEL.x + 30, BAND.y + 54);
+    let (lx, ly) = (BEZEL.x + 30, BAND.bottom() - 24);
     pixel::disc(c, lx, ly, 8, 4, led);
     pixel::text_of(c, "POWER", lx + 14, ly - 4, 1, LINE, true);
     // The glass around the picture.

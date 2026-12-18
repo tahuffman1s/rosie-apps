@@ -240,7 +240,7 @@ fn the_picture_moves_in_tiles_and_never_turns_to_greys() {
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
     h.borrow_mut().script =
-        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\ntap 5 5\nwait 1500\ntap 5 5\nwait 1500\n{RIGHT}wait 1500\nkey home\n")).unwrap();
+        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\ntap 800 1190\nwait 1500\ntap 800 1190\nwait 1500\n{RIGHT}wait 1500\nkey home\n")).unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();
