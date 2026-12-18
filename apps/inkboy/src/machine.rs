@@ -77,6 +77,8 @@ pub trait Machine: Send {
     fn save_state(&mut self) -> Vec<u8>;
     /// Back to a moment kept with [`save_state`](Self::save_state).
     fn load_state(&mut self, data: &[u8]) -> Result<(), String>;
+    /// The last picture in colour: red, green, blue for each dot.
+    fn rgb(&self) -> Vec<u8>;
     /// A byte at an address of RetroAchievements' map of the console.
     fn ra_peek(&self, addr: u32) -> u8;
     /// Memory as the game reads it (1, 2 or 4 bytes): for cheats.
@@ -93,6 +95,12 @@ pub trait Machine: Send {
     }
     /// The program put back as it was.
     fn unpatch(&mut self, _was: &[(usize, u8)]) {}
+}
+
+/// A colour of 5 bits each (red in the low bits) as 8 bits each.
+fn rgb15(c: u16) -> [u8; 3] {
+    let f = |v: u16| ((v & 31) << 3 | (v & 31) >> 2) as u8;
+    [f(c), f(c >> 5), f(c >> 10)]
 }
 
 /// Whether a game file is for the Game Boy Advance: by its name, else by its header.
@@ -151,6 +159,20 @@ impl Machine for GameBoy {
     }
     fn ra_peek(&self, addr: u32) -> u8 {
         GameBoy::ra_peek(self, addr)
+    }
+    fn rgb(&self) -> Vec<u8> {
+        let color = self.is_color();
+        self.frame()
+            .iter()
+            .flat_map(|&c| {
+                if color {
+                    rgb15(c)
+                } else {
+                    let g = [255, 170, 85, 0][c as usize & 3];
+                    [g, g, g]
+                }
+            })
+            .collect()
     }
     fn mem_write(&mut self, addr: u32, _bytes: u8, v: u32) {
         self.poke(addr as u16, v as u8)
@@ -225,6 +247,9 @@ impl Machine for Gba {
     }
     fn ra_peek(&self, addr: u32) -> u8 {
         Gba::ra_peek(self, addr)
+    }
+    fn rgb(&self) -> Vec<u8> {
+        self.frame().iter().flat_map(|&c| rgb15(c)).collect()
     }
     fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {
         self.cheat_write(addr, bytes, v)

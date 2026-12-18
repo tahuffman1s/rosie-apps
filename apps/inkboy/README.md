@@ -32,13 +32,20 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   name, its round letters one by one, each with a bounce, as on the front of a colour console. Any button skips it. Select or Menu opens the
   options. B (or a tap on the tag, or "Game info" in the options) shows what is known
   about the game in the middle (below). The shelf opens at the game played last.
+- **Order and favourites**: "Sort" in the shelf's options puts the games by name (A-Z),
+  the last played first (RECENT), the most played first (PLAYED) or by console. A
+  favourite stands first whatever the order, with a star on its tag: the star at the top
+  right of the box in the middle marks it (or unmarks it), as does "Favourite" in the
+  options.
 - **The buttons** are below the screen, on the console's grey body: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
   the arm held turns grey. Menu is a small round key with three bars, at the top of the
   controls in the middle (on an Advance, just under its controller's raised edge); it goes
-  down when touched. At the bottom left ◀◀ goes straight
+  down when touched. Beside it a key with a camera takes a screenshot: the picture flashes
+  white and says SAVED, and it is saved in colour, three times as large, in
+  `Screenshots/` in the books folder ("Pokemon Red 001.png", the next number free). At the bottom left ◀◀ goes straight
   into the rewind (and in it, a step further back); at the bottom right ▶▶ is fast forward,
   down while it is on (on an Advance, Select, Start and these two are at the bottom of
   its controller). Up and to the right of A, and up and to the left of B, is a chunky
@@ -117,6 +124,35 @@ the words of its file name, then of the title in its header (all of them must be
 shortest name wins, the USA or world release first). Art kept from before is there at once; new art arrives while the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
 have none of a kind is asked about again a week later; while offline nothing is kept and
 nothing waits. "Game art" in the options switches it off. The boxes belong to their makers; none comes with the app.
+
+### Achievements
+
+[RetroAchievements](https://retroachievements.org): log in under "Achievements" in the
+options, typing the name and password on a grid of letters, as a game's own name screen
+(the direction pad and A, or a finger; Select changes field, Start logs in; a USB
+keyboard types too). Only the token the server gives back is kept (`ra/` in the app's data
+folder), not the password; choosing the row again logs out.
+
+Opening a game then asks for its achievements (the game is known by the MD5 of its file),
+and those not yet earned are tested after every picture. One earned pops up over the game:
+a box with its picture, its name and its points springs up from the bottom as the game's
+own text boxes, stars twinkling round it, and drops away again a few seconds later; earning
+the last one says GAME MASTERED. "Achievements" in the pause menu lists them all, the
+earned ones dark with a star, the others pale, with the points earned of all.
+
+The conditions are tested by Inkboy's own reading of rcheevos' rules (`src/cheevo.rs`):
+memory of each size, its value a picture ago and before it last changed, BCD, hits,
+PauseIf, ResetIf, AddSource, SubSource, AddHits, SubHits, AndNext, OrNext, AddAddress,
+Remember, ResetNextIf, alternatives. Floating point is not done: an achievement that needs
+it is left out. Translated into steps, rcheevos' own tests of conditions and triggers agree
+with it (128 of them; the rest need floating point or what is not done here). An
+achievement is not given in the moment it is switched on, or right after a file is loaded
+or the rewind used: its condition must first be false, as rcheevos has it.
+
+Achievements are earned in softcore (Inkboy has save files, the rewind and fast forward),
+and not while a cheat is on (the list says so). One earned offline is kept and sent the
+next time the game is opened online, with how long ago it was earned. Their set, what was
+earned and their pictures are kept, so the list and the popups work offline too.
 
 ### Cheats
 
@@ -442,13 +478,14 @@ Nothing here has run on the PB970. In particular:
 | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-menu.png) |
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 | ![What is known about a game](../../docs/screenshots/inkboy-info.png) | ![The options](../../docs/screenshots/inkboy-options.png) |
-| ![A game's cheats](../../docs/screenshots/inkboy-cheats.png) | |
+| ![A game's cheats](../../docs/screenshots/inkboy-cheats.png) | ![A game's achievements](../../docs/screenshots/inkboy-achievements.png) |
+| ![An achievement earned](../../docs/screenshots/inkboy-popup.png) | ![Logging in to RetroAchievements](../../docs/screenshots/inkboy-login.png) |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
 `inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong
 on the Advance, drawn by hand rather than from a script in `sim/`).
 The games in the pictures are the practice room (a small program used by the tests, where
-a figure walks around) under made-up names; the facts about Lantern Cove and its cheats are made up too.
+a figure walks around) under made-up names; the facts about Lantern Cove, its cheats and its achievements are made up too.
 
 To draw them again:
 

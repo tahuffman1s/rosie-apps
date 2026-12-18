@@ -365,3 +365,20 @@ fn an_achievement_comes_true_when_its_memory_says_so() {
     s.step(0, false);
     assert!(s.take_earned().is_empty(), "once");
 }
+
+/// The camera beside MENU saves the picture, in colour and three times as large, in the
+/// books folder; the next one gets the next number.
+#[test]
+fn the_camera_saves_the_picture() {
+    let d = tempfile::tempdir().unwrap();
+    let script = format!("{BOOT}{OPEN}{RIGHT}tap 478 916\nwait 300\ntap 478 916\nwait 300\nkey home\n");
+    assert_eq!(run(d.path(), &script).0, 0);
+    let dir = d.path().join("books/Screenshots");
+    let mut names: Vec<String> =
+        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["Practice 001.png", "Practice 002.png"]);
+    let bytes = std::fs::read(dir.join(&names[0])).unwrap();
+    let png = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+    assert_eq!((png.info().width, png.info().height), (W as u32 * 3, H as u32 * 3));
+}

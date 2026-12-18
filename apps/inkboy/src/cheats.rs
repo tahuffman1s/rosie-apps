@@ -562,6 +562,9 @@ mod tests {
         fn ra_peek(&self, addr: u32) -> u8 {
             self.0[addr as usize & 0xFFFF]
         }
+        fn rgb(&self) -> Vec<u8> {
+            Vec::new()
+        }
         fn mem_read(&mut self, addr: u32, bytes: u8) -> u32 {
             (0..bytes as u32).fold(0, |v, i| v | (self.0[(addr + i) as usize & 0xFFFF] as u32) << (8 * i))
         }

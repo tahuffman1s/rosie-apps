@@ -116,6 +116,8 @@ enum Act {
     Fast,
     /// The rewind key: into the rewind, or a step further back in it.
     Rewind,
+    /// The game in the middle of the shelf a favourite, or not.
+    Fav,
     /// A finger on the screen, at this dot, first down (`false`) or moving.
     Touch(i32, i32, bool),
     /// A letter typed (a keyboard's, or the grid's).
@@ -325,6 +327,7 @@ impl Console {
     pub fn rescan(&mut self) {
         self.games = shelf::scan(&self.books);
         self.metas.clear();
+        self.order();
         self.at = self
             .settings
             .last
@@ -333,6 +336,29 @@ impl Console {
             .unwrap_or(0);
         self.boxes_rx = None;
         self.boxes_asked = false;
+    }
+
+    /// The shelf put in the order asked for, the game in the middle kept there.
+    fn order(&mut self) {
+        let keep = self.games.get(self.at).map(|g| g.key.clone());
+        let metas: HashMap<String, Meta> = self.games.clone().iter().map(|g| (g.key.clone(), self.meta(&g.key))).collect();
+        shelf::order(&mut self.games, self.settings.sort, &self.settings.favourites, |g| {
+            metas.get(&g.key).cloned().unwrap_or_default()
+        });
+        if let Some(k) = keep {
+            self.at = self.games.iter().position(|g| g.key == k).unwrap_or(0);
+        }
+    }
+
+    /// The game in the middle of the shelf a favourite, or not.
+    fn toggle_favourite(&mut self) {
+        let Some(key) = self.games.get(self.at).map(|g| g.key.clone()) else { return };
+        if !self.settings.favourites.remove(&key) {
+            self.settings.favourites.insert(key);
+        }
+        self.settings.save(&self.data);
+        self.order();
+        self.dirty = true;
     }
 
     fn meta(&mut self, key: &str) -> Meta {
@@ -398,6 +424,8 @@ impl Console {
             s.keep(self.unix);
             self.metas.remove(&s.game.key);
         }
+        // Played now: the shelf's order may change ("recent").
+        self.order();
         self.go(Mode::Shelf);
     }
 
@@ -424,6 +452,9 @@ impl Console {
             ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
         ];
         if self.session.is_none() {
+            out.push(("SORT", self.settings.sort.label().to_string()));
+            let fav = self.games.get(self.at).is_some_and(|g| self.settings.favourites.contains(&g.key));
+            out.push(("FAVOURITE", if fav { "\u{2605}" } else { "NO" }.to_string()));
             out.push(("GAME INFO", String::new()));
             out.push(("FIND GAMES", String::new()));
             out.push(("POWER OFF", String::new()));
@@ -558,6 +589,7 @@ impl Console {
                     }
                     Act::A | Act::Start => return self.open(now_ms),
                     Act::B if n > 0 => self.go(Mode::Info),
+                    Act::Fav if n > 0 => self.toggle_favourite(),
                     Act::Select | Act::Menu => self.go(Mode::Options),
                     _ => {}
                 }
@@ -625,6 +657,15 @@ impl Console {
                     Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 4 => {
                         let s = self.settings.shade;
                         self.set_shade(if act == Act::Left { s.saturating_sub(1) } else { s + 1 });
+                        self.settings.save(&self.data);
+                    }
+                    Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 6 && self.session.is_none() => {
+                        self.settings.sort = if act == Act::Right {
+                            self.settings.sort.next()
+                        } else {
+                            self.settings.sort.next().next().next()
+                        };
+                        self.order();
                         self.settings.save(&self.data);
                     }
                     Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 0 => {
@@ -814,9 +855,15 @@ impl Console {
                         self.go(Mode::Login);
                         return Go::Stay;
                     }
-                    6 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
-                    6 => self.go(Mode::Info),
-                    7 => {
+                    6 => {
+                        self.settings.sort = self.settings.sort.next();
+                        self.order();
+                    }
+                    7 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
+                    7 => self.toggle_favourite(),
+                    8 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
+                    8 => self.go(Mode::Info),
+                    9 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {
@@ -1496,6 +1543,15 @@ impl Console {
                 Act::A
             };
             self.targets.push(((x, y, w as i32, h as i32), Target::Act(target)));
+            // The middle one's star: black when it is a favourite; a tap marks it.
+            if d == 0 && off == 0.0 {
+                let fav = self.settings.favourites.contains(&game.key);
+                let (sx, sy, ss) = (x + w as i32 - 46, y - 14, 60);
+                l.rect(sx, sy, ss, ss, true);
+                l.rect(sx + 4, sy + 4, ss - 8, ss - 8, fav);
+                l.text_mid("\u{2605}", sx, ss, sy + 16, 4, !fav);
+                self.targets.push(((sx - 10, sy - 10, ss + 20, ss + 20), Target::Act(Act::Fav)));
+            }
         }
         // The shelf they stand on.
         let floor = (top + bh) as i32 + 8;
@@ -1537,7 +1593,8 @@ impl Console {
             (_, pad::Look::GameBoy) => "GAME BOY",
         };
         // What it is, and how long it has been played, on a black tag.
-        let tag = format!("{kind} \u{b7} {info}");
+        let star = if self.settings.favourites.contains(&game.key) { "\u{2605} " } else { "" };
+        let tag = format!("{star}{kind} \u{b7} {info}");
         let tw = lcd::width(&tag, 3) + 44;
         let ty = plate_y + plate_h + 14;
         l.rect((SW - tw) / 2 + 8, ty, tw - 16, 42, true);
@@ -2058,6 +2115,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         con.boot_ms = clock(sim_us, sim_base) / 1000;
     }
     let mut menu_down = false;
+    let mut shot_down = false;
     let mut rew_down = false;
 
     let mut pace = Pace {
@@ -2172,6 +2230,23 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                                 pause = true;
                             } else {
                                 acts.push(Act::Menu);
+                            }
+                        }
+                    }
+                    Hit::Shot => {
+                        let r = pad::draw_shot(&mut show.canvas, true, con.front_look());
+                        show.present(cx, r, KEYS, false);
+                        tap_until = now_ms + TAP_MS;
+                        shot_down = true;
+                        if let Some(s) = con.session.as_mut() {
+                            match s.screenshot(&con.books) {
+                                Ok(_) => s.flash = Some(now_ms),
+                                Err(why) => {
+                                    if !playing {
+                                        con.note = Some(why);
+                                        con.dirty = true;
+                                    }
+                                }
                             }
                         }
                     }
@@ -2484,6 +2559,11 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         if rew_down && tap_until <= now_ms {
             rew_down = false;
             let r = pad::draw_rewind_key(&mut show.canvas, false, con.front_look());
+            show.present(cx, r, KEYS, false);
+        }
+        if shot_down && tap_until <= now_ms {
+            shot_down = false;
+            let r = pad::draw_shot(&mut show.canvas, false, con.front_look());
             show.present(cx, r, KEYS, false);
         }
         if menu_down && tap_until <= now_ms {

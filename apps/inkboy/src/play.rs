@@ -8,7 +8,7 @@
 //! the same size and go the same way.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender as Channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -191,6 +191,8 @@ pub struct Session {
     cheevo_src: Vec<(u32, String)>,
     /// The box popped up over the game, and when it came (ms).
     pub popup: Option<(crate::popup::Popup, u64)>,
+    /// When a screenshot was taken (ms): the picture flashes, and says so.
+    pub flash: Option<u64>,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
@@ -243,6 +245,7 @@ impl Session {
             cheats_on,
             cheevo_src: Vec::new(),
             popup: None,
+            flash: None,
         };
         // Cheats kept from before are on again at once.
         if let Some(list) = cheats::kept(data, game) {
@@ -479,6 +482,42 @@ impl Session {
         e.cheevos = list;
         e.fired.clear();
         n
+    }
+
+    /// The picture now, in colour and three times as large, as a PNG in `books`/Screenshots
+    /// ("<game> 001.png", the next number free).
+    pub fn screenshot(&self, books: &Path) -> Result<PathBuf, String> {
+        let (rgb, (w, h)) = {
+            let e = self.gb();
+            (e.rgb(), e.size())
+        };
+        const BIG: usize = 3;
+        let mut big = vec![0u8; w * BIG * h * BIG * 3];
+        for y in 0..h * BIG {
+            for x in 0..w * BIG {
+                let from = ((y / BIG) * w + x / BIG) * 3;
+                let to = (y * w * BIG + x) * 3;
+                big[to..to + 3].copy_from_slice(&rgb[from..from + 3]);
+            }
+        }
+        let dir = books.join("Screenshots");
+        std::fs::create_dir_all(&dir).map_err(|_| "THE SCREENSHOT COULD NOT BE SAVED".to_string())?;
+        let name: String =
+            self.game.name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+        let path = (1..10_000)
+            .map(|n| dir.join(format!("{name} {n:03}.png")))
+            .find(|p| !p.exists())
+            .ok_or("TOO MANY SCREENSHOTS")?;
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, (w * BIG) as u32, (h * BIG) as u32);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+            wr.write_image_data(&big).map_err(|e| e.to_string())?;
+        }
+        crate::shelf::write_atomic(&path, &out);
+        Ok(path)
     }
 
     /// Achievements that came true since last asked.
@@ -1272,8 +1311,34 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
         if let Some((p, t0)) = &s.popup {
             crate::popup::draw(&mut grey, size, p, now_ms.saturating_sub(*t0));
         }
+        if let Some(t0) = s.flash {
+            if !snap_effect(&mut grey, size, now_ms.saturating_sub(t0)) {
+                s.flash = None;
+            }
+        }
         show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }
+}
+
+/// A screenshot taken, on the game's picture `t` ms after: a white flash, then "SAVED" in
+/// its top left corner for a moment. Whether there is still something to show.
+pub fn snap_effect(grey: &mut [u8], (w, h): (usize, usize), t: u64) -> bool {
+    if t < 100 {
+        grey.fill(255);
+        return true;
+    }
+    if t >= 1600 {
+        return false;
+    }
+    let mut c = Canvas::new(w as u32, h as u32);
+    c.pixels.copy_from_slice(grey);
+    let text = "\u{2605} SAVED";
+    let tw = crate::pixel::width_of(text, 1, true);
+    c.fill_rect(Rect::new(3, 3, tw as u32 + 6, 13), 0);
+    c.fill_rect(Rect::new(4, 4, tw as u32 + 4, 11), 255);
+    crate::pixel::text_of(&mut c, text, 6, 6, 1, 0, true);
+    grey.copy_from_slice(&c.pixels);
+    true
 }
 
 /// How often fast forward's effect changes (ms).

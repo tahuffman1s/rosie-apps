@@ -122,6 +122,8 @@ const PUSH: i32 = 6;
 /// under its controller's raised edge: see `menu_at`).
 const MENU_AT: (i32, i32) = (412, 916);
 const MENU_R: i32 = 24;
+/// The screenshot key: beside MENU, as far again to the right.
+const SHOT_DX: i32 = 66;
 /// Rewind at the bottom left, fast forward at the bottom right.
 const REW: Rect = Rect::new(20, 1140, 100, 50);
 const FAST: Rect = Rect::new(705, 1140, 100, 50);
@@ -249,6 +251,8 @@ pub enum Hit {
     /// Game buttons held (bits of [`button`]); may be none.
     Buttons(u16),
     Menu,
+    /// The screenshot key.
+    Shot,
     Fast,
     /// The rewind key.
     Rewind,
@@ -292,6 +296,9 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
     // An Advance's MENU, just under its controller's edge, and its bottom row (not moved
     // with the rest).
     if look == Look::Advance {
+        if on_shot(x, y, look) {
+            return Hit::Shot;
+        }
         if on_menu(x, y, look) {
             return Hit::Menu;
         }
@@ -304,6 +311,9 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
     let y = if below { y + rise(look) } else { y };
     if !below && PICTURE.contains(x, y) {
         return Hit::Screen(x - PICTURE.x, y - PICTURE.y);
+    }
+    if look != Look::Advance && on_shot(x, y, look) {
+        return Hit::Shot;
     }
     // The console's front around the picture opens the menu, as does MENU.
     if (!below && bezel(look).contains(x, y)) || (look != Look::Advance && on_menu(x, y, look)) {
@@ -446,6 +456,15 @@ pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
     r
 }
 
+/// The screenshot key alone, up or down; returns its place.
+pub fn draw_shot(c: &mut Canvas, down: bool, look: Look) -> Rect {
+    let (x, y) = shot_at(look);
+    let r = Rect::new(x - MENU_R, y - MENU_R, 2 * MENU_R as u32 + 8, 2 * MENU_R as u32 + 8);
+    c.fill_rect(r, BODY_GREY);
+    shot_key(c, (x, y), down);
+    r
+}
+
 /// Whether a finger at this place is on the MENU key itself (not on the picture).
 pub fn on_menu_key(x: i32, y: i32, look: Look) -> bool {
     on_menu(x, y, look)
@@ -567,6 +586,32 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
 /// edge (where the screen's own place is, not moved up with the other buttons).
 fn menu_at(look: Look) -> (i32, i32) {
     if look == Look::Advance { (MENU_AT.0, bezel(look).bottom() + 40 + 6 + MENU_R) } else { MENU_AT }
+}
+
+/// Where the screenshot key's middle is on a look: beside MENU.
+fn shot_at(look: Look) -> (i32, i32) {
+    let (x, y) = menu_at(look);
+    (x + SHOT_DX, y)
+}
+
+fn on_shot(x: i32, y: i32, look: Look) -> bool {
+    dist2(shot_at(look), x, y) <= (MENU_R + 8) * (MENU_R + 8)
+}
+
+/// The screenshot key: a small round key with a camera on it, standing on its shadow.
+fn shot_key(c: &mut Canvas, (x, y): (i32, i32), down: bool) {
+    for d in [0, PUSH / 2, PUSH] {
+        disc_shade(c, x + d, y + d, MENU_R, 4);
+    }
+    let off = if down { PUSH } else { 0 };
+    let (x, y) = (x + off, y + off);
+    pixel::disc(c, x, y, MENU_R, 4, INK);
+    // The camera: a body, the bump on top, and the lens.
+    c.fill_rect(Rect::new(x - 13, y - 7, 26, 17), PAPER);
+    c.fill_rect(Rect::new(x - 5, y - 11, 10, 4), PAPER);
+    pixel::disc(c, x, y + 1, 7, 2, INK);
+    pixel::disc(c, x, y + 1, 4, 2, PAPER);
+    c.fill_rect(Rect::new(x + 7, y - 5, 3, 2), INK);
 }
 
 /// The square MENU is drawn in, with its shadow, on a look.
@@ -781,6 +826,7 @@ pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], lo
     if !gb {
         draw_shoulders(c, down);
         menu_key(c, menu_at(look), false);
+        shot_key(c, shot_at(look), false);
         draw_bottom_row(c, down, fast, look);
     }
 }
@@ -800,6 +846,7 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], gb: boo
     let (face, mark) = face_and_mark();
     if gb {
         menu_key(c, MENU_AT, false);
+        shot_key(c, shot_at(Look::GameBoy), false);
         draw_bottom_row(c, down, fast, Look::GameBoy);
     }
 
@@ -1021,6 +1068,10 @@ mod tests {
         assert_eq!(hit(400, 400, Look::GameBoy), Hit::Screen(388, 296));
         assert_eq!(hit(400, 70, Look::GameBoy), Hit::Menu, "the front above the screen");
         assert_eq!(hit(412, 916, Look::GameBoy), Hit::Menu);
+        assert_eq!(hit(478, 916, Look::GameBoy), Hit::Shot);
+        let (mx, my) = menu_at(Look::Advance);
+        assert_eq!(hit(mx + SHOT_DX, my, Look::Advance), Hit::Shot);
+        assert_eq!(hit(mx, my, Look::Advance), Hit::Menu);
         assert_eq!(hit(750, 1165, Look::GameBoy), Hit::Fast);
         assert_eq!(hit(70, 1165, Look::GameBoy), Hit::Rewind);
         assert_eq!(hit(745, 931, Look::GameBoy), Hit::Turbo(true));

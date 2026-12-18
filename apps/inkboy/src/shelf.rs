@@ -317,6 +317,62 @@ impl Saves {
 }
 
 /// A saved picture of the game screen: grey levels, of a size a machine has.
+/// The order of the games on the shelf (favourites always first).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sort {
+    /// By name.
+    #[default]
+    Name,
+    /// The last played first.
+    Recent,
+    /// The most played first.
+    Played,
+    /// Game Boy, then Color, then Advance.
+    Console,
+}
+
+impl Sort {
+    pub fn next(self) -> Sort {
+        match self {
+            Sort::Name => Sort::Recent,
+            Sort::Recent => Sort::Played,
+            Sort::Played => Sort::Console,
+            Sort::Console => Sort::Name,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Sort::Name => "A-Z",
+            Sort::Recent => "RECENT",
+            Sort::Played => "PLAYED",
+            Sort::Console => "CONSOLE",
+        }
+    }
+}
+
+/// Games in the order asked for, favourites first; `meta` gives each one's play.
+pub fn order(games: &mut [Game], sort: Sort, favourites: &std::collections::BTreeSet<String>, meta: impl Fn(&Game) -> Meta) {
+    let console = |g: &Game| match g.look() {
+        Look::GameBoy => 0,
+        Look::Color => 1,
+        Look::Advance => 2,
+    };
+    let mut keyed: Vec<(Game, Meta)> = games.iter().map(|g| (g.clone(), meta(g))).collect();
+    keyed.sort_by(|(a, ma), (b, mb)| {
+        let fav = favourites.contains(&b.key).cmp(&favourites.contains(&a.key));
+        let by = match sort {
+            Sort::Name => std::cmp::Ordering::Equal,
+            Sort::Recent => mb.last_played.cmp(&ma.last_played),
+            Sort::Played => mb.seconds.cmp(&ma.seconds),
+            Sort::Console => console(a).cmp(&console(b)),
+        };
+        fav.then(by).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.key.cmp(&b.key))
+    });
+    for (slot, (g, _)) in games.iter_mut().zip(keyed) {
+        *slot = g;
+    }
+}
+
 pub fn read_shot(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok().filter(|b| crate::pad::View::known(b.len()))
 }
@@ -340,6 +396,10 @@ pub struct Settings {
     /// A held A, or B, presses again and again (turbo).
     pub turbo_a: bool,
     pub turbo_b: bool,
+    /// The order of the shelf.
+    pub sort: Sort,
+    /// The games marked as favourites (by key): first on the shelf.
+    pub favourites: std::collections::BTreeSet<String>,
 }
 
 impl Default for Settings {
@@ -353,6 +413,8 @@ impl Default for Settings {
             shade: crate::machine::DEFAULT_SHADE,
             turbo_a: false,
             turbo_b: false,
+            sort: Sort::Name,
+            favourites: Default::default(),
         }
     }
 }
@@ -435,5 +497,35 @@ mod tests {
         assert_eq!(play_time(60 * 12 + 5), "12 min");
         assert_eq!(play_time(3 * 3600 + 12 * 60), "3 h 12 min");
         assert_eq!(play_time(7200), "2 h");
+    }
+
+    #[test]
+    fn the_shelf_is_sorted_with_favourites_first() {
+        let g = |name: &str, color: bool, advance: bool| Game {
+            path: Some(PathBuf::from(format!("/b/{name}"))),
+            name: name.into(),
+            key: name.into(),
+            color,
+            advance,
+        };
+        let mut games = vec![g("Cove", true, false), g("Ant", false, true), g("Moss", false, false)];
+        let meta = |g: &Game| Meta {
+            last_played: match g.name.as_str() { "Moss" => 30, "Cove" => 20, _ => 0 },
+            seconds: match g.name.as_str() { "Ant" => 900, "Cove" => 10, _ => 5 },
+            ..Meta::default()
+        };
+        let names = |gs: &[Game]| gs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        let none = std::collections::BTreeSet::new();
+        order(&mut games, Sort::Name, &none, meta);
+        assert_eq!(names(&games), ["Ant", "Cove", "Moss"]);
+        order(&mut games, Sort::Recent, &none, meta);
+        assert_eq!(names(&games), ["Moss", "Cove", "Ant"]);
+        order(&mut games, Sort::Played, &none, meta);
+        assert_eq!(names(&games), ["Ant", "Cove", "Moss"]);
+        order(&mut games, Sort::Console, &none, meta);
+        assert_eq!(names(&games), ["Moss", "Cove", "Ant"]);
+        let fav: std::collections::BTreeSet<String> = ["Cove".to_string()].into();
+        order(&mut games, Sort::Name, &fav, meta);
+        assert_eq!(names(&games), ["Cove", "Ant", "Moss"]);
     }
 }
