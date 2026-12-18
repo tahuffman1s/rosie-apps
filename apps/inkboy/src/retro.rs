@@ -184,22 +184,26 @@ fn ask_server(agent: &ureq::Agent, form: &[(&str, &str)]) -> Result<serde_json::
     Ok(v)
 }
 
-/// Log in with a password: the token to keep.
+/// Log in with a password, now: the token to keep.
+pub fn log_in_now(user: &str, password: &str) -> Result<Login, String> {
+    let agent = agent();
+    match ask_server(&agent, &[("r", "login2"), ("u", user), ("p", password)]) {
+        Ok(v) => match v["Token"].as_str() {
+            Some(t) if !t.is_empty() => {
+                Ok(Login { user: v["User"].as_str().unwrap_or(user).to_string(), token: t.to_string() })
+            }
+            _ => Err("NO TOKEN CAME BACK".to_string()),
+        },
+        Err(Some(why)) => Err(why),
+        Err(None) => Err("OFFLINE".to_string()),
+    }
+}
+
+/// Log in with a password, on a thread of its own.
 pub fn log_in(user: String, password: String) -> Receiver<Result<Login, String>> {
     let (tx, rx) = channel();
     let _ = std::thread::Builder::new().name("inkboy-ra-login".into()).spawn(move || {
-        let agent = agent();
-        let r = match ask_server(&agent, &[("r", "login2"), ("u", &user), ("p", &password)]) {
-            Ok(v) => match v["Token"].as_str() {
-                Some(t) if !t.is_empty() => {
-                    Ok(Login { user: v["User"].as_str().unwrap_or(&user).to_string(), token: t.to_string() })
-                }
-                _ => Err("NO TOKEN CAME BACK".to_string()),
-            },
-            Err(Some(why)) => Err(why),
-            Err(None) => Err("OFFLINE".to_string()),
-        };
-        let _ = tx.send(r);
+        let _ = tx.send(log_in_now(&user, &password));
     });
     rx
 }

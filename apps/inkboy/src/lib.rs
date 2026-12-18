@@ -17,6 +17,7 @@ pub mod meta;
 mod font;
 pub mod lcd;
 pub mod pad;
+pub mod phone;
 pub mod pixel;
 pub mod play;
 pub mod popup;

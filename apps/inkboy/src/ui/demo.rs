@@ -1,7 +1,7 @@
 //! Demo scenes: screenshots in the sim, and the starting points of the UI tests.
 //!
 //! Scenes: boot (switching on), empty, shelf, info, play, menu, save, load, rewind,
-//! restart, options, cheats, achievements, popup, login. The console is already on in each but the first, at the screen of its name.
+//! restart, options, cheats, achievements, popup, login, phone. The console is already on in each but the first, at the screen of its name.
 //!
 //! The "games" of the scenes are copies of the practice room under made-up names: there is
 //! no game in this repository but that one.
@@ -266,8 +266,9 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
             badge: Some(badge(&BADGES[1])),
         });
     }
-    if name == "login" {
-        con.go(Mode::Login);
+    if matches!(name, "login" | "phone") {
+        con.sim = true;
+        con.open_login();
     }
     if name == "cheats" {
         plant_cheats(&env.data, &game.key);

@@ -134,7 +134,16 @@ nothing waits. "Game art" in the options switches it off. The boxes belong to th
 ### Achievements
 
 [RetroAchievements](https://retroachievements.org): log in under "Achievements" in the
-options, typing the name and password on Inkboy's keyboard: a grid of letters at the
+options. On Wi-Fi the screen shows a QR code first: scanned with a phone on the same
+network, it opens a login page the reader serves itself (`src/phone.rs`), where the
+phone's own keyboard types the name and password; the reader logs in with them and the
+screen goes back to the options. The page's address holds a secret made afresh each time,
+and it is only served while the QR code shows. It is plain HTTP inside the local network:
+the password crosses the Wi-Fi once, to the reader, and is not kept. A network that keeps
+its devices apart (some guest networks) does not let the phone reach the page.
+
+"Type it here instead" (or A) logs in on the reader, typing the name and password on Inkboy's keyboard
+("QR" at the top goes back to the code): a grid of letters at the
 bottom of the console's screen, as a game's own name screen (the direction pad and A, or a
 finger; Select changes field, Start logs in; a USB keyboard types too). Anything in Inkboy
 that needs words typed uses this keyboard (`src/keys.rs`). Only the token the server gives back is kept (`ra/` in the app's data
@@ -486,7 +495,8 @@ Nothing here has run on the PB970. In particular:
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 | ![What is known about a game](../../docs/screenshots/inkboy-info.png) | ![The options](../../docs/screenshots/inkboy-options.png) |
 | ![A game's cheats](../../docs/screenshots/inkboy-cheats.png) | ![A game's achievements](../../docs/screenshots/inkboy-achievements.png) |
-| ![An achievement earned](../../docs/screenshots/inkboy-popup.png) | ![Logging in to RetroAchievements](../../docs/screenshots/inkboy-login.png) |
+| ![An achievement earned](../../docs/screenshots/inkboy-popup.png) | ![Logging in to RetroAchievements with a phone](../../docs/screenshots/inkboy-phone.png) |
+| ![Logging in on the reader](../../docs/screenshots/inkboy-login.png) | |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
 `inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong

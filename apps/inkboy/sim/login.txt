@@ -1,6 +1,7 @@
 # INKBOY_DEMO=login
-# Logging in to RetroAchievements: a name typed on the keyboard, then the password.
+# Logging in to RetroAchievements on the reader: a name typed on the keyboard, then the password.
 wait 10
+tap 412 770
 tap 666 572
 tap 148 770
 tap 296 638

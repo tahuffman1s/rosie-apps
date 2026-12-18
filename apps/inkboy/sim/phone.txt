@@ -1,0 +1,4 @@
+# INKBOY_DEMO=phone
+# Logging in to RetroAchievements with a phone: the QR code of the page the reader serves.
+wait 10
+wait 500

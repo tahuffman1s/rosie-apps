@@ -23,6 +23,7 @@ use crate::machine::button;
 use crate::cheats;
 use crate::keys;
 use crate::meta;
+use crate::phone;
 use crate::popup::{self, Popup};
 use crate::retro;
 use crate::lcd::{self, Lcd, SH, SW};
@@ -201,7 +202,7 @@ pub struct Console {
     form: LoginForm,
     login_rx: Option<Receiver<Result<retro::Login, String>>>,
     /// In the simulator: nothing from the net.
-    sim: bool,
+    pub sim: bool,
     /// The game being looked up, and what comes of it.
     info_rx: Option<(String, Receiver<meta::News>)>,
     /// The shelf is sliding: from which side, since when (ms).
@@ -237,6 +238,11 @@ struct LoginForm {
     field: usize,
     kb: keys::Keyboard,
     status: Option<String>,
+    /// The QR code shows (logging in with a phone), not the keyboard.
+    phone: bool,
+    /// The page the phone logs in on, while it is served, and its address.
+    server: Option<phone::Server>,
+    url: Option<String>,
 }
 
 /// Where the achievements' rows start, and how tall each is (dots).
@@ -840,8 +846,7 @@ impl Console {
                         self.note = Some("LOGGED OUT".into());
                     }
                     5 => {
-                        self.form = LoginForm::default();
-                        self.go(Mode::Login);
+                        self.open_login();
                         return Go::Stay;
                     }
                     6 => {
@@ -899,8 +904,60 @@ impl Console {
         ((pad::game_area(self.front_look()).h as i32 - CHEEVOS_TOP - 90) / CHEEVO_ROW).max(1) as usize
     }
 
+    /// Into the login: the QR code for a phone first, when the reader is on a network.
+    pub fn open_login(&mut self) {
+        let mut f = LoginForm::default();
+        if self.sim {
+            f.phone = true;
+            f.url = Some("http://192.168.1.23:8765/k7mq2xw9p".into());
+        } else if let Some(ip) = phone::local_ip() {
+            let log_in: phone::LogIn = Box::new(retro::log_in_now);
+            if let Ok(server) = phone::start(ip, log_in) {
+                f.phone = true;
+                f.url = Some(server.url.clone());
+                f.server = Some(server);
+            }
+        }
+        if !f.phone {
+            f.status = Some("NOT ON WI-FI: TYPE IT HERE".into());
+        }
+        self.form = f;
+        self.go(Mode::Login);
+    }
+
+    /// Logged in (here or from a phone): the token kept, back to the options.
+    fn logged_in(&mut self, login: retro::Login) {
+        retro::save_login(&self.data, &login);
+        self.note = Some(format!("LOGGED IN AS {}", login.user.to_uppercase()));
+        self.ra = Some(login);
+        self.ra_for = None;
+        self.login_rx = None;
+        self.form = LoginForm::default();
+        self.go(Mode::Options);
+        self.cursor = 5;
+    }
+
     /// A button or a key on the login.
     fn login_act(&mut self, act: Act) {
+        if self.form.phone {
+            match act {
+                Act::B | Act::Menu => {
+                    self.form = LoginForm::default();
+                    self.go(Mode::Options);
+                    self.cursor = 5;
+                }
+                // Typing on the reader instead (the phone's page still works).
+                Act::A | Act::Start | Act::Select | Act::Char(_) => {
+                    self.form.phone = false;
+                    if let Act::Char(_) = act {
+                        return self.login_act(act);
+                    }
+                }
+                _ => {}
+            }
+            self.dirty = true;
+            return;
+        }
         fn field(f: &mut LoginForm) -> &mut String {
             if f.field == 0 {
                 &mut f.user
@@ -934,6 +991,10 @@ impl Console {
             }
             Act::Select => {
                 f.field = 1 - f.field;
+                None
+            }
+            Act::Fav => {
+                f.phone = true;
                 None
             }
             Act::B | Act::Menu => {
@@ -978,16 +1039,7 @@ impl Console {
         let net = self.settings.art && !self.sim;
         if let Some(rx) = self.login_rx.as_ref() {
             match rx.try_recv() {
-                Ok(Ok(login)) => {
-                    retro::save_login(&self.data, &login);
-                    self.note = Some(format!("LOGGED IN AS {}", login.user.to_uppercase()));
-                    self.ra = Some(login);
-                    self.ra_for = None;
-                    self.login_rx = None;
-                    self.form = LoginForm::default();
-                    self.go(Mode::Options);
-                    self.cursor = 5;
-                }
+                Ok(Ok(login)) => self.logged_in(login),
                 Ok(Err(why)) => {
                     self.form.status = Some(why.to_uppercase());
                     self.login_rx = None;
@@ -996,6 +1048,10 @@ impl Console {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(_) => self.login_rx = None,
             }
+        }
+        // Logged in from a phone.
+        if let Some(login) = self.form.server.as_ref().and_then(|s| s.rx.try_recv().ok()) {
+            self.logged_in(login);
         }
         // A game open: its achievements asked for, once.
         match (self.session.as_ref(), self.ra.as_ref()) {
@@ -1619,6 +1675,16 @@ impl Console {
         let (x, w) = (16, SW - 32);
         l.window(x, 8, w, l.h - 16);
         l.text_mid("RETROACHIEVEMENTS", x, w, 26, 4, true);
+        if self.form.phone {
+            return self.draw_qr(l, x, w);
+        }
+        if self.form.url.is_some() {
+            // Back to the QR code.
+            let (bw, bx) = (lcd::width("QR", 3) + 24, x + w - lcd::width("QR", 3) - 40);
+            l.rect(bx, 20, bw, 40, true);
+            l.text_mid("QR", bx, bw, 30, 3, false);
+            self.targets.push(((bx - 10, 10, bw + 20, 60), Target::Act(Act::Fav)));
+        }
         let f = &self.form;
         let fields = [("NAME", f.user.clone()), ("PASSWORD", "*".repeat(f.pass.chars().count()))];
         let bx = x + 30 + lcd::width("PASSWORD", 3) + 20;
@@ -1649,6 +1715,43 @@ impl Console {
         for (r, k) in f.kb.clone().draw(l, x, w, l.h - 18, room) {
             self.targets.push((r, Target::Key(k)));
         }
+    }
+
+    /// The QR code of the login page for a phone, and a key to type here instead.
+    fn draw_qr(&mut self, l: &mut Lcd, x: i32, w: i32) {
+        let url = self.form.url.clone().unwrap_or_default();
+        let lines = ["SCAN WITH A PHONE", "ON THE SAME WI-FI"];
+        let button_h = 56;
+        let text_h = 2 * 36 + 30;
+        let top = 76;
+        let avail = l.h - 16 - top - text_h - button_h - 30;
+        if let Some((dots, n)) = phone::qr(&url) {
+            let side = n as i32 + 8;
+            let cell = (avail.min(w - 80) / side).max(2);
+            let size = side * cell;
+            let (qx, qy) = (x + (w - size) / 2, top);
+            l.rect(qx - 3, qy - 3, size + 6, size + 6, true);
+            l.rect(qx, qy, size, size, false);
+            for (i, dark) in dots.iter().enumerate() {
+                if *dark {
+                    let (cx, cy) = ((i % n) as i32 + 4, (i / n) as i32 + 4);
+                    l.rect(qx + cx * cell, qy + cy * cell, cell, cell, true);
+                }
+            }
+            let mut ty = qy + size + 16;
+            for t in lines {
+                l.text_mid(t, x, w, ty, 4, true);
+                ty += 36;
+            }
+            let shown = url.trim_start_matches("http://");
+            l.text_mid(&lcd::cut(shown, 50), x, w, ty + 2, 2, true);
+        }
+        let label = "TYPE IT HERE INSTEAD";
+        let bw = lcd::width(label, 3) + 48;
+        let (bx, by) = (x + (w - bw) / 2, l.h - 16 - button_h - 10);
+        l.rect(bx, by, bw, button_h, true);
+        l.text_mid(label, bx, bw, by + (button_h - 21) / 2, 3, false);
+        self.targets.push(((bx - 10, by - 10, bw + 20, button_h + 20), Target::Act(Act::A)));
     }
 
     /// The game's achievements: a page of them, each with its picture (pale until earned),
