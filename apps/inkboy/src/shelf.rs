@@ -331,6 +331,8 @@ pub struct Settings {
     /// Game Boy Advance code is recompiled for the reader's processor (else interpreted:
     /// slower, to tell whether a fault is the recompiler's).
     pub recompile: bool,
+    /// Game Boy Advance pictures in the lighter greys.
+    pub light_shades: bool,
 }
 
 impl Default for Settings {
@@ -341,6 +343,7 @@ impl Default for Settings {
             art: true,
             last: None,
             recompile: true,
+            light_shades: false,
         }
     }
 }

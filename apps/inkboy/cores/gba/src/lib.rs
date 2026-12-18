@@ -157,23 +157,19 @@ impl Gba {
     /// the bitmap modes that have none) are split into four even shares by brightness, the
     /// darkest share black and the lightest white.
     pub fn grey(&self, out: &mut [u8]) {
-        let ramp = self.ramp();
+        self.grey_shaded(out, true);
+    }
+
+    /// [`grey`](Self::grey), `dark` or light. The Advance's colours are mostly light (its
+    /// screen was dim and unlit), so their own brightness looks washed out: they are
+    /// darkened as that screen showed them, `dark` more so, each to the nearest of the
+    /// four greys. The same for every picture, so the greys hold still as the picture
+    /// changes, and the game's own fades show.
+    pub fn grey_shaded(&self, out: &mut [u8], dark: bool) {
+        let ramp = ramp(dark);
         for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
             *o = ramp[luma(*c) as usize];
         }
-    }
-
-    /// The grey of each brightness in this picture. The Advance's colours are mostly light
-    /// (its screen was dim and unlit), so their own brightness looks washed out: the
-    /// picture's darkest colour is made black and its lightest white, what is between
-    /// darkened as the Advance's screen showed it, and each put to the nearest of the four
-    /// greys.
-    fn ramp(&self) -> [u8; 256] {
-        let mut seen = [false; 256];
-        for c in self.bus.ppu.frame.iter().step_by(7) {
-            seen[luma(*c) as usize] = true;
-        }
-        ramp_of(&seen)
     }
 
     /// The game's save, when it changed since the last call.
@@ -244,15 +240,12 @@ impl Gba {
 }
 
 /// The grey of a colour as the eye sees it.
-/// [`Gba::grey`]'s greys for the brightnesses `seen` in a picture.
-fn ramp_of(seen: &[bool; 256]) -> [u8; 256] {
-    let lo = seen.iter().position(|s| *s).unwrap_or(0) as f32;
-    let hi = seen.iter().rposition(|s| *s).unwrap_or(255) as f32;
-    // A picture of almost one brightness keeps its own.
-    let (lo, hi) = if hi - lo < 64.0 { (0.0, 255.0) } else { (lo, hi) };
+/// [`Gba::grey_shaded`]'s grey of each brightness.
+fn ramp(dark: bool) -> [u8; 256] {
+    let gamma = if dark { 2.2 } else { 1.6 };
     let mut out = [0u8; 256];
     for (l, o) in out.iter_mut().enumerate() {
-        let v = ((l as f32 - lo) / (hi - lo)).clamp(0.0, 1.0).powf(1.6);
+        let v = (l as f32 / 255.0).powf(gamma);
         *o = [0, 85, 170, 255][(v * 3.0).round() as usize];
     }
     out
@@ -288,17 +281,12 @@ mod grey_tests {
     use super::*;
 
     #[test]
-    fn light_colours_are_spread_over_the_four_greys() {
-        // A light picture, as the Advance's are: outlines, trees, grass, path, white.
-        let mut seen = [false; 256];
-        for l in [40, 120, 190, 220, 248] {
-            seen[l] = true;
-        }
-        let r = ramp_of(&seen);
-        assert_eq!([40, 120, 190, 220, 248].map(|l| r[l]), [0, 85, 170, 170, 255]);
-        // One brightness only: its own nearest grey.
-        let mut one = [false; 256];
-        one[200] = true;
-        assert_eq!(ramp_of(&one)[200], 170);
+    fn light_colours_are_darkened_the_same_in_every_picture() {
+        // Outlines, trees, grass, path, white.
+        let at = [40, 106, 181, 220, 250];
+        let light = ramp(false);
+        assert_eq!(at.map(|l| light[l]), [0, 85, 170, 170, 255]);
+        let dark = ramp(true);
+        assert_eq!(at.map(|l| dark[l]), [0, 0, 85, 170, 255]);
     }
 }

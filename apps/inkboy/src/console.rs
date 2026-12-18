@@ -190,6 +190,7 @@ impl Console {
             settings: {
                 let s = Settings::load(&env.data);
                 crate::machine::set_recompile(s.recompile);
+                crate::machine::set_dark(!s.light_shades);
                 s
             },
             games: Vec::new(),
@@ -294,6 +295,7 @@ impl Console {
             ("PAGE KEYS", on(self.settings.page_keys)),
             ("GAME ART", on(self.settings.art)),
             ("RECOMPILER", on(self.settings.recompile)),
+            ("SHADES", if self.settings.light_shades { "LIGHT" } else { "DARK" }.into()),
         ];
         if self.session.is_none() {
             out.push(("FIND GAMES", String::new()));
@@ -559,6 +561,10 @@ impl Console {
                         crate::machine::set_recompile(self.settings.recompile);
                     }
                     4 => {
+                        self.settings.light_shades = !self.settings.light_shades;
+                        crate::machine::set_dark(!self.settings.light_shades);
+                    }
+                    5 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {

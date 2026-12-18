@@ -34,6 +34,13 @@ pub static UTC_OFFSET: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI
 /// picture on.
 static RECOMPILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Game Boy Advance pictures in the darker greys (the options' SHADES).
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_dark(on: bool) {
+    DARK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn set_recompile(on: bool) {
     RECOMPILE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -159,7 +166,7 @@ impl Machine for Gba {
         Gba::run_frame(self, draw)
     }
     fn grey(&self, out: &mut [u8]) {
-        Gba::grey(self, out)
+        Gba::grey_shaded(self, out, DARK.load(std::sync::atomic::Ordering::Relaxed))
     }
     fn changed_save(&mut self) -> Option<Vec<u8>> {
         Gba::changed_save(self)

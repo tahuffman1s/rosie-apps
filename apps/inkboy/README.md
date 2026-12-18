@@ -209,9 +209,10 @@ of panel dots, and as wide as the screen, 240 game dots across 800 panel dots (t
 four each) and 534 down, at the top as the Game Boy's picture is, the glass closing in
 under it. The menus, the save files and the rewind are drawn to fit that shorter screen;
 back on the shelf the console is the Game Boy again. The Advance's colours are mostly light
-(its screen was dim and unlit), so their own brightness would look washed out: in each
-picture its darkest colour is made black and its lightest white, what is between is
-darkened as the Advance's screen showed it, and each goes to the nearest of the four greys.
+(its screen was dim and unlit), so their own brightness would look washed out: they are
+darkened as that screen showed them, and each goes to the nearest of the four greys. SHADES
+in the options chooses how much: DARK (the first) or LIGHT. The greys are the same in
+every picture, so they hold still as the picture changes, and the game's own fades show.
 
 An Advance game starts with an intro of its own, after the Advance's: a ball of light runs
 along the line of the name and leaves "INKBOY" behind it, bursts in a ring, a shine runs
