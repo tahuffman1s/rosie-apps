@@ -161,7 +161,11 @@ impl Session {
     pub fn ask_art(&mut self) {
         if !self.art_asked {
             self.art_asked = true;
-            self.art_rx = art::start(&self.game, self.gb.title(), &self.data);
+            // Kept from before: there at once, so the label is drawn once, with it.
+            self.art = art::kept_label(&self.game, &self.data);
+            if self.art.is_none() {
+                self.art_rx = art::start(&self.game, self.gb.title(), &self.data);
+            }
         }
     }
 

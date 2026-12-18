@@ -72,7 +72,8 @@ Everything is in the app's data folder, under `saves/<file name of the game>/`: 
 The screen sits in the front of a console: on the shelf and for a Game Boy game a dark grey
 one with two lines across the top and a round lower right corner, for a colour game a black
 one round at every corner, both with a power light that comes on when the console starts,
-blinks while a game is paused and goes out when it is switched off. In the band above the
+beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
+and goes out when it is switched off. In the band above the
 screen is a label: "INKBOY" on the shelf, the game's art while it is open (`src/art.rs`):
 
 - its **logo**, from the [libretro thumbnail collection](https://github.com/libretro-thumbnails)
@@ -87,8 +88,8 @@ The collection names its pictures after the No-Intro name of the game, which is 
 game files are called: that name is asked for straight away. Otherwise the collection's list
 of names is fetched once from GitHub (kept for a month) and the game is looked for in it by
 the words of its file name, then of the title in its header (all of them must be there; the
-shortest name wins, the USA or world release first). The art arrives while the game plays
-or the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
+shortest name wins, the USA or world release first). Art kept from before is there when the game opens; new art arrives while the game plays
+or the shelf is looked at (the label's band is then redrawn whole, with a flash), and is kept in `art/` in the app's data folder; a game found to
 have none of a kind is asked about again a week later; while offline nothing is kept and
 nothing waits. "Game art" in the options switches it off. The logos and boxes belong to
 their makers; none comes with the app.

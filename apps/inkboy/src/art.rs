@@ -140,6 +140,15 @@ pub fn start(game: &Game, title: String, data: &Path) -> Option<Receiver<Art>> {
     Some(rx)
 }
 
+/// The label of `game` as it was kept, without the net: its logo, else its box.
+pub fn kept_label(game: &Game, data: &Path) -> Option<Art> {
+    let dir = data.join("art");
+    [Kind::Logo, Kind::Cover].into_iter().find_map(|k| {
+        let bytes = std::fs::read(dir.join(format!("{}.{}", game.key, k.file()))).ok()?;
+        decode(k, &bytes)
+    })
+}
+
 /// The boxes of `games` (else their logos), one after the other on a thread of their own,
 /// each made small enough for the shelf. Only what was kept when `net` is off.
 pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)> {
@@ -160,8 +169,8 @@ pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)
                 let kinds = [Kind::Cover, Kind::Logo];
                 if let Some(art) = find(&dir, &game.key, &stem, &title, game.color, &kinds, now_s(), get) {
                     let small = match art {
-                        Art::Cover(i) => Art::Cover(shrink(&i, 160, 180)),
-                        Art::Logo(i) => Art::Logo(shrink(&i, 160, 180)),
+                        Art::Cover(i) => Art::Cover(shrink(&i, 340, 380)),
+                        Art::Logo(i) => Art::Logo(shrink(&i, 340, 380)),
                     };
                     if tx.send((game.key, small)).is_err() {
                         return;

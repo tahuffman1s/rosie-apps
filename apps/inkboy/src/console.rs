@@ -30,13 +30,16 @@ const KEEP_EVERY_US: u64 = 60 * 1_000_000;
 /// How long the shelf takes to slide by one box (ms).
 const SLIDE_MS: u64 = 160;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
-const BOOT_MS: u64 = 1500;
+const BOOT_MS: u64 = 1100;
 /// A direction held repeats after this long, this often (ms).
 const REPEAT_AFTER_MS: u64 = 400;
 const REPEAT_EVERY_MS: u64 = 140;
-/// The power light blinks while the game is paused, this often (ms), for a minute.
+/// The power light blinks while the game is paused, this often (ms), for five minutes;
+/// otherwise it beats, dimming for a moment every so often (ms).
 const BLINK_MS: u64 = 700;
-const BLINK_FOR_MS: u64 = 60_000;
+const BLINK_FOR_MS: u64 = 5 * 60_000;
+const BEAT_MS: u64 = 2400;
+const BEAT_DIM_MS: u64 = 300;
 /// A button tapped is drawn down for this long at least (ms).
 const TAP_MS: u64 = 120;
 
@@ -590,16 +593,22 @@ impl Console {
     fn led(&self, now_ms: u64, last_input_ms: u64) -> Led {
         match self.mode {
             Mode::Boot => match now_ms.saturating_sub(self.boot_ms) {
-                0..=199 => Led::Off,
-                200..=349 => Led::Dim,
+                0..=119 => Led::Off,
+                120..=239 => Led::Dim,
                 _ => Led::On,
             },
-            Mode::Shelf | Mode::Play => Led::On,
+            Mode::Shelf | Mode::Play => {
+                if now_ms % BEAT_MS < BEAT_DIM_MS {
+                    Led::Dim
+                } else {
+                    Led::On
+                }
+            }
             _ if now_ms.saturating_sub(last_input_ms) < BLINK_FOR_MS => {
                 if (now_ms / BLINK_MS).is_multiple_of(2) {
                     Led::On
                 } else {
-                    Led::Dim
+                    Led::Off
                 }
             }
             _ => Led::On,
@@ -695,13 +704,13 @@ impl Console {
     fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64) {
         l.clear();
         let t = now_ms.saturating_sub(self.boot_ms);
-        if t < 350 {
+        if t < 120 {
             return;
         }
         let name = "INKBOY";
         let size = 14;
         let w = lcd::width(name, size);
-        let y = -120.0 + 400.0 * eased(self.boot_ms + 350, now_ms, 750);
+        let y = -120.0 + 400.0 * eased(self.boot_ms + 120, now_ms, 700);
         l.text(name, (SW - w) / 2, y as i32, size, true);
     }
 
@@ -967,10 +976,11 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     con.dirty = false;
     let mut front = con.front_id();
     let shot = con.shot();
+    // (The runtime cleared the screen with a flash as the app opened: not a second one.)
     show.everything(cx, con.pic(&shot, &lcd), |c| {
         con.draw_front(c);
         pad::draw_led(c, led);
-    }, true);
+    }, false);
     let mut menu_down = false;
 
     let mut pace = Pace {
@@ -1004,6 +1014,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
             if !matches!(con.mode, Mode::Shelf | Mode::Play) {
                 w = w.min(BLINK_MS - now_ms % BLINK_MS);
+            } else {
+                // The beat of the light.
+                let into = now_ms % BEAT_MS;
+                w = w.min(if into < BEAT_DIM_MS { BEAT_DIM_MS - into } else { BEAT_MS - into });
             }
             if con.boxes_rx.is_some() {
                 w = w.min(200);
@@ -1236,7 +1250,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 pace.frames(s, &mut show, cx, &con.settings, now, sim, unix0);
                 if s.new_art() {
                     let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.color, s.art.as_ref());
-                    show.present(cx, r, Waveform::Gl16, false);
+                    // Every dot of the band driven afresh: none of the name it replaces
+                    // stays behind.
+                    show.present(cx, r, Waveform::Gc16, true);
                     front = Some((s.game.key.clone(), true));
                 }
                 if now.saturating_sub(last_battery) >= 2_000_000 {
