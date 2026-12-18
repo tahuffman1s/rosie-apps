@@ -192,27 +192,22 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
     }
 }
 
-/// The console's front around the picture. A Game Boy game gets the first console's grey
-/// one, square but for its round bottom right corner, with two lines across the top; a
-/// colour game a black one, round at every corner. The label in the band above the picture
-/// shows the game's art, or its name.
-fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
-    let body = if color { INK } else { INK_2 };
+/// The console's front around the picture, the same for every game: the first console's
+/// grey, square but for its round bottom right corner, with two lines across the top. The
+/// label in the band above the picture shows the game's art, or its name.
+fn draw_bezel(c: &mut Canvas, name: &str, art: Option<&Art>) {
     // Square at the top, where it meets the edge of the screen.
-    let radii = if color { [0, 0, 32, 32] } else { [0, 0, 40, 8] };
-    plate(c, BEZEL, radii, 4, body);
+    plate(c, BEZEL, [0, 0, 40, 8], 4, BODY_GREY);
     let label = draw_label(c, name, art, false);
-    if !color {
-        // Two lines across the top, broken by the label, level with its middle.
-        for (dy, grey) in [(-10, INK), (2, LINE)] {
-            let y = label.y + LABEL_H / 2 + dy;
-            c.fill_rect(Rect::new(BEZEL.x + 20, y, (label.x - 16 - BEZEL.x - 20) as u32, 4), grey);
-            let from = label.right() + 16;
-            c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
-        }
+    // Two lines across the top, broken by the label, level with its middle.
+    for (dy, grey) in [(-10, INK), (2, LINE)] {
+        let y = label.y + LABEL_H / 2 + dy;
+        c.fill_rect(Rect::new(BEZEL.x + 20, y, (label.x - 16 - BEZEL.x - 20) as u32, 4), grey);
+        let from = label.right() + 16;
+        c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
     }
     // The power light, at the left of the band, in a white ring, and its word in white
-    // beside it, plain on the grey and on the black.
+    // beside it.
     let (lx, ly) = LED;
     pixel::disc(c, lx, ly, 16, 4, PAPER);
     draw_led(c, Led::On);
@@ -365,38 +360,21 @@ fn shown_name(name: &str, room: i32) -> String {
 }
 
 /// Everything on the game screen but the picture: the front of a console.
-pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
+pub fn draw_frame(c: &mut Canvas, name: &str, art: Option<&Art>, fast: bool, speed: u32) {
     // The console's body, from edge to edge, the buttons on it.
-    let body = body(color);
-    BODY.with(|b| b.set(body));
+    let body = BODY_GREY;
     c.fill(body);
-    draw_bezel(c, name, color, art);
+    draw_bezel(c, name, art);
     draw_controls(c, 0, fast, speed);
     draw_emboss(c, body);
 }
 
-/// The grey of the console's body: the first console's grey, or black for a colour game.
-fn body(color: bool) -> u8 {
-    if color {
-        INK
-    } else {
-        INK_2
-    }
-}
+/// The grey of the console's body, the first console's, for every game.
+const BODY_GREY: u8 = INK_2;
 
-thread_local! {
-    /// The grey of the body the buttons are on (set by [`draw_frame`]).
-    static BODY: std::cell::Cell<u8> = const { std::cell::Cell::new(INK_2) };
-}
-
-/// The buttons' faces and the marks on them: black ones with white marks, white ones
-/// with black marks on the black body of a colour game.
+/// The buttons' faces and the marks on them: black ones with white marks.
 fn face_and_mark() -> (u8, u8) {
-    if BODY.with(|b| b.get()) == INK {
-        (PAPER, INK)
-    } else {
-        (INK, PAPER)
-    }
+    (INK, PAPER)
 }
 
 /// The name of the console at the bottom right, raised from a pill pressed into the body:
@@ -405,7 +383,7 @@ fn draw_emboss(c: &mut Canvas, body: u8) {
     let (name, size) = ("INKBOY", 3);
     let w = pixel::width_of(name, size, true);
     let (x, y) = (BEZEL.right() - 40 - w, 1156);
-    let light = if body == INK { INK_2 } else { LINE };
+    let light = LINE;
     let r = Rect::new(x - 18, y - 12, (w + 36) as u32, 7 * size as u32 + 24);
     // Pressed into the body, of the body's own colour: its wall in shadow at the top left,
     // lit at the bottom right.
@@ -420,11 +398,11 @@ fn draw_emboss(c: &mut Canvas, body: u8) {
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
-pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> Rect {
+pub fn draw_art(c: &mut Canvas, name: &str, art: Option<&Art>) -> Rect {
     // The band is drawn again whole, on a canvas of its own: the label may have grown.
     let mut fresh = Canvas::new(c.width, c.height);
-    fresh.fill(body(color));
-    draw_bezel(&mut fresh, name, color, art);
+    fresh.fill(BODY_GREY);
+    draw_bezel(&mut fresh, name, art);
     for y in BAND.y..BAND.bottom() {
         let o = y as usize * c.width as usize;
         let row = o + BAND.x as usize..o + BAND.right() as usize;

@@ -30,8 +30,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   (or a tap on the box) plays it, from the moment it was left, after the console's
   intro again, the same as switching on. Any button skips it. Select or Menu opens the
   options. The shelf opens at the game played last.
-- **The buttons** are below the screen, on the console's body (grey, or black for a colour
-  game, where they are white), with the console's name raised from a pill of the body's
+- **The buttons** are below the screen, on the console's grey body, with the console's name raised from a pill of the body's
   own colour pressed into the body at the bottom right: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
@@ -80,8 +79,8 @@ Everything is in the app's data folder, under `saves/<file name of the game>/`: 
 ## The console's front and the game's art
 
 The screen sits in the front of a console, which goes from edge to edge of the reader's
-screen, buttons and all: on the shelf and for a Game Boy game a dark grey one with two lines
-across the top, for a colour game a black one, both with a power light that comes on when the console starts,
+screen, buttons and all: a dark grey one with two lines across the top, the same for every
+game, Game Boy or colour, with a power light that comes on when the console starts,
 beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
 and goes out when it is switched off. In the band above the
 screen is a label, white with a black edge on a shadow, like a sticker on the console: "INKBOY"

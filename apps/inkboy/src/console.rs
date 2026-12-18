@@ -668,8 +668,8 @@ impl Console {
 
     fn draw_front(&self, c: &mut Canvas) {
         match (self.front_id(), self.session.as_ref()) {
-            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.game.color, s.art.as_ref(), s.fast, self.settings.speed),
-            _ => pad::draw_frame(c, "INKBOY", false, None, false, self.settings.speed),
+            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.art.as_ref(), s.fast, self.settings.speed),
+            _ => pad::draw_frame(c, "INKBOY", None, false, self.settings.speed),
         }
     }
 
@@ -1330,7 +1330,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 let s = con.session.as_mut().expect("a game is open");
                 pace.frames(s, &mut show, cx, &con.settings, now, sim, unix0);
                 if s.new_art() {
-                    let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.color, s.art.as_ref());
+                    let r = pad::draw_art(&mut show.canvas, &s.game.name, s.art.as_ref());
                     // Every dot of the band driven afresh: none of the name it replaces
                     // stays behind.
                     show.present(cx, r, Waveform::Gc16, true);
