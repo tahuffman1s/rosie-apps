@@ -550,6 +550,16 @@ impl Block<'_> {
         if !compare {
             host |= 3 << 12;
         }
+        if s && !compare && cond != AL {
+            // It sets the flags its own condition is of: the result is stored by the flags
+            // as they were before it (ADCEQS leaving a number that is not zero still wrote
+            // it), so the two are jumped over together rather than each asked the condition.
+            let skip = self.a.branch_hole(cond ^ 1);
+            self.a.put(host & 0x0FFF_FFFF | AL << 28);
+            self.a.store_reg(AL, 3, rd);
+            self.a.land(skip);
+            return;
+        }
         self.a.put(host);
         if compare {
             return;
@@ -1633,3 +1643,37 @@ mod exec {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game with `code` (ARM) where it starts.
+    fn bus_with(code: &[u32]) -> Bus {
+        let mut rom = vec![0u8; 0x200];
+        for (i, w) in code.iter().enumerate() {
+            rom[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let kind = crate::save::detect(&rom);
+        Bus::new(rom, crate::save::Save::new(kind, None))
+    }
+
+    #[test]
+    fn a_conditional_instruction_that_sets_the_flags_stores_by_the_flags_before_it() {
+        // adceqs r5, r0, r0; subnes r1, r0, #100; b .
+        let bus = bus_with(&[0x00B0_5000, 0x1250_1064, 0xEAFF_FFFE]);
+        let made = compile(&bus, 0x0800_0000, false, 0);
+        let w = &made.asm.w;
+        // Each runs whole or not at all: jumped over on the opposite condition, then the
+        // instruction and the store of its result, neither asking the condition again.
+        for (skip, op, store) in [
+            (0x1A00_0000, 0xE0B0_3001, 0xE580_3000 | CTX << 16 | 5 * 4),
+            (0x0A00_0000, 0xE250_3064, 0xE580_3000 | CTX << 16 | 4),
+        ] {
+            let at = w.iter().position(|x| *x == op).expect("the instruction, always run");
+            assert_eq!(w[at - 1] & 0xFF00_0000, skip, "jumped over on the opposite condition");
+            assert_eq!(w[at + 1], store, "its result stored whatever the flags are now");
+            // The jump lands right after the store.
+            assert_eq!(w[at - 1] & 0x00FF_FFFF, 1);
+        }
+    }
+}

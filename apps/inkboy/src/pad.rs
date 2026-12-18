@@ -1037,6 +1037,21 @@ pub fn paint_at(
     }
     // Any other: each panel dot black where the Game Boy's pattern for its game dot's grey
     // is, the patterns laid on the panel as the Game Boy's are, so the greys look the same.
+    // Which game dot each panel dot across shows (none outside the picture) and where it
+    // is in the pattern are worked out once, and a game row's counts of black dots once
+    // for the three or four panel rows it fills: a picture that scrolls is painted whole
+    // at every look, and a division for each of its 400,000 panel dots was most of that.
+    const OUTSIDE: u16 = u16::MAX;
+    let across: Vec<(u16, u8)> = (ax..ax + aw)
+        .map(|px| {
+            let dot = if px < v.x0 || px >= v.x0 + v.pw { OUTSIDE } else { v.dot(px - v.x0) as u16 };
+            (dot, (px % 5) as u8)
+        })
+        .collect();
+    let seen = across.iter().filter(|(d, _)| *d != OUTSIDE);
+    let (first, last) = (seen.clone().next().map_or(0, |d| d.0 as usize), seen.last().map_or(0, |d| d.0 as usize));
+    let mut counts = vec![0u8; v.w];
+    let mut counted = usize::MAX;
     for py in ay..ay + ah {
         let o = (origin.1 + py) * width + origin.0;
         let row = &mut pixels[o + ax..o + ax + aw];
@@ -1045,17 +1060,15 @@ pub fn paint_at(
             continue;
         }
         let y = v.dot(py - v.y0);
-        let dots = &grey[y * v.w..(y + 1) * v.w];
+        if y != counted {
+            counted = y;
+            for (c, g) in counts[first..=last].iter_mut().zip(&grey[y * v.w + first..=y * v.w + last]) {
+                *c = blacks(*g) as u8;
+            }
+        }
         let dither = &DITHER[py % 5];
-        for (i, out) in row.iter_mut().enumerate() {
-            let px = ax + i;
-            *out = if px < v.x0 || px >= v.x0 + v.pw {
-                255
-            } else if (dither[px % 5] as usize) < blacks(dots[v.dot(px - v.x0)]) {
-                0
-            } else {
-                255
-            };
+        for (out, &(dot, sub)) in row.iter_mut().zip(&across) {
+            *out = if dot != OUTSIDE && dither[sub as usize] < counts[dot as usize] { 0 } else { 255 };
         }
     }
 }
@@ -1063,6 +1076,42 @@ pub fn paint_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`paint_at`] as it is said: each panel dot asked which game dot it shows.
+    fn paint_plainly(pixels: &mut [u8], width: usize, grey: &[u8], (ax, ay, aw, ah): (usize, usize, usize, usize)) {
+        let v = View::for_len(grey.len());
+        for py in ay..ay + ah {
+            for px in ax..ax + aw {
+                let inside = (v.x0..v.x0 + v.pw).contains(&px) && (v.y0..v.y0 + v.ph).contains(&py);
+                let black = inside && {
+                    let g = grey[v.dot(py - v.y0) * v.w + v.dot(px - v.x0)];
+                    (DITHER[py % 5][px % 5] as usize) < blacks(g)
+                };
+                pixels[py * width + px] = if black { 0 } else { 255 };
+            }
+        }
+    }
+
+    #[test]
+    fn an_advance_picture_is_painted_dot_for_dot_as_said() {
+        // Greys of every kind, by a small generator.
+        let mut seed = 0x2545_F491u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        let grey: Vec<u8> = (0..240 * 160).map(|_| [0, 85, 170, 255, 128, 40][next() as usize % 6]).collect();
+        let (w, h) = (PICTURE.w as usize, PICTURE.h as usize);
+        let areas = [(0, 0, w, h), (40, 80, 40, 40), (760, 520, 40, 40), (3, 7, 11, 13), (0, 500, 800, 220), (797, 0, 3, 720)];
+        for area in areas {
+            let (mut a, mut b) = (vec![7u8; w * h], vec![7u8; w * h]);
+            paint_at(&mut a, w, (0, 0), &grey, area);
+            paint_plainly(&mut b, w, &grey, area);
+            assert!(a == b, "{area:?}");
+        }
+    }
 
     #[test]
     fn fingers_find_their_buttons() {

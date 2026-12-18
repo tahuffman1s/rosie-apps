@@ -229,7 +229,21 @@ fn save_pending(data: &Path, p: &[Pending]) {
 
 /// The kept set of a game (with what was earned).
 pub fn kept_set(data: &Path, hash: &str) -> Option<Set> {
-    serde_json::from_slice(&std::fs::read(set_file(data, hash)).ok()?).ok()
+    let mut set: Set = serde_json::from_slice(&std::fs::read(set_file(data, hash)).ok()?).ok()?;
+    // One kept before the server's notes were left out.
+    set.achievements.retain(|a| is_achievement(a.id));
+    Some(set)
+}
+
+/// The server's notes to the player come in a set as achievements that are true at once,
+/// numbered from here: "Warning: Unknown Emulator" (it does not know Inkboy), "Unsupported
+/// Game Version" (it knows the game, not this file of it).
+const NOTES_FROM: u32 = 101_000_000;
+
+/// Whether `id` is an achievement of the game, not a note of the server's: those popped up
+/// as an achievement earned, worth nothing, each time a game started.
+fn is_achievement(id: u32) -> bool {
+    id < NOTES_FROM
 }
 
 pub fn keep_set(data: &Path, set: &Set) {
@@ -323,8 +337,8 @@ fn fetch_set(ask: Ask, login: &Login, hash: &str) -> Result<Option<Set>, String>
         achievements: Vec::new(),
     };
     for a in pd["Achievements"].as_array().into_iter().flatten() {
-        // Official ones only (3); unofficial are 5.
-        if a["Flags"].as_u64() != Some(3) {
+        // Official ones only (3); unofficial are 5. Not the server's own notes either.
+        if a["Flags"].as_u64() != Some(3) || !is_achievement(a["ID"].as_u64().unwrap_or(0) as u32) {
             continue;
         }
         set.achievements.push(Achievement {
@@ -494,7 +508,8 @@ mod tests {
                     "Achievements": [
                         {"ID": 1, "Title": "First Light", "Description": "Light it", "Points": 5, "BadgeName": "00001", "MemAddr": "0xH0001=1", "Flags": 3},
                         {"ID": 2, "Title": "Draft", "Description": "", "Points": 0, "BadgeName": "00002", "MemAddr": "0xH0002=1", "Flags": 5},
-                        {"ID": 3, "Title": "Deep Water", "Description": "Swim", "Points": 10, "BadgeName": "00003", "MemAddr": "0xH0003=1", "Flags": 3}
+                        {"ID": 3, "Title": "Deep Water", "Description": "Swim", "Points": 10, "BadgeName": "00003", "MemAddr": "0xH0003=1", "Flags": 3},
+                        {"ID": 101000001, "Title": "Warning: Unknown Emulator", "Description": "", "Points": 0, "BadgeName": "00000", "MemAddr": "1=1", "Flags": 3}
                     ]}}),
                 "startsession" => serde_json::json!({"Success": true, "Unlocks": [{"ID": 3, "When": 1}], "HardcoreUnlocks": []}),
                 r => panic!("{r}"),
@@ -502,7 +517,7 @@ mod tests {
         };
         let set = fetch_set(&ask, &l, "abc").unwrap().unwrap();
         assert_eq!(set.title, "Lantern Cove");
-        assert_eq!(set.achievements.len(), 2, "the unofficial one is left out");
+        assert_eq!(set.achievements.len(), 2, "the unofficial one and the server's note are left out");
         assert_eq!(set.earned(), (1, 10));
         assert_eq!(set.points(), 15);
         let refused = |_: &[(&str, &str)]| -> Result<serde_json::Value, Option<String>> { Err(Some("Invalid token".into())) };

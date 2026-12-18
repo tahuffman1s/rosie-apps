@@ -165,6 +165,11 @@ with it (128 of them; the rest need floating point or what is not done here). An
 achievement is not given in the moment it is switched on, or right after a file is loaded
 or the rewind used: its condition must first be false, as rcheevos has it.
 
+The server's own notes, which come in a set as achievements that are true at once
+("Warning: Unknown Emulator", as it does not know Inkboy; "Unsupported Game Version" for a
+file of a game it knows otherwise), are left out: they popped up as an achievement worth
+nothing each time a game started.
+
 Achievements are earned in softcore (Inkboy has save files, the rewind and fast forward),
 and not while a cheat is on (the list says so). One earned offline is kept and sent the
 next time the game is opened online, with how long ago it was earned. Their set, what was
@@ -263,6 +268,10 @@ pictures between without drawing them.
   arrive, a little later.
 - The game's own save and the minute's keeping of your place are written by a thread of
   their own, so the game never waits for the storage.
+- An Advance picture's game dots are three or four panel dots, so each panel dot is asked
+  which game dot it shows. That is worked out once for a row of them rather than by a
+  division for each (a picture that scrolls is painted whole at every look): painting one
+  takes half the time it did.
 
 Colour games are shown in the first console's four greys, as its own games are: the
 colours of each palette ranked from light to dark, never lighter than a colour's own
@@ -398,6 +407,14 @@ The interpreter's pipeline (the two instructions fetched ahead) is fetched again
 memory whenever it goes on from where recompiled code left off, which keeps none: before,
 an interrupt on its way right after a BIOS call, as when waiting for the next picture, had
 the interpreter run the instructions it had fetched long before.
+
+A conditional instruction that sets the flags its own condition is of (ADCEQS, SUBNES: a
+reader of bits written by hand has them) stored its result by the flags it had just set,
+so the result was lost whenever the instruction made its own condition false. A block is
+only checked the first time it runs, when such an instruction has mostly not yet run, so
+CHECKED did not find it: The Sims Bustin' Out drew its first logo as noise with the
+recompiler ON or CHECKED. The instruction and its store are now jumped over together on
+the flags as they were before (`tests/conditional.rs`).
 
 On the reader the game's code is recompiled: a block at a time (up to a jump, or 40
 instructions) into the reader's own ARM code, which the Cortex-A7 runs directly. The two
