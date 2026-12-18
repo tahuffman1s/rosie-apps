@@ -135,6 +135,9 @@ pictures between without drawing them.
 - A tile that changes all the time is sent about eight times a second: the quick mode
   takes 0.12 seconds to turn a dot, and a picture sent sooner is never seen whole. The other
   tiles do not wait for it.
+- Changed tiles that touch (at a side or a corner) go out together, when all of them are
+  ready. A character is bigger than a tile: sent tile by tile, one half of it could move a
+  moment before the other, and it looked torn in two.
 - A new screen goes out whole. When a third or more of the picture changes at once (a
   battle begins, the screen flashes or scrolls, a menu opens), sending each tile when it is
   ready showed a patchwork of two pictures for a moment, which looked like lag. Instead the

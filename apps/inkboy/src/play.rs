@@ -612,9 +612,10 @@ pub struct Out {
 
 /// Which tiles of the picture go to the panel when.
 ///
-/// - **A small change goes out at once**, tile by tile: a tile that stood still (a button
-///   was pressed, a cursor moved) is sent the moment it changes; one that keeps changing
-///   is sent again only when the panel has shown it whole ([`TILE_GAP_MS`]).
+/// - **A small change goes out at once**: a tile that stood still (a button was pressed, a
+///   cursor moved) is sent the moment it changes; one that keeps changing is sent again
+///   only when the panel has shown it whole ([`TILE_GAP_MS`]). Changed tiles that touch
+///   go out together, when all of them are ready: a character is never shown half moved.
 /// - **A new screen goes out whole.** When much of the picture changes at once (a battle
 ///   begins, a menu opens, the screen flashes or scrolls) the tiles would otherwise go out
 ///   at different moments, each when it is ready, and the panel shows a patchwork of two
@@ -704,7 +705,16 @@ impl Sender {
             self.dirty.to_vec()
         } else {
             self.big_since = None;
-            (0..COLS * ROWS).map(|i| self.dirty[i] && ready(i, self)).collect()
+            // A thing that moves (a character) covers more than one tile: the changed tiles
+            // that touch go out together, when all of them are ready, so that it is never
+            // shown half here and half there.
+            let mut mask = vec![false; COLS * ROWS];
+            for piece in pieces(&self.dirty) {
+                if piece.iter().all(|&i| ready(i, self)) {
+                    piece.iter().for_each(|&i| mask[i] = true);
+                }
+            }
+            mask
         };
         if !mask.contains(&true) {
             return None;
@@ -724,6 +734,39 @@ impl Sender {
         self.flight.extend(std::iter::repeat_n(now_ms + FLIGHT_MS, cells.len()));
         Some(Out { cells, leave })
     }
+}
+
+/// The marked tiles in pieces that touch, at a side or a corner.
+fn pieces(mask: &[bool]) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; mask.len()];
+    let mut out = Vec::new();
+    for start in 0..mask.len() {
+        if !mask[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut piece = vec![start];
+        let mut k = 0;
+        while k < piece.len() {
+            let (col, row) = ((piece[k] % COLS) as i32, (piece[k] / COLS) as i32);
+            k += 1;
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let (c, r) = (col + dx, row + dy);
+                    if c < 0 || r < 0 || c >= COLS as i32 || r >= ROWS as i32 {
+                        continue;
+                    }
+                    let j = r as usize * COLS + c as usize;
+                    if mask[j] && !seen[j] {
+                        seen[j] = true;
+                        piece.push(j);
+                    }
+                }
+            }
+        }
+        out.push(piece);
+    }
+    out
 }
 
 /// The marked tiles as rectangles that hold nothing else: runs of a row, joined with the
@@ -887,6 +930,31 @@ mod tests {
         assert_eq!(s.step(1040).unwrap().cells, vec![one(10, 10)], "a still tile at once");
         assert!(s.step(1080).is_none(), "the busy one waits for the panel");
         assert_eq!(s.step(1120).unwrap().cells, vec![one(3, 4)]);
+        assert!(s.at_rest());
+    }
+
+    #[test]
+    fn tiles_that_touch_go_out_together() {
+        let mut s = sender();
+        // A character two tiles wide stands at (5, 5) and (6, 5); its right half was sent
+        // a moment ago (it turned).
+        s.mark(6, 5);
+        s.looked(1, 0);
+        s.step(0).unwrap();
+        // It steps right: both halves change, and a tile far off.
+        s.mark(5, 5);
+        s.mark(6, 5);
+        s.mark(15, 2);
+        s.looked(3, 40);
+        assert_eq!(s.step(40).unwrap().cells, vec![one(15, 2)], "not half of it");
+        assert!(s.step(80).is_none());
+        let out = s.step(120).unwrap();
+        assert_eq!(out.cells, vec![Cells { col: 5, row: 5, cols: 2, rows: 1 }]);
+        // Corners touch too.
+        s.mark(1, 1);
+        s.mark(2, 2);
+        s.looked(2, 400);
+        assert_eq!(s.step(400).unwrap().cells.len(), 2);
         assert!(s.at_rest());
     }
 
