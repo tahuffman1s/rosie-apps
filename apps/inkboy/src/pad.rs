@@ -5,11 +5,10 @@
 //! are made of a fixed pattern of the two nearest it can, so a part of the picture that
 //! does not change in the game does not change on the panel either.
 
-use rosie_app::rosie_ui::canvas::{Canvas, GreyImage};
+use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::Rect;
 
-use crate::art::Art;
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::pixel;
@@ -105,9 +104,6 @@ fn gcd(a: usize, b: usize) -> usize {
 
 /// The strip of the glass under the picture that holds the console's name.
 const NAME_H: i32 = 52;
-/// The label's height, and the most it may be wide.
-const LABEL_H: i32 = 82;
-const LABEL_MAX_W: i32 = 600;
 
 const DPAD: (i32, i32) = (190, 1023);
 /// How far from its middle the direction pad still answers, and the still spot in the middle.
@@ -424,25 +420,18 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// The console's front around the picture, the same for every game: the first console's
 /// grey, square but for its round bottom right corner, with two lines across the top. The
 /// label in the band above the picture shows the game's art, or its name.
-fn draw_bezel(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) {
+fn draw_bezel(c: &mut Canvas, look: Look) {
     // Square at the top, where it meets the edge of the screen.
     plate(c, bezel(look), [0, 0, 40, 8], 4, BODY_GREY);
-    let label = draw_label(c, name, look, art, false);
-    // Two lines across the top, broken by the label, level with its middle.
-    for (dy, grey) in [(-10, INK), (2, LINE)] {
-        let y = label.y + LABEL_H / 2 + dy;
-        let (left, right) = (BEZEL.x + 20, BEZEL.right() - 20);
-        if label.x - 16 > left {
-            c.fill_rect(Rect::new(left, y, (label.x - 16 - left) as u32, 4), grey);
-        }
-        let from = label.right() + 16;
-        if right > from {
-            c.fill_rect(Rect::new(from, y, (right - from) as u32, 4), grey);
-        }
+    let (lx, ly) = led_at(look);
+    // Two lines across the top, from beside the power light, level with it.
+    let left = lx + 24 + pixel::width_of("POWER", 2, true) + 20;
+    let right = BEZEL.right() - 20;
+    for (dy, grey) in [(-8, INK), (4, LINE)] {
+        c.fill_rect(Rect::new(left, ly + dy, (right - left) as u32, 4), grey);
     }
     // The power light, at the left of the band, in a white ring, and its word in white
     // beside it.
-    let (lx, ly) = led_at(look);
     pixel::disc(c, lx, ly, 16, 4, PAPER);
     draw_led_at(c, Led::On, look);
     pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
@@ -486,119 +475,11 @@ fn draw_led_at(c: &mut Canvas, led: Led, look: Look) -> Rect {
     r
 }
 
-/// The label above the picture: where it is. With `measure` it is only measured.
-fn draw_label(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, measure: bool) -> Rect {
-    let inner_h = LABEL_H - 18;
-    let fit = |w: u32, h: u32, max_w: i32| -> (i32, i32) {
-        let scale = (inner_h as f32 / h as f32).min(max_w as f32 / w as f32);
-        (((w as f32 * scale).round() as i32).max(1), ((h as f32 * scale).round() as i32).max(1))
-    };
-    // What goes in, and how wide it is.
-    let text_scale = |s: &str, room: i32| {
-        if pixel::width_of(s, 3, true) <= room {
-            3
-        } else {
-            2
-        }
-    };
-    let (content_w, kind) = match art {
-        Some(Art::Logo(img)) => {
-            let (w, _) = fit(img.width, img.height, LABEL_MAX_W - 32);
-            (w, 0)
-        }
-        Some(Art::Cover(img)) => {
-            let (w, _) = fit(img.width, img.height, 120);
-            let room = LABEL_MAX_W - 24 - w - 12;
-            let shown = shown_name(name, room);
-            (w + 12 + pixel::width_of(&shown, text_scale(&shown, room), true), 1)
-        }
-        None => {
-            let room = LABEL_MAX_W - 40;
-            let shown = shown_name(name, room);
-            (pixel::width_of(&shown, text_scale(&shown, room), true) + 16, 2)
-        }
-    };
-    // Between the shoulder buttons, on an Advance.
-    let max_w = LABEL_MAX_W;
-    let w = (content_w + 32).clamp(160, max_w);
-    let b = band(look);
-    let r = Rect::new(b.x + (b.w as i32 - w) / 2, b.y + (b.h as i32 - LABEL_H) / 2, w as u32, LABEL_H as u32);
-    if measure {
-        return r;
-    }
-    // A label stuck on the front: a black edge with round corners standing off the body on
-    // its shadow, white, and a fine grey line just inside the edge.
-    let inset = |d: i32| Rect::new(r.x + d, r.y + d, (w - 2 * d) as u32, (LABEL_H - 2 * d) as u32);
-    plate(c, Rect::new(r.x + 6, r.y + 6, r.w, r.h), [16; 4], 4, INK);
-    plate(c, r, [16; 4], 4, INK);
-    plate(c, inset(4), [12; 4], 4, PAPER);
-    plate(c, inset(6), [8; 4], 2, LINE);
-    plate(c, inset(8), [8; 4], 2, PAPER);
-    let inner = Rect::new(r.x + 16, r.y + 9, (w - 32) as u32, inner_h as u32);
-    // The art with its greys spread from black to white, so a pale logo prints strong.
-    let art = art.map(|a| match a {
-        Art::Logo(img) => Art::Logo(strong(img)),
-        Art::Cover(img) => Art::Cover(strong(img)),
-    });
-    let art = art.as_ref();
-    match (art, kind) {
-        (Some(Art::Logo(img)), _) => {
-            let (iw, ih) = fit(img.width, img.height, LABEL_MAX_W - 32);
-            let dst = Rect::new(
-                inner.x + (inner.w as i32 - iw) / 2,
-                inner.y + (inner.h as i32 - ih) / 2,
-                iw as u32,
-                ih as u32,
-            );
-            c.draw_image(img, dst);
-        }
-        (Some(Art::Cover(img)), _) => {
-            let (iw, ih) = fit(img.width, img.height, 120);
-            c.draw_image(img, Rect::new(inner.x, inner.y + (inner.h as i32 - ih) / 2, iw as u32, ih as u32));
-            let room = inner.w as i32 - iw - 12;
-            let shown = shown_name(name, room);
-            let text = Rect::new(inner.x + iw + 12, inner.y, room as u32, inner.h);
-            pixel::mid_of(c, &shown, text, text_scale(&shown, room), INK, true);
-        }
-        _ => {
-            let shown = shown_name(name, inner.w as i32);
-            pixel::mid_of(c, &shown, inner, text_scale(&shown, inner.w as i32), INK, true);
-        }
-    }
-    r
-}
-
-/// `img` with its greys spread from black to nearly white and darkened a little, the white
-/// around it left alone: art made for colour (a yellow logo) still reads in greys.
-pub fn strong(img: &GreyImage) -> GreyImage {
-    let inked = || img.pixels.iter().copied().filter(|p| *p < 248);
-    let (lo, hi) = (inked().min().unwrap_or(0), inked().max().unwrap_or(255));
-    let pixels = img
-        .pixels
-        .iter()
-        .map(|&p| {
-            if p >= 248 || hi <= lo {
-                p
-            } else {
-                let v = (p - lo) as f32 / (hi - lo) as f32;
-                (v.powf(1.3) * 225.0) as u8
-            }
-        })
-        .collect();
-    GreyImage { width: img.width, height: img.height, pixels }
-}
-
-/// The game's name, shortened to fit `room` dots at the smaller size.
-fn shown_name(name: &str, room: i32) -> String {
-    let cols = (room / pixel::width_of("M", 2, true)).max(4) as usize;
-    pixel::wrap(name, cols, 1).into_iter().next().unwrap_or_default()
-}
-
 /// Everything on the game screen but the picture: the front of a console.
-pub fn draw_frame(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, fast: bool, speed: u32) {
+pub fn draw_frame(c: &mut Canvas, look: Look, fast: bool, speed: u32) {
     // The console's body, from edge to edge, the buttons on it.
     c.fill(BODY_GREY);
-    draw_bezel(c, name, look, art);
+    draw_bezel(c, look);
     draw_controls(c, 0, fast, speed, look);
 }
 
@@ -665,21 +546,6 @@ fn draw_console_name(c: &mut Canvas, look: Look) {
             lx += bubble_w(l) - 2;
         }
     }
-}
-
-/// The label alone, after the art arrived; returns its place (the band above the picture).
-pub fn draw_art(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) -> Rect {
-    // The band is drawn again whole, on a canvas of its own: the label may have grown.
-    let mut fresh = Canvas::new(c.width, c.height);
-    fresh.fill(BODY_GREY);
-    draw_bezel(&mut fresh, name, look, art);
-    let b = band(look);
-    for y in b.y..b.bottom() {
-        let o = y as usize * c.width as usize;
-        let row = o + b.x as usize..o + b.right() as usize;
-        c.pixels[row.clone()].copy_from_slice(&fresh.pixels[row]);
-    }
-    b
 }
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
@@ -919,7 +785,7 @@ mod tests {
     #[test]
     fn fingers_find_their_buttons() {
         assert_eq!(hit(400, 400, Look::GameBoy), Hit::Screen(388, 296));
-        assert_eq!(hit(400, 70, Look::GameBoy), Hit::Menu, "the label");
+        assert_eq!(hit(400, 70, Look::GameBoy), Hit::Menu, "the front above the screen");
         assert_eq!(hit(350, 895, Look::GameBoy), Hit::Menu);
         assert_eq!(hit(470, 895, Look::GameBoy), Hit::Fast);
         assert_eq!(hit(712, 948, Look::GameBoy), Hit::Buttons(button::A));

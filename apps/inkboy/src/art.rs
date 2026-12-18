@@ -129,36 +129,6 @@ pub fn header_title(path: &Path) -> String {
         .collect()
 }
 
-/// The label of `game` (its logo, else its box), looked for on a thread of its own: what
-/// was kept at once, what is fetched when it arrives. `None` for a game that cannot have
-/// art (the practice room).
-pub fn start(game: &Game, title: String, data: &Path) -> Option<Receiver<Art>> {
-    let stem = stem(game)?;
-    let (key, repos_of, dir) = (game.key.clone(), repos(game.color, game.advance), data.join("art"));
-    let (tx, rx) = channel();
-    std::thread::Builder::new()
-        .name("inkboy-art".into())
-        .spawn(move || {
-            let agent = agent();
-            let get = |url: &str, max: usize| fetch(&agent, url, max);
-            let kinds = [Kind::Logo, Kind::Cover];
-            if let Some(art) = find(&dir, &key, &stem, &title, repos_of, &kinds, now_s(), &get) {
-                let _ = tx.send(art);
-            }
-        })
-        .ok()?;
-    Some(rx)
-}
-
-/// The label of `game` as it was kept, without the net: its logo, else its box.
-pub fn kept_label(game: &Game, data: &Path) -> Option<Art> {
-    let dir = data.join("art");
-    [Kind::Logo, Kind::Cover].into_iter().find_map(|k| {
-        let bytes = std::fs::read(dir.join(format!("{}.{}", game.key, k.file()))).ok()?;
-        decode(k, &bytes)
-    })
-}
-
 /// The boxes and the logos of `games`, one after the other on a thread of their own, each
 /// made small enough for the shelf. Only what was kept when `net` is off.
 pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)> {

@@ -8,7 +8,7 @@
 //! the same size and go the same way.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender as Channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -18,7 +18,6 @@ use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
-use crate::art::{self, Art};
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::machine::{self, Machine};
@@ -148,12 +147,6 @@ pub struct Session {
     played_us: u64,
     /// The files are written by this, off the game's way.
     writer: Writer,
-    /// The app's data folder.
-    data: PathBuf,
-    /// The game's art, once it is had; and where it comes from meanwhile.
-    pub art: Option<Art>,
-    art_rx: Option<Receiver<Art>>,
-    art_asked: bool,
     /// The moments of the last minutes, oldest first.
     pub rewind: VecDeque<Moment>,
 }
@@ -199,10 +192,6 @@ impl Session {
             note: None,
             played_us: 0,
             writer: Writer::default(),
-            data: data.to_path_buf(),
-            art: None,
-            art_rx: None,
-            art_asked: false,
             rewind: VecDeque::new(),
         })
     }
@@ -305,35 +294,6 @@ impl Session {
         drop(e);
         self.rewind.truncate(i + 1);
         Ok(())
-    }
-
-    /// Start looking for the game's art, once.
-    pub fn ask_art(&mut self) {
-        if !self.art_asked {
-            self.art_asked = true;
-            // Kept from before: there at once, so the label is drawn once, with it.
-            self.art = art::kept_label(&self.game, &self.data);
-            if self.art.is_none() {
-                let title = self.gb().title();
-                self.art_rx = art::start(&self.game, title, &self.data);
-            }
-        }
-    }
-
-    /// The art, if it arrived since the last call.
-    pub fn new_art(&mut self) -> bool {
-        match self.art_rx.as_ref().map(|rx| rx.try_recv()) {
-            Some(Ok(a)) => {
-                self.art = Some(a);
-                self.art_rx = None;
-                true
-            }
-            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
-                self.art_rx = None;
-                false
-            }
-            _ => false,
-        }
     }
 
     /// The picture now, as greys.
