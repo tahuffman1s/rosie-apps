@@ -1200,6 +1200,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-inkfiend"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "flate2",
+ "rosie-app",
+ "sha2",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "rosie-localsend"
 version = "0.2.3"
 dependencies = [
