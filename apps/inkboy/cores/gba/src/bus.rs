@@ -95,11 +95,17 @@ pub struct Bus {
     pub irq_line: bool,
     timers: [Timer; 4],
     dma: [Dma; 4],
+    /// The last value DMA carried: what it writes when it reads from where it cannot.
+    dma_latch: u32,
     fifo: [u8; 2],
     /// Buttons held (bits of KEYINPUT, set when held).
     pub keys: u16,
     bios_latch: u32,
     in_bios: bool,
+    /// Where the processor's next fetch is (the instruction after next: r15), and whether
+    /// it runs Thumb code: what a read of nothing gives ("open bus") is the code there.
+    pub prefetch: u32,
+    pub prefetch_thumb: bool,
     /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
     /// made from: a write to one marks it in `dirty`, and its code goes.
     pub code_pages: Vec<bool>,
@@ -146,10 +152,13 @@ impl Bus {
             irq_line: false,
             timers: [Timer::default(); 4],
             dma: [Dma::default(); 4],
+            dma_latch: 0,
             fifo: [0; 2],
             keys: 0,
             bios_latch: 0xE129_F000,
             in_bios: false,
+            prefetch: 0x0800_0008,
+            prefetch_thumb: false,
             code_pages: vec![false; CODE_PAGES],
             dirty: Vec::new(),
             waits_changed: false,
@@ -249,6 +258,44 @@ impl Bus {
         (self.peek32(addr) >> ((addr & 2) * 8)) as u16
     }
 
+    /// A halfword of memory as the processor fetches code from it, without a clock or
+    /// anything else happening: what open bus shows.
+    fn code16(&self, addr: u32) -> u16 {
+        let h = |m: &[u8], i: usize| m.get(i..i + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+        let a = addr & !1;
+        match a >> 24 {
+            0 => h(&self.bios, (a & 0x3FFE) as usize),
+            2 => h(&self.ewram, (a & 0x3FFFE) as usize),
+            3 => h(&self.iwram, (a & 0x7FFE) as usize),
+            5 => h(&self.ppu.palette, (a & 0x3FE) as usize),
+            6 => h(&self.ppu.vram, vram_index(a)),
+            7 => h(&self.ppu.oam, (a & 0x3FE) as usize),
+            8..=0xD => {
+                let i = (a & 0x01FF_FFFE) as usize;
+                self.rom.get(i..i + 2).map_or((a >> 1) as u16, |b| u16::from_le_bytes([b[0], b[1]]))
+            }
+            _ => 0,
+        }
+    }
+
+    /// What a read of nothing gives, as a word: the code the processor last fetched.
+    /// In ARM code the word at r15; in Thumb code the halfword at r15 twice, but from the
+    /// BIOS, OAM and internal work memory, which are 32 bits wide, with its neighbour.
+    pub fn open_bus(&self) -> u32 {
+        let p = self.prefetch;
+        if !self.prefetch_thumb {
+            return self.code16(p & !3) as u32 | (self.code16((p & !3) + 2) as u32) << 16;
+        }
+        let at = self.code16(p) as u32;
+        let aligned = p & 2 == 0;
+        match p >> 24 {
+            0 | 7 if aligned => at | (self.code16(p + 2) as u32) << 16,
+            3 if aligned => at | (self.code16(p - 2) as u32) << 16,
+            0 | 7 | 3 => self.code16(p - 2) as u32 | at << 16,
+            _ => at * 0x0001_0001,
+        }
+    }
+
     /// A word of the cartridge, which never changes; none elsewhere (or past its end).
     pub fn peek_rom32(&self, addr: u32) -> Option<u32> {
         let a = (addr & 0x01FF_FFFC) as usize;
@@ -346,6 +393,18 @@ impl Bus {
         self.store32(addr, v);
     }
 
+    /// A word of the BIOS as a read sees it: only code running in it may read it, else
+    /// what it last fetched from it; past its end, nothing (open bus).
+    fn bios_word(&self, addr: u32) -> u32 {
+        if addr >= 0x4000 {
+            self.open_bus()
+        } else if self.in_bios {
+            self.read_bios32(addr & !3)
+        } else {
+            self.bios_latch
+        }
+    }
+
     fn read_bios32(&self, addr: u32) -> u32 {
         if addr >= 0x4000 {
             return 0;
@@ -359,7 +418,7 @@ impl Bus {
     pub fn load8(&mut self, addr: u32) -> u8 {
         match addr >> 24 {
             0 => {
-                let w = if self.in_bios { self.read_bios32(addr & !3) } else { self.bios_latch };
+                let w = self.bios_word(addr);
                 (w >> ((addr & 3) * 8)) as u8
             }
             2 => self.ewram[(addr & 0x3FFFF) as usize],
@@ -382,7 +441,7 @@ impl Bus {
                 }
             }
             0xE | 0xF => self.save.read8(addr & 0xFFFF),
-            _ => 0,
+            _ => (self.open_bus() >> ((addr & 3) * 8)) as u8,
         }
     }
 
@@ -390,7 +449,7 @@ impl Bus {
         let addr = raw & !1;
         match addr >> 24 {
             0 => {
-                let w = if self.in_bios { self.read_bios32(addr & !3) } else { self.bios_latch };
+                let w = self.bios_word(addr);
                 (w >> ((addr & 2) * 8)) as u16
             }
             2 => {
@@ -428,20 +487,15 @@ impl Bus {
                 }
             }
             0xE | 0xF => self.save.read8(raw & 0xFFFF) as u16 * 0x0101,
-            _ => 0,
+            _ => (self.open_bus() >> ((addr & 2) * 8)) as u16,
         }
     }
 
     pub fn load32(&mut self, raw: u32) -> u32 {
         let addr = raw & !3;
         match addr >> 24 {
-            0 => {
-                if self.in_bios {
-                    self.read_bios32(addr)
-                } else {
-                    self.bios_latch
-                }
-            }
+            0 => self.bios_word(addr),
+            1 => self.open_bus(),
             2 => {
                 let a = (addr & 0x3FFFC) as usize;
                 u32::from_le_bytes(self.ewram[a..a + 4].try_into().unwrap())
@@ -591,13 +645,27 @@ impl Bus {
 
     fn io_read8(&mut self, addr: u32) -> u8 {
         let a = (addr & 0x00FF_FFFF) as usize;
+        let open = |s: &Bus| (s.open_bus() >> ((addr & 3) * 8)) as u8;
         if a >= 0x400 {
             // Mirrors of 0x04000800 every 64K; the rest reads nothing.
             if a & 0xFFFF == 0x800 || a & 0xFFFF == 0x801 {
                 return self.io[0x300 + (a & 1)];
             }
-            return 0;
+            return open(self);
         }
+        // Registers that cannot be read give what is on the bus; some bits of the others
+        // are not kept, and read as 0.
+        match io_mask(a & !1) {
+            Some(m) => {
+                let v = self.io_value(a);
+                v & (m >> ((a & 1) * 8)) as u8
+            }
+            None => open(self),
+        }
+    }
+
+    /// An I/O register's byte as kept (before its mask).
+    fn io_value(&mut self, a: usize) -> u8 {
         match a {
             0x004 => {
                 let mut v = self.io[4] & 0xF8;
@@ -625,10 +693,6 @@ impl Bus {
             }
             0x130 => !(self.keys as u8),
             0x131 => !((self.keys >> 8) as u8) & 3,
-            // Write-only.
-            0x010..=0x01F | 0x028..=0x047 | 0x04C..=0x04F | 0x054..=0x05F => 0,
-            0x0B0..=0x0B9 | 0x0BC..=0x0C5 | 0x0C8..=0x0D1 | 0x0D4..=0x0DD => 0,
-            0x0A0..=0x0A7 => 0,
             _ => self.io[a],
         }
     }
@@ -879,12 +943,25 @@ impl Bus {
         let (mut src, mut dst) = (d.src, d.dst);
         self.cycles += 2;
         for _ in 0..count {
+            // Nothing below the work memory (the BIOS included) can be read by DMA, nor
+            // the cartridge by DMA 0 (its addresses wrap below 0x08000000): those give
+            // the last value carried again.
+            let readable = (0x0200_0000..0x1000_0000).contains(&src);
             if word {
-                let v = self.read32(src & !3);
-                self.write32(dst & !3, v);
+                if readable {
+                    self.dma_latch = self.read32(src & !3);
+                } else {
+                    self.cycles += 1;
+                }
+                self.write32(dst & !3, self.dma_latch);
             } else {
-                let v = self.read16(src & !1);
-                self.write16(dst & !1, v);
+                if readable {
+                    let v = self.read16(src & !1) as u32;
+                    self.dma_latch = v * 0x0001_0001;
+                } else {
+                    self.cycles += 1;
+                }
+                self.write16(dst & !1, (self.dma_latch >> ((dst & 2) * 8)) as u16);
             }
             src = src.wrapping_add(src_step as u32);
             dst = dst.wrapping_add(dst_step as u32);
@@ -1006,6 +1083,7 @@ impl Bus {
         s.u32(&mut self.bios_latch);
         s.bool(&mut self.in_bios);
         self.rtc.snap(s);
+        s.later_u32(&mut self.dma_latch);
         let w = self.reg16(0x204);
         self.set_waits(w);
     }
@@ -1033,4 +1111,59 @@ fn vram_index(addr: u32) -> usize {
     } else {
         a
     }
+}
+
+/// The bits of the I/O register at `a` (even) that read back; `None` for one that cannot
+/// be read at all (what is on the bus is read: open bus). Unused ones within the sound and
+/// the rest read 0.
+fn io_mask(a: usize) -> Option<u16> {
+    Some(match a {
+        0x000 => 0xFFFF,
+        0x002 => 0xFFFF,
+        0x004 => 0xFFFF,
+        0x006 => 0x00FF,
+        0x008 | 0x00A => 0xDFFF,
+        0x00C | 0x00E => 0xFFFF,
+        0x010..=0x046 => return None,
+        0x048 | 0x04A => 0x3F3F,
+        0x04C | 0x04E => return None,
+        0x050 => 0x3FFF,
+        0x052 => 0x1F1F,
+        0x054..=0x05E => return None,
+        0x060 => 0x007F,
+        0x062 => 0xFFC0,
+        0x064 => 0x4000,
+        0x068 => 0xFFC0,
+        0x06C => 0x4000,
+        0x070 => 0x00E0,
+        0x072 => 0xE000,
+        0x074 => 0x4000,
+        0x078 => 0xFF00,
+        0x07C => 0x40FF,
+        0x080 => 0xFF77,
+        0x082 => 0x770F,
+        // The sound's on flags: no channel plays here.
+        0x084 => 0x0080,
+        0x088 => 0xC3FE,
+        0x066 | 0x06A | 0x06E | 0x076 | 0x07A | 0x07E | 0x086 | 0x08A => 0,
+        0x08C | 0x08E => return None,
+        0x090..=0x09E => 0xFFFF,
+        0x0A0..=0x0AE => return None,
+        0x0B0..=0x0DE => match (a - 0xB0) % 12 {
+            8 => 0,
+            10 if a == 0xDE => 0xFFE0,
+            10 => 0xF7E0,
+            _ => return None,
+        },
+        0x0E0..=0x0FE => return None,
+        0x100..=0x10E => 0xFFFF,
+        0x110..=0x11E => return None,
+        0x200 | 0x202 => 0x3FFF,
+        0x204 => 0xDFFF,
+        0x208 => 0x0001,
+        0x136 | 0x142 | 0x15A | 0x206 | 0x20A => 0,
+        0x300 => 0x00FF,
+        0x302 => 0,
+        _ => 0xFFFF,
+    })
 }

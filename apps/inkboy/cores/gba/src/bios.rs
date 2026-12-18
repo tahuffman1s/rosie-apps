@@ -198,9 +198,10 @@ fn cpu_set(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32) {
         return;
     }
     bus.idle(count as u64 * 2);
+    // The addresses go to the bus as they are: memory ignores their low bits, but the
+    // save's 8-bit memory sees them, and a halfword read from an odd address is turned
+    // round as the processor's own.
     if word {
-        src &= !3;
-        dst &= !3;
         let v = bus.load32(src);
         for _ in 0..count {
             let x = if fill { v } else { bus.load32(src) };
@@ -211,11 +212,13 @@ fn cpu_set(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32) {
             }
         }
     } else {
-        src &= !1;
-        dst &= !1;
-        let v = bus.load16(src);
+        let half = |bus: &mut Bus, at: u32| {
+            let v = bus.load16(at);
+            if at & 1 != 0 { v >> 8 } else { v }
+        };
+        let v = half(bus, src);
         for _ in 0..count {
-            let x = if fill { v } else { bus.load16(src) };
+            let x = if fill { v } else { half(bus, src) };
             bus.store16(dst, x);
             dst = dst.wrapping_add(2);
             if !fill {

@@ -1308,6 +1308,9 @@ impl Jit {
             self.stubs.make(&mut self.exec, bus);
         }
         bus.stop = false;
+        // What a read of nothing gives: near enough, the code where the block starts.
+        bus.prefetch = pc.wrapping_add(if cpu.thumb() { 4 } else { 8 });
+        bus.prefetch_thumb = cpu.thumb();
         let f: Entry = unsafe { std::mem::transmute(self.exec.at(at)) };
         let back = f(cpu, bus);
         let mut cycles = back & !(REFILL | WAITED);

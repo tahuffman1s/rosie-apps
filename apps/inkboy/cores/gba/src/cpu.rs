@@ -179,6 +179,8 @@ impl Cpu {
             self.next = pc.wrapping_add(2);
             self.r[15] = pc.wrapping_add(4);
             self.pipe[1] = bus.fetch16(self.r[15]) as u32;
+            bus.prefetch = self.r[15];
+            bus.prefetch_thumb = true;
             self.thumb_op(bus, op);
         } else {
             if self.flushed {
@@ -190,6 +192,8 @@ impl Cpu {
             self.next = pc.wrapping_add(4);
             self.r[15] = pc.wrapping_add(8);
             self.pipe[1] = bus.fetch32(self.r[15]);
+            bus.prefetch = self.r[15];
+            bus.prefetch_thumb = false;
             if self.cond(op >> 28) {
                 self.arm_op(bus, op);
             }

@@ -30,6 +30,15 @@ impl Snap {
         }
     }
 
+    /// A field added after a moment was saved: missing from an older one, it keeps its
+    /// value, and the moment still loads.
+    pub fn later_u32(&mut self, v: &mut u32) {
+        if self.reading && self.pos >= self.data.len() {
+            return;
+        }
+        self.u32(v);
+    }
+
     pub fn u8(&mut self, v: &mut u8) {
         let mut b = [*v];
         self.bytes(&mut b);
