@@ -146,10 +146,10 @@ impl Look {
     }
 }
 
-/// The Game Boy Advance's shoulder buttons: tabs in the top corners, on the edge of the
-/// screen as on the console.
-const L_KEY: Rect = Rect::new(0, 0, 156, 52);
-const R_KEY: Rect = Rect::new(825 - 156, 0, 156, 52);
+/// The Game Boy Advance's shoulder buttons: tabs at the top of the controls, against the
+/// sides, just under the console's front.
+const L_KEY: Rect = Rect::new(0, 816, 150, 52);
+const R_KEY: Rect = Rect::new(825 - 150, 816, 150, 52);
 
 /// Where the game's picture is on the screen: the whole of [`PICTURE`], or the Advance's
 /// close glass around its own picture.
@@ -210,8 +210,8 @@ fn dist2(p: (i32, i32), x: i32, y: i32) -> i32 {
 }
 
 pub fn hit(x: i32, y: i32, look: Look) -> Hit {
-    // An Advance's shoulder buttons, on the front's top corners.
-    if look.advance() {
+    // An Advance's shoulder buttons, under its front (not there while a menu shows).
+    if look == Look::Advance {
         if grown(L_KEY, 10).contains(x, y) {
             return Hit::Buttons(button::L);
         }
@@ -309,8 +309,8 @@ fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], 
 
 /// The Advance's shoulder buttons, those in `down` pressed.
 fn draw_shoulders(c: &mut Canvas, down: u16) {
-    key_shaped(c, L_KEY, "L", down & button::L != 0, [false, false, true, true], 3);
-    key_shaped(c, R_KEY, "R", down & button::R != 0, [false, false, true, true], 3);
+    key_shaped(c, L_KEY, "L", down & button::L != 0, [false, true, true, false], 3);
+    key_shaped(c, R_KEY, "R", down & button::R != 0, [true, false, false, true], 3);
 }
 
 /// MENU, pressed or not; returns its place.
@@ -368,12 +368,7 @@ fn draw_bezel(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) {
     // Two lines across the top, broken by the label, level with its middle.
     for (dy, grey) in [(-10, INK), (2, LINE)] {
         let y = label.y + LABEL_H / 2 + dy;
-        // On an Advance, from beside the shoulder buttons.
-        let (left, right) = if look.advance() {
-            (L_KEY.right() + 12, R_KEY.x - 12)
-        } else {
-            (BEZEL.x + 20, BEZEL.right() - 20)
-        };
+        let (left, right) = (BEZEL.x + 20, BEZEL.right() - 20);
         if label.x - 16 > left {
             c.fill_rect(Rect::new(left, y, (label.x - 16 - left) as u32, 4), grey);
         }
@@ -381,9 +376,6 @@ fn draw_bezel(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) {
         if right > from {
             c.fill_rect(Rect::new(from, y, (right - from) as u32, 4), grey);
         }
-    }
-    if look.advance() {
-        draw_shoulders(c, 0);
     }
     // The power light, at the left of the band, in a white ring, and its word in white
     // beside it.
@@ -464,7 +456,7 @@ fn draw_label(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, measure
         }
     };
     // Between the shoulder buttons, on an Advance.
-    let max_w = if look.advance() { R_KEY.x - L_KEY.right() - 24 } else { LABEL_MAX_W };
+    let max_w = LABEL_MAX_W;
     let w = (content_w + 32).clamp(160, max_w);
     let b = band(look);
     let r = Rect::new(b.x + (b.w as i32 - w) / 2, b.y + (b.h as i32 - LABEL_H) / 2, w as u32, LABEL_H as u32);
@@ -598,9 +590,7 @@ pub fn draw_art(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) -> Re
     let mut fresh = Canvas::new(c.width, c.height);
     fresh.fill(BODY_GREY);
     draw_bezel(&mut fresh, name, look, art);
-    // The shoulder buttons are in the band's corners, and may be held: between them only.
     let b = band(look);
-    let b = if look.advance() { Rect::new(L_KEY.right(), b.y, (R_KEY.x - L_KEY.right()) as u32, b.h) } else { b };
     for y in b.y..b.bottom() {
         let o = y as usize * c.width as usize;
         let row = o + b.x as usize..o + b.right() as usize;
@@ -616,7 +606,7 @@ pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, speed: u32, look: Lo
     draw_fast(c, fast, speed);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);
     key(c, START, "START", down & button::START != 0);
-    if look.advance() {
+    if look == Look::Advance {
         draw_shoulders(c, down);
     }
 
@@ -840,10 +830,11 @@ mod tests {
         assert_eq!(hit(190, 1003, Look::GameBoy), Hit::Buttons(0));
         assert_eq!(hit(650, 1190, Look::GameBoy), Hit::Buttons(0));
             // On the Advance, L and R are tabs at the top corners, and the label is between them.
-        assert_eq!(hit(40, 20, Look::Advance), Hit::Buttons(button::L));
-        assert_eq!(hit(780, 20, Look::Advance), Hit::Buttons(button::R));
+        assert_eq!(hit(40, 840, Look::Advance), Hit::Buttons(button::L));
+        assert_eq!(hit(780, 840, Look::Advance), Hit::Buttons(button::R));
         assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
-        assert_eq!(hit(40, 20, Look::GameBoy), Hit::Menu);
+        assert_eq!(hit(712, 968, Look::Advance), Hit::Buttons(button::A));
+        assert_eq!(hit(40, 840, Look::AdvanceWide), Hit::Menu);
     }
 
     #[test]
