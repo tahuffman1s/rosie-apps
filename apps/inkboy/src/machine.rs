@@ -25,6 +25,10 @@ pub mod button {
     pub const COUNT: usize = 10;
 }
 
+/// The reader's time zone, as seconds ahead of UTC: for a cartridge clock that shows the
+/// time of day (the Advance's). Set by the app when it starts.
+pub static UTC_OFFSET: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 /// A console with a game in it.
 pub trait Machine: Send {
     /// The picture's size, in the console's own dots.
@@ -37,7 +41,7 @@ pub trait Machine: Send {
     fn title(&self) -> String;
     /// The buttons held now (bits of [`button`]).
     fn set_buttons(&mut self, held: u16);
-    /// The time of day, for a game with a clock in its cartridge.
+    /// The time (seconds since 1970, UTC), for a game with a clock in its cartridge.
     fn set_clock(&mut self, unix: i64);
     /// Run one picture of the game; `draw`: draw it (else only run it, which is quicker).
     fn run_frame(&mut self, draw: bool);
@@ -135,7 +139,10 @@ impl Machine for Gba {
         let keys = map.iter().filter(|(b, _)| held & b != 0).fold(0, |k, (_, g)| k | g);
         Gba::set_keys(self, keys)
     }
-    fn set_clock(&mut self, _unix: i64) {}
+    fn set_clock(&mut self, unix: i64) {
+        // The clock shows the time of day where the reader is.
+        Gba::set_clock(self, unix + UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64)
+    }
     fn run_frame(&mut self, draw: bool) {
         Gba::run_frame(self, draw)
     }

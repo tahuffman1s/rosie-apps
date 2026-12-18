@@ -44,8 +44,8 @@ fn left_at(root: &Path, key: &str) -> Vec<u8> {
 /// The practice room as it is before any button.
 fn untouched() -> Vec<u8> {
     let d = tempfile::tempdir().unwrap();
-    let mut s = Session::open(&Game::practice(), d.path(), 0).unwrap();
-    (0..10).for_each(|_| s.gb.run_frame(true));
+    let s = Session::open(&Game::practice(), d.path(), 0).unwrap();
+    (0..10).for_each(|_| s.gb().run_frame(true));
     s.shot()
 }
 

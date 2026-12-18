@@ -206,9 +206,13 @@ in the state that program leaves it in.
 ### The Game Boy Advance
 
 A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
-R in the bottom corners beside SELECT and START (A and S on a keyboard). Its picture,
-240 by 160, is three panel dots a game dot, 720 by 480, in the middle of the screen with
-black around it; each grey is one of ten even patterns of the nine dots.
+R in the bottom corners beside SELECT and START (A and S on a keyboard). Its picture is
+drawn as the Game Boy's is: in the same four greys, each the same pattern of panel dots,
+and as wide as the screen, 240 game dots across 800 panel dots (three or four each) and 534
+down, with the white of the margin above and below. The Advance's colours are mostly
+light (its screen was dim), so their own brightness would look washed out: the colours the
+game has (its palettes, or in the bitmap modes the picture's own) are split into four even
+shares by brightness, the darkest black and the lightest white.
 
 | Part | State |
 |---|---|
@@ -219,11 +223,21 @@ black around it; each grey is one of ten even patterns of the nine dots.
 | Saves | battery RAM, 64K and 128K flash, EEPROM of 512 bytes or 8K, found by the save library's name in the game |
 | BIOS | none is needed: its calls are done in Rust (division, square roots, arc tangents, copies, the decompressors, the affine helpers, waiting for interrupts), and reading it gives what the console's does |
 | Sound | nothing is played; the FIFOs are fed, so games that wait on them go on |
-| Not there | the cartridge clock (Pokémon Ruby, Sapphire and Emerald say their battery is dry, and play on), the tilt sensor, the link cable |
+| Cartridge clock | the S-3511 on the cartridge's pins (Pokémon Ruby, Sapphire and Emerald, Boktai), showing the reader's time of day |
+| Not there | the tilt sensor, the link cable |
 
 `cargo test -p inkboy-gba` runs Julian Smolka's test programs (github.com/jsmolka/gba-tests)
 when `INKBOY_GBA_TEST_ROMS` points at them: every test of the ARM, Thumb, memory, BIOS, NES
 and save programs passes.
+
+#### Two cores
+
+The reader's processor has two cores. While a game plays, the second runs its pictures
+(every game's, the Game Boy's too) and the first puts the last ones it ran on the panel,
+so neither waits for the other. A picture is shown one look after it is drawn, about a
+sixtieth of a second. Saving, the rewind and the menus wait for the pictures in hand to
+finish first. In the sim the pictures are shown as they are run, so a script sees what it
+did.
 
 #### The recompiler
 

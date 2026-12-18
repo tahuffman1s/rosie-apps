@@ -1043,6 +1043,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     let sim = cx.platform_mut().name == "sim";
     let (sw, sh) = cx.size();
     let unix0 = cx.platform_mut().clock.unix();
+    let offset = cx.platform_mut().clock.utc_offset();
+    crate::machine::UTC_OFFSET.store(offset, std::sync::atomic::Ordering::Relaxed);
     let started = Instant::now();
     let mut sim_us: Option<u64> = None;
     let mut sim_base = 0;
@@ -1354,6 +1356,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
             if pause {
                 if let Some(s) = con.session.as_mut() {
+                    s.hold();
                     s.played(now.saturating_sub(play_from));
                 }
                 con.pause();
@@ -1478,7 +1481,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             con.draw(&mut lcd, now / 1000);
             show.look_screen(cx, now / 1000, &lcd.c.pixels);
         } else if let Some(s) = con.session.as_ref() {
-            show.look(cx, now / 1000, s.gb.size(), |b| s.gb.grey(b));
+            let grey = s.shot();
+            let size = s.gb().size();
+            show.look(cx, now / 1000, size, |b| b.copy_from_slice(&grey));
         }
         show.paint_all();
         let px = show.canvas.pixels.clone();

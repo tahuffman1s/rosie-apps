@@ -26,24 +26,32 @@ pub const PICTURE: Rect = Rect::new(12, 104, (W as i32 * SCALE) as u32, (H as i3
 /// The sizes of picture a machine can have: the Game Boy's, the Game Boy Advance's.
 const SIZES: [(usize, usize); 2] = [(W, H), (240, 160)];
 
-/// How a game's picture, `w` by `h` game dots, sits in [`PICTURE`]: each game dot `scale`
-/// panel dots square, the whole centred, black around it.
+/// How a game's picture, `w` by `h` game dots, sits in [`PICTURE`]: as wide or as tall as
+/// fits, each game dot `num / den` panel dots across (five for the Game Boy; ten for three
+/// for the Advance, so its dots are three or four panel dots), the whole centred, white
+/// around it as the margin is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     pub w: usize,
     pub h: usize,
-    pub scale: usize,
-    /// Where the picture starts in [`PICTURE`], in panel dots.
+    pub num: usize,
+    pub den: usize,
+    /// Where the picture starts in [`PICTURE`], and its size, in panel dots.
     pub x0: usize,
     pub y0: usize,
+    pub pw: usize,
+    pub ph: usize,
 }
 
 impl View {
     /// A picture `w` by `h`, as large as fits.
     pub fn of(w: usize, h: usize) -> View {
-        let (pw, ph) = (PICTURE.w as usize, PICTURE.h as usize);
-        let scale = (pw / w).min(ph / h).max(1);
-        View { w, h, scale, x0: (pw - w * scale) / 2, y0: (ph - h * scale) / 2 }
+        let (aw, ah) = (PICTURE.w as usize, PICTURE.h as usize);
+        let (num, den) = if aw * h <= ah * w { (aw, w) } else { (ah, h) };
+        let g = gcd(num, den);
+        let (num, den) = (num / g, den / g);
+        let (pw, ph) = ((w * num).div_ceil(den), (h * num).div_ceil(den));
+        View { w, h, num, den, x0: (aw - pw) / 2, y0: (ah - ph) / 2, pw, ph }
     }
 
     /// The picture whose greys are `len` long: the Game Boy's unless another size has as
@@ -60,30 +68,40 @@ impl View {
 
     /// The game dots (from, to) that panel dots `from .. to` of [`PICTURE`] across show.
     pub fn dots_across(&self, from: usize, to: usize) -> (usize, usize) {
-        span(from, to, self.x0, self.w, self.scale)
+        self.span(from, to, self.x0, self.pw, self.w)
     }
 
     /// As [`dots_across`](Self::dots_across), down.
     pub fn dots_down(&self, from: usize, to: usize) -> (usize, usize) {
-        span(from, to, self.y0, self.h, self.scale)
+        self.span(from, to, self.y0, self.ph, self.h)
+    }
+
+    /// The game dot panel dot `p` (from the picture's edge) shows.
+    #[inline]
+    fn dot(&self, p: usize) -> usize {
+        p * self.den / self.num
+    }
+
+    /// The game dots (from, to) of `n`, shown in `len` panel dots from `start`, that panel
+    /// dots `from .. to` touch; empty when they show none.
+    fn span(&self, from: usize, to: usize, start: usize, len: usize, n: usize) -> (usize, usize) {
+        let (a, b) = (from.max(start), to.min(start + len));
+        if a >= b {
+            return (0, 0);
+        }
+        (self.dot(a - start), (self.dot(b - 1 - start) + 1).min(n))
     }
 
     /// Whether this is the Game Boy's: five panel dots a game dot, filling [`PICTURE`].
     fn whole(&self) -> bool {
-        self.scale == SCALE as usize && self.x0 == 0 && self.y0 == 0
+        self.num == SCALE as usize && self.den == 1 && self.x0 == 0 && self.y0 == 0
     }
 }
 
-/// The game dots (from, to) of `n` from `start`, each `scale` across, that panel dots
-/// `from .. to` touch; empty when they show none.
-fn span(from: usize, to: usize, start: usize, n: usize, scale: usize) -> (usize, usize) {
-    let end = start + n * scale;
-    let (a, b) = (from.max(start), to.min(end));
-    if a >= b {
-        return (0, 0);
-    }
-    ((a - start) / scale, (b - start).div_ceil(scale))
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
 }
+
 /// The lens the picture is under: dark, a margin above the picture (there is little room at
 /// the sides) and the console's name below it.
 const GLASS: Rect = Rect::new(4, PICTURE.y - 8, 817, PICTURE.h + 8 + NAME_H as u32 + 4);
@@ -700,41 +718,28 @@ pub fn paint_at(
         }
         return;
     }
-    let s = v.scale;
-    let pattern = |sx: usize, sy: usize| rank(s, sx, sy);
+    // Any other: each panel dot black where the Game Boy's pattern for its game dot's grey
+    // is, the patterns laid on the panel as the Game Boy's are, so the greys look the same.
     for py in ay..ay + ah {
         let o = (origin.1 + py) * width + origin.0;
         let row = &mut pixels[o + ax..o + ax + aw];
-        if py < v.y0 || py >= v.y0 + v.h * s {
-            row.fill(0);
+        if py < v.y0 || py >= v.y0 + v.ph {
+            row.fill(255);
             continue;
         }
-        let (y, sy) = ((py - v.y0) / s, (py - v.y0) % s);
+        let y = v.dot(py - v.y0);
         let dots = &grey[y * v.w..(y + 1) * v.w];
+        let dither = &DITHER[py % 5];
         for (i, out) in row.iter_mut().enumerate() {
             let px = ax + i;
-            *out = if px < v.x0 || px >= v.x0 + v.w * s {
+            *out = if px < v.x0 || px >= v.x0 + v.pw {
+                255
+            } else if (dither[px % 5] as usize) < blacks(dots[v.dot(px - v.x0)]) {
                 0
             } else {
-                let (x, sx) = ((px - v.x0) / s, (px - v.x0) % s);
-                let dark = ((255 - dots[x] as usize) * s * s + 127) / 255;
-                if pattern(sx, sy) < dark { 0 } else { 255 }
+                255
             };
         }
-    }
-}
-
-/// The order the panel dots of a game dot `scale` across go black in, as its grey darkens:
-/// spread out, so each grey is an even pattern.
-fn rank(scale: usize, x: usize, y: usize) -> usize {
-    const THREE: [[usize; 3]; 3] = [[0, 7, 3], [6, 5, 2], [4, 1, 8]];
-    const FOUR: [[usize; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-    match scale {
-        3 => THREE[y][x],
-        4 => FOUR[y][x],
-        5 => DITHER[y][x] as usize,
-        2 => [[0, 2], [3, 1]][y][x],
-        _ => (y * scale + x) * 7 % (scale * scale),
     }
 }
 
@@ -809,16 +814,21 @@ mod tests {
     }
 
     #[test]
-    fn a_wider_picture_sits_in_the_middle_on_black() {
+    fn a_wider_picture_fills_the_width_on_white() {
         let v = View::of(240, 160);
-        assert_eq!(v, View { w: 240, h: 160, scale: 3, x0: 40, y0: 120 });
+        // Ten panel dots for three game dots: 800 across, 534 down, in the middle.
+        assert_eq!(v, View { w: 240, h: 160, num: 10, den: 3, x0: 0, y0: 93, pw: 800, ph: 534 });
         assert_eq!(View::for_len(240 * 160), v);
         assert_eq!(View::for_len(W * H), View::of(W, H));
-        // A tile of 40 panel dots shows the game dots it touches; the black around none.
-        assert_eq!(v.dots_across(40, 80), (0, 14));
-        assert_eq!(v.dots_across(80, 120), (13, 27));
-        assert_eq!(v.dots_across(0, 40), (0, 0));
-        assert_eq!(v.dots_down(560, 600), (146, 160));
+        assert_eq!(View::of(W, H), View { w: W, h: H, num: 5, den: 1, x0: 0, y0: 0, pw: 800, ph: 720 });
+        // A tile of 40 panel dots shows the game dots it touches; the white around none.
+        assert_eq!(v.dots_across(0, 40), (0, 12));
+        assert_eq!(v.dots_across(40, 80), (12, 24));
+        assert_eq!(v.dots_across(760, 800), (228, 240));
+        assert_eq!(v.dots_down(0, 40), (0, 0));
+        assert_eq!(v.dots_down(80, 120), (0, 8));
+        assert_eq!(v.dots_down(600, 640), (152, 160));
+        assert_eq!(v.dots_down(640, 680), (0, 0));
         assert_eq!(View::of(W, H).dots_across(40, 80), (8, 16));
 
         let mut grey = vec![255u8; 240 * 160];
@@ -826,12 +836,19 @@ mod tests {
         let mut px = vec![7u8; 825 * 1200];
         paint(&mut px, 825, &grey, PICTURE);
         let at = |x: usize, y: usize| px[(PICTURE.y as usize + y) * 825 + PICTURE.x as usize + x];
-        assert_eq!((at(0, 0), at(39, 119), at(799, 719)), (0, 0, 0), "black around");
-        assert_eq!((at(40, 120), at(42, 122)), (0, 0), "the black game dot");
-        assert_eq!(at(43, 120), 255);
-        // Every count of the nine dots of a game dot three across is its own pattern.
-        let mut ranks: Vec<usize> = (0..9).map(|i| rank(3, i % 3, i / 3)).collect();
-        ranks.sort();
-        assert_eq!(ranks, (0..9).collect::<Vec<_>>());
+        assert_eq!((at(0, 0), at(400, 92), at(799, 719)), (255, 255, 255), "white around");
+        // The black game dot: the first four panel dots across and down (10 / 3, rounded up).
+        assert_eq!((at(0, 93), at(3, 96)), (0, 0), "the black game dot");
+        assert_eq!((at(4, 93), at(0, 97)), (255, 255));
+        // A grey is the Game Boy's pattern for it, wherever the game dots fall.
+        let mut grey = vec![170u8; 240 * 160];
+        grey[1] = 85;
+        let mut adv = vec![7u8; 825 * 1200];
+        let mut gb = vec![7u8; 825 * 1200];
+        paint(&mut adv, 825, &grey, PICTURE);
+        paint(&mut gb, 825, &vec![170u8; W * H], PICTURE);
+        let i = (PICTURE.y as usize + 300) * 825 + PICTURE.x as usize;
+        assert_eq!(adv[i + 100..i + 140], gb[i + 100..i + 140]);
     }
+
 }

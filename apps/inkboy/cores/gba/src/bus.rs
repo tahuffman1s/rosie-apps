@@ -1,6 +1,7 @@
 //! Everything the processor reaches through the bus: memory, the I/O registers, the timers,
 //! DMA, interrupts, the cartridge and its save, and the clock that drives the screen.
 
+use crate::rtc::Rtc;
 use crate::ppu::Ppu;
 use crate::save::Save;
 use crate::snap::Snap;
@@ -71,6 +72,8 @@ pub struct Bus {
     pub ppu: Ppu,
     pub rom: Vec<u8>,
     pub save: Save,
+    /// The cartridge clock, on the cartridge's pins.
+    pub rtc: Rtc,
 
     /// Clocks since power on.
     pub cycles: u64,
@@ -130,6 +133,7 @@ impl Bus {
             ppu: Ppu::new(),
             rom,
             save,
+            rtc: Rtc::new(),
             cycles: 0,
             next_event: HDRAW,
             line_start: 0,
@@ -368,6 +372,9 @@ impl Bus {
                 if self.save.eeprom_at(addr, self.rom.len()) {
                     return self.save.eeprom_read() as u8;
                 }
+                if addr >> 24 == 8 && self.rtc.covers(addr & 0x01FF_FFFF) {
+                    return (self.rtc.read(addr & 0xFF) >> ((addr & 1) * 8)) as u8;
+                }
                 let a = (addr & 0x01FF_FFFF) as usize;
                 match self.rom.get(a) {
                     Some(b) => *b,
@@ -411,6 +418,9 @@ impl Bus {
                 if self.save.eeprom_at(addr, self.rom.len()) {
                     return self.save.eeprom_read();
                 }
+                if addr >> 24 == 8 && self.rtc.covers(addr & 0x01FF_FFFF) {
+                    return self.rtc.read(addr & 0xFF);
+                }
                 let a = (addr & 0x01FF_FFFE) as usize;
                 match self.rom.get(a..a + 2) {
                     Some(b) => u16::from_le_bytes([b[0], b[1]]),
@@ -441,6 +451,9 @@ impl Bus {
                 u32::from_le_bytes(self.iwram[a..a + 4].try_into().unwrap())
             }
             8..=0xC => {
+                if addr >> 24 == 8 && self.rtc.covers(addr & 0x01FF_FFFF) {
+                    return self.rtc.read(addr & 0xFF) as u32 | (self.rtc.read((addr & 0xFF) + 2) as u32) << 16;
+                }
                 let a = (addr & 0x01FF_FFFC) as usize;
                 match self.rom.get(a..a + 4) {
                     Some(b) => u32::from_le_bytes(b.try_into().unwrap()),
@@ -510,6 +523,8 @@ impl Bus {
             8..=0xD => {
                 if self.save.eeprom_at(addr, self.rom.len()) {
                     self.save.eeprom_write(v);
+                } else if addr & 0xFFFF_FF00 == 0x0800_0000 {
+                    self.rtc.write(addr & 0xFF, v);
                 }
             }
             0xE | 0xF => self.save.write8(raw & 0xFFFF, (v >> ((raw & 1) * 8)) as u8),
@@ -545,6 +560,11 @@ impl Bus {
 
     fn set_reg16(&mut self, at: usize, v: u16) {
         self.io[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    /// The picture's mode (DISPCNT's bottom bits).
+    pub fn mode(&self) -> u8 {
+        self.io[0] & 7
     }
 
     pub fn ie(&self) -> u16 {
@@ -990,6 +1010,7 @@ impl Bus {
         s.bytes(&mut self.fifo);
         s.u32(&mut self.bios_latch);
         s.bool(&mut self.in_bios);
+        self.rtc.snap(s);
         let w = self.reg16(0x204);
         self.set_waits(w);
     }

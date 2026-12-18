@@ -10,6 +10,7 @@ mod bus;
 mod cpu;
 mod jit;
 mod ppu;
+mod rtc;
 mod save;
 mod snap;
 
@@ -63,7 +64,10 @@ impl Gba {
         let kind = save::detect(&rom);
         let save = save::Save::new(kind, sav);
         let jit = if std::env::var_os("INKBOY_GBA_INTERPRET").is_some() { None } else { jit::Jit::new() };
-        Ok(Gba { cpu: Cpu::new(), bus: Bus::new(rom, save), jit })
+        let mut bus = Bus::new(rom, save);
+        // Until the front end says the time of day: the world's (UTC).
+        bus.rtc.now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        Ok(Gba { cpu: Cpu::new(), bus, jit })
     }
 
     /// Whether the game's code is recompiled (else interpreted).
@@ -133,11 +137,47 @@ impl Gba {
         &self.bus.ppu.frame
     }
 
-    /// The last picture as greys, 0 black to 255 white, [`W`] by [`H`].
+    /// The last picture as greys, 0 black to 255 white, [`W`] by [`H`]: in the four greys
+    /// of the Game Boy, as the front end shows the Game Boy Color's games. The Advance's
+    /// colours are mostly light (its screen was dim), so their own brightness would look
+    /// washed out: instead the colours the game has (its palettes, or the picture's own in
+    /// the bitmap modes that have none) are split into four even shares by brightness, the
+    /// darkest share black and the lightest white.
     pub fn grey(&self, out: &mut [u8]) {
+        let t = self.thresholds();
         for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
-            *o = luma(*c);
+            let l = luma(*c);
+            *o = [0, 85, 170, 255][t.iter().filter(|&&x| l >= x).count()];
         }
+    }
+
+    /// Where the four greys part: the brightness at which each lighter one starts.
+    fn thresholds(&self) -> [u8; 3] {
+        let mut seen = vec![0u64; 512];
+        let mut lumas = Vec::with_capacity(512);
+        let mut add = |c: u16| {
+            let c = c & 0x7FFF;
+            let (i, b) = (c as usize >> 6, c & 63);
+            if seen[i] >> b & 1 == 0 {
+                seen[i] |= 1 << b;
+                lumas.push(luma(c));
+            }
+        };
+        let ppu = &self.bus.ppu;
+        if matches!(self.bus.mode(), 3 | 5) {
+            ppu.frame.iter().step_by(7).for_each(|c| add(*c));
+        } else {
+            ppu.palette.chunks_exact(2).for_each(|b| add(u16::from_le_bytes([b[0], b[1]])));
+        }
+        lumas.sort_unstable();
+        let n = lumas.len();
+        if n < 4 {
+            return [64, 128, 192];
+        }
+        [1, 2, 3].map(|k| {
+            let (lo, hi) = (lumas[k * n / 4 - 1], lumas[k * n / 4]);
+            if hi > lo { (lo as u16 + hi as u16).div_ceil(2) as u8 } else { hi }
+        })
     }
 
     /// The game's save, when it changed since the last call.
@@ -191,6 +231,12 @@ impl Gba {
     }
 
     /// Where the processor goes next (for tests).
+    /// The time of day for the cartridge clock: seconds since 1970, in the reader's own
+    /// time zone (as the clock shows them).
+    pub fn set_clock(&mut self, local: i64) {
+        self.bus.rtc.now = local;
+    }
+
     /// A word of work memory or the cartridge, as the game would read it (for tests).
     pub fn peek(&self, addr: u32) -> u32 {
         self.bus.peek32(addr)

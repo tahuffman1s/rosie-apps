@@ -9,7 +9,8 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{self, Receiver, Sender as Channel};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use rosie_app::game::GameScreen;
 use rosie_app::rosie_platform::{Refresh, Waveform};
@@ -45,10 +46,99 @@ pub struct Moment {
     pub grey: Vec<u8>,
 }
 
+/// The console, and the pictures since the rewind last kept a moment.
+pub struct Engine {
+    pub m: Box<dyn Machine>,
+    since: u32,
+}
+
+impl std::ops::Deref for Engine {
+    type Target = dyn Machine;
+    fn deref(&self) -> &(dyn Machine + 'static) {
+        &*self.m
+    }
+}
+
+impl std::ops::DerefMut for Engine {
+    fn deref_mut(&mut self) -> &mut (dyn Machine + 'static) {
+        &mut *self.m
+    }
+}
+
+/// Pictures of the game for the second core to run: the buttons for each, whether to draw
+/// the last, and the time if it changed.
+struct Batch {
+    buttons: Vec<u16>,
+    draw: bool,
+    clock: Option<i64>,
+}
+
+/// What the second core gives back: the moments it kept for the rewind, and the last
+/// picture if it drew it.
+struct Done {
+    moments: Vec<Moment>,
+    grey: Option<Vec<u8>>,
+}
+
+/// The second core: runs batches of pictures while the first draws the last ones on the
+/// panel (the reader's processor has two).
+struct Worker {
+    tx: Channel<Batch>,
+    rx: Receiver<Done>,
+    in_flight: usize,
+}
+
+impl Worker {
+    fn start(engine: Arc<Mutex<Engine>>) -> Worker {
+        let (tx, jobs) = mpsc::channel::<Batch>();
+        let (done, rx) = mpsc::channel::<Done>();
+        std::thread::Builder::new()
+            .name("inkboy-game".into())
+            .spawn(move || {
+                for b in jobs {
+                    let mut e = engine.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(t) = b.clock {
+                        e.set_clock(t);
+                    }
+                    let mut moments = Vec::new();
+                    let last = b.buttons.len().saturating_sub(1);
+                    for (i, held) in b.buttons.iter().enumerate() {
+                        e.set_buttons(*held);
+                        e.since += 1;
+                        let moment = e.since >= REWIND_FRAMES;
+                        e.run_frame((b.draw && i == last) || moment);
+                        if moment {
+                            e.since = 0;
+                            moments.push(Moment { state: e.save_state(), grey: grey_of(&**e) });
+                        }
+                    }
+                    let grey = b.draw.then(|| grey_of(&**e));
+                    drop(e);
+                    if done.send(Done { moments, grey }).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("a thread for the game");
+        Worker { tx, rx, in_flight: 0 }
+    }
+}
+
+/// The picture now, as greys.
+fn grey_of(m: &dyn Machine) -> Vec<u8> {
+    let (w, h) = m.size();
+    let mut out = vec![0; w * h];
+    m.grey(&mut out);
+    out
+}
+
 pub struct Session {
     pub game: Game,
-    /// The console, whichever it is.
-    pub gb: Box<dyn Machine>,
+    /// The console, whichever it is: run on the second core between pictures shown.
+    engine: Arc<Mutex<Engine>>,
+    worker: Option<Worker>,
+    /// The last picture the second core drew, not shown yet.
+    drawn: Option<Vec<u8>>,
     pub saves: Saves,
     pub meta: Meta,
     /// Fast forward is on.
@@ -66,8 +156,6 @@ pub struct Session {
     art_asked: bool,
     /// The moments of the last minutes, oldest first.
     pub rewind: VecDeque<Moment>,
-    /// Pictures of the game since the last moment was kept.
-    since: u32,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
@@ -102,7 +190,9 @@ impl Session {
         let meta = saves.meta();
         Ok(Session {
             game: game.clone(),
-            gb,
+            engine: Arc::new(Mutex::new(Engine { m: gb, since: 0 })),
+            worker: None,
+            drawn: None,
             saves,
             meta,
             fast: false,
@@ -114,26 +204,78 @@ impl Session {
             art_rx: None,
             art_asked: false,
             rewind: VecDeque::new(),
-            since: 0,
         })
     }
 
     /// Run one picture of the game, drawn when `draw` (or when a moment is kept of it).
     pub fn step(&mut self, buttons: u16, draw: bool) {
-        self.gb.set_buttons(buttons);
-        self.since += 1;
-        let moment = self.since >= REWIND_FRAMES;
-        self.gb.run_frame(draw || moment);
+        self.settle();
+        let moment = {
+            let mut e = self.gb();
+            e.set_buttons(buttons);
+            e.since += 1;
+            let moment = e.since >= REWIND_FRAMES;
+            e.run_frame(draw || moment);
+            moment
+        };
         if moment {
             self.remember();
         }
     }
 
+    /// Stop: the pictures on the second core are waited for, and their last one is not
+    /// shown (the game is paused, or left).
+    pub fn hold(&mut self) {
+        self.settle();
+        self.drawn = None;
+    }
+
+    /// The console (waiting for the second core if it is running pictures).
+    pub fn gb(&self) -> MutexGuard<'_, Engine> {
+        self.engine.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Hand pictures to the second core: the buttons for each, whether to draw the last,
+    /// and the time if it changed. They run while the panel is drawn.
+    fn lend(&mut self, buttons: Vec<u16>, draw: bool, clock: Option<i64>) {
+        let w = self.worker.get_or_insert_with(|| Worker::start(self.engine.clone()));
+        if w.tx.send(Batch { buttons, draw, clock }).is_ok() {
+            w.in_flight += 1;
+        }
+    }
+
+    /// Wait for the pictures handed to the second core: their moments go to the rewind,
+    /// their last picture to [`drawn`](Self::drawn).
+    pub fn settle(&mut self) {
+        while let Some(w) = self.worker.as_mut().filter(|w| w.in_flight > 0) {
+            let Ok(done) = w.rx.recv() else {
+                w.in_flight = 0;
+                break;
+            };
+            w.in_flight -= 1;
+            for m in done.moments {
+                self.keep_moment(m);
+            }
+            if done.grey.is_some() {
+                self.drawn = done.grey;
+            }
+        }
+    }
+
     /// Keep this moment for the rewind.
     pub fn remember(&mut self) {
-        self.since = 0;
-        let state = self.gb.save_state();
+        self.settle();
+        let state = {
+            let mut e = self.gb();
+            e.since = 0;
+            e.save_state()
+        };
         let grey = self.shot();
+        self.keep_moment(Moment { state, grey });
+    }
+
+    fn keep_moment(&mut self, m: Moment) {
+        let Moment { state, grey } = m;
         let each = state.len() + grey.len();
         let most = (REWIND_BYTES / each.max(1)).clamp(2, REWIND_KEEP);
         while self.rewind.len() > most {
@@ -154,10 +296,14 @@ impl Session {
 
     /// Go back to moment `i` of the rewind and play on from there: the later ones go.
     pub fn rewind_to(&mut self, i: usize) -> Result<(), String> {
+        self.settle();
+        self.drawn = None;
         let m = self.rewind.get(i).ok_or("No such moment.")?;
-        self.gb.load_state(&m.state)?;
+        let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
+        e.load_state(&m.state)?;
+        e.since = 0;
+        drop(e);
         self.rewind.truncate(i + 1);
-        self.since = 0;
         Ok(())
     }
 
@@ -168,7 +314,8 @@ impl Session {
             // Kept from before: there at once, so the label is drawn once, with it.
             self.art = art::kept_label(&self.game, &self.data);
             if self.art.is_none() {
-                self.art_rx = art::start(&self.game, self.gb.title(), &self.data);
+                let title = self.gb().title();
+                self.art_rx = art::start(&self.game, title, &self.data);
             }
         }
     }
@@ -191,15 +338,13 @@ impl Session {
 
     /// The picture now, as greys.
     pub fn shot(&self) -> Vec<u8> {
-        let (w, h) = self.gb.size();
-        let mut out = vec![0; w * h];
-        self.gb.grey(&mut out);
-        out
+        grey_of(&**self.gb())
     }
 
     /// The game's own save, when it changed: written soon, without waiting for it.
     pub fn keep_battery(&mut self) {
-        if let Some(sav) = self.gb.changed_save() {
+        let sav = self.gb().changed_save();
+        if let Some(sav) = sav {
             self.writer.write(self.saves.battery(), sav);
         }
     }
@@ -212,7 +357,8 @@ impl Session {
     /// Everything, to be written soon: the game goes on meanwhile.
     pub fn keep_soon(&mut self, now: i64) {
         self.keep_battery();
-        self.writer.write(self.saves.auto(), self.gb.save_state());
+        let state = self.gb().save_state();
+        self.writer.write(self.saves.auto(), state);
         self.writer.write(self.saves.auto_shot(), self.shot());
         self.meta.last_played = now;
         self.meta.seconds += self.played_us / 1_000_000;
@@ -227,7 +373,8 @@ impl Session {
     }
 
     pub fn save_slot(&mut self, n: usize, now: i64) {
-        self.writer.write(self.saves.slot(n), self.gb.save_state());
+        let state = self.gb().save_state();
+        self.writer.write(self.saves.slot(n), state);
         self.writer.write(self.saves.slot_shot(n), self.shot());
         self.meta.slots[n] = Some(now);
         self.put_meta();
@@ -237,9 +384,13 @@ impl Session {
     pub fn load_slot(&mut self, n: usize) -> Result<(), String> {
         self.writer.flush();
         let state = std::fs::read(self.saves.slot(n)).map_err(|_| "EMPTY".to_string())?;
-        self.gb.load_state(&state)?;
+        self.settle();
+        self.drawn = None;
+        let mut e = self.gb();
+        e.load_state(&state)?;
+        e.since = 0;
+        drop(e);
         self.rewind.clear();
-        self.since = 0;
         Ok(())
     }
 
@@ -259,9 +410,10 @@ impl Session {
         let mut gb = boot(&self.game, &self.saves)?;
         gb.set_clock(now);
         gb.run_frame(true);
-        self.gb = gb;
+        self.settle();
+        self.drawn = None;
+        *self.gb() = Engine { m: gb, since: 0 };
         self.rewind.clear();
-        self.since = 0;
         Ok(())
     }
 }
@@ -928,9 +1080,10 @@ impl Pace {
         } else {
             self.next += n * FRAME_US;
         }
+        let mut clock = None;
         if self.clock_s != now / 1_000_000 {
             self.clock_s = now / 1_000_000;
-            s.gb.set_clock(unix0 + (now / 1_000_000) as i64);
+            clock = Some(unix0 + (now / 1_000_000) as i64);
         }
         let total = n * if s.fast { set.speed as u64 } else { 1 };
         let held = self.held();
@@ -941,15 +1094,33 @@ impl Pace {
         // without being drawn, which is much quicker. A button shows at once.
         let now_ms = now / 1000;
         let look = show.poke || now_ms >= show.due_ms;
-        for i in 0..total {
-            s.step(pressed(held, &self.latch), look && i + 1 == total);
+        let mut buttons = Vec::with_capacity(total as usize);
+        for _ in 0..total {
+            buttons.push(pressed(held, &self.latch));
             self.latch.iter_mut().for_each(|l| *l = l.saturating_sub(1));
         }
+        // The second core runs these pictures while this one shows the last it ran (one
+        // look later than it was drawn: a sixtieth of a second or so). In the sim the
+        // pictures are shown as they are run, so a script sees what it did.
+        s.settle();
+        show_drawn(s, show, cx, now_ms);
+        s.lend(buttons, look, clock);
         if look {
             show.poke = false;
             show.due_ms = now_ms + SHOW_EVERY_MS;
-            show.look(cx, now_ms, s.gb.size(), |b| s.gb.grey(b));
         }
+        if sim {
+            s.settle();
+            show_drawn(s, show, cx, now_ms);
+        }
+    }
+}
+
+/// The picture the second core last drew, to the panel.
+fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64) {
+    if let Some(grey) = s.drawn.take() {
+        let size = s.gb().size();
+        show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }
 }
 
@@ -1117,19 +1288,43 @@ mod tests {
     }
 
     #[test]
+    fn the_second_core_runs_the_pictures_as_this_one_would() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut here = Session::open(&Game::practice(), dir.path(), 1000).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let mut there = Session::open(&Game::practice(), other.path(), 1000).unwrap();
+        let buttons: Vec<u16> = (0..75).map(|i| if i < 40 { button::RIGHT } else { button::DOWN }).collect();
+        for (i, b) in buttons.iter().enumerate() {
+            here.step(*b, i + 1 == buttons.len());
+        }
+        // Lent in two batches, the first not drawn.
+        there.lend(buttons[..30].to_vec(), false, None);
+        there.lend(buttons[30..].to_vec(), true, Some(5000));
+        there.settle();
+        assert_eq!(there.drawn.take(), Some(here.shot()));
+        assert_eq!(there.shot(), here.shot());
+        assert_eq!(there.rewind.len(), here.rewind.len());
+        assert_eq!(there.rewind[1].grey, here.rewind[1].grey);
+        // Held: nothing is left to show.
+        there.lend(vec![0; 5], true, None);
+        there.hold();
+        assert!(there.drawn.is_none());
+    }
+
+    #[test]
     fn the_moment_and_the_slots_are_kept() {
         let dir = tempfile::tempdir().unwrap();
         let game = Game::practice();
         let mut s = Session::open(&game, dir.path(), 1000).unwrap();
-        s.gb.set_buttons(button::RIGHT);
+        s.gb().set_buttons(button::RIGHT);
         for _ in 0..30 {
-            s.gb.run_frame(true);
+            s.gb().run_frame(true);
         }
         let there = s.shot();
         s.save_slot(1, 1500);
-        s.gb.set_buttons(button::DOWN);
+        s.gb().set_buttons(button::DOWN);
         for _ in 0..10 {
-            s.gb.run_frame(true);
+            s.gb().run_frame(true);
         }
         let further = s.shot();
         assert_ne!(there, further);
