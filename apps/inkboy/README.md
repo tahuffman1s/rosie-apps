@@ -27,13 +27,16 @@ menus and the options. The buttons below it work them all.
   (or a tap on the box) plays it, from the moment it was left. Select or Menu opens the
   options. The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's body (grey, or black for a colour
-  game), each with a white edge: a direction pad, A and B, Select and Start. A button
+  game, where they are white), with the console's name raised from the body at the bottom
+  right: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
   the arm held turns grey. Menu goes down when touched, and Fast stays down while it is on.
   Only that button's part of the screen is sent, in the panel's quickest mode, which drives
-  only the dots that change: the body's grey around it is never touched. In the
+  only the dots that change. Each button's shadow also lies under the button itself, so a
+  button going down uncovers only shadow (black and white dots) and the body's grey is
+  never touched. In the
   menus a direction held repeats.
 - **Keys**: while playing, the page-forward key presses A and the page-back key presses B
   (can be switched off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for

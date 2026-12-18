@@ -111,7 +111,7 @@ const KEY_LIFT: i32 = 6;
 /// A small key with a word on it, as the other buttons: a black pill standing on its
 /// shadow, sunk onto it while it is held (or while it is on, for FAST).
 fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
-    c.fill_rect(r, PAPER);
+    let (face_grey, mark) = face_and_mark();
     let face = |dx: i32| Rect::new(r.x + dx, r.y + dx, r.w - KEY_LIFT as u32, r.h - KEY_LIFT as u32);
     let round = |c: &mut Canvas, at: Rect, grey: Option<u8>| {
         let rad = (at.h as i32 / 2) & !3;
@@ -135,14 +135,13 @@ fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
             }
         }
     };
-    let at = if down {
-        face(KEY_LIFT)
-    } else {
-        round(c, face(KEY_LIFT), None);
-        face(0)
-    };
-    round(c, at, Some(INK));
-    pixel::mid_of(c, s, at, 2, PAPER, true);
+    // The shadow where the key stands and where it goes down to, so that going down
+    // uncovers only shadow (black and white), never the body's grey.
+    round(c, face(0), None);
+    round(c, face(KEY_LIFT), None);
+    let at = face(if down { KEY_LIFT } else { 0 });
+    round(c, at, Some(face_grey));
+    pixel::mid_of(c, s, at, 2, mark, true);
 }
 
 /// MENU, pressed or not; returns its place.
@@ -332,9 +331,12 @@ fn shown_name(name: &str, room: i32) -> String {
 /// Everything on the game screen but the picture: the front of a console.
 pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
     // The console's body, from edge to edge, the buttons on it.
-    c.fill(body(color));
+    let body = body(color);
+    BODY.with(|b| b.set(body));
+    c.fill(body);
     draw_bezel(c, name, color, art);
     draw_controls(c, 0, fast, speed);
+    draw_emboss(c, body);
 }
 
 /// The grey of the console's body: the first console's grey, or black for a colour game.
@@ -346,23 +348,31 @@ fn body(color: bool) -> u8 {
     }
 }
 
-/// A white edge around every button and its shadow, so the buttons stand out on the body
-/// (also on the black one). A button going down or up changes only dots inside it, black
-/// and white ones; the body's grey around them is never touched.
-fn draw_halos(c: &mut Canvas) {
-    const EDGE: i32 = 6;
-    for r in [MENU, FAST, SELECT, START] {
-        let h = Rect::new(r.x - EDGE, r.y - EDGE, r.w + 2 * EDGE as u32, r.h + 2 * EDGE as u32);
-        plate(c, h, [(h.h as i32 / 2) & !3; 4], 4, PAPER);
+thread_local! {
+    /// The grey of the body the buttons are on (set by [`draw_frame`]).
+    static BODY: std::cell::Cell<u8> = const { std::cell::Cell::new(INK_2) };
+}
+
+/// The buttons' faces and the marks on them: black ones with white marks, white ones
+/// with black marks on the black body of a colour game.
+fn face_and_mark() -> (u8, u8) {
+    if BODY.with(|b| b.get()) == INK {
+        (PAPER, INK)
+    } else {
+        (INK, PAPER)
     }
-    let (x, y) = DPAD;
-    let (long, short) = ((2 * ARM + LIFT + 2 * EDGE) as u32, (ARM_W + LIFT + 2 * EDGE) as u32);
-    let corner = [8 + EDGE; 4];
-    plate(c, Rect::new(x - ARM - EDGE, y - ARM_W / 2 - EDGE, long, short), corner, 2, PAPER);
-    plate(c, Rect::new(x - ARM_W / 2 - EDGE, y - ARM - EDGE, short, long), corner, 2, PAPER);
-    for at in [A, B] {
-        pixel::disc(c, at.0 + LIFT / 2, at.1 + LIFT / 2, ROUND + LIFT / 2 + EDGE, 2, PAPER);
-    }
+}
+
+/// The name of the console, raised from its body at the bottom right: lit from the top
+/// left, a light edge above and a dark one below.
+fn draw_emboss(c: &mut Canvas, body: u8) {
+    let (name, size) = ("INKBOY", 3);
+    let w = pixel::width_of(name, size, true);
+    let (x, y) = (BEZEL.right() - 28 - w, 1158);
+    let (light, dark) = if body == INK { (INK_2, INK) } else { (LINE, INK) };
+    pixel::text_of(c, name, x + 2, y + 2, size, dark, true);
+    pixel::text_of(c, name, x - 2, y - 2, size, light, true);
+    pixel::text_of(c, name, x, y, size, body, true);
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
@@ -381,7 +391,7 @@ pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> R
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
 pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
-    draw_halos(c);
+    let (face, mark) = face_and_mark();
     key(c, MENU, "MENU", false);
     draw_fast(c, fast, speed);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);
@@ -393,14 +403,15 @@ pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
     let (x, y) = DPAD;
     let across = |dx: i32, dy: i32| Rect::new(x - ARM + dx, y - ARM_W / 2 + dy, 2 * ARM as u32, ARM_W as u32);
     let along = |dx: i32, dy: i32| Rect::new(x - ARM_W / 2 + dx, y - ARM + dy, ARM_W as u32, 2 * ARM as u32);
-    // The shadow, its stepped corners as the cross's own.
-    for r in [across(LIFT, LIFT), along(LIFT, LIFT)] {
+    // The shadow, its stepped corners as the cross's own: under where the pad stands, and
+    // where it tips to, so that tipping uncovers only shadow.
+    for r in [across(0, 0), along(0, 0), across(LIFT, LIFT), along(LIFT, LIFT)] {
         shade(c, Rect::new(r.x + 8, r.y, r.w - 16, r.h));
         shade(c, Rect::new(r.x, r.y + 8, r.w, r.h - 16));
     }
     let tip = if dirs != 0 { PUSH / 2 } else { 0 };
-    pixel::block(c, across(tip, tip), 8, INK);
-    pixel::block(c, along(tip, tip), 8, INK);
+    pixel::block(c, across(tip, tip), 8, face);
+    pixel::block(c, along(tip, tip), 8, face);
     let (x, y) = (x + tip, y + tip);
     for (bit, dx, dy) in [
         (button::RIGHT, 1, 0),
@@ -430,23 +441,25 @@ pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
             } else {
                 Rect::new(tx - half, ty + dy * along - 3, 2 * half as u32, 6)
             };
-            c.fill_rect(r, PAPER);
+            c.fill_rect(r, mark);
         }
     }
     pixel::checker(c, Rect::new(x - 16, y - 16, 32, 32), 8, INK, PAPER);
 
     for (at, name, bit) in [(A, "A", button::A), (B, "B", button::B)] {
         let pushed = down & bit != 0;
-        disc_shade(c, at.0 + LIFT, at.1 + LIFT, ROUND, 8);
+        for d in [0, PUSH / 2, PUSH, LIFT] {
+            disc_shade(c, at.0 + d, at.1 + d, ROUND, 8);
+        }
         let off = if pushed { PUSH } else { 0 };
-        pixel::disc(c, at.0 + off, at.1 + off, ROUND, 8, INK);
+        pixel::disc(c, at.0 + off, at.1 + off, ROUND, 8, face);
         let side = 2 * ROUND as u32;
         pixel::mid_of(
             c,
             name,
             Rect::new(at.0 - ROUND + off, at.1 - ROUND + off, side, side),
             7,
-            PAPER,
+            mark,
             true,
         );
     }
