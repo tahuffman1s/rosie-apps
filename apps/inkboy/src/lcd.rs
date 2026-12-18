@@ -107,6 +107,63 @@ impl Lcd {
         self.dither(x, y, w, h);
     }
 
+    /// The console's name as on its front: letters leaning forward, black.
+    pub fn slanted(&mut self, s: &str, x: i32, y: i32, size: i32) {
+        pixel::slanted(&mut self.c, s, x, y, size, INK, false);
+    }
+
+    /// How wide [`slanted`](Self::slanted) text is.
+    pub fn slanted_width(s: &str, size: i32) -> i32 {
+        pixel::width_of(s, size, false) + 7 * size / 3
+    }
+
+    /// A round, puffed-up letter in a black rim (`x, y` its top left): white inside, or
+    /// `dotted` (a grey of dots).
+    pub fn bubble(&mut self, l: &str, x: i32, y: i32, size: i32, puff: i32, dotted: bool) {
+        let fill = if dotted { 0x99 } else { PAPER };
+        pixel::bubble(&mut self.c, l, x, y, size, puff, INK, fill);
+        if dotted {
+            let (w, h) = (pixel::width_of(l, size, false) + 2 * puff + 2, 7 * size + 2 * puff + 2);
+            self.dither(x - 1, y - 1, w + 2, h + 2);
+        }
+    }
+
+    /// How wide a [`bubble`](Self::bubble) letter is.
+    pub fn bubble_width(l: &str, size: i32, puff: i32) -> i32 {
+        pixel::width_of(l, size, false) + 2 * puff
+    }
+
+    /// A shine across what is black in `x, y, w, h`: a band `band` wide leaning as the
+    /// letters do, `at` dots from the left, turned white.
+    pub fn shine(&mut self, x: i32, y: i32, w: i32, h: i32, at: i32, band: i32) {
+        let area = r(x, y, w, h).intersect(&r(0, 0, SW, SH));
+        let width = self.c.width as usize;
+        for yy in area.y..area.bottom() {
+            let lean = (area.bottom() - yy) / 3;
+            for xx in area.x..area.right() {
+                let d = xx - x - lean - at;
+                if (0..band).contains(&d) || (band + 8..band + 8 + band / 3).contains(&d) {
+                    let p = &mut self.c.pixels[yy as usize * width + xx as usize];
+                    if *p == INK {
+                        *p = PAPER;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A sparkle: a star of four points `r` dots long, round `cx, cy`.
+    pub fn sparkle(&mut self, cx: i32, cy: i32, r: i32) {
+        if r <= 0 {
+            return;
+        }
+        let t = (r / 5).max(2) & !1;
+        self.rect(cx - t / 2, cy - r, t, 2 * r, true);
+        self.rect(cx - r, cy - t / 2, 2 * r, t, true);
+        let d = r / 2;
+        self.rect(cx - d / 2, cy - d / 2, d, d, true);
+    }
+
     /// A picture of the game (`W` by `H` greys) at `x, y`, `w` by `h`; the whole screen
     /// in the same dots as when it plays.
     pub fn game(&mut self, grey: &[u8], x: i32, y: i32, w: i32, h: i32) {

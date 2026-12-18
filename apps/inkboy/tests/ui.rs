@@ -65,10 +65,10 @@ fn figure(shot: &[u8]) -> (usize, usize) {
 
 /// The console switching on: the script's first step goes by before the console takes
 /// the screen, the next starts its clock.
-const BOOT: &str = "wait 10\nwait 100\nwait 1600\n";
+const BOOT: &str = "wait 10\nwait 100\nwait 1800\n";
 const A: &str = "tap 712 948\n";
 /// A on the shelf: the game starts, after its intro.
-const OPEN: &str = "tap 712 948\nwait 1500\n";
+const OPEN: &str = "tap 712 948\nwait 2300\n";
 const RIGHT_TAP: &str = "tap 290 995\n";
 const LEFT_TAP: &str = "tap 90 1008\n";
 const DOWN_TAP: &str = "tap 190 1100\n";
@@ -201,7 +201,7 @@ fn keys_and_a_keyboard_play_too() {
     // Enter starts the game; arrow right five times, the menu key and Enter to go on,
     // arrow up, Esc for the menu, then Home.
     let script = format!(
-        "{BOOT}key enter\nwait 1500\n{}key menu\nkey enter\n{}typed 1 -\nkey home\n",
+        "{BOOT}key enter\nwait 2300\n{}key menu\nkey enter\n{}typed 1 -\nkey home\n",
         "typed 106 -\n".repeat(5),
         "typed 103 -\n".repeat(5)
     );

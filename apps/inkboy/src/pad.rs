@@ -398,64 +398,15 @@ fn draw_console_name(c: &mut Canvas, color: bool) {
         0
     };
     let x = PICTURE.x + (PICTURE.w as i32 - first - second) / 2;
-    slanted(c, "INKBOY", x, y, size, LINE, false);
+    pixel::slanted(c, "INKBOY", x, y, size, LINE, false);
     if color {
         let mut lx = x + first + gap;
         let top = PICTURE.bottom() + (NAME_H - 7 * bsize - 2 * puff) / 2;
         for (i, l) in letters.iter().enumerate() {
             let ly = top + [2, -1, 2, -1, 2][i];
             let grey = [PAPER, LINE, PAPER, LINE, PAPER][i];
-            bubble(c, l, lx, ly, bsize, puff, grey);
+            pixel::bubble(c, l, lx, ly, bsize, puff, INK, grey);
             lx += bubble_w(l) - 2;
-        }
-    }
-}
-
-/// A round, puffed-up letter: its thin strokes grown by a round dot `puff` wide all round,
-/// in a dark rim that keeps it apart from the letter it leans on. `x, y`: its top left.
-fn bubble(c: &mut Canvas, l: &str, x: i32, y: i32, size: i32, puff: i32, grey: u8) {
-    let (w, h) = (pixel::width_of(l, size, false), 7 * size);
-    let mut t = Canvas::new(w as u32, h as u32);
-    t.fill(PAPER);
-    pixel::text_of(&mut t, l, 0, 0, size, INK, false);
-    let ink: Vec<(i32, i32)> = (0..h)
-        .flat_map(|r| (0..w).map(move |q| (q, r)))
-        .filter(|(q, r)| t.pixels[(r * w + q) as usize] == INK)
-        .collect();
-    for (r, colour) in [(puff + 1, INK), (puff, grey)] {
-        for &(q, row) in &ink {
-            for dy in -r..=r {
-                for dx in -r..=r {
-                    if dx * dx + dy * dy <= r * r + r / 2 {
-                        let (px, py) = (x + puff + q + dx, y + puff + row + dy);
-                        if px >= 0 && py >= 0 && (px as u32) < c.width && (py as u32) < c.height {
-                            c.pixels[py as usize * c.width as usize + px as usize] = colour;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// `s` leaning forward: drawn upright apart, then each row moved right by a third of its
-/// height above the bottom.
-fn slanted(c: &mut Canvas, s: &str, x: i32, y: i32, size: i32, grey: u8, bold: bool) {
-    let h = 7 * size;
-    let w = pixel::width_of(s, size, bold);
-    let mut t = Canvas::new(w as u32, h as u32);
-    t.fill(0x7F);
-    pixel::text_of(&mut t, s, 0, 0, size, grey, bold);
-    for row in 0..h {
-        let shift = (h - 1 - row) / 3;
-        for col in 0..w {
-            let v = t.pixels[(row * w + col) as usize];
-            if v != 0x7F {
-                let (px, py) = (x + col + shift, y + row);
-                if px >= 0 && py >= 0 && (px as u32) < c.width && (py as u32) < c.height {
-                    c.pixels[py as usize * c.width as usize + px as usize] = v;
-                }
-            }
         }
     }
 }

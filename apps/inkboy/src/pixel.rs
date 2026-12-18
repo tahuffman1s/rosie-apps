@@ -341,6 +341,58 @@ pub const ALERT: [&str; 9] = [
     " ####### ",
 ];
 
+/// A round, puffed-up letter: its thin strokes grown by a round dot `puff` wide all round,
+/// in a rim of `rim` that keeps it apart from the letter it leans on. `x, y`: its top left.
+#[allow(clippy::too_many_arguments)]
+pub fn bubble(c: &mut Canvas, l: &str, x: i32, y: i32, size: i32, puff: i32, rim: u8, grey: u8) {
+    let (w, h) = (width_of(l, size, false), 7 * size);
+    let mut t = Canvas::new(w as u32, h as u32);
+    t.fill(PAPER);
+    text_of(&mut t, l, 0, 0, size, INK, false);
+    let ink: Vec<(i32, i32)> = (0..h)
+        .flat_map(|r| (0..w).map(move |q| (q, r)))
+        .filter(|(q, r)| t.pixels[(r * w + q) as usize] == INK)
+        .collect();
+    // The rim: a dot wide on small letters, thicker on big ones.
+    let edge = ((puff + 1) / 3).max(1);
+    for (r, colour) in [(puff + edge, rim), (puff, grey)] {
+        for &(q, row) in &ink {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx * dx + dy * dy <= r * r + r / 2 {
+                        let (px, py) = (x + puff + q + dx, y + puff + row + dy);
+                        if px >= 0 && py >= 0 && (px as u32) < c.width && (py as u32) < c.height {
+                            c.pixels[py as usize * c.width as usize + px as usize] = colour;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `s` leaning forward: drawn upright apart, then each row moved right by a third of its
+/// height above the bottom.
+pub fn slanted(c: &mut Canvas, s: &str, x: i32, y: i32, size: i32, grey: u8, bold: bool) {
+    let h = 7 * size;
+    let w = width_of(s, size, bold);
+    let mut t = Canvas::new(w as u32, h as u32);
+    t.fill(0x7F);
+    text_of(&mut t, s, 0, 0, size, grey, bold);
+    for row in 0..h {
+        let shift = (h - 1 - row) / 3;
+        for col in 0..w {
+            let v = t.pixels[(row * w + col) as usize];
+            if v != 0x7F {
+                let (px, py) = (x + col + shift, y + row);
+                if px >= 0 && py >= 0 && (px as u32) < c.width && (py as u32) < c.height {
+                    c.pixels[py as usize * c.width as usize + px as usize] = v;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

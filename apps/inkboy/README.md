@@ -14,8 +14,8 @@ The timings of the picture are still to be tuned by eye on the device. See
 ## Using it
 
 Everything happens on the console's own screen: the app opens as a console switching on (its
-power light comes on, its name comes down the screen in steps and two lines spread under
-it), and its screen shows the games, the menus and the options. The intro begins once the
+power light comes on, and its name, in the leaning letters it has under the picture, drops
+in, bounces, shines and sparkles), and its screen shows the games, the menus and the options. The intro begins once the
 panel has finished the flash the app opens with, and moves in steps of 0.12 seconds, the
 time the quick mode takes, so that none is lost on the way. The buttons below it work them all.
 
@@ -28,7 +28,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   between two lines on each side, and a black tag with its console and how long it has
   been played. A or Start
   (or a tap on the box) plays it, from the moment it was left, after the console's
-  intro again, the same as switching on. Any button skips it. Select or Menu opens the
+  intro again, the same as switching on; for a colour game "COLOR" then drops in after the
+  name, its round letters one by one, as on the front of a colour console. Any button skips it. Select or Menu opens the
   options. The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's grey body: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,

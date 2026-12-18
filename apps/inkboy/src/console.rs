@@ -35,9 +35,10 @@ const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
 const SLIDE_STEPS: u64 = 4;
 const SLIDE_STEP_MS: u64 = 130;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
-const BOOT_MS: u64 = 1300;
-/// A game starts with the same intro as the console.
-const START_MS: u64 = BOOT_MS;
+const BOOT_MS: u64 = 1700;
+/// A game starts with the same intro as the console (as long, [`BOOT_MS`]); a colour
+/// game's lasts this long, while "COLOR" comes in.
+const START_MS: u64 = 2100;
 /// The intro moves in steps of this long (ms): what the panel's quick mode takes, so that
 /// every step is seen whole and none is lost on the way.
 const INTRO_STEP_MS: u64 = 120;
@@ -173,12 +174,6 @@ fn played_label(seconds: u64) -> String {
         (0, m) => format!("{m}M"),
         (h, m) => format!("{h}H {m:02}M"),
     }
-}
-
-/// How far an animation is, eased: 0 to 1.
-fn eased(from_ms: u64, now_ms: u64, length: u64) -> f32 {
-    let t = (now_ms.saturating_sub(from_ms) as f32 / length as f32).min(1.0);
-    1.0 - (1.0 - t) * (1.0 - t)
 }
 
 impl Console {
@@ -661,6 +656,8 @@ impl Console {
     /// Which front the console has: the game's while one is open, else its own.
     fn front_id(&self) -> Option<(String, bool)> {
         match (self.mode, self.session.as_ref()) {
+            // A colour game's intro is on the console's own front, of the colour kind.
+            (Mode::Start, Some(s)) if s.game.color => Some(("#colour console".into(), false)),
             (Mode::Boot | Mode::Start | Mode::Shelf, _) | (_, None) => None,
             (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some())),
         }
@@ -668,6 +665,7 @@ impl Console {
 
     fn draw_front(&self, c: &mut Canvas) {
         match (self.front_id(), self.session.as_ref()) {
+            (Some(_), Some(s)) if self.mode == Mode::Start => pad::draw_frame(c, "INKBOY", s.game.color, None, false, self.settings.speed),
             (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.game.color, s.art.as_ref(), s.fast, self.settings.speed),
             _ => pad::draw_frame(c, "INKBOY", false, None, false, self.settings.speed),
         }
@@ -726,30 +724,61 @@ impl Console {
         l.fade();
     }
 
-    /// The intro: the console's name comes down the screen in steps, and two lines spread
-    /// out beneath it.
+    /// The intro, in steps of [`INTRO_STEP_MS`]: the console's name, in its own leaning
+    /// letters, drops in and bounces, a shine runs across it and sparkles pop round it; a
+    /// colour game's "COLOR" follows, its round letters dropping in one by one.
     fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64) {
         l.clear();
-        // Time in whole steps: each picture of it stays long enough to be seen whole.
-        let t = now_ms.saturating_sub(self.boot_ms) / INTRO_STEP_MS * INTRO_STEP_MS;
-        if t < INTRO_STEP_MS {
+        let step = (now_ms.saturating_sub(self.boot_ms) / INTRO_STEP_MS) as i32;
+        if step < 1 {
             return;
         }
+        let color = self.mode == Mode::Start && self.session.as_ref().is_some_and(|s| s.game.color);
         let name = "INKBOY";
-        let size = 14;
-        let w = lcd::width(name, size);
-        let stop = 270.0;
-        // Six steps down, slowing as it comes to rest.
-        let fall = INTRO_STEP_MS * 6;
-        let y = -120.0 + (stop + 120.0) * eased(INTRO_STEP_MS, t, fall);
-        l.text(name, (SW - w) / 2, y as i32, size, true);
-        // The lines, in three steps out from the middle.
-        if t >= INTRO_STEP_MS + fall {
-            let after = t - INTRO_STEP_MS - fall;
-            let half = [80, 200, 320][((after / INTRO_STEP_MS) as usize).min(2)];
-            let ly = stop as i32 + 7 * size + 30;
-            l.rect(SW / 2 - half, ly, 2 * half, 8, true);
-            l.rect(SW / 2 - half, ly + 14, 2 * half, 4, true);
+        let size = 16;
+        let (w, h) = (Lcd::slanted_width(name, size), 7 * size);
+        let x = (SW - w) / 2;
+        let rest = if color { 196 } else { (SH - h) / 2 - 20 };
+        // Down, past where it rests, back up a little, and still.
+        let fall = [-h - 20, rest - 180, rest - 40, rest + 26, rest - 10, rest];
+        let y = fall[((step - 1) as usize).min(fall.len() - 1)];
+        l.slanted(name, x, y, size);
+        let landed = step as usize >= fall.len();
+        let after = step - fall.len() as i32;
+        // The shine, across in four steps.
+        if landed && after < 4 {
+            l.shine(x, y, w, h, -60 + after * (w + 60) / 3, 26);
+        }
+        // Sparkles round the name, popping and gone.
+        if landed {
+            let spots = [(x - 30, y + 10, 0), (x + w + 20, y + 30, 1), (x + w - 60, y - 34, 2), (x + 40, y + h + 26, 3)];
+            for (sx, sy, k) in spots {
+                let age = after - k;
+                let r = match age {
+                    0 => 14,
+                    1 => 30,
+                    2 => 18,
+                    _ => 0,
+                };
+                l.sparkle(sx, sy, r);
+            }
+        }
+        // A colour game: "COLOR" in round letters, dropping in one by one.
+        if color && landed {
+            let (bsize, puff) = (17, 8);
+            let letters = ["C", "O", "L", "O", "R"];
+            let total: i32 = letters.iter().map(|c| Lcd::bubble_width(c, bsize, puff) - 4).sum();
+            let mut lx = (SW - total) / 2;
+            let top = rest + h + 56;
+            for (i, c) in letters.iter().enumerate() {
+                let age = after - i as i32;
+                if age >= 0 {
+                    let bounce = [-50, 12, 0][(age as usize).min(2)];
+                    let sit = [6, -6, 6, -6, 6][i];
+                    l.bubble(c, lx, top + sit + bounce, bsize, puff, i % 2 == 1);
+                }
+                lx += Lcd::bubble_width(c, bsize, puff) - 4;
+            }
         }
     }
 
@@ -1360,7 +1389,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             if con.mode == Mode::Boot && now_ms >= con.boot_ms + BOOT_MS {
                 con.go(Mode::Shelf);
             }
-            if con.mode == Mode::Start && now_ms >= con.boot_ms + START_MS && go == Go::Stay {
+            let start_ms = if con.session.as_ref().is_some_and(|s| s.game.color) { START_MS } else { BOOT_MS };
+            if con.mode == Mode::Start && now_ms >= con.boot_ms + start_ms && go == Go::Stay {
                 go = Go::Play;
             }
             for a in acts {
