@@ -545,7 +545,7 @@ impl Show {
             .collect();
         if cx.platform_mut().display.present(&self.canvas.frame(), &list).is_err() {
             // The panel took no more: the same again a moment later.
-            self.send.not_sent(&out.cells);
+            self.send.not_sent(&out.cells, now_ms);
         }
     }
 
@@ -568,8 +568,13 @@ const BIG_PERCENT: usize = 35;
 /// drawing it), or after this long (ms) if it keeps moving.
 const BIG_HOLD_MS: u64 = 100;
 /// The driver takes 64 updates in flight; stay well below, counting each for this long.
-const MAX_IN_FLIGHT: usize = 40;
-const FLIGHT_MS: u64 = 250;
+const MAX_IN_FLIGHT: usize = 32;
+const FLIGHT_MS: u64 = 300;
+/// When the panel takes no more (it is cold, or busy), nothing is sent for this long, then
+/// twice as long each time it is still full, up to the most; then everything that waited
+/// goes as one picture.
+const BACKOFF_MS: u64 = 80;
+const BACKOFF_MOST_MS: u64 = 640;
 /// The most rectangles one step sends.
 const MAX_RECTS: usize = 6;
 
@@ -633,6 +638,12 @@ pub struct Sender {
     /// When a big change began to wait.
     big_since: Option<u64>,
     flight: VecDeque<u64>,
+    /// The panel was full: nothing goes out before this (ms), how long that pause was, and
+    /// when it was last full. `recovering`: nothing went out since.
+    paused_until: u64,
+    backoff: u64,
+    full_ms: Option<u64>,
+    recovering: bool,
 }
 
 impl Default for Sender {
@@ -644,6 +655,10 @@ impl Default for Sender {
             last_changes: 0,
             big_since: None,
             flight: VecDeque::new(),
+            paused_until: 0,
+            backoff: 0,
+            full_ms: None,
+            recovering: false,
         }
     }
 }
@@ -667,7 +682,18 @@ impl Sender {
         !self.dirty.contains(&true)
     }
 
-    pub fn not_sent(&mut self, cells: &[Cells]) {
+    /// The panel took no more: these go again, after a pause, so as not to pile more onto
+    /// a panel that is behind.
+    pub fn not_sent(&mut self, cells: &[Cells], now_ms: u64) {
+        // Full again soon after it was: a longer pause.
+        let again = self.full_ms.is_some_and(|t| now_ms.saturating_sub(t) < 1000);
+        self.backoff = if again { (self.backoff * 2).min(BACKOFF_MOST_MS) } else { BACKOFF_MS };
+        self.full_ms = Some(now_ms);
+        self.recovering = true;
+        self.paused_until = now_ms + self.backoff;
+        // What went out before the panel was full counts as in flight a while yet.
+        self.flight.clear();
+        self.flight.extend(std::iter::repeat_n(now_ms + FLIGHT_MS, MAX_IN_FLIGHT / 2));
         for c in cells {
             for row in c.row..c.row + c.rows {
                 for col in c.col..c.col + c.cols {
@@ -689,11 +715,21 @@ impl Sender {
             self.big_since = None;
             return None;
         }
+        if now_ms < self.paused_until {
+            return None;
+        }
+        // Coming back after the panel was full: all that waited, as one picture.
+        let recovering = self.recovering;
         let room = MAX_IN_FLIGHT.saturating_sub(self.flight.len());
         if room < 2 {
             return None;
         }
-        let mask: Vec<bool> = if dirty * 100 >= COLS * ROWS * BIG_PERCENT {
+        let mask: Vec<bool> = if recovering {
+            if !(0..COLS * ROWS).all(|i| !self.dirty[i] || ready(i, self)) {
+                return None;
+            }
+            self.dirty.to_vec()
+        } else if dirty * 100 >= COLS * ROWS * BIG_PERCENT {
             // A new screen: all of it together, when all of it is ready.
             let since = *self.big_since.get_or_insert(now_ms);
             let all_ready = (0..COLS * ROWS).all(|i| !self.dirty[i] || ready(i, self));
@@ -723,7 +759,9 @@ impl Sender {
         let fresh: Vec<bool> = mask.iter().zip(&self.fresh).map(|(m, f)| *m && *f).collect();
         let leave = fresh.contains(&true);
         let mask = if leave { fresh } else { mask };
-        let cells = merge(&mask, MAX_RECTS.min(room / 2).max(1));
+        let most = if recovering { 1 } else { MAX_RECTS.min(room / 2).max(1) };
+        let cells = merge(&mask, most);
+        self.recovering = false;
         for (i, m) in mask.iter().enumerate() {
             if *m {
                 self.dirty[i] = false;
@@ -999,6 +1037,34 @@ mod tests {
         s.mark(2, 2);
         s.looked(1, 200);
         assert!(!s.step(200).unwrap().leave);
+    }
+
+    #[test]
+    fn a_full_panel_is_given_time_and_then_one_picture() {
+        let mut s = sender();
+        s.mark(1, 1);
+        s.mark(10, 10);
+        s.looked(2, 0);
+        let out = s.step(0).unwrap();
+        assert_eq!(out.cells.len(), 2);
+        // The panel took none of it.
+        s.not_sent(&out.cells, 0);
+        s.mark(15, 3);
+        s.looked(1, 20);
+        assert!(s.step(20).is_none(), "nothing more onto a full panel");
+        assert!(s.step(60).is_none());
+        // After the pause: all that waited, as one rectangle.
+        let out = s.step(80).unwrap();
+        assert_eq!(out.cells, vec![Cells { col: 1, row: 1, cols: 15, rows: 10 }]);
+        // Full again: a longer pause.
+        s.not_sent(&out.cells, 80);
+        assert!(s.step(200).is_none());
+        assert!(s.step(240).is_some());
+        // Kept up: back to small pieces at once.
+        s.mark(3, 3);
+        s.mark(12, 12);
+        s.looked(2, 1800);
+        assert_eq!(s.step(1800).unwrap().cells.len(), 2);
     }
 
     #[test]

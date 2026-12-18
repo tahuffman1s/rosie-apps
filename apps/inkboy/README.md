@@ -143,6 +143,10 @@ pictures between without drawing them.
   ready showed a patchwork of two pictures for a moment, which looked like lag. Instead the
   change waits until every tile in it is ready and the game has finished drawing it (the
   picture stood still for a look, or 0.1 seconds passed), and goes out as one picture.
+- When the panel takes no more (it is cold, or behind), nothing is sent for a moment
+  (0.08 seconds, twice as long each time it is still full, up to 0.64), and then all that
+  waited goes as one picture. Sending again at once, with every loop, piled more onto a
+  panel that was behind: the picture froze and stuttered for a couple of seconds.
 - Changes are gathered and sent every 40 ms rather than with every picture of the game.
   An animation that changes the whole screen (a battle) sent sixty times a second had all
   the panel's updates in flight within a few pictures, and then nothing went out for up to
