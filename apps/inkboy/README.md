@@ -41,7 +41,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   into the rewind (and in it, a step further back); at the bottom right ▶▶ is fast forward,
   down while it is on (on an Advance, Select, Start and these two are at the bottom of
   its controller). Up and to the right of A, and up and to the left of B, is a chunky
-  bean, as a GameCube pad's X and Y beside its A: TURBO, marked T, black as the other
+  bean, as a GameCube pad's X and Y beside its A: TURBO, marked with a lightning bolt, black as the other
   buttons, and down while a touch has it on; while it is on, the button held presses again and again, fifteen times a second.
   Only that button's part of the screen is sent, in the panel's quickest mode, which drives
   only the dots that change. Each button's shadow also lies under the button itself, so a
@@ -51,7 +51,9 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
 - **Keys**: while playing, the page-forward key presses A and the page-back key presses B
   (can be switched off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for
   Start, Backspace or right Shift for Select, Tab for fast forward, Esc for the menu.
-- **Fast**: runs the game at 2, 3 or 5 times its speed (3 unless changed) while it is on.
+- **Fast**: runs the game at 2, 3 or 5 times its speed while it is on. Each tap of ▶▶
+  goes a step faster: off, ×2, ×3, ×5, then off again (the menu's Fast and the options'
+  speed are there too).
   The picture shows ▶▶ and the speed in its top right, and runs as a tape run on would:
   bands of it torn sideways, streaks across it, as the rewind's run back.
 - **The menu**: tap the screen or the console around it, or Menu (or press the Menu or Back

@@ -1562,7 +1562,17 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             if fast {
                 let look = con.front_look();
                 if let Some(s) = con.session.as_mut() {
-                    s.fast = !s.fast;
+                    // Each tap a step faster: off, then each speed, then off again.
+                    let i = SPEEDS.iter().position(|v| *v == con.settings.speed).unwrap_or(0);
+                    if !s.fast {
+                        s.fast = true;
+                        con.settings.speed = SPEEDS[0];
+                    } else if i + 1 < SPEEDS.len() {
+                        con.settings.speed = SPEEDS[i + 1];
+                    } else {
+                        s.fast = false;
+                    }
+                    con.settings.save(&con.data);
                     let r = pad::draw_fast(&mut show.canvas, s.fast, look);
                     show.present(cx, r, KEYS, false);
                 }

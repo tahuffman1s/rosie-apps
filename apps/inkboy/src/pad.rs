@@ -554,11 +554,12 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
             }
         }
     }
+    // A lightning bolt in its middle, small enough to stay inside the bean whatever way
+    // the bean turns.
     let side = turbo_side(at).to_radians();
     let mid = (TURBO_IN + TURBO_OUT) as f32 / 2.0;
     let (tx, ty) = ((at.0 + off) as f32 + mid * side.cos(), (at.1 + off) as f32 + mid * side.sin());
-    let (tw, th) = (pixel::width_of("T", 4, true), 7 * 4);
-    pixel::text_of(c, "T", tx as i32 - tw / 2, ty as i32 - th / 2, 4, PAPER, true);
+    bolt(c, tx as i32 - 7, ty as i32 - 12, PAPER);
 }
 
 
@@ -572,6 +573,30 @@ fn menu_at(look: Look) -> (i32, i32) {
 fn menu_area(look: Look) -> Rect {
     let (x, y) = menu_at(look);
     Rect::new(x - MENU_R, y - MENU_R, 2 * MENU_R as u32 + 8, 2 * MENU_R as u32 + 8)
+}
+
+/// A lightning bolt 14 dots wide and 24 high, its top left at `x, y`.
+fn bolt(c: &mut Canvas, x: i32, y: i32, grey: u8) {
+    const SHAPE: [(f32, f32); 7] = [(8.0, 0.0), (1.0, 14.0), (6.5, 14.0), (4.0, 24.0), (13.0, 9.0), (7.5, 9.0), (11.0, 0.0)];
+    let w = c.width as i32;
+    for dy in 0..24 {
+        for dx in 0..14 {
+            let (px, py) = (dx as f32 + 0.5, dy as f32 + 0.5);
+            // Inside, by crossing the edges along the row.
+            let mut inside = false;
+            for k in 0..SHAPE.len() {
+                let (ax, ay) = SHAPE[k];
+                let (bx, by) = SHAPE[(k + 1) % SHAPE.len()];
+                if (ay > py) != (by > py) && px < ax + (py - ay) * (bx - ax) / (by - ay) {
+                    inside = !inside;
+                }
+            }
+            let (cx, cy) = (x + dx, y + dy);
+            if inside && cx >= 0 && cx < w && cy >= 0 && cy < c.height as i32 {
+                c.pixels[(cy * w + cx) as usize] = grey;
+            }
+        }
+    }
 }
 
 /// MENU: a small round key with three bars on it, standing on its shadow, at `(x, y)`.
