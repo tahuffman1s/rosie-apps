@@ -363,16 +363,18 @@ fn face_and_mark() -> (u8, u8) {
     }
 }
 
-/// The name of the console, raised from its body at the bottom right: lit from the top
-/// left, a light edge above and a dark one below.
+/// The name of the console at the bottom right, raised from a pill of a lighter grey:
+/// lit from the top left, a light edge above and a dark one below.
 fn draw_emboss(c: &mut Canvas, body: u8) {
     let (name, size) = ("INKBOY", 3);
     let w = pixel::width_of(name, size, true);
-    let (x, y) = (BEZEL.right() - 28 - w, 1158);
-    let (light, dark) = if body == INK { (INK_2, INK) } else { (LINE, INK) };
-    pixel::text_of(c, name, x + 2, y + 2, size, dark, true);
+    let (x, y) = (BEZEL.right() - 40 - w, 1156);
+    let (pill, light) = if body == INK { (INK_2, LINE) } else { (LINE, PAPER) };
+    let r = Rect::new(x - 18, y - 12, (w + 36) as u32, 7 * size as u32 + 24);
+    plate(c, r, [(r.h as i32 / 2) & !3; 4], 4, pill);
+    pixel::text_of(c, name, x + 2, y + 2, size, INK, true);
     pixel::text_of(c, name, x - 2, y - 2, size, light, true);
-    pixel::text_of(c, name, x, y, size, body, true);
+    pixel::text_of(c, name, x, y, size, pill, true);
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
