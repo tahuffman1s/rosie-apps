@@ -326,6 +326,10 @@ pub struct Show {
     on_hi: bool,
 }
 
+/// The mode the buttons go down and up in: the quickest that only drives the dots that
+/// change (the black and white of a button), leaving the grey of the body around them.
+pub const KEYS: Waveform = Waveform::A2;
+
 /// What is on the console's screen.
 pub enum Pic<'a> {
     /// The game's picture, as greys.
@@ -378,7 +382,7 @@ impl Show {
             .into_iter()
             .map(|rect| Refresh {
                 rect,
-                waveform: self.quick,
+                waveform: KEYS,
                 full: false,
             })
             .collect();

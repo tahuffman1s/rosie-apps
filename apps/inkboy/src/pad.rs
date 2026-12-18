@@ -24,8 +24,6 @@ const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (PICTURE.y - 4 - BEZEL.y
 /// The label's height, and the most it may be wide.
 const LABEL_H: i32 = 92;
 const LABEL_MAX_W: i32 = 600;
-/// Everything below the bezel: the buttons. Redrawn whole when one is pressed.
-const CONTROLS: Rect = Rect::new(0, 860, 825, 340);
 
 const DPAD: (i32, i32) = (190, 1003);
 /// How far from its middle the direction pad still answers, and the still spot in the middle.
@@ -333,16 +331,45 @@ fn shown_name(name: &str, room: i32) -> String {
 
 /// Everything on the game screen but the picture: the front of a console.
 pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
-    c.fill(PAPER);
+    // The console's body, from edge to edge, the buttons on it.
+    c.fill(body(color));
     draw_bezel(c, name, color, art);
     draw_controls(c, 0, fast, speed);
+}
+
+/// The grey of the console's body: the first console's grey, or black for a colour game.
+fn body(color: bool) -> u8 {
+    if color {
+        INK
+    } else {
+        INK_2
+    }
+}
+
+/// A white edge around every button and its shadow, so the buttons stand out on the body
+/// (also on the black one). A button going down or up changes only dots inside it, black
+/// and white ones; the body's grey around them is never touched.
+fn draw_halos(c: &mut Canvas) {
+    const EDGE: i32 = 6;
+    for r in [MENU, FAST, SELECT, START] {
+        let h = Rect::new(r.x - EDGE, r.y - EDGE, r.w + 2 * EDGE as u32, r.h + 2 * EDGE as u32);
+        plate(c, h, [(h.h as i32 / 2) & !3; 4], 4, PAPER);
+    }
+    let (x, y) = DPAD;
+    let (long, short) = ((2 * ARM + LIFT + 2 * EDGE) as u32, (ARM_W + LIFT + 2 * EDGE) as u32);
+    let corner = [8 + EDGE; 4];
+    plate(c, Rect::new(x - ARM - EDGE, y - ARM_W / 2 - EDGE, long, short), corner, 2, PAPER);
+    plate(c, Rect::new(x - ARM_W / 2 - EDGE, y - ARM - EDGE, short, long), corner, 2, PAPER);
+    for at in [A, B] {
+        pixel::disc(c, at.0 + LIFT / 2, at.1 + LIFT / 2, ROUND + LIFT / 2 + EDGE, 2, PAPER);
+    }
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
 pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> Rect {
     // The band is drawn again whole, on a canvas of its own: the label may have grown.
     let mut fresh = Canvas::new(c.width, c.height);
-    fresh.fill(PAPER);
+    fresh.fill(body(color));
     draw_bezel(&mut fresh, name, color, art);
     for y in BAND.y..BAND.bottom() {
         let o = y as usize * c.width as usize;
@@ -354,7 +381,7 @@ pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> R
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
 pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
-    c.fill_rect(CONTROLS, PAPER);
+    draw_halos(c);
     key(c, MENU, "MENU", false);
     draw_fast(c, fast, speed);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);

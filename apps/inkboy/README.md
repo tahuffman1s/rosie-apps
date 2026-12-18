@@ -21,16 +21,19 @@ menus and the options. The buttons below it work them all.
   folder from a computer, in any folder up to five deep. "Find games" in the options finds
   new ones.
 - **The shelf**: the games stand on a shelf as boxes, the practice room last. Left and right
-  (or the page keys, or a tap on a box at the side) slide the shelf by one; under the box in
-  the middle are the game's name, its console and how long it has been played. A or Start
+  (or the page keys, or a tap on a box at the side) slide the shelf by one, in four even
+  steps; under the box in the middle are the game's logo (else its name), its console and
+  how long it has been played. A or Start
   (or a tap on the box) plays it, from the moment it was left. Select or Menu opens the
   options. The shelf opens at the game played last.
-- **The buttons** are below the screen: a direction pad, A and B, Select and Start. A button
+- **The buttons** are below the screen, on the console's body (grey, or black for a colour
+  game), each with a white edge: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
   the arm held turns grey. Menu goes down when touched, and Fast stays down while it is on.
-  Only that button's part of the screen is sent, in the panel's quickest mode. In the
+  Only that button's part of the screen is sent, in the panel's quickest mode, which drives
+  only the dots that change: the body's grey around it is never touched. In the
   menus a direction held repeats.
 - **Keys**: while playing, the page-forward key presses A and the page-back key presses B
   (can be switched off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for
@@ -69,9 +72,9 @@ Everything is in the app's data folder, under `saves/<file name of the game>/`: 
 
 ## The console's front and the game's art
 
-The screen sits in the front of a console: on the shelf and for a Game Boy game a dark grey
-one with two lines across the top and a round lower right corner, for a colour game a black
-one round at every corner, both with a power light that comes on when the console starts,
+The screen sits in the front of a console, which goes from edge to edge of the reader's
+screen, buttons and all: on the shelf and for a Game Boy game a dark grey one with two lines
+across the top, for a colour game a black one, both with a power light that comes on when the console starts,
 beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
 and goes out when it is switched off. In the band above the
 screen is a label: "INKBOY" on the shelf, the game's art while it is open (`src/art.rs`):
@@ -82,7 +85,8 @@ screen is a label: "INKBOY" on the shelf, the game's art while it is open (`src/
 - else its **name**, in the app's letters.
 
 The boxes on the shelf are the fronts of the games' boxes from the same collection (else a
-box drawn by the app, with the game's logo or name on it).
+box drawn by the app, with the game's logo or name on it), and the name under the box in
+the middle is the game's logo.
 
 The collection names its pictures after the No-Intro name of the game, which is what most
 game files are called: that name is asked for straight away. Otherwise the collection's list

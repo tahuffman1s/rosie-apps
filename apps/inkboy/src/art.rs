@@ -149,8 +149,8 @@ pub fn kept_label(game: &Game, data: &Path) -> Option<Art> {
     })
 }
 
-/// The boxes of `games` (else their logos), one after the other on a thread of their own,
-/// each made small enough for the shelf. Only what was kept when `net` is off.
+/// The boxes and the logos of `games`, one after the other on a thread of their own, each
+/// made small enough for the shelf. Only what was kept when `net` is off.
 pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)> {
     let dir = data.join("art");
     let (tx, rx) = channel();
@@ -166,13 +166,16 @@ pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)
                     continue;
                 };
                 let title = header_title(path);
-                let kinds = [Kind::Cover, Kind::Logo];
-                if let Some(art) = find(&dir, &game.key, &stem, &title, game.color, &kinds, now_s(), get) {
-                    let small = match art {
-                        Art::Cover(i) => Art::Cover(shrink(&i, 340, 380)),
-                        Art::Logo(i) => Art::Logo(shrink(&i, 340, 380)),
+                // The box, and the logo for its name (each where there is one).
+                for (kind, w, h) in [(Kind::Cover, 340, 380), (Kind::Logo, 680, 110)] {
+                    let Some(art) = find(&dir, &game.key, &stem, &title, game.color, &[kind], now_s(), get) else {
+                        continue;
                     };
-                    if tx.send((game.key, small)).is_err() {
+                    let small = match art {
+                        Art::Cover(i) => Art::Cover(shrink(&i, w, h)),
+                        Art::Logo(i) => Art::Logo(shrink(&i, w, h)),
+                    };
+                    if tx.send((game.key.clone(), small)).is_err() {
                         return;
                     }
                 }

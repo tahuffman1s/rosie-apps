@@ -21,14 +21,19 @@ use crate::art::{self, Art};
 use crate::core::{button, H, W};
 use crate::lcd::{self, Lcd, SH, SW};
 use crate::pad::{self, Hit, Led};
-use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, REWIND_FRAMES, TILE};
+use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, REWIND_FRAMES, TILE};
 use crate::shelf::{self, Game, Meta, Saves, Settings, SLOTS, SPEEDS};
 
 /// With no button touched for this long the game is paused, to spare the battery.
 const IDLE_US: u64 = 5 * 60 * 1_000_000;
 const KEEP_EVERY_US: u64 = 60 * 1_000_000;
 /// How long the shelf takes to slide by one box (ms).
-const SLIDE_MS: u64 = 160;
+const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
+/// It goes in steps a little apart: each step is drawn whole on the panel before the next
+/// (a tile changes at most every 120 ms), so no box is ever drawn half in one place and
+/// half in the next.
+const SLIDE_STEPS: u64 = 4;
+const SLIDE_STEP_MS: u64 = 130;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
 const BOOT_MS: u64 = 1100;
 /// A direction held repeats after this long, this often (ms).
@@ -127,6 +132,8 @@ pub struct Console {
     /// The pictures of the save files, while they are shown.
     slot_shots: Vec<Option<Vec<u8>>>,
     boxes: HashMap<String, Art>,
+    /// The games' logos, for their names on the shelf.
+    logos: HashMap<String, Art>,
     boxes_rx: Option<Receiver<(String, Art)>>,
     /// The boxes were asked for (since the games were last looked for).
     boxes_asked: bool,
@@ -182,6 +189,7 @@ impl Console {
             paused: vec![255; W * H],
             slot_shots: Vec::new(),
             boxes: HashMap::new(),
+            logos: HashMap::new(),
             boxes_rx: None,
             boxes_asked: false,
             metas: HashMap::new(),
@@ -562,7 +570,7 @@ impl Console {
             let games: Vec<Game> = self
                 .games
                 .iter()
-                .filter(|g| !self.boxes.contains_key(&g.key))
+                .filter(|g| !(self.boxes.contains_key(&g.key) && self.logos.contains_key(&g.key)))
                 .cloned()
                 .collect();
             self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
@@ -575,7 +583,10 @@ impl Console {
         loop {
             match rx.try_recv() {
                 Ok((key, art)) => {
-                    self.boxes.insert(key, art);
+                    match art {
+                        Art::Logo(_) => self.logos.insert(key, art),
+                        Art::Cover(_) => self.boxes.insert(key, art),
+                    };
                     if self.mode == Mode::Shelf {
                         self.dirty = true;
                     }
@@ -723,7 +734,8 @@ impl Console {
                 l.image(img, ix, iy, iw, ih);
                 l.frame(ix - 4, iy - 4, iw + 8, ih + 8, 4);
             }
-            art => {
+            _ => {
+                let art = self.logos.get(&game.key);
                 l.rect(x, y, w, h, false);
                 l.frame(x, y, w, h, 4);
                 // A band across the top with the console it is for.
@@ -773,7 +785,12 @@ impl Console {
             return;
         }
         let off = match self.slide {
-            Some((dir, t)) if now_ms < t + SLIDE_MS => dir as f32 * (1.0 - eased(t, now_ms, SLIDE_MS)),
+            Some((dir, t)) if now_ms < t + SLIDE_MS => {
+                // The step it is at: the first one at once.
+                let step = ((now_ms - t) / SLIDE_STEP_MS + 1).min(SLIDE_STEPS);
+                let f = step as f32 / SLIDE_STEPS as f32;
+                dir as f32 * (1.0 - f) * (1.0 - f)
+            }
             _ => 0.0,
         };
         let sides: &[i32] = match n {
@@ -805,10 +822,16 @@ impl Console {
         let floor = (top + bh) as i32 + 8;
         l.rect(0, floor, SW, 4, true);
         let game = self.games[self.at].clone();
-        let mut y = floor + 30;
-        for line in lcd::wrap(&game.name, 26, 2) {
-            l.text_mid(&line, 0, SW, y, 4, true);
-            y += 44;
+        // Its name: its logo where there is one.
+        if let Some(Art::Logo(img)) = self.logos.get(&game.key) {
+            let (iw, ih) = fit(img, SW - 80, 106);
+            l.image(img, (SW - iw) / 2, floor + 14 + (106 - ih) / 2, iw, ih);
+        } else {
+            let mut y = floor + 30;
+            for line in lcd::wrap(&game.name, 26, 2) {
+                l.text_mid(&line, 0, SW, y, 4, true);
+                y += 44;
+            }
         }
         let meta = self.meta(&game.key);
         let info = match (&game.path, meta.seconds) {
@@ -1080,7 +1103,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                             if pad::on_menu_key(x, y) {
                                 // MENU goes down before what it does.
                                 let r = pad::draw_menu(&mut show.canvas, true);
-                                show.present(cx, r, show.quick, false);
+                                show.present(cx, r, KEYS, false);
                                 tap_until = now_ms + TAP_MS;
                                 menu_down = true;
                             }
@@ -1233,7 +1256,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 if let Some(s) = con.session.as_mut() {
                     s.fast = !s.fast;
                     let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed);
-                    show.present(cx, r, show.quick, false);
+                    show.present(cx, r, KEYS, false);
                 }
             }
             if !sim && now.saturating_sub(last_input) > IDLE_US {
@@ -1337,7 +1360,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             // MENU, drawn down when touched, comes up again.
             menu_down = false;
             let r = pad::draw_menu(&mut show.canvas, false);
-            show.present(cx, r, show.quick, false);
+            show.present(cx, r, KEYS, false);
         }
         let want = con.led(now_ms, last_input / 1000);
         if want != led {
