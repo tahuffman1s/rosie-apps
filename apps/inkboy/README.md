@@ -206,10 +206,12 @@ in the state that program leaves it in.
 ### The Game Boy Advance
 
 A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
-R in the bottom corners beside SELECT and START (A and S on a keyboard). Its picture is
-drawn as the Game Boy's is: in the same four greys, each the same pattern of panel dots,
-and as wide as the screen, 240 game dots across 800 panel dots (three or four each) and 534
-down, with the white of the margin above and below. The Advance's colours are mostly
+R as shoulder tabs on the top corners of the console, as on the real one (A and S on a
+keyboard), with the game's label between them. Its picture is drawn as the Game Boy's is:
+in the same four greys, each the same pattern of panel dots, and as wide as the screen, 240
+game dots across 800 panel dots (three or four each) and 534 down. The glass closes in
+around that wider, shorter picture, so the console's front comes down to meet it; while a
+menu shows, the glass opens out to the Game Boy's height again, the tabs staying on top. The Advance's colours are mostly
 light (its screen was dim), so their own brightness would look washed out: the colours the
 game has (its palettes, or in the bitmap modes the picture's own) are split into four even
 shares by brightness, the darkest black and the lightest white.
@@ -350,7 +352,8 @@ Nothing here has run on the PB970. In particular:
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
-`inkboy-options`, `inkboy-empty`.
+`inkboy-options`, `inkboy-empty`, and `inkboy-advance` (a homebrew Pong on the Advance, drawn
+by hand rather than from a script in `sim/`).
 The games in the pictures are the practice room under made-up names.
 
 To draw them again:

@@ -102,13 +102,8 @@ fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-/// The lens the picture is under: dark, a margin above the picture (there is little room at
-/// the sides) and the console's name below it.
-const GLASS: Rect = Rect::new(4, PICTURE.y - 8, 817, PICTURE.h + 8 + NAME_H as u32 + 4);
 /// The strip of the glass under the picture that holds the console's name.
 const NAME_H: i32 = 52;
-/// The band above the picture, inside the bezel: where the game's label is.
-const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (GLASS.y - BEZEL.y) as u32);
 /// The label's height, and the most it may be wide.
 const LABEL_H: i32 = 82;
 const LABEL_MAX_W: i32 = 600;
@@ -137,13 +132,63 @@ pub enum Look {
     #[default]
     GameBoy,
     Color,
-    /// With L and R.
+    /// With L and R, the glass close around the game's picture.
     Advance,
+    /// The Advance's front while the console's own screen (a menu) is on it: the glass
+    /// as large as the Game Boy's, for the screen fills it.
+    AdvanceWide,
 }
 
-/// The Game Boy Advance's shoulder buttons, in the corners beside SELECT and START.
-const L_KEY: Rect = Rect::new(20, 1144, 104, 50);
-const R_KEY: Rect = Rect::new(701, 1144, 104, 50);
+impl Look {
+    /// An Advance, either way.
+    pub fn advance(self) -> bool {
+        matches!(self, Look::Advance | Look::AdvanceWide)
+    }
+}
+
+/// The Game Boy Advance's shoulder buttons: tabs in the top corners, on the edge of the
+/// screen as on the console.
+const L_KEY: Rect = Rect::new(0, 0, 156, 52);
+const R_KEY: Rect = Rect::new(825 - 156, 0, 156, 52);
+
+/// Where the game's picture is on the screen: the whole of [`PICTURE`], or the Advance's
+/// close glass around its own picture.
+pub fn game_area(look: Look) -> Rect {
+    if look == Look::Advance {
+        let v = View::of(240, 160);
+        Rect::new(PICTURE.x + v.x0 as i32, PICTURE.y + v.y0 as i32, v.pw as u32, v.ph as u32)
+    } else {
+        PICTURE
+    }
+}
+
+/// The lens the picture is under, for a look: dark, a margin above the picture (there is
+/// little room at the sides) and the console's name below it.
+fn glass(look: Look) -> Rect {
+    let g = game_area(look);
+    Rect::new(4, g.y - 8, 817, g.h + 8 + NAME_H as u32 + 4)
+}
+
+/// The band above the picture, inside the bezel: where the game's label is.
+fn band(look: Look) -> Rect {
+    Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (glass(look).y - BEZEL.y) as u32)
+}
+
+/// The console's front around the picture: from the top edge to under the glass.
+fn bezel(look: Look) -> Rect {
+    if look == Look::Advance {
+        let g = glass(look);
+        Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (g.bottom() + 16 - BEZEL.y) as u32)
+    } else {
+        BEZEL
+    }
+}
+
+/// The middle of the power light.
+fn led_at(look: Look) -> (i32, i32) {
+    let b = band(look);
+    (BEZEL.x + 34, b.y + b.h as i32 - 30)
+}
 
 /// What a finger at some place means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +209,16 @@ fn dist2(p: (i32, i32), x: i32, y: i32) -> i32 {
     (x - p.0).pow(2) + (y - p.1).pow(2)
 }
 
-pub fn hit(x: i32, y: i32) -> Hit {
+pub fn hit(x: i32, y: i32, look: Look) -> Hit {
+    // An Advance's shoulder buttons, on the front's top corners.
+    if look.advance() {
+        if grown(L_KEY, 10).contains(x, y) {
+            return Hit::Buttons(button::L);
+        }
+        if grown(R_KEY, 10).contains(x, y) {
+            return Hit::Buttons(button::R);
+        }
+    }
     if PICTURE.contains(x, y) {
         return Hit::Screen(x - PICTURE.x, y - PICTURE.y);
     }
@@ -180,13 +234,6 @@ pub fn hit(x: i32, y: i32) -> Hit {
     }
     if grown(START, 10).contains(x, y) {
         return Hit::Buttons(button::START);
-    }
-    // Only a Game Boy Advance game has them; the others take no notice.
-    if grown(L_KEY, 10).contains(x, y) {
-        return Hit::Buttons(button::L);
-    }
-    if grown(R_KEY, 10).contains(x, y) {
-        return Hit::Buttons(button::R);
     }
     let (da, db) = (dist2(A, x, y), dist2(B, x, y));
     if da.min(db) <= ROUND_REACH * ROUND_REACH {
@@ -220,17 +267,24 @@ const KEY_LIFT: i32 = 6;
 /// A small key with a word on it, as the other buttons: a black pill standing on its
 /// shadow, sunk onto it while it is held (or while it is on, for FAST).
 fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
+    key_shaped(c, r, s, down, [true; 4], 2);
+}
+
+/// [`key`] with only the `corners` that are round (top left, top right, bottom right,
+/// bottom left), its word `size` big.
+fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], size: i32) {
     let (face_grey, mark) = face_and_mark();
     let face = |dx: i32| Rect::new(r.x + dx, r.y + dx, r.w - KEY_LIFT as u32, r.h - KEY_LIFT as u32);
     let round = |c: &mut Canvas, at: Rect, grey: Option<u8>| {
         let rad = (at.h as i32 / 2) & !3;
+        let radii = corners.map(|on| if on { rad } else { 0 });
         match grey {
-            Some(g) => plate(c, at, [rad; 4], 4, g),
+            Some(g) => plate(c, at, radii, 4, g),
             None => {
                 // The shadow's pattern in the pill's shape.
                 let mut mask = Canvas::new(at.w, at.h);
                 mask.fill(PAPER);
-                plate(&mut mask, Rect::new(0, 0, at.w, at.h), [rad; 4], 4, INK);
+                plate(&mut mask, Rect::new(0, 0, at.w, at.h), radii, 4, INK);
                 for y in 0..at.h as i32 {
                     for x in 0..at.w as i32 {
                         if mask.pixels[(y * at.w as i32 + x) as usize] == INK {
@@ -250,7 +304,13 @@ fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
     round(c, face(KEY_LIFT), None);
     let at = face(if down { KEY_LIFT } else { 0 });
     round(c, at, Some(face_grey));
-    pixel::mid_of(c, s, at, 2, mark, true);
+    pixel::mid_of(c, s, at, size, mark, true);
+}
+
+/// The Advance's shoulder buttons, those in `down` pressed.
+fn draw_shoulders(c: &mut Canvas, down: u16) {
+    key_shaped(c, L_KEY, "L", down & button::L != 0, [false, false, true, true], 3);
+    key_shaped(c, R_KEY, "R", down & button::R != 0, [false, false, true, true], 3);
 }
 
 /// MENU, pressed or not; returns its place.
@@ -303,29 +363,39 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// label in the band above the picture shows the game's art, or its name.
 fn draw_bezel(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) {
     // Square at the top, where it meets the edge of the screen.
-    plate(c, BEZEL, [0, 0, 40, 8], 4, BODY_GREY);
-    let label = draw_label(c, name, art, false);
+    plate(c, bezel(look), [0, 0, 40, 8], 4, BODY_GREY);
+    let label = draw_label(c, name, look, art, false);
     // Two lines across the top, broken by the label, level with its middle.
     for (dy, grey) in [(-10, INK), (2, LINE)] {
         let y = label.y + LABEL_H / 2 + dy;
-        c.fill_rect(Rect::new(BEZEL.x + 20, y, (label.x - 16 - BEZEL.x - 20) as u32, 4), grey);
+        // On an Advance, from beside the shoulder buttons.
+        let (left, right) = if look.advance() {
+            (L_KEY.right() + 12, R_KEY.x - 12)
+        } else {
+            (BEZEL.x + 20, BEZEL.right() - 20)
+        };
+        if label.x - 16 > left {
+            c.fill_rect(Rect::new(left, y, (label.x - 16 - left) as u32, 4), grey);
+        }
         let from = label.right() + 16;
-        c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
+        if right > from {
+            c.fill_rect(Rect::new(from, y, (right - from) as u32, 4), grey);
+        }
+    }
+    if look.advance() {
+        draw_shoulders(c, 0);
     }
     // The power light, at the left of the band, in a white ring, and its word in white
     // beside it.
-    let (lx, ly) = LED;
+    let (lx, ly) = led_at(look);
     pixel::disc(c, lx, ly, 16, 4, PAPER);
-    draw_led(c, Led::On);
+    draw_led_at(c, Led::On, look);
     pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
     // The glass around the picture.
     // The lens: dark around the picture, as the real ones are.
-    pixel::frame(c, GLASS, 4, INK, INK);
+    pixel::frame(c, glass(look), 4, INK, INK);
     draw_console_name(c, look);
 }
-
-/// The middle of the power light.
-const LED: (i32, i32) = (BEZEL.x + 34, BAND.y + BAND.h as i32 - 30);
 
 /// How the power light is lit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,8 +406,12 @@ pub enum Led {
 }
 
 /// The power light alone; returns its place (black and white only, in its white ring).
-pub fn draw_led(c: &mut Canvas, led: Led) -> Rect {
-    let (lx, ly) = LED;
+pub fn draw_led(c: &mut Canvas, led: Led, look: Look) -> Rect {
+    draw_led_at(c, led, look)
+}
+
+fn draw_led_at(c: &mut Canvas, led: Led, look: Look) -> Rect {
+    let (lx, ly) = led_at(look);
     let r = Rect::new(lx - 12, ly - 12, 24, 24);
     pixel::disc(c, lx, ly, 12, 4, PAPER);
     match led {
@@ -358,7 +432,7 @@ pub fn draw_led(c: &mut Canvas, led: Led) -> Rect {
 }
 
 /// The label above the picture: where it is. With `measure` it is only measured.
-fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> Rect {
+fn draw_label(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, measure: bool) -> Rect {
     let inner_h = LABEL_H - 18;
     let fit = |w: u32, h: u32, max_w: i32| -> (i32, i32) {
         let scale = (inner_h as f32 / h as f32).min(max_w as f32 / w as f32);
@@ -389,13 +463,11 @@ fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> R
             (pixel::width_of(&shown, text_scale(&shown, room), true) + 16, 2)
         }
     };
-    let w = (content_w + 32).clamp(160, LABEL_MAX_W);
-    let r = Rect::new(
-        BAND.x + (BAND.w as i32 - w) / 2,
-        BAND.y + (BAND.h as i32 - LABEL_H) / 2,
-        w as u32,
-        LABEL_H as u32,
-    );
+    // Between the shoulder buttons, on an Advance.
+    let max_w = if look.advance() { R_KEY.x - L_KEY.right() - 24 } else { LABEL_MAX_W };
+    let w = (content_w + 32).clamp(160, max_w);
+    let b = band(look);
+    let r = Rect::new(b.x + (b.w as i32 - w) / 2, b.y + (b.h as i32 - LABEL_H) / 2, w as u32, LABEL_H as u32);
     if measure {
         return r;
     }
@@ -491,7 +563,8 @@ fn draw_console_name(c: &mut Canvas, look: Look) {
     // Two kinds of letter, as on the real one: the name plain and leaning forward, "COLOR"
     // round and puffed up.
     let size = 5;
-    let y = PICTURE.bottom() + (NAME_H - 7 * size) / 2;
+    let under = game_area(look).bottom();
+    let y = under + (NAME_H - 7 * size) / 2;
     let gap = 3 * size;
     let first = pixel::width_of("INKBOY", size, false) + 7 * size / 3;
     let letters: Vec<String> = "COLOR".chars().map(|ch| ch.to_string()).collect();
@@ -499,17 +572,17 @@ fn draw_console_name(c: &mut Canvas, look: Look) {
     let bubble_w = |l: &str| pixel::width_of(l, bsize, false) + 2 * puff;
     let second = match look {
         Look::Color => gap + letters.iter().map(|l| bubble_w(l) - 2).sum::<i32>(),
-        Look::Advance => gap + pixel::width_of("ADVANCE", size, true),
+        Look::Advance | Look::AdvanceWide => gap + pixel::width_of("ADVANCE", size, true),
         Look::GameBoy => 0,
     };
     let x = PICTURE.x + (PICTURE.w as i32 - first - second) / 2;
     pixel::slanted(c, "INKBOY", x, y, size, LINE, false);
-    if look == Look::Advance {
+    if look.advance() {
         pixel::slanted(c, "ADVANCE", x + first + gap, y, size, PAPER, true);
     }
     if color {
         let mut lx = x + first + gap;
-        let top = PICTURE.bottom() + (NAME_H - 7 * bsize - 2 * puff) / 2;
+        let top = under + (NAME_H - 7 * bsize - 2 * puff) / 2;
         for (i, l) in letters.iter().enumerate() {
             let ly = top + [2, -1, 2, -1, 2][i];
             let grey = [PAPER, LINE, PAPER, LINE, PAPER][i];
@@ -525,12 +598,15 @@ pub fn draw_art(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) -> Re
     let mut fresh = Canvas::new(c.width, c.height);
     fresh.fill(BODY_GREY);
     draw_bezel(&mut fresh, name, look, art);
-    for y in BAND.y..BAND.bottom() {
+    // The shoulder buttons are in the band's corners, and may be held: between them only.
+    let b = band(look);
+    let b = if look.advance() { Rect::new(L_KEY.right(), b.y, (R_KEY.x - L_KEY.right()) as u32, b.h) } else { b };
+    for y in b.y..b.bottom() {
         let o = y as usize * c.width as usize;
-        let row = o + BAND.x as usize..o + BAND.right() as usize;
+        let row = o + b.x as usize..o + b.right() as usize;
         c.pixels[row.clone()].copy_from_slice(&fresh.pixels[row]);
     }
-    BAND
+    b
 }
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
@@ -540,9 +616,8 @@ pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, speed: u32, look: Lo
     draw_fast(c, fast, speed);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);
     key(c, START, "START", down & button::START != 0);
-    if look == Look::Advance {
-        key(c, L_KEY, "L", down & button::L != 0);
-        key(c, R_KEY, "R", down & button::R != 0);
+    if look.advance() {
+        draw_shoulders(c, down);
     }
 
     // The direction pad: a cross of square dots with a pointer on each arm, standing on
@@ -749,21 +824,26 @@ mod tests {
 
     #[test]
     fn fingers_find_their_buttons() {
-        assert_eq!(hit(400, 400), Hit::Screen(388, 296));
-        assert_eq!(hit(400, 70), Hit::Menu, "the label");
-        assert_eq!(hit(350, 895), Hit::Menu);
-        assert_eq!(hit(470, 895), Hit::Fast);
-        assert_eq!(hit(712, 948), Hit::Buttons(button::A));
-        assert_eq!(hit(566, 1048), Hit::Buttons(button::B));
-        assert_eq!(hit(470, 1148), Hit::Buttons(button::START));
-        assert_eq!(hit(350, 1148), Hit::Buttons(button::SELECT));
-        assert_eq!(hit(290, 995), Hit::Buttons(button::RIGHT));
-        assert_eq!(hit(90, 1008), Hit::Buttons(button::LEFT));
-        assert_eq!(hit(195, 900), Hit::Buttons(button::UP));
-        assert_eq!(hit(190, 1100), Hit::Buttons(button::DOWN));
-        assert_eq!(hit(270, 923), Hit::Buttons(button::UP | button::RIGHT));
-        assert_eq!(hit(190, 1003), Hit::Buttons(0));
-        assert_eq!(hit(650, 1190), Hit::Buttons(0));
+        assert_eq!(hit(400, 400, Look::GameBoy), Hit::Screen(388, 296));
+        assert_eq!(hit(400, 70, Look::GameBoy), Hit::Menu, "the label");
+        assert_eq!(hit(350, 895, Look::GameBoy), Hit::Menu);
+        assert_eq!(hit(470, 895, Look::GameBoy), Hit::Fast);
+        assert_eq!(hit(712, 948, Look::GameBoy), Hit::Buttons(button::A));
+        assert_eq!(hit(566, 1048, Look::GameBoy), Hit::Buttons(button::B));
+        assert_eq!(hit(470, 1148, Look::GameBoy), Hit::Buttons(button::START));
+        assert_eq!(hit(350, 1148, Look::GameBoy), Hit::Buttons(button::SELECT));
+        assert_eq!(hit(290, 995, Look::GameBoy), Hit::Buttons(button::RIGHT));
+        assert_eq!(hit(90, 1008, Look::GameBoy), Hit::Buttons(button::LEFT));
+        assert_eq!(hit(195, 900, Look::GameBoy), Hit::Buttons(button::UP));
+        assert_eq!(hit(190, 1100, Look::GameBoy), Hit::Buttons(button::DOWN));
+        assert_eq!(hit(270, 923, Look::GameBoy), Hit::Buttons(button::UP | button::RIGHT));
+        assert_eq!(hit(190, 1003, Look::GameBoy), Hit::Buttons(0));
+        assert_eq!(hit(650, 1190, Look::GameBoy), Hit::Buttons(0));
+            // On the Advance, L and R are tabs at the top corners, and the label is between them.
+        assert_eq!(hit(40, 20, Look::Advance), Hit::Buttons(button::L));
+        assert_eq!(hit(780, 20, Look::Advance), Hit::Buttons(button::R));
+        assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
+        assert_eq!(hit(40, 20, Look::GameBoy), Hit::Menu);
     }
 
     #[test]

@@ -486,6 +486,9 @@ pub struct Show {
     /// whether it is what is shown rather than the game's picture.
     hi: Vec<u8>,
     on_hi: bool,
+    /// Where the game's picture is ([`pad::game_area`]): the rest of [`pad::PICTURE`] is
+    /// the console's front then, drawn with it.
+    pub game_area: Rect,
 }
 
 /// The mode the buttons go down and up in: the quickest that only drives the dots that
@@ -519,6 +522,7 @@ impl Show {
             quick,
             hi: vec![255; HI_W * HI_H],
             on_hi: false,
+            game_area: pad::PICTURE,
         }
     }
 
@@ -558,8 +562,13 @@ impl Show {
         if self.on_hi {
             paint_hi(&mut self.canvas.pixels, w, &self.hi, pad::PICTURE);
         } else {
-            pad::paint(&mut self.canvas.pixels, w, &self.grey, pad::PICTURE);
+            pad::paint(&mut self.canvas.pixels, w, &self.grey, self.game_area);
         }
+    }
+
+    /// Where what is on the console's screen is: its own screen fills [`pad::PICTURE`].
+    fn shown_area(&self) -> Rect {
+        if self.on_hi { pad::PICTURE } else { self.game_area }
     }
 
     fn take(&mut self, pic: Pic) {
@@ -589,7 +598,7 @@ impl Show {
             self.present(cx, all, Waveform::Gc16, true);
         } else {
             // Around the picture in greys, the picture (black and white) in the quick mode.
-            let p = pad::PICTURE;
+            let p = self.shown_area();
             let (w, h) = (all.w as i32, all.h as i32);
             let around = [
                 Rect::new(0, 0, w as u32, p.y as u32),
@@ -651,7 +660,7 @@ impl Show {
             self.grey.copy_from_slice(&self.next);
             self.on_hi = false;
             self.paint_all();
-            self.present(cx, pad::PICTURE, self.quick, false);
+            self.present(cx, self.game_area, self.quick, false);
             self.send.redrawn();
             return;
         }
@@ -688,8 +697,9 @@ impl Show {
             return;
         };
         let width = self.canvas.width as usize;
+        let area = self.shown_area();
         for c in &out.cells {
-            let rect = c.rect();
+            let rect = c.rect().intersect(&area);
             if self.on_hi {
                 paint_hi(&mut self.canvas.pixels, width, &self.hi, rect);
             } else {
@@ -703,7 +713,7 @@ impl Show {
             .cells
             .iter()
             .map(|c| Refresh {
-                rect: c.rect(),
+                rect: c.rect().intersect(&area),
                 waveform: if out.leave { leave } else { self.quick },
                 full: false,
             })

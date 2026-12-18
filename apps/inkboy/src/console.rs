@@ -655,19 +655,35 @@ impl Console {
     }
 
     /// Which front the console has: the game's while one is open, else its own.
-    fn front_id(&self) -> Option<(String, bool)> {
+    fn front_id(&self) -> Option<(String, bool, pad::Look)> {
+        let look = self.front_look();
         match (self.mode, self.session.as_ref()) {
             // A colour game's intro is on the console's own front, of the colour kind.
-            (Mode::Start, Some(s)) if s.game.color => Some(("#colour console".into(), false)),
+            (Mode::Start, Some(s)) if s.game.color => Some(("#colour console".into(), false, look)),
             (Mode::Boot | Mode::Start | Mode::Shelf, _) | (_, None) => None,
-            (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some())),
+            (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some(), look)),
+        }
+    }
+
+    /// The kind of front the console has now: an Advance's glass is close around the
+    /// game's picture while it plays, and as large as the Game Boy's around a menu.
+    pub fn front_look(&self) -> pad::Look {
+        let Some(s) = self.session.as_ref() else {
+            return pad::Look::GameBoy;
+        };
+        match (self.mode, s.game.look()) {
+            (Mode::Start, _) if s.game.color => pad::Look::Color,
+            (Mode::Boot | Mode::Start | Mode::Shelf, _) => pad::Look::GameBoy,
+            (Mode::Play, look) => look,
+            (_, pad::Look::Advance) => pad::Look::AdvanceWide,
+            (_, look) => look,
         }
     }
 
     fn draw_front(&self, c: &mut Canvas) {
         match (self.front_id(), self.session.as_ref()) {
-            (Some(_), Some(s)) if self.mode == Mode::Start => pad::draw_frame(c, "INKBOY", s.game.look(), None, false, self.settings.speed),
-            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.game.look(), s.art.as_ref(), s.fast, self.settings.speed),
+            (Some(_), Some(_)) if self.mode == Mode::Start => pad::draw_frame(c, "INKBOY", self.front_look(), None, false, self.settings.speed),
+            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, self.front_look(), s.art.as_ref(), s.fast, self.settings.speed),
             _ => pad::draw_frame(c, "INKBOY", pad::Look::GameBoy, None, false, self.settings.speed),
         }
     }
@@ -801,7 +817,7 @@ impl Console {
                 l.rect(x + 4, y + 4, w - 8, band, true);
                 let word = match (&game.path, game.look()) {
                     (None, _) => "INKBOY",
-                    (_, pad::Look::Advance) => "ADVANCE",
+                    (_, pad::Look::Advance | pad::Look::AdvanceWide) => "ADVANCE",
                     (_, pad::Look::Color) => "COLOR",
                     (_, pad::Look::GameBoy) => "GAME BOY",
                 };
@@ -918,7 +934,7 @@ impl Console {
         };
         let kind = match (&game.path, game.look()) {
             (None, _) => "INKBOY",
-            (_, pad::Look::Advance) => "ADVANCE",
+            (_, pad::Look::Advance | pad::Look::AdvanceWide) => "ADVANCE",
             (_, pad::Look::Color) => "COLOR",
             (_, pad::Look::GameBoy) => "GAME BOY",
         };
@@ -1086,9 +1102,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     let mut front = con.front_id();
     let shot = con.shot();
     // (The runtime cleared the screen with a flash as the app opened: not a second one.)
+    show.game_area = pad::game_area(con.front_look());
     show.everything(cx, con.pic(&shot, &lcd), |c| {
         con.draw_front(c);
-        pad::draw_led(c, led);
+        pad::draw_led(c, led, con.front_look());
     }, false);
     if con.mode == Mode::Boot && !sim {
         // The panel is still busy with the flash the app opened with: an intro begun now
@@ -1181,7 +1198,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     x,
                     y,
                     ..
-                } => match pad::hit(x, y) {
+                } => match pad::hit(x, y, con.front_look()) {
                     Hit::Screen(sx, sy) => {
                         if playing {
                             pause = true;
@@ -1229,13 +1246,13 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     ..
                 } => {
                     if screen_finger == Some(id) {
-                        if let Hit::Screen(sx, sy) = pad::hit(x, y) {
+                        if let Hit::Screen(sx, sy) = pad::hit(x, y, con.front_look()) {
                             acts.push(Act::Touch(sx, sy, true));
                         }
                     }
                     // A finger sliding from one button to another, as a thumb does on a pad.
                     if let (Some(t), Hit::Buttons(b)) =
-                        (pace.touches.iter_mut().find(|t| t.0 == id), pad::hit(x, y))
+                        (pace.touches.iter_mut().find(|t| t.0 == id), pad::hit(x, y, con.front_look()))
                     {
                         let new = b & !t.1;
                         t.1 = b;
@@ -1333,9 +1350,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             show.screen.resume(cx);
             con.draw(&mut lcd, now / 1000);
             let shot = con.shot();
-            show.everything(cx, con.pic(&shot, &lcd), |c| {
+            show.game_area = pad::game_area(con.front_look());
+    show.everything(cx, con.pic(&shot, &lcd), |c| {
                 con.draw_front(c);
-                pad::draw_led(c, led);
+                pad::draw_led(c, led, con.front_look());
             }, true);
             pace.next = now;
             last_input = now;
@@ -1362,14 +1380,15 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 con.pause();
                 pace.release();
             } else {
+                let look = con.front_look();
                 let s = con.session.as_mut().expect("a game is open");
                 pace.frames(s, &mut show, cx, &con.settings, now, sim, unix0);
                 if s.new_art() {
-                    let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.look(), s.art.as_ref());
+                    let r = pad::draw_art(&mut show.canvas, &s.game.name, look, s.art.as_ref());
                     // Every dot of the band driven afresh: none of the name it replaces
                     // stays behind.
                     show.present(cx, r, Waveform::Gc16, true);
-                    front = Some((s.game.key.clone(), true));
+                    front = Some((s.game.key.clone(), true, look));
                 }
                 if now.saturating_sub(last_battery) >= 2_000_000 {
                     last_battery = now;
@@ -1443,16 +1462,17 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             front = con.front_id();
             let shot = con.shot();
             led = con.led(now_ms, last_input / 1000);
-            show.everything(cx, con.pic(&shot, &lcd), |c| {
+            show.game_area = pad::game_area(con.front_look());
+    show.everything(cx, con.pic(&shot, &lcd), |c| {
                 con.draw_front(c);
-                pad::draw_led(c, led);
+                pad::draw_led(c, led, con.front_look());
             }, false);
         }
         show.flush(cx, now_ms);
         // The buttons held, drawn going down and coming up.
         let down = pressed(pace.held(), &pace.latch);
         let fast_on = con.session.as_ref().is_some_and(|s| s.fast) && con.front_id().is_some();
-        let look = con.session.as_ref().map(|s| s.game.look()).unwrap_or_default();
+        let look = con.front_look();
         show.buttons(cx, down, fast_on, con.settings.speed, look);
         if menu_down && tap_until <= now_ms {
             // MENU, drawn down when touched, comes up again.
@@ -1463,7 +1483,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let want = con.led(now_ms, last_input / 1000);
         if want != led {
             led = want;
-            let r = pad::draw_led(&mut show.canvas, led);
+            let r = pad::draw_led(&mut show.canvas, led, con.front_look());
             show.present(cx, r, Waveform::Du, false);
         }
     };
@@ -1497,7 +1517,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             std::thread::sleep(Duration::from_millis(40));
         }
         for l in [Led::Dim, Led::Off] {
-            let r = pad::draw_led(&mut show.canvas, l);
+            let r = pad::draw_led(&mut show.canvas, l, con.front_look());
             show.present(cx, r, Waveform::Du, false);
             std::thread::sleep(Duration::from_millis(150));
         }
