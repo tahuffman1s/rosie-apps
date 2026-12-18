@@ -17,7 +17,7 @@ use rosie_app::{AppEnv, Ctx, Flow, RosieApp};
 
 use crate::core::{H, W};
 use crate::play::{self, Leave, Session};
-use crate::shelf::{self, read_shot, Game, Meta, Picture, Saves, Settings, SLOTS, SPEEDS};
+use crate::shelf::{self, read_shot, Game, Meta, Saves, Settings, SLOTS, SPEEDS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -54,7 +54,6 @@ pub enum Msg {
     Leave,
     Settings,
     Help,
-    Picture(usize),
     Speed(usize),
     PageKeys,
 }
@@ -297,15 +296,6 @@ impl RosieApp for InkApp {
             }
             Msg::Settings => self.go(Screen::Settings),
             Msg::Help => self.go(Screen::Help),
-            Msg::Picture(i) => {
-                self.settings.picture = if i == 0 {
-                    Picture::Fast
-                } else {
-                    Picture::Greys
-                };
-                self.settings.save(&self.data);
-                Flow::Redraw(Change::Content)
-            }
             Msg::Speed(i) => {
                 self.settings.speed = SPEEDS[i.min(SPEEDS.len() - 1)];
                 self.settings.save(&self.data);

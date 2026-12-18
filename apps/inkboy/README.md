@@ -62,31 +62,37 @@ stays sharp.
 ## The picture on e-ink
 
 The game runs at its real speed, 59.7 pictures a second. The panel cannot show that many, so
-Inkboy shows what it can and skips drawing the rest.
+Inkboy looks at the picture 25 times a second (at once after a button) and runs the
+pictures between without drawing them.
 
 - Each game dot is five panel dots, so the picture is 800 by 720. It is cut into tiles of
   eight game dots (the games' own tiles), and the reader's screen mode for games decides
   tile by tile what goes to the panel (`rosie_app::game` in the Rosie SDK).
 - A tile that changes is sent at once, in the panel's quickest mode, black and white. It
   does not wait for the panel to finish what it was drawing: a button shows on the next
-  panel frame. Greys are made of a fixed pattern of dots, so a part that does not change in
+  panel frame. The picture is black and white dots only: each game dot is five by five
+  panel dots, and its grey is a fixed pattern of them, the same for every game dot of that
+  grey (8 of 25 dots for the Game Boy's light grey, 17 for its dark grey, 26 steps for a
+  colour game). A game dot keeps its sharp square edges, and a part that does not change in
   the game does not flicker.
 - A tile that changes all the time is sent about eight times a second: the quick mode
   takes 0.12 seconds to turn a dot, and a picture sent sooner is never seen whole. The other
   tiles do not wait for it.
-- While anything in the picture moves, nothing is cleaned and nothing flashes. (0.2.0 drew
-  tiles that had stood still in clean greys while others moved, and flashed worn ones: the
-  picture shimmered, and the cleaned tiles then did not follow the game, because the quick
-  mode drives a dot only from black or white.)
-- When the whole picture has stood still for a second it is drawn once in clean greys,
-  without a flash: a text box turns sharp when it is full and waits. The first change after
-  that takes about a quarter of a second, in the mode that drives dots away from greys.
+- Changes are gathered and sent every 40 ms rather than with every picture of the game.
+  An animation that changes the whole screen (a battle) sent sixty times a second had all
+  the panel's updates in flight within a few pictures, and then nothing went out for up to
+  a quarter of a second: a jolt.
+- Nothing is ever cleaned into greys and nothing flashes, also when the picture stands
+  still. (Up to 0.5 a picture that stood still for a second was drawn in clean greys, and
+  its next change then took about a quarter of a second, in the mode that drives dots
+  away from greys: a stutter after every pause. 0.2.0 also cleaned tiles while others
+  moved, which shimmered.)
 - On eros with the turn-around driver (the system release after 0.2.3) a dot that is still
   on its way from the last picture is turned around when the game changes its mind, instead
   of finishing first: that removes the longest waits. On an older system the same pictures
   arrive, a little later.
-- "Four greys" in the settings uses the panel's four-grey quick mode instead of black and
-  white: clearer, with fewer pictures a second.
+- The game's own save and the minute's keeping of your place are written by a thread of
+  their own, so the game never waits for the storage.
 
 Colour games are shown by their brightness. Games played in turns (role-playing games,
 puzzles, board and card games) suit the panel well; games that scroll all the time are
@@ -185,7 +191,7 @@ Nothing here has run on the PB970. In particular:
 
 - how many pictures a second the panel gives in its quick mode, and how they look;
 - whether the panel reports itself busy in a way the app can use (if not, it sends a picture
-  at most every 90 ms, or 220 ms with four greys);
+  at most every 90 ms);
 - whether the touch screen reports two fingers;
 - the speed of the core on the reader's processor;
 - no commercial game was tried: none is available here. The checks above are the evidence

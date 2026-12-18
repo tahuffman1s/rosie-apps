@@ -160,6 +160,77 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) {
     }
 }
 
+enum Job {
+    Write(PathBuf, Vec<u8>),
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+/// Writes files on a thread of its own, in the order they were given, so that a game that
+/// is playing never waits for the storage. [`flush`](Self::flush) waits for what was given.
+pub struct Writer {
+    tx: Option<std::sync::mpsc::Sender<Job>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Default for Writer {
+    fn default() -> Writer {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let thread = std::thread::Builder::new()
+            .name("inkboy-writer".into())
+            .spawn(move || {
+                for job in rx {
+                    match job {
+                        Job::Write(path, bytes) => write_atomic(&path, &bytes),
+                        Job::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            })
+            .ok();
+        Writer {
+            tx: thread.is_some().then_some(tx),
+            thread,
+        }
+    }
+}
+
+impl Writer {
+    /// Write `bytes` to `path` soon (at once, if no thread could be started).
+    pub fn write(&self, path: PathBuf, bytes: Vec<u8>) {
+        match &self.tx {
+            Some(tx) => {
+                if let Err(e) = tx.send(Job::Write(path, bytes)) {
+                    if let Job::Write(p, b) = e.0 {
+                        write_atomic(&p, &b);
+                    }
+                }
+            }
+            None => write_atomic(&path, &bytes),
+        }
+    }
+
+    /// Wait until everything given so far is written.
+    pub fn flush(&self) {
+        if let Some(tx) = &self.tx {
+            let (done, wait) = std::sync::mpsc::channel();
+            if tx.send(Job::Flush(done)).is_ok() {
+                let _ = wait.recv();
+            }
+        }
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        // The thread writes what is left, then ends.
+        self.tx = None;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 /// What is remembered about one game besides its saves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -208,10 +279,10 @@ impl Saves {
             .unwrap_or_default()
     }
     pub fn set_meta(&self, m: &Meta) {
-        write_atomic(
-            &self.dir.join("meta.json"),
-            &serde_json::to_vec(m).unwrap_or_default(),
-        );
+        write_atomic(&self.meta_file(), &serde_json::to_vec(m).unwrap_or_default());
+    }
+    pub fn meta_file(&self) -> PathBuf {
+        self.dir.join("meta.json")
     }
 }
 
@@ -220,19 +291,9 @@ pub fn read_shot(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok().filter(|b| b.len() == W * H)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Picture {
-    /// Black and white dots: the quickest the panel can do.
-    #[default]
-    Fast,
-    /// Four greys: clearer, with fewer pictures a second.
-    Greys,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub picture: Picture,
     /// How many times real speed "fast forward" runs.
     pub speed: u32,
     /// The page keys press A (forward) and B (back).
@@ -244,7 +305,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            picture: Picture::Fast,
             speed: 3,
             page_keys: true,
             last: None,

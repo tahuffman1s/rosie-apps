@@ -1,5 +1,5 @@
 # INKBOY_DEMO=play
-# Resume, walk right and up, then stand still: the picture turns to clean greys.
+# Resume, walk right and up, then stand still: the picture stays in black and white dots.
 tap 400 590
 wait 300
 long 290 995

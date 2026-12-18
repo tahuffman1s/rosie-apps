@@ -10,7 +10,7 @@ use rosie_app::Ctx;
 use super::kit::*;
 use super::{picture, InkApp, Msg, Screen};
 use crate::pixel;
-use crate::shelf::{play_time, Game, Picture, SLOTS, SPEEDS};
+use crate::shelf::{play_time, Game, SLOTS, SPEEDS};
 
 /// Games on a page of the list, with and without the "Continue" card above it.
 const ROWS: usize = 7;
@@ -368,12 +368,6 @@ impl InkApp {
             .padding(Insets::xy(MARGIN, M))
             .el()
         };
-        let pic = pchoice(
-            vec!["QUICK".into(), "FOUR GREYS".into()],
-            (set.picture == Picture::Greys) as usize,
-            Msg::Picture,
-        )
-        .el();
         let speed_at = SPEEDS.iter().position(|s| *s == set.speed).unwrap_or(1);
         let speed = pchoice(
             SPEEDS.iter().map(|s| format!("\u{d7}{s}")).collect(),
@@ -382,11 +376,6 @@ impl InkApp {
         )
         .el();
         column(vec![
-            choice(
-                "PICTURE WHILE THINGS MOVE",
-                "Quick draws in black and white dots and keeps up best. Four greys is clearer and slower. Either way the picture turns to clean greys as soon as it stands still.",
-                pic,
-            ),
             choice("FAST FORWARD", "How much faster the game runs while FAST is on.", speed),
             prow("PAGE KEYS PRESS A AND B")
                 .sub("Forward is A, back is B: handy for long talks.")
@@ -406,7 +395,7 @@ impl InkApp {
             para("The buttons are below the picture. Keep a finger on a direction to keep walking; slide it to turn. Two fingers press two buttons."),
             para("Tap the picture, or MENU, to pause. The page keys press A and B. A USB keyboard works too: arrows, X for A, Z for B, Enter for Start, Backspace for Select."),
             heading("The screen"),
-            para("An e-ink panel shows a few pictures a second, not sixty. While things move the picture is drawn roughly; when it stands still it turns sharp. Games played in turns suit it best, games of quick reflexes least."),
+            para("An e-ink panel shows a few pictures a second, not sixty. The picture is drawn in black and white dots, the quickest way the panel has, and it stays that way when it stands still, so nothing stops to tidy up. Games played in turns suit it best, games of quick reflexes least."),
             para("FAST runs the game several times quicker, for long walks and slow talks. There is no sound: the reader has no speaker."),
             heading("Saving"),
             para("You never have to. Your place is kept when you leave, and you go on from it. Saving inside the game works as it always did, and three files in the pause menu keep moments to come back to."),

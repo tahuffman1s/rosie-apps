@@ -232,15 +232,15 @@ fn every_scene_and_its_script_runs() {
 }
 
 /// The picture is shown in the screen mode for games: what moves goes out tile by tile in
-/// the quick mode, what has come to rest is drawn again in a grey mode, the whole screen is
-/// not flashed for it, and the mode is left with the game.
+/// the quick mode, in black and white. It stays so when it stands still: it is never
+/// cleaned into greys, and never flashed. The mode is left with the game.
 #[test]
-fn the_picture_moves_in_tiles_and_rests_in_greys() {
+fn the_picture_moves_in_tiles_and_never_turns_to_greys() {
     use rosie_app::rosie_platform::Waveform;
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
     h.borrow_mut().script =
-        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\ntap 5 5\nwait 1500\ntap 5 5\nwait 1500\nkey home\n")).unwrap();
+        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\ntap 5 5\nwait 1500\ntap 5 5\nwait 1500\n{RIGHT}wait 1500\nkey home\n")).unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();
@@ -252,36 +252,26 @@ fn the_picture_moves_in_tiles_and_rests_in_greys() {
     let tiled = |r: &rosie_app::rosie_ui::Rect| {
         (r.x - pic.x) % 40 == 0 && (r.y - pic.y) % 40 == 0 && r.w % 40 == 0 && r.h % 40 == 0
     };
+    let is_quick = |w: Waveform| matches!(w, Waveform::Fast | Waveform::A2 | Waveform::Du);
     let quick: Vec<_> = s
         .refreshes
         .iter()
-        .filter(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2 | Waveform::Du))
-        .filter(|r| inside(&r.rect))
+        .filter(|r| is_quick(r.waveform) && inside(&r.rect))
         .collect();
     // (The sim's clock jumps from one script step to the next, so there are few.)
     assert!(!quick.is_empty(), "what moves goes out in the quick mode");
     assert!(quick.iter().all(|r| tiled(&r.rect) && !r.full));
     // The figure is small: its steps are sent as small parts of the picture.
     assert!(quick.iter().any(|r| r.rect.w * r.rect.h < pic.w * pic.h / 4));
-    let last_quick = s
-        .refreshes
-        .iter()
-        .rposition(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2 | Waveform::Du) && inside(&r.rect))
-        .unwrap();
-    let clean: Vec<_> = s.refreshes[last_quick..]
-        .iter()
-        .filter(|r| matches!(r.waveform, Waveform::Gl16 | Waveform::Gc16) && inside(&r.rect))
-        .collect();
-    assert_eq!(clean.len(), 1, "what came to rest is cleaned, once");
-    assert!(clean.iter().all(|r| !r.full), "without a flash");
-    // Nothing was cleaned or flashed between the first quick update and the last.
+    // From the first quick update on, the picture is never sent in a grey mode, though it
+    // stood still for a second and a half three times.
     let first_quick = s
         .refreshes
         .iter()
-        .position(|r| matches!(r.waveform, Waveform::Fast | Waveform::A2 | Waveform::Du) && inside(&r.rect))
+        .position(|r| is_quick(r.waveform) && inside(&r.rect))
         .unwrap();
-    assert!(s.refreshes[first_quick..last_quick]
+    assert!(s.refreshes[first_quick..]
         .iter()
-        .all(|r| !matches!(r.waveform, Waveform::Gl16 | Waveform::Gc16) || !inside(&r.rect)));
-    assert!(clean.iter().all(|r| tiled(&r.rect)));
+        .filter(|r| inside(&r.rect))
+        .all(|r| is_quick(r.waveform)));
 }

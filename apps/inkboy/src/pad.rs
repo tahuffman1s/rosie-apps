@@ -183,21 +183,46 @@ pub fn draw_frame(text: &mut Text, c: &mut Canvas, name: &str, fast: bool, speed
     }
 }
 
-/// How many greys a way of showing the picture has.
-pub const BLACK_WHITE: u32 = 2;
-pub const FOUR_GREYS: u32 = 4;
-pub const SIXTEEN_GREYS: u32 = 16;
+/// The order in which the 25 panel dots of one game dot turn black as its grey darkens:
+/// spread as evenly as can be, also across neighbouring game dots (each game dot has the
+/// same pattern, so it tiles). Found by placing each next dot in the biggest gap.
+const DITHER: [[u8; 5]; 5] = [
+    [10, 21, 4, 23, 1],
+    [6, 16, 8, 12, 20],
+    [13, 24, 0, 17, 3],
+    [5, 11, 19, 9, 22],
+    [18, 2, 15, 7, 14],
+];
 
-const BAYER: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+/// For each count of black panel dots (0 to 25), the five rows of a game dot.
+const PATTERNS: [[[u8; 5]; 5]; 26] = {
+    let mut out = [[[255u8; 5]; 5]; 26];
+    let mut n = 0;
+    while n < 26 {
+        let mut y = 0;
+        while y < 5 {
+            let mut x = 0;
+            while x < 5 {
+                if (DITHER[y][x] as usize) < n {
+                    out[n][y][x] = 0;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        n += 1;
+    }
+    out
+};
 
-/// A grey (white 255) as sixteenths of the steps between `levels` panel greys.
+/// How many of a game dot's 25 panel dots are black for a grey (white 255).
 #[inline]
-pub fn steps(grey: u8, levels: u32) -> u16 {
-    ((grey as u32 * (levels - 1) * 16 + 127) / 255) as u16
+pub fn blacks(grey: u8) -> usize {
+    ((255 - grey as usize) * 25 + 127) / 255
 }
 
 /// The smallest rectangle of game dots holding every difference between two pictures.
-pub fn changed(a: &[u16], b: &[u16]) -> Option<(usize, usize, usize, usize)> {
+pub fn changed<T: PartialEq>(a: &[T], b: &[T]) -> Option<(usize, usize, usize, usize)> {
     let (mut x0, mut y0, mut x1, mut y1) = (W, H, 0, 0);
     for y in 0..H {
         let (ra, rb) = (&a[y * W..(y + 1) * W], &b[y * W..(y + 1) * W]);
@@ -220,31 +245,26 @@ pub fn changed(a: &[u16], b: &[u16]) -> Option<(usize, usize, usize, usize)> {
     (y0 < H).then(|| (x0, y0, x1 - x0 + 1, y1 - y0 + 1))
 }
 
-/// Paint game dots `(x, y, w, h)` of `vals` (see [`steps`]) into the screen `pixels`
-/// (`width` across), and say which part of the screen that was.
+/// Paint game dots `(x, y, w, h)` of the picture `grey` (white 255) into the screen
+/// `pixels` (`width` across) in black and white, and say which part of the screen that
+/// was. Each game dot is five by five panel dots, its grey a fixed pattern of them: a game
+/// dot looks the same wherever it is, and its edges stay sharp.
 pub fn paint(
     pixels: &mut [u8],
     width: usize,
-    vals: &[u16],
-    levels: u32,
+    grey: &[u8],
     area: (usize, usize, usize, usize),
 ) -> Rect {
     let (gx, gy, gw, gh) = area;
-    let top = 255 / (levels - 1) as u16;
     let s = SCALE as usize;
     for y in gy..gy + gh {
+        let dots = &grey[y * W + gx..y * W + gx + gw];
         for sub in 0..s {
             let py = PICTURE.y as usize + y * s + sub;
-            let bayer = &BAYER[py & 3];
-            let row = &mut pixels[py * width..(py + 1) * width];
-            for x in gx..gx + gw {
-                let v = vals[y * W + x];
-                let (base, frac) = (v >> 4, v & 15);
-                let px = PICTURE.x as usize + x * s;
-                for (i, p) in row[px..px + s].iter_mut().enumerate() {
-                    let up = (frac > bayer[(px + i) & 3]) as u16;
-                    *p = ((base + up) * top) as u8;
-                }
+            let px = PICTURE.x as usize + gx * s;
+            let row = &mut pixels[py * width + px..py * width + px + gw * s];
+            for (out, g) in row.chunks_exact_mut(5).zip(dots) {
+                out.copy_from_slice(&PATTERNS[blacks(*g)][sub]);
             }
         }
     }
@@ -280,25 +300,33 @@ mod tests {
 
     #[test]
     fn a_grey_is_a_steady_pattern_and_only_what_changed_is_painted() {
-        let mut vals = vec![steps(255, BLACK_WHITE); W * H];
+        let mut grey = vec![255u8; W * H];
         let mut px = vec![7u8; 825 * 1200];
-        let all = paint(&mut px, 825, &vals, BLACK_WHITE, (0, 0, W, H));
+        let all = paint(&mut px, 825, &grey, (0, 0, W, H));
         assert_eq!(all, PICTURE);
         assert!(px[PICTURE.y as usize * 825 + PICTURE.x as usize..][..800]
             .iter()
             .all(|p| *p == 255));
         assert_eq!(px[(PICTURE.y as usize - 1) * 825 + 20], 7);
 
-        // Mid grey: half the dots black, in black and white.
-        let before = vals.clone();
+        // The four shades of the Game Boy: none, a third, two thirds and all of the dots.
+        assert_eq!([255, 170, 85, 0].map(blacks), [0, 8, 17, 25]);
+        // Every count from none to all is a different pattern, each adding one dot.
+        for n in 0..25 {
+            let dark = |n: usize| PATTERNS[n].iter().flatten().filter(|p| **p == 0).count();
+            assert_eq!((dark(n), dark(n + 1)), (n, n + 1));
+        }
+
+        // Mid grey: half the dots black.
+        let before = grey.clone();
         for y in 10..12 {
             for x in 30..33 {
-                vals[y * W + x] = steps(128, BLACK_WHITE);
+                grey[y * W + x] = 128;
             }
         }
-        let area = changed(&before, &vals).unwrap();
+        let area = changed(&before, &grey).unwrap();
         assert_eq!(area, (30, 10, 3, 2));
-        let r = paint(&mut px, 825, &vals, BLACK_WHITE, area);
+        let r = paint(&mut px, 825, &grey, area);
         assert_eq!(r, Rect::new(12 + 150, 68 + 50, 15, 10));
         let mut black = 0;
         for y in r.y..r.bottom() {
@@ -308,12 +336,17 @@ mod tests {
                 black += (p == 0) as u32;
             }
         }
-        assert!((60..=90).contains(&black), "{black} of 150");
-        assert_eq!(changed(&vals, &vals), None);
-
-        // With sixteen greys the panel's own levels come out exact.
-        let v16 = vec![steps(85, SIXTEEN_GREYS); W * H];
-        paint(&mut px, 825, &v16, SIXTEEN_GREYS, (0, 0, 2, 2));
-        assert_eq!(px[PICTURE.y as usize * 825 + PICTURE.x as usize], 85);
+        assert_eq!(black, 12 * 6, "12 of 25 dots in each of 6 game dots");
+        assert_eq!(changed(&grey, &grey), None);
+        // A game dot is the same pattern wherever it is.
+        let at = |gx: usize, gy: usize| -> Vec<u8> {
+            (0..5)
+                .flat_map(|sub| {
+                    let o = (PICTURE.y as usize + gy * 5 + sub) * 825 + PICTURE.x as usize + gx * 5;
+                    px[o..o + 5].to_vec()
+                })
+                .collect()
+        };
+        assert_eq!(at(30, 10), at(32, 11));
     }
 }

@@ -4,8 +4,9 @@
 //! long as the finger is on it, and two fingers hold two buttons), runs the game at its
 //! real speed, and shows its picture in the screen mode for games (`rosie_app::game`): a
 //! tile of the picture that changes goes to the panel at once, in the quick two-tone mode,
-//! without waiting for the rest of the panel; a tile that has stood still for a moment is
-//! drawn again in clean greys while the others go on moving.
+//! without waiting for the rest of the panel. The picture stays in black and white dots
+//! even when it stands still: it is never cleaned up into greys, which would hold the next
+//! change back while the panel leaves them.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -13,12 +14,12 @@ use std::time::{Duration, Instant};
 use rosie_app::rosie_platform::{retry_busy, Event, Key, Refresh, TouchPhase, Waveform};
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
-use rosie_app::game::{GameScreen, Options, Quality};
+use rosie_app::game::{GameScreen, Options};
 use rosie_app::Ctx;
 
 use crate::core::{button, GameBoy, H, W};
 use crate::pad::{self, Hit};
-use crate::shelf::{read_shot, write_atomic, Game, Meta, Picture, Saves, Settings};
+use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
 
 /// One picture of the game, in microseconds (59.73 a second).
 const FRAME_US: u64 = 16_743;
@@ -27,6 +28,10 @@ const HOLD_FRAMES: u8 = 3;
 /// With no button touched for this long the game is paused, to spare the battery.
 const IDLE_US: u64 = 5 * 60 * 1_000_000;
 const KEEP_EVERY_US: u64 = 60 * 1_000_000;
+/// How often the game's picture is looked at and sent to the panel (ms): about as often
+/// as the panel's quick mode can start a new picture of a part of the screen, and seldom
+/// enough that its updates in flight never run out.
+const SHOW_EVERY_MS: u64 = 40;
 
 pub struct Session {
     pub game: Game,
@@ -38,6 +43,8 @@ pub struct Session {
     /// Why the game stopped by itself, to say on the pause screen.
     pub note: Option<String>,
     played_us: u64,
+    /// The files are written by this, off the game's way.
+    writer: Writer,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<GameBoy, String> {
@@ -77,6 +84,7 @@ impl Session {
             fast: false,
             note: None,
             played_us: 0,
+            writer: Writer::default(),
         })
     }
 
@@ -87,31 +95,45 @@ impl Session {
         out
     }
 
+    /// The game's own save, when it changed: written soon, without waiting for it.
     fn keep_battery(&mut self) {
         if let Some(sav) = self.gb.changed_save() {
-            write_atomic(&self.saves.battery(), &sav);
+            self.writer.write(self.saves.battery(), sav);
         }
+    }
+
+    fn put_meta(&self) {
+        let bytes = serde_json::to_vec(&self.meta).unwrap_or_default();
+        self.writer.write(self.saves.meta_file(), bytes);
+    }
+
+    /// Everything, to be written soon: the game goes on meanwhile.
+    fn keep_soon(&mut self, now: i64) {
+        self.keep_battery();
+        self.writer.write(self.saves.auto(), self.gb.save_state());
+        self.writer.write(self.saves.auto_shot(), self.shot());
+        self.meta.last_played = now;
+        self.meta.seconds += self.played_us / 1_000_000;
+        self.played_us %= 1_000_000;
+        self.put_meta();
     }
 
     /// Write everything down: the game can be closed, or the reader switched off.
     pub fn keep(&mut self, now: i64) {
-        self.keep_battery();
-        write_atomic(&self.saves.auto(), &self.gb.save_state());
-        write_atomic(&self.saves.auto_shot(), &self.shot());
-        self.meta.last_played = now;
-        self.meta.seconds += self.played_us / 1_000_000;
-        self.played_us %= 1_000_000;
-        self.saves.set_meta(&self.meta);
+        self.keep_soon(now);
+        self.writer.flush();
     }
 
     pub fn save_slot(&mut self, n: usize, now: i64) {
-        write_atomic(&self.saves.slot(n), &self.gb.save_state());
-        write_atomic(&self.saves.slot_shot(n), &self.shot());
+        self.writer.write(self.saves.slot(n), self.gb.save_state());
+        self.writer.write(self.saves.slot_shot(n), self.shot());
         self.meta.slots[n] = Some(now);
-        self.saves.set_meta(&self.meta);
+        self.put_meta();
+        self.writer.flush();
     }
 
     pub fn load_slot(&mut self, n: usize) -> Result<(), String> {
+        self.writer.flush();
         let state =
             std::fs::read(self.saves.slot(n)).map_err(|_| "This slot is empty.".to_string())?;
         self.gb.load_state(&state).map_err(|e| e.text().to_string())
@@ -124,6 +146,7 @@ impl Session {
     /// Switch the game off and on again. Its own save stays; the moment it was at is gone.
     pub fn restart(&mut self, now: i64) -> Result<(), String> {
         self.keep_battery();
+        self.writer.flush();
         let mut gb = boot(&self.game, &self.saves)?;
         gb.set_clock(now);
         gb.run_frame(true);
@@ -187,9 +210,15 @@ struct Show {
     canvas: Canvas,
     /// The game's picture as last looked at, as greys.
     grey: Vec<u8>,
+    /// The game's new picture, before it is compared with `grey` (kept to spare an
+    /// allocation a picture).
+    next: Vec<u8>,
     /// The picture on the panel: what goes out when, and how (`rosie_app::game`).
     screen: GameScreen,
-    quick_levels: u32,
+    /// When the game's picture is next looked at (ms).
+    due_ms: u64,
+    /// A button went down: the next picture is looked at at once, whenever it is due.
+    poke: bool,
 }
 
 impl Show {
@@ -204,38 +233,34 @@ impl Show {
         );
     }
 
-    /// Paint the whole screen afresh, the picture in clean greys.
+    /// Paint the whole screen afresh, the picture in black and white dots as in play.
     fn everything(&mut self, cx: &mut Ctx, s: &Session, speed: u32) {
         pad::draw_frame(cx.text_mut(), &mut self.canvas, &s.game.name, s.fast, speed);
         self.grey = s.shot();
-        let vals: Vec<u16> = self
-            .grey
-            .iter()
-            .map(|g| pad::steps(*g, pad::SIXTEEN_GREYS))
-            .collect();
+        self.next = self.grey.clone();
         let w = self.canvas.width as usize;
-        pad::paint(
-            &mut self.canvas.pixels,
-            w,
-            &vals,
-            pad::SIXTEEN_GREYS,
-            (0, 0, W, H),
-        );
+        pad::paint(&mut self.canvas.pixels, w, &self.grey, (0, 0, W, H));
         let all = Rect::new(0, 0, self.canvas.width, self.canvas.height);
         self.present(cx, all, Waveform::Gc16, true);
         self.screen.redrawn();
     }
 
-    /// The game has a new picture: the tiles of it that changed go to the panel at once,
-    /// and tiles that have come to rest are drawn in clean greys.
+    /// The game has a new picture: the tiles of it that changed go to the panel at once
+    /// (a tile that keeps changing at the pace the panel can show it).
     fn update(&mut self, cx: &mut Ctx, s: &Session, now: u64) {
         let now_ms = now / 1000;
-        let grey = s.shot();
+        s.gb.grey(&mut self.next);
+        let (old, new) = (&self.grey, &self.next);
         for ty in 0..H / TILE {
+            let band = ty * TILE * W..(ty + 1) * TILE * W;
+            if old[band.clone()] == new[band] {
+                // Most pictures change in a few places: a whole row of tiles at once.
+                continue;
+            }
             for tx in 0..W / TILE {
                 let differs = (0..TILE).any(|y| {
                     let o = (ty * TILE + y) * W + tx * TILE;
-                    self.grey[o..o + TILE] != grey[o..o + TILE]
+                    old[o..o + TILE] != new[o..o + TILE]
                 });
                 if differs {
                     let r = Rect::new(
@@ -248,21 +273,16 @@ impl Show {
                 }
             }
         }
-        self.grey = grey;
-        if self.screen.at_rest() {
-            return;
-        }
-        let step = |levels| {
-            self.grey
-                .iter()
-                .map(|v| pad::steps(*v, levels))
-                .collect::<Vec<u16>>()
-        };
-        let quick_levels = self.quick_levels;
-        let (quick, clean) = (step(quick_levels), step(pad::SIXTEEN_GREYS));
-        let Show { screen, canvas, .. } = self;
+        std::mem::swap(&mut self.grey, &mut self.next);
+        let Show {
+            screen,
+            canvas,
+            grey,
+            ..
+        } = self;
         let width = canvas.width as usize;
-        screen.show(cx, canvas, now_ms, |c, rect, quality| {
+        // Only the quick mode is ever asked for: nothing is cleaned into greys.
+        screen.show(cx, canvas, now_ms, |c, rect, _quality| {
             let dots = |v: i32| (v / pad::SCALE) as usize;
             let area = (
                 dots(rect.x - pad::PICTURE.x),
@@ -270,12 +290,7 @@ impl Show {
                 dots(rect.w as i32),
                 dots(rect.h as i32),
             );
-            match quality {
-                Quality::Quick => pad::paint(&mut c.pixels, width, &quick, quick_levels, area),
-                Quality::Clean => {
-                    pad::paint(&mut c.pixels, width, &clean, pad::SIXTEEN_GREYS, area)
-                }
-            };
+            pad::paint(&mut c.pixels, width, grey, area);
         });
     }
 }
@@ -323,12 +338,23 @@ impl Pace {
         }
         let total = n * if s.fast { set.speed as u64 } else { 1 };
         let held = self.touches.iter().fold(self.keys, |b, t| b | t.1);
+        // The picture is looked at and sent at a steady pace, not with every picture of
+        // the game: sent sixty times a second, an animation that changes the whole screen
+        // (a battle) has the panel's updates all in flight within a few pictures, and then
+        // nothing goes out until they are done: a jolt. The pictures between are run
+        // without being drawn, which is much quicker. A button shows at once.
+        let now_ms = now / 1000;
+        let look = show.poke || now_ms >= show.due_ms;
         for i in 0..total {
             s.gb.set_buttons(pressed(held, &self.latch));
-            s.gb.run_frame(i + 1 == total);
+            s.gb.run_frame(look && i + 1 == total);
             self.latch.iter_mut().for_each(|l| *l = l.saturating_sub(1));
         }
-        show.update(cx, s, now);
+        if look {
+            show.poke = false;
+            show.due_ms = now_ms + SHOW_EVERY_MS;
+            show.update(cx, s, now);
+        }
     }
 }
 
@@ -340,24 +366,20 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
     let started = Instant::now();
     let mut sim_us: Option<u64> = None;
     let mut sim_base = 0;
-    // Four greys take the panel 24 frames where black and white take 10: a tile that keeps
-    // changing is given that time between two pictures.
-    let (quick_levels, opts) = match set.picture {
-        Picture::Fast => (pad::BLACK_WHITE, Options::default()),
-        Picture::Greys => (
-            pad::FOUR_GREYS,
-            Options {
-                quick: Some(Waveform::Du4),
-                tile_gap_ms: 280,
-                ..Options::default()
-            },
-        ),
+    // The quickest mode, black and white, and never a clean-up into greys: a picture that
+    // stood still goes on at once when it changes, instead of first leaving the greys in the
+    // slower mode that can.
+    let opts = Options {
+        still_ms: u64::MAX,
+        ..Options::default()
     };
     let mut show = Show {
         canvas: Canvas::new(sw, sh),
         grey: Vec::new(),
+        next: vec![0; W * H],
         screen: GameScreen::open(cx, pad::PICTURE, (TILE as i32 * pad::SCALE) as u32, opts),
-        quick_levels,
+        due_ms: 0,
+        poke: false,
     };
     s.note = None;
     show.everything(cx, s, set.speed);
@@ -496,6 +518,7 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
                 _ => continue,
             }
             last_input = now;
+            show.poke = true;
         }
         let now = if sim {
             sim_us.map_or(0, |t| t - sim_base)
@@ -547,7 +570,8 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
         }
         if !sim && now.saturating_sub(last_keep) >= KEEP_EVERY_US {
             last_keep = now;
-            s.keep(unix);
+            // Written by the writer's thread: the game does not wait for the storage.
+            s.keep_soon(unix);
         }
     };
     let now = if sim {
