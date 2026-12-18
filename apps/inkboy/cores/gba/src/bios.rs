@@ -27,22 +27,41 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, n: u8) {
         0x06 => div(r, r[0] as i32, r[1] as i32),
         0x07 => div(r, r[1] as i32, r[0] as i32),
         0x08 => r[0] = (r[0] as f64).sqrt() as u32,
-        0x09 => r[0] = arctan(r[0] as i32) as u32,
-        0x0A => r[0] = arctan2(r[0] as i32, r[1] as i32) as u32 & 0xFFFF,
+        0x09 => {
+            let (v, a, b) = arctan(r[0] as i32);
+            (r[0], r[1], r[3]) = (v as u32, a as u32, b as u32);
+        }
+        0x0A => {
+            let (v, a) = arctan2(r[0] as i32, r[1] as i32);
+            r[0] = v as u32 & 0xFFFF;
+            if let Some(a) = a {
+                r[1] = a as u32;
+            }
+            r[3] = 0x170;
+        }
         0x0B => cpu_set(bus, r[0], r[1], r[2]),
         0x0C => cpu_fast_set(bus, r[0], r[1], r[2]),
-        0x0D => r[0] = 0xBAAE_187F,
+        0x0D => {
+            r[0] = 0xBAAE_187F;
+            r[1] = 1;
+            r[3] = 0x4000;
+        }
         0x0E => bg_affine(bus, r[0], r[1], r[2]),
         0x0F => obj_affine(bus, r[0], r[1], r[2], r[3]),
-        0x10 => bit_unpack(bus, r[0], r[1], r[2]),
-        0x11 => lz77(bus, r[0], r[1], false),
-        0x12 => lz77(bus, r[0], r[1], true),
-        0x13 => huffman(bus, r[0], r[1]),
-        0x14 => run_length(bus, r[0], r[1], false),
-        0x15 => run_length(bus, r[0], r[1], true),
-        0x16 => diff8(bus, r[0], r[1], false),
-        0x17 => diff8(bus, r[0], r[1], true),
-        0x18 => diff16(bus, r[0], r[1]),
+        // The unpackers leave where they stopped reading and writing in r0 and r1, as
+        // the BIOS's do (a game may go on from there); none reads from the BIOS or below.
+        0x10..=0x18 if r[0] & 0x0E00_0000 == 0 => {}
+        0x10 => (r[0], r[1]) = bit_unpack(bus, r[0], r[1], r[2]),
+        0x11 | 0x12 => {
+            (r[0], r[1]) = lz77(bus, r[0], r[1], n == 0x12);
+            r[3] = 0;
+        }
+        0x13 => (r[0], r[1]) = huffman(bus, r[0], r[1]),
+        0x14 => (r[0], r[1]) = run_length(bus, r[0], r[1], false),
+        0x15 => (r[0], r[1]) = run_length(bus, r[0], r[1], true),
+        0x16 => (r[0], r[1]) = diff8(bus, r[0], r[1], false),
+        0x17 => (r[0], r[1]) = diff8(bus, r[0], r[1], true),
+        0x18 => (r[0], r[1]) = diff16(bus, r[0], r[1]),
         0x19 => {
             let level = if r[0] != 0 { 0x200u16 } else { 0 };
             let v = (bus.load16(0x0400_0088) & !0x3FF) | level;
@@ -71,41 +90,51 @@ fn div(r: &mut [u32; 16], a: i32, b: i32) {
     r[3] = q.unsigned_abs();
 }
 
-fn arctan(x: i32) -> i32 {
-    let a = -((x.wrapping_mul(x)) >> 14);
-    let mut b = ((0xA9 * a) >> 14) + 0x390;
+/// The BIOS's arctangent of `x` (1.14 fixed point), and what it leaves in r1 and r3: the
+/// square it works from and the last step of its series.
+fn arctan(x: i32) -> (i32, i32, i32) {
+    let a = -(x.wrapping_mul(x) >> 14);
+    let mut b = (0xA9i32.wrapping_mul(a) >> 14) + 0x390;
     for k in [0x91C, 0xFB6, 0x16AA, 0x2081, 0x3651, 0xA2F9] {
-        b = ((b * a) >> 14) + k;
+        b = (b.wrapping_mul(a) >> 14) + k;
     }
-    (x.wrapping_mul(b)) >> 16
+    ((x.wrapping_mul(b) >> 16) as i16 as i32, a, b)
 }
 
-fn arctan2(x: i32, y: i32) -> i32 {
+/// The BIOS's angle of `x, y`, and what it leaves in r1 (when it works one out).
+fn arctan2(x: i32, y: i32) -> (i32, Option<i32>) {
     if y == 0 {
-        return if x >= 0 { 0 } else { 0x8000 };
+        return (if x >= 0 { 0 } else { 0x8000 }, None);
     }
     if x == 0 {
-        return if y >= 0 { 0x4000 } else { 0xC000 };
+        return (if y >= 0 { 0x4000 } else { 0xC000 }, None);
     }
-    if y >= 0 {
-        if x >= 0 {
-            if x >= y {
-                return arctan((y << 14) / x);
-            }
-        } else if -x >= y {
-            return arctan((y << 14) / x) + 0x8000;
+    let at = |n: i32, d: i32| {
+        let (v, a, _) = arctan(n.wrapping_shl(14).wrapping_div(d));
+        (v, a)
+    };
+    let (v, a, add, neg) = if y >= 0 {
+        if x >= 0 && x >= y {
+            let (v, a) = at(y, x);
+            (v, a, 0, false)
+        } else if x < 0 && -x >= y {
+            let (v, a) = at(y, x);
+            (v, a, 0x8000, false)
+        } else {
+            let (v, a) = at(x, y);
+            (v, a, 0x4000, true)
         }
-        0x4000 - arctan((x << 14) / y)
+    } else if x <= 0 && -x > -y {
+        let (v, a) = at(y, x);
+        (v, a, 0x8000, false)
+    } else if x > 0 && x >= -y {
+        let (v, a) = at(y, x);
+        (v, a, 0x10000, false)
     } else {
-        if x <= 0 {
-            if -x > -y {
-                return arctan((y << 14) / x) + 0x8000;
-            }
-        } else if x >= -y {
-            return arctan((y << 14) / x) + 0x10000;
-        }
-        0xC000 - arctan((x << 14) / y)
-    }
+        let (v, a) = at(x, y);
+        (v, a, 0xC000, true)
+    };
+    (if neg { add - v } else { v + add }, Some(a))
 }
 
 /// Wait for one of the interrupts `want`, flagged by the game's handler at 0x03007FF8;
@@ -276,14 +305,14 @@ fn obj_affine(bus: &mut Bus, mut src: u32, mut dst: u32, n: u32, step: u32) {
     }
 }
 
-fn bit_unpack(bus: &mut Bus, mut src: u32, mut dst: u32, info: u32) {
+fn bit_unpack(bus: &mut Bus, mut src: u32, mut dst: u32, info: u32) -> (u32, u32) {
     let len = bus.load16(info) as u32;
     let from = bus.load8(info + 2) as u32;
     let to = bus.load8(info + 3) as u32;
     let off = bus.load32(info + 4);
     let (offset, zero) = (off & 0x7FFF_FFFF, off >> 31 != 0);
-    if from == 0 || to == 0 || 32 % to != 0 {
-        return;
+    if !matches!(from, 1 | 2 | 4 | 8) || !matches!(to, 1 | 2 | 4 | 8 | 16 | 32) {
+        return (src, dst);
     }
     let (mut out, mut bits) = (0u32, 0u32);
     for _ in 0..len {
@@ -304,14 +333,15 @@ fn bit_unpack(bus: &mut Bus, mut src: u32, mut dst: u32, info: u32) {
             shift += from;
         }
     }
+    (src, dst)
 }
 
 /// Write decompressed bytes: to video memory a halfword at a time, as the BIOS does.
-fn emit(bus: &mut Bus, dst: u32, out: &[u8], vram: bool) {
+fn emit(bus: &mut Bus, dst: u32, out: &[u8], vram: bool) -> u32 {
     if vram {
-        for (i, pair) in out.chunks(2).enumerate() {
-            let v = pair[0] as u16 | (*pair.get(1).unwrap_or(&0) as u16) << 8;
-            bus.store16(dst + i as u32 * 2, v);
+        // A halfword at a time: a last odd byte is not written.
+        for (i, pair) in out.chunks_exact(2).enumerate() {
+            bus.store16(dst + i as u32 * 2, pair[0] as u16 | (pair[1] as u16) << 8);
         }
     } else {
         for (i, b) in out.iter().enumerate() {
@@ -319,13 +349,14 @@ fn emit(bus: &mut Bus, dst: u32, out: &[u8], vram: bool) {
         }
     }
     bus.idle(out.len() as u64);
+    dst + out.len() as u32
 }
 
-fn lz77(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
+fn lz77(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) -> (u32, u32) {
     let size = (bus.load32(src) >> 8) as usize;
     src += 4;
     if size > 0x40000 {
-        return;
+        return (src, dst);
     }
     let mut out = Vec::with_capacity(size);
     while out.len() < size {
@@ -351,14 +382,14 @@ fn lz77(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
         }
     }
     out.truncate(size);
-    emit(bus, dst, &out, vram);
+    (src, emit(bus, dst, &out, vram))
 }
 
-fn run_length(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
-    let size = (bus.load32(src) >> 8) as usize;
+fn run_length(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) -> (u32, u32) {
+    let size = (bus.load32(src & !3) >> 8) as usize;
     src += 4;
     if size > 0x40000 {
-        return;
+        return (src, dst);
     }
     let mut out = Vec::with_capacity(size);
     while out.len() < size {
@@ -376,15 +407,18 @@ fn run_length(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
         }
     }
     out.truncate(size);
-    emit(bus, dst, &out, vram);
+    // The BIOS fills on with zeros to a whole word.
+    out.resize(size.next_multiple_of(4), 0);
+    (src, emit(bus, dst, &out, vram))
 }
 
-fn huffman(bus: &mut Bus, src: u32, dst: u32) {
+fn huffman(bus: &mut Bus, src: u32, dst: u32) -> (u32, u32) {
+    let src = src & !3;
     let header = bus.load32(src);
     let bits = header & 15;
     let size = (header >> 8) as usize;
     if !(bits == 4 || bits == 8) || size > 0x40000 {
-        return;
+        return (src, dst);
     }
     let tree = src + 4;
     let tree_size = (bus.load8(tree) as u32 + 1) * 2;
@@ -427,9 +461,11 @@ fn huffman(bus: &mut Bus, src: u32, dst: u32) {
         bus.store32(dst + i as u32 * 4, u32::from_le_bytes(b));
     }
     bus.idle(out.len() as u64);
+    (stream, dst + out.len().next_multiple_of(4) as u32)
 }
 
-fn diff8(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
+fn diff8(bus: &mut Bus, src: u32, dst: u32, vram: bool) -> (u32, u32) {
+    let mut src = src & !3;
     let size = (bus.load32(src) >> 8) as usize;
     src += 4;
     let mut out = Vec::with_capacity(size);
@@ -439,10 +475,11 @@ fn diff8(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) {
         src += 1;
         out.push(v);
     }
-    emit(bus, dst, &out, vram);
+    (src, emit(bus, dst, &out, vram))
 }
 
-fn diff16(bus: &mut Bus, mut src: u32, mut dst: u32) {
+fn diff16(bus: &mut Bus, src: u32, mut dst: u32) -> (u32, u32) {
+    let mut src = src & !3;
     let size = (bus.load32(src) >> 8) as usize;
     src += 4;
     let mut v = 0u16;
@@ -452,6 +489,7 @@ fn diff16(bus: &mut Bus, mut src: u32, mut dst: u32) {
         bus.store16(dst, v);
         dst += 2;
     }
+    (src, dst)
 }
 
 #[cfg(test)]
@@ -468,6 +506,19 @@ mod tests {
         d.extend_from_slice(&[1, 0xC0, 0x41, 0x42]);
         d.extend_from_slice(&bits.to_le_bytes());
         d
+    }
+
+    #[test]
+    fn unpacking_tells_where_it_stopped() {
+        let mut bus = Bus::new(vec![0; 0x200], Save::new(Kind::None, None));
+        // LZ77 of "ABCDE": the header, a flag byte (all plain), five bytes.
+        let data = [0x10, 5, 0, 0, 0, b'A', b'B', b'C', b'D', b'E'];
+        for (i, b) in data.iter().enumerate() {
+            bus.store8(0x0200_0000 + i as u32, *b);
+        }
+        let (src, dst) = lz77(&mut bus, 0x0200_0000, 0x0300_0000, false);
+        assert_eq!((src, dst), (0x0200_000A, 0x0300_0005));
+        assert_eq!((0..5).map(|i| bus.load8(0x0300_0000 + i)).collect::<Vec<_>>(), b"ABCDE");
     }
 
     #[test]
