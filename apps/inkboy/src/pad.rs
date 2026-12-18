@@ -259,12 +259,12 @@ pub fn paint(
     let s = SCALE as usize;
     for y in gy..gy + gh {
         let dots = &grey[y * W + gx..y * W + gx + gw];
+        let px = PICTURE.x as usize + gx * s;
         for sub in 0..s {
             let py = PICTURE.y as usize + y * s + sub;
-            let px = PICTURE.x as usize + gx * s;
             let row = &mut pixels[py * width + px..py * width + px + gw * s];
-            for (out, g) in row.chunks_exact_mut(5).zip(dots) {
-                out.copy_from_slice(&PATTERNS[blacks(*g)][sub]);
+            for (out, g) in row.chunks_exact_mut(s).zip(dots) {
+                out.copy_from_slice(&PATTERNS[blacks(*g)][sub % 5]);
             }
         }
     }
