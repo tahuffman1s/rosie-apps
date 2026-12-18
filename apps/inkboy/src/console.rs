@@ -36,8 +36,8 @@ const SLIDE_STEPS: u64 = 4;
 const SLIDE_STEP_MS: u64 = 130;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
 const BOOT_MS: u64 = 1300;
-/// How long a game takes to start (ms): its logo is shown a while.
-const START_MS: u64 = 2200;
+/// A game starts with the same intro as the console.
+const START_MS: u64 = BOOT_MS;
 /// The intro moves in steps of this long (ms): what the panel's quick mode takes, so that
 /// every step is seen whole and none is lost on the way.
 const INTRO_STEP_MS: u64 = 120;
@@ -58,7 +58,7 @@ const TAP_MS: u64 = 120;
 pub enum Mode {
     /// Switching on.
     Boot,
-    /// A game starting: the console's name, then the game's.
+    /// A game starting: the console's intro again.
     Start,
     /// The games, as boxes.
     Shelf,
@@ -661,7 +661,7 @@ impl Console {
     /// Which front the console has: the game's while one is open, else its own.
     fn front_id(&self) -> Option<(String, bool)> {
         match (self.mode, self.session.as_ref()) {
-            (Mode::Boot | Mode::Shelf, _) | (_, None) => None,
+            (Mode::Boot | Mode::Start | Mode::Shelf, _) | (_, None) => None,
             (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some())),
         }
     }
@@ -677,11 +677,7 @@ impl Console {
     pub fn draw(&mut self, l: &mut Lcd, now_ms: u64) {
         self.targets.clear();
         match self.mode {
-            Mode::Boot => self.draw_boot(l, now_ms, None),
-            Mode::Start => {
-                let game = self.session.as_ref().map(|s| s.game.clone());
-                self.draw_boot(l, now_ms, game.as_ref())
-            }
+            Mode::Boot | Mode::Start => self.draw_boot(l, now_ms),
             Mode::Shelf => self.draw_shelf(l, now_ms),
             Mode::Play => {
                 if let Some(s) = self.session.as_ref() {
@@ -730,9 +726,9 @@ impl Console {
         l.fade();
     }
 
-    /// The intro: the console's name comes down the screen in steps, two lines spread out
-    /// beneath it, and, when a game starts, the game's logo (or name) appears below.
-    fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64, game: Option<&Game>) {
+    /// The intro: the console's name comes down the screen in steps, and two lines spread
+    /// out beneath it.
+    fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64) {
         l.clear();
         // Time in whole steps: each picture of it stays long enough to be seen whole.
         let t = now_ms.saturating_sub(self.boot_ms) / INTRO_STEP_MS * INTRO_STEP_MS;
@@ -742,40 +738,18 @@ impl Console {
         let name = "INKBOY";
         let size = 14;
         let w = lcd::width(name, size);
-        let stop = if game.is_some() { 150.0 } else { 270.0 };
+        let stop = 270.0;
         // Six steps down, slowing as it comes to rest.
         let fall = INTRO_STEP_MS * 6;
         let y = -120.0 + (stop + 120.0) * eased(INTRO_STEP_MS, t, fall);
         l.text(name, (SW - w) / 2, y as i32, size, true);
         // The lines, in three steps out from the middle.
-        let after = t.saturating_sub(INTRO_STEP_MS + fall);
         if t >= INTRO_STEP_MS + fall {
+            let after = t - INTRO_STEP_MS - fall;
             let half = [80, 200, 320][((after / INTRO_STEP_MS) as usize).min(2)];
             let ly = stop as i32 + 7 * size + 30;
             l.rect(SW / 2 - half, ly, 2 * half, 8, true);
             l.rect(SW / 2 - half, ly + 14, 2 * half, 4, true);
-        }
-        // The game, a step after the lines are out.
-        let Some(game) = game else { return };
-        if after < 4 * INTRO_STEP_MS {
-            return;
-        }
-        let top = stop as i32 + 7 * size + 70;
-        let room = SH - top - 40;
-        match self.logos.get(&game.key) {
-            Some(Art::Logo(img)) => {
-                let (iw, ih) = fit(img, 600, room);
-                l.image_strong(img, (SW - iw) / 2, top + (room - ih) / 2, iw, ih);
-            }
-            _ => {
-                let lines = lcd::wrap(&game.name, 20, 2);
-                let size = if lines.iter().all(|t| lcd::width(t, 5) <= SW - 80) { 5 } else { 4 };
-                let mut y = top + (room - lines.len() as i32 * 11 * size) / 2;
-                for line in &lines {
-                    l.text_mid(line, 0, SW, y, size, true);
-                    y += 11 * size;
-                }
-            }
         }
     }
 

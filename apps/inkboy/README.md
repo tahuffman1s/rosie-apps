@@ -27,9 +27,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   steps; under the box in the middle is a name plate, the game's logo (else its name)
   between two lines on each side, and a black tag with its console and how long it has
   been played. A or Start
-  (or a tap on the box) plays it, from the moment it was left, after its intro: the
-  console's name comes down, the lines spread and the game's logo (or name) appears under
-  them, for a couple of seconds. Any button skips it. Select or Menu opens the
+  (or a tap on the box) plays it, from the moment it was left, after the console's
+  intro again, the same as switching on. Any button skips it. Select or Menu opens the
   options. The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's body (grey, or black for a colour
   game, where they are white), with the console's name raised from a pill of the body's

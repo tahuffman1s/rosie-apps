@@ -1,5 +1,5 @@
 # INKBOY_DEMO=start
-# A game starting: the console's name comes down, the lines spread, the game's name.
+# A game starting: the console's intro again, the same as switching on.
 wait 10
 wait 10
-wait 1900
+wait 1250
