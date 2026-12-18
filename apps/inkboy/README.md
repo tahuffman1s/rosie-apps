@@ -132,8 +132,8 @@ pictures between without drawing them.
   does not wait for the panel to finish what it was drawing: a button shows on the next
   panel frame. The picture is black and white dots only: each game dot is five by five
   panel dots, and its grey is a fixed pattern of them, the same for every game dot of that
-  grey (8 of 25 dots for the Game Boy's light grey, 17 for its dark grey, 26 steps for a
-  colour game). A game dot keeps its sharp square edges, and a part that does not change in
+  grey (8 of 25 dots for the Game Boy's light grey, 17 for its dark grey, and the same
+  for a colour game). A game dot keeps its sharp square edges, and a part that does not change in
   the game does not flicker.
 - A tile that changes all the time is sent about eight times a second: the quick mode
   takes 0.12 seconds to turn a dot, and a picture sent sooner is never seen whole. The other
@@ -166,7 +166,10 @@ pictures between without drawing them.
 - The game's own save and the minute's keeping of your place are written by a thread of
   their own, so the game never waits for the storage.
 
-Colour games are shown by their brightness. Games played in turns (role-playing games,
+Colour games are shown in the first console's four greys, as its own games are: the
+colours of each palette ranked from light to dark, never lighter than a colour's own
+brightness and at most a grey darker (`tones` in `src/core/mod.rs`). Shown by their
+brightness alone (up to 0.9.6) they were washed out, as their colours are mostly light. Games played in turns (role-playing games,
 puzzles, board and card games) suit the panel well; games that scroll all the time are
 playable; games of quick reflexes are not.
 

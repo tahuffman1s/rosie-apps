@@ -194,10 +194,17 @@ impl GameBoy {
     /// The last drawn picture as grey levels, white 255.
     pub fn grey(&self, out: &mut [u8]) {
         if self.is_color() {
+            // The four greys of the first console, as it would show the game: each palette's
+            // colours ranked from light to dark (a colour game is drawn in four tones a
+            // palette, as the first console's games are). The colours' own brightness would
+            // be washed out: they are mostly light.
+            let tones = tones(self.bus.ppu.colour_palettes());
             for (o, p) in out.iter_mut().zip(self.frame()) {
-                let (r, g, b) = (*p as u32 & 31, *p as u32 >> 5 & 31, *p as u32 >> 10 & 31);
-                // Luma, scaled from 0..31 to 0..255.
-                *o = ((r * 77 + g * 150 + b * 29) * 255 / (31 * 256)) as u8;
+                *o = match tones.binary_search_by_key(p, |t| t.0) {
+                    Ok(i) => tones[i].1,
+                    // A colour of a palette changed since it was drawn: its nearest grey.
+                    Err(_) => [0, 85, 170, 255][(luma(*p) as usize * 3 + 127) / 255],
+                };
             }
         } else {
             for (o, p) in out.iter_mut().zip(self.frame()) {
@@ -337,5 +344,73 @@ impl GameBoy {
     /// A byte of memory as the program would read it, without time passing (tests).
     pub fn peek(&self, addr: u16) -> u8 {
         self.bus.peek(addr)
+    }
+}
+
+/// A colour's brightness, 0 (black) to 255 (white).
+fn luma(p: u16) -> u32 {
+    let (r, g, b) = (p as u32 & 31, p as u32 >> 5 & 31, p as u32 >> 10 & 31);
+    (r * 77 + g * 150 + b * 29) * 255 / (31 * 256)
+}
+
+/// The grey of every colour in `palettes`, sorted by colour: its rank in its palette, from
+/// light to dark, as one of the first console's four greys, but never lighter than its own
+/// brightness and at most one grey darker. An object's colour 0 is never
+/// drawn, so its palette is ranked by its other three (light, middle, black). A colour that
+/// is black or white keeps it; a palette of one colour is that colour's nearest grey. The
+/// first palette a colour is in decides (the background's before the objects').
+fn tones<'a>(palettes: impl Iterator<Item = (&'a [u16], bool)>) -> Vec<(u16, u8)> {
+    let mut out: Vec<(u16, u8)> = Vec::with_capacity(64);
+    for (pal, obj) in palettes {
+        let used = if obj { &pal[1..] } else { pal };
+        let flat = used.iter().all(|c| luma(*c) == luma(used[0]));
+        for &c in used {
+            if out.iter().any(|t| t.0 == c) {
+                continue;
+            }
+            let l = luma(c);
+            let grey = if l <= 24 {
+                0
+            } else if l >= 247 || flat {
+                [0, 85, 170, 255][(l as usize * 3 + 127) / 255]
+            } else {
+                let lighter = used.iter().filter(|o| luma(**o) > l).count();
+                let ranked: u8 = if obj { [255, 170, 0][lighter] } else { [255, 170, 85, 0][lighter] };
+                // Never lighter than its own brightness, and at most one grey darker.
+                let own = [0u8, 85, 170, 255][(l as usize * 3 + 127) / 255];
+                ranked.clamp(own.saturating_sub(85), own)
+            };
+            out.push((c, grey));
+        }
+    }
+    out.sort_unstable_by_key(|t| t.0);
+    out
+}
+
+#[cfg(test)]
+mod tone_tests {
+    use super::*;
+
+    fn rgb(r: u16, g: u16, b: u16) -> u16 {
+        r | g << 5 | b << 10
+    }
+
+    #[test]
+    fn a_colour_game_is_shown_in_the_first_consoles_greys() {
+        let white = rgb(31, 31, 31);
+        let pale_green = rgb(24, 31, 22);
+        let pale_blue = rgb(20, 24, 31);
+        let black = rgb(0, 0, 0);
+        let bg = [white, pale_green, pale_blue, black];
+        let obj = [white, white, rgb(16, 16, 16), black];
+        let t = tones([(&bg[..], false), (&obj[..], true)].into_iter());
+        let grey = |c: u16| t[t.binary_search_by_key(&c, |x| x.0).unwrap()].1;
+        // White and black stay; the pale colours, washed out by their brightness, are the
+        // light and dark greys, at most a grey darker than their own.
+        assert_eq!((grey(white), grey(black)), (255, 0));
+        assert_eq!(grey(pale_green), 170);
+        assert_eq!(grey(pale_blue), 85);
+        // An object's middle grey is never lighter than it is.
+        assert!(grey(rgb(16, 16, 16)) <= 85 + 85);
     }
 }

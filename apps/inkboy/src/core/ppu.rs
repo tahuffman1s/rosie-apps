@@ -836,6 +836,12 @@ impl Ppu {
         }
     }
 
+    /// The colour game's palettes as they are now: eight for the background, then eight
+    /// for objects (each of four colours, RGB555).
+    pub fn colour_palettes(&self) -> impl Iterator<Item = (&[u16], bool)> {
+        self.bg_rgb.chunks(4).map(|p| (p, false)).chain(self.obj_rgb.chunks(4).map(|p| (p, true)))
+    }
+
     fn render_line(&mut self) {
         let ly = self.line;
         let lcdc = self.lcdc;
