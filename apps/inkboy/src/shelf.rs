@@ -298,6 +298,8 @@ pub struct Settings {
     pub speed: u32,
     /// The page keys press A (forward) and B (back).
     pub page_keys: bool,
+    /// The game's art is fetched from the internet for the top of the game screen.
+    pub art: bool,
     /// The game last played, for the "Continue" card.
     pub last: Option<String>,
 }
@@ -307,6 +309,7 @@ impl Default for Settings {
         Settings {
             speed: 3,
             page_keys: true,
+            art: true,
             last: None,
         }
     }

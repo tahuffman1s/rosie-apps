@@ -1,5 +1,6 @@
 //! Inkboy: Game Boy and Game Boy Color games on an e-ink reader.
 
+pub mod art;
 pub mod core;
 mod font;
 pub mod pad;

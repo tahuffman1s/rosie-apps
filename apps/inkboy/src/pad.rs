@@ -6,31 +6,44 @@
 //! does not change in the game does not change on the panel either.
 
 use rosie_app::rosie_ui::canvas::Canvas;
-use rosie_app::rosie_ui::text::Text;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::Rect;
 
+use crate::art::Art;
 use crate::core::{button, H, W};
 use crate::pixel;
 
 pub const SCALE: i32 = 5;
-/// Where the picture is on the 825 by 1200 screen.
-pub const PICTURE: Rect = Rect::new(12, 68, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
+/// The console's front around the picture, on the 825 by 1200 screen: below Rosie's top
+/// strip, with the game's label in the band above the picture.
+pub const BEZEL: Rect = Rect::new(2, 40, 821, 816);
+/// Where the picture is.
+pub const PICTURE: Rect = Rect::new(12, 122, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
+/// The band above the picture, inside the bezel: where the game's label is.
+const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (PICTURE.y - 4 - BEZEL.y) as u32);
+/// The label's height, and the most it may be wide.
+const LABEL_H: i32 = 72;
+const LABEL_MAX_W: i32 = 600;
+/// Everything below the bezel: the buttons. Redrawn whole when one is pressed.
+const CONTROLS: Rect = Rect::new(0, 860, 825, 340);
 
-const DPAD: (i32, i32) = (190, 995);
+const DPAD: (i32, i32) = (190, 1003);
 /// How far from its middle the direction pad still answers, and the still spot in the middle.
 const DPAD_REACH: i32 = 180;
 const DPAD_REST: i32 = 24;
 const ARM: i32 = 132;
 const ARM_W: i32 = 88;
-const A: (i32, i32) = (712, 940);
-const B: (i32, i32) = (566, 1040);
+const A: (i32, i32) = (712, 948);
+const B: (i32, i32) = (566, 1048);
 const ROUND: i32 = 72;
 const ROUND_REACH: i32 = 112;
-const MENU: Rect = Rect::new(305, 812, 104, 54);
-const FAST: Rect = Rect::new(421, 812, 104, 54);
-const SELECT: Rect = Rect::new(305, 1116, 104, 50);
-const START: Rect = Rect::new(421, 1116, 104, 50);
+/// How far a button stands off its shadow, and how far it goes down when pressed.
+const LIFT: i32 = 8;
+const PUSH: i32 = 6;
+const MENU: Rect = Rect::new(305, 868, 104, 54);
+const FAST: Rect = Rect::new(421, 868, 104, 54);
+const SELECT: Rect = Rect::new(305, 1124, 104, 50);
+const START: Rect = Rect::new(421, 1124, 104, 50);
 
 /// What a finger at some place means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +63,8 @@ fn dist2(p: (i32, i32), x: i32, y: i32) -> i32 {
 }
 
 pub fn hit(x: i32, y: i32) -> Hit {
-    if PICTURE.contains(x, y) || grown(MENU, 6).contains(x, y) {
+    // The picture and the console's front around it open the menu, as does MENU.
+    if BEZEL.contains(x, y) || grown(MENU, 6).contains(x, y) {
         return Hit::Menu;
     }
     if grown(FAST, 6).contains(x, y) {
@@ -82,77 +96,228 @@ pub fn hit(x: i32, y: i32) -> Hit {
     Hit::Buttons(0)
 }
 
-/// A small button with a word on it: black while it is on.
-fn key(c: &mut Canvas, r: Rect, s: &str, on: bool) {
+/// The grey of a shadow, in black and white only: a fine checkerboard, so that a button
+/// going down and up again is drawn exactly in the panel's quickest mode.
+fn shade(c: &mut Canvas, r: Rect) {
+    pixel::checker(c, r, 2, PAPER, INK);
+}
+
+/// A small button with a word on it: black while it is on, sunk onto its shadow while it
+/// is held.
+fn key(c: &mut Canvas, r: Rect, s: &str, on: bool, down: bool) {
     c.fill_rect(r, PAPER);
     if on {
         pixel::block(c, r, 4, INK);
+        pixel::mid_of(c, s, r, 2, PAPER, true);
+    } else if down {
+        let sunk = Rect::new(r.x + 4, r.y + 4, r.w - 4, r.h - 4);
+        pixel::frame(c, sunk, 4, INK, PAPER);
+        pixel::mid_of(c, s, sunk, 2, INK, true);
     } else {
         pixel::raised(c, r, 4, PAPER);
+        let face = Rect::new(r.x, r.y, r.w - 4, r.h - 4);
+        pixel::mid_of(c, s, face, 2, INK, true);
     }
-    let face = Rect::new(r.x, r.y, r.w - 4, r.h - 4);
-    pixel::mid_of(
-        c,
-        s,
-        if on { r } else { face },
-        2,
-        if on { PAPER } else { INK },
-        true,
-    );
 }
 
 /// The "Fast" button alone (it changes while playing); returns its place.
-pub fn draw_fast(_text: &mut Text, c: &mut Canvas, on: bool, speed: u32) -> Rect {
+pub fn draw_fast(c: &mut Canvas, on: bool, speed: u32) -> Rect {
     if on {
-        key(c, FAST, &format!("\u{d7}{speed} ON"), true);
+        key(c, FAST, &format!("\u{d7}{speed} ON"), true, false);
     } else {
-        key(c, FAST, "FAST", false);
+        key(c, FAST, "FAST", false, false);
     }
     FAST
 }
 
-/// Everything on the game screen but the picture: the front of a console.
-pub fn draw_frame(text: &mut Text, c: &mut Canvas, name: &str, fast: bool, speed: u32) {
-    c.fill(PAPER);
-    // Below the top strip, which is Rosie's: the game's name between two rows of dots.
-    let cols = (825 - 2 * MARGIN) / (7 * 2) - 8;
-    let shown = pixel::wrap(name, cols as usize, 1);
-    let shown = shown.first().map_or("", |s| s.as_str());
-    let w = pixel::width_of(shown, 2, true);
-    let x = (825 - w) / 2;
-    pixel::text_of(c, shown, x, 46, 2, INK, true);
-    pixel::dotted(c, MARGIN, 51, x - MARGIN - 12, 4, INK_3);
-    pixel::dotted(c, x + w + 14, 51, 825 - MARGIN - x - w - 14, 4, INK_3);
-    // The screen's bezel.
-    pixel::frame(c, grown(PICTURE, 4), 4, INK, PAPER);
+/// A box with corners rounded in steps of `step` dots: radii top left, top right, bottom
+/// right, bottom left.
+fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
+    // How far in a corner of radius `rad` is, `d` dots from the edge.
+    let inset = |rad: i32, d: i32| -> i32 {
+        if rad <= 0 || d >= rad {
+            return 0;
+        }
+        let off = (rad - d) as f32 - step as f32 / 2.0;
+        let x = rad as f32 - ((rad * rad) as f32 - off * off).max(0.0).sqrt();
+        ((x / step as f32).round() as i32) * step
+    };
+    let mut y = r.y;
+    while y < r.bottom() {
+        let (top, bottom) = (y - r.y, r.bottom() - y - step);
+        let left = inset(radii[0], top).max(inset(radii[3], bottom));
+        let right = inset(radii[1], top).max(inset(radii[2], bottom));
+        let h = step.min(r.bottom() - y);
+        c.fill_rect(Rect::new(r.x + left, y, (r.w as i32 - left - right).max(0) as u32, h as u32), grey);
+        y += step;
+    }
+}
 
-    key(c, MENU, "MENU", false);
-    draw_fast(text, c, fast, speed);
-    key(c, SELECT, "SELECT", false);
-    key(c, START, "START", false);
+/// The console's front around the picture. A Game Boy game gets the first console's grey
+/// one, square but for its round bottom right corner, with two lines across the top; a
+/// colour game a black one, round at every corner. The label in the band above the picture
+/// shows the game's art, or its name.
+fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
+    let (body, led) = if color { (INK, LINE) } else { (INK_2, INK) };
+    let radii = if color { [32, 32, 32, 32] } else { [8, 8, 40, 8] };
+    plate(c, BEZEL, radii, 4, body);
+    let label = draw_label(c, name, art, false);
+    if !color {
+        // Two lines across the top, broken by the label.
+        for (dy, grey) in [(14, INK), (24, LINE)] {
+            let y = BAND.y + dy;
+            c.fill_rect(Rect::new(BEZEL.x + 20, y, (label.x - 16 - BEZEL.x - 20) as u32, 4), grey);
+            let from = label.right() + 16;
+            c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
+        }
+    }
+    // The power light, at the left of the band.
+    let (lx, ly) = (BEZEL.x + 30, BAND.y + 54);
+    pixel::disc(c, lx, ly, 8, 4, led);
+    pixel::text_of(c, "POWER", lx + 14, ly - 4, 1, LINE, true);
+    // The glass around the picture.
+    pixel::frame(c, grown(PICTURE, 4), 4, INK, PAPER);
+}
+
+/// The label above the picture: where it is. With `measure` it is only measured.
+fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> Rect {
+    let inner_h = LABEL_H - 12;
+    let fit = |w: u32, h: u32, max_w: i32| -> (i32, i32) {
+        let scale = (inner_h as f32 / h as f32).min(max_w as f32 / w as f32);
+        (((w as f32 * scale).round() as i32).max(1), ((h as f32 * scale).round() as i32).max(1))
+    };
+    // What goes in, and how wide it is.
+    let text_scale = |s: &str, room: i32| {
+        if pixel::width_of(s, 3, true) <= room {
+            3
+        } else {
+            2
+        }
+    };
+    let (content_w, kind) = match art {
+        Some(Art::Logo(img)) => {
+            let (w, _) = fit(img.width, img.height, LABEL_MAX_W - 24);
+            (w, 0)
+        }
+        Some(Art::Cover(img)) => {
+            let (w, _) = fit(img.width, img.height, 120);
+            let room = LABEL_MAX_W - 24 - w - 12;
+            let shown = shown_name(name, room);
+            (w + 12 + pixel::width_of(&shown, text_scale(&shown, room), true), 1)
+        }
+        None => {
+            let room = LABEL_MAX_W - 40;
+            let shown = shown_name(name, room);
+            (pixel::width_of(&shown, text_scale(&shown, room), true) + 16, 2)
+        }
+    };
+    let w = (content_w + 24).clamp(160, LABEL_MAX_W);
+    let r = Rect::new(
+        BAND.x + (BAND.w as i32 - w) / 2,
+        BAND.y + (BAND.h as i32 - LABEL_H) / 2,
+        w as u32,
+        LABEL_H as u32,
+    );
+    if measure {
+        return r;
+    }
+    pixel::frame(c, r, 3, INK, PAPER);
+    let inner = Rect::new(r.x + 12, r.y + 6, (w - 24) as u32, inner_h as u32);
+    match (art, kind) {
+        (Some(Art::Logo(img)), _) => {
+            let (iw, ih) = fit(img.width, img.height, LABEL_MAX_W - 24);
+            let dst = Rect::new(
+                inner.x + (inner.w as i32 - iw) / 2,
+                inner.y + (inner.h as i32 - ih) / 2,
+                iw as u32,
+                ih as u32,
+            );
+            c.draw_image(img, dst);
+        }
+        (Some(Art::Cover(img)), _) => {
+            let (iw, ih) = fit(img.width, img.height, 120);
+            c.draw_image(img, Rect::new(inner.x, inner.y + (inner.h as i32 - ih) / 2, iw as u32, ih as u32));
+            let room = inner.w as i32 - iw - 12;
+            let shown = shown_name(name, room);
+            let text = Rect::new(inner.x + iw + 12, inner.y, room as u32, inner.h);
+            pixel::mid_of(c, &shown, text, text_scale(&shown, room), INK, true);
+        }
+        _ => {
+            let shown = shown_name(name, inner.w as i32);
+            pixel::mid_of(c, &shown, inner, text_scale(&shown, inner.w as i32), INK, true);
+        }
+    }
+    r
+}
+
+/// The game's name, shortened to fit `room` dots at the smaller size.
+fn shown_name(name: &str, room: i32) -> String {
+    let cols = (room / pixel::width_of("M", 2, true)).max(4) as usize;
+    pixel::wrap(name, cols, 1).into_iter().next().unwrap_or_default()
+}
+
+/// Everything on the game screen but the picture: the front of a console.
+pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
+    c.fill(PAPER);
+    draw_bezel(c, name, color, art);
+    draw_controls(c, 0, fast, speed);
+}
+
+/// The label alone, after the art arrived; returns its place (the band above the picture).
+pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> Rect {
+    // The band is drawn again whole, on a canvas of its own: the label may have grown.
+    let mut fresh = Canvas::new(c.width, c.height);
+    fresh.fill(PAPER);
+    draw_bezel(&mut fresh, name, color, art);
+    for y in BAND.y..BAND.bottom() {
+        let o = y as usize * c.width as usize;
+        let row = o + BAND.x as usize..o + BAND.right() as usize;
+        c.pixels[row.clone()].copy_from_slice(&fresh.pixels[row]);
+    }
+    BAND
+}
+
+/// The buttons, those in `down` pressed: sunk onto their shadows.
+pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
+    c.fill_rect(CONTROLS, PAPER);
+    key(c, MENU, "MENU", false, false);
+    draw_fast(c, fast, speed);
+    key(c, SELECT, "SELECT", false, down & button::SELECT != 0);
+    key(c, START, "START", false, down & button::START != 0);
 
     // The direction pad: a cross of square dots with a pointer on each arm, standing on
-    // its shadow.
+    // its shadow. Held, it tips towards the shadow, and the arms held turn grey.
+    let dirs = down & 0x0F;
     let (x, y) = DPAD;
-    let cross = |c: &mut Canvas, dx: i32, dy: i32, grey: u8| {
-        let across = Rect::new(
-            x - ARM + dx,
-            y - ARM_W / 2 + dy,
-            2 * ARM as u32,
-            ARM_W as u32,
-        );
-        let down = Rect::new(
-            x - ARM_W / 2 + dx,
-            y - ARM + dy,
-            ARM_W as u32,
-            2 * ARM as u32,
-        );
-        pixel::block(c, across, 8, grey);
-        pixel::block(c, down, 8, grey);
-    };
-    cross(c, 8, 8, LINE);
-    cross(c, 0, 0, INK);
-    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+    let across = |dx: i32, dy: i32| Rect::new(x - ARM + dx, y - ARM_W / 2 + dy, 2 * ARM as u32, ARM_W as u32);
+    let along = |dx: i32, dy: i32| Rect::new(x - ARM_W / 2 + dx, y - ARM + dy, ARM_W as u32, 2 * ARM as u32);
+    // The shadow, its stepped corners as the cross's own.
+    for r in [across(LIFT, LIFT), along(LIFT, LIFT)] {
+        shade(c, Rect::new(r.x + 8, r.y, r.w - 16, r.h));
+        shade(c, Rect::new(r.x, r.y + 8, r.w, r.h - 16));
+    }
+    let tip = if dirs != 0 { PUSH / 2 } else { 0 };
+    pixel::block(c, across(tip, tip), 8, INK);
+    pixel::block(c, along(tip, tip), 8, INK);
+    let (x, y) = (x + tip, y + tip);
+    for (bit, dx, dy) in [
+        (button::RIGHT, 1, 0),
+        (button::LEFT, -1, 0),
+        (button::DOWN, 0, 1),
+        (button::UP, 0, -1),
+    ] {
+        if dirs & bit != 0 {
+            // The outer half of the arm, inside its edge.
+            let half = ARM - ARM_W / 2;
+            let r = if dx != 0 {
+                let x0 = if dx > 0 { x + ARM_W / 2 } else { x - ARM + 8 };
+                Rect::new(x0, y - ARM_W / 2 + 8, (half - 8) as u32, (ARM_W - 16) as u32)
+            } else {
+                let y0 = if dy > 0 { y + ARM_W / 2 } else { y - ARM + 8 };
+                Rect::new(x - ARM_W / 2 + 8, y0, (ARM_W - 16) as u32, (half - 8) as u32)
+            };
+            shade(c, r);
+        }
         // A pointer of five steps, widest towards the middle.
         let (tx, ty) = (x + dx * (ARM - 26), y + dy * (ARM - 26));
         for step in 0..5 {
@@ -166,21 +331,57 @@ pub fn draw_frame(text: &mut Text, c: &mut Canvas, name: &str, fast: bool, speed
             c.fill_rect(r, PAPER);
         }
     }
-    pixel::checker(c, Rect::new(x - 16, y - 16, 32, 32), 8, INK, INK_3);
+    pixel::checker(c, Rect::new(x - 16, y - 16, 32, 32), 8, INK, PAPER);
 
-    for (at, name) in [(A, "A"), (B, "B")] {
-        pixel::disc(c, at.0 + 8, at.1 + 8, ROUND, 8, LINE);
-        pixel::disc(c, at.0, at.1, ROUND, 8, INK);
+    for (at, name, bit) in [(A, "A", button::A), (B, "B", button::B)] {
+        let pushed = down & bit != 0;
+        disc_shade(c, at.0 + LIFT, at.1 + LIFT, ROUND, 8);
+        let off = if pushed { PUSH } else { 0 };
+        pixel::disc(c, at.0 + off, at.1 + off, ROUND, 8, INK);
         let side = 2 * ROUND as u32;
         pixel::mid_of(
             c,
             name,
-            Rect::new(at.0 - ROUND, at.1 - ROUND, side, side),
+            Rect::new(at.0 - ROUND + off, at.1 - ROUND + off, side, side),
             7,
             PAPER,
             true,
         );
     }
+}
+
+/// [`pixel::disc`] in the shadow's pattern.
+fn disc_shade(c: &mut Canvas, cx: i32, cy: i32, radius: i32, cell: i32) {
+    let n = radius / cell;
+    for row in -n..n {
+        let my = row * cell + cell / 2;
+        let half = (((radius * radius - my * my).max(0) as f32).sqrt() / cell as f32).round() as i32;
+        if half > 0 {
+            shade(c, Rect::new(cx - half * cell, cy + row * cell, (2 * half * cell) as u32, cell as u32));
+        }
+    }
+}
+
+/// The parts of the screen that change when the buttons held go from `was` to `now`.
+pub fn pressed_areas(was: u8, now: u8) -> Vec<Rect> {
+    let changed = was ^ now;
+    let mut out = Vec::new();
+    if changed & 0x0F != 0 {
+        let reach = ARM + LIFT;
+        out.push(Rect::new(DPAD.0 - ARM, DPAD.1 - ARM, (ARM + reach) as u32, (ARM + reach) as u32));
+    }
+    for (bit, at) in [(button::A, A), (button::B, B)] {
+        if changed & bit != 0 {
+            let side = (2 * ROUND + LIFT.max(PUSH)) as u32;
+            out.push(Rect::new(at.0 - ROUND, at.1 - ROUND, side, side));
+        }
+    }
+    for (bit, r) in [(button::SELECT, SELECT), (button::START, START)] {
+        if changed & bit != 0 {
+            out.push(r);
+        }
+    }
+    out
 }
 
 /// The order in which the 25 panel dots of one game dot turn black as its grey darkens:
@@ -283,19 +484,20 @@ mod tests {
     #[test]
     fn fingers_find_their_buttons() {
         assert_eq!(hit(400, 400), Hit::Menu);
-        assert_eq!(hit(350, 840), Hit::Menu);
-        assert_eq!(hit(470, 840), Hit::Fast);
-        assert_eq!(hit(712, 940), Hit::Buttons(button::A));
-        assert_eq!(hit(566, 1040), Hit::Buttons(button::B));
-        assert_eq!(hit(470, 1140), Hit::Buttons(button::START));
-        assert_eq!(hit(350, 1140), Hit::Buttons(button::SELECT));
+        assert_eq!(hit(400, 70), Hit::Menu, "the label");
+        assert_eq!(hit(350, 895), Hit::Menu);
+        assert_eq!(hit(470, 895), Hit::Fast);
+        assert_eq!(hit(712, 948), Hit::Buttons(button::A));
+        assert_eq!(hit(566, 1048), Hit::Buttons(button::B));
+        assert_eq!(hit(470, 1148), Hit::Buttons(button::START));
+        assert_eq!(hit(350, 1148), Hit::Buttons(button::SELECT));
         assert_eq!(hit(290, 995), Hit::Buttons(button::RIGHT));
-        assert_eq!(hit(90, 1000), Hit::Buttons(button::LEFT));
+        assert_eq!(hit(90, 1008), Hit::Buttons(button::LEFT));
         assert_eq!(hit(195, 900), Hit::Buttons(button::UP));
         assert_eq!(hit(190, 1100), Hit::Buttons(button::DOWN));
-        assert_eq!(hit(270, 915), Hit::Buttons(button::UP | button::RIGHT));
-        assert_eq!(hit(190, 995), Hit::Buttons(0));
-        assert_eq!(hit(650, 1180), Hit::Buttons(0));
+        assert_eq!(hit(270, 923), Hit::Buttons(button::UP | button::RIGHT));
+        assert_eq!(hit(190, 1003), Hit::Buttons(0));
+        assert_eq!(hit(650, 1190), Hit::Buttons(0));
     }
 
     #[test]
@@ -327,7 +529,7 @@ mod tests {
         let area = changed(&before, &grey).unwrap();
         assert_eq!(area, (30, 10, 3, 2));
         let r = paint(&mut px, 825, &grey, area);
-        assert_eq!(r, Rect::new(12 + 150, 68 + 50, 15, 10));
+        assert_eq!(r, Rect::new(PICTURE.x + 150, PICTURE.y + 50, 15, 10));
         let mut black = 0;
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {

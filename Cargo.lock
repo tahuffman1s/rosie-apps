@@ -1176,12 +1176,14 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkboy"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
+ "png 0.18.1",
  "rosie-app",
  "serde",
  "serde_json",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]

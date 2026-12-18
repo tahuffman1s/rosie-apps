@@ -56,6 +56,7 @@ pub enum Msg {
     Help,
     Speed(usize),
     PageKeys,
+    Art,
 }
 
 pub struct InkApp {
@@ -303,6 +304,11 @@ impl RosieApp for InkApp {
             }
             Msg::PageKeys => {
                 self.settings.page_keys = !self.settings.page_keys;
+                self.settings.save(&self.data);
+                Flow::Redraw(Change::Content)
+            }
+            Msg::Art => {
+                self.settings.art = !self.settings.art;
                 self.settings.save(&self.data);
                 Flow::Redraw(Change::Content)
             }

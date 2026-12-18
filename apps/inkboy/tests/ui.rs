@@ -275,3 +275,29 @@ fn the_picture_moves_in_tiles_and_never_turns_to_greys() {
         .filter(|r| inside(&r.rect))
         .all(|r| is_quick(r.waveform)));
 }
+
+/// A button held is drawn going down, and coming up when let go: only that button's part
+/// of the screen is sent, in the quick mode, never over the picture.
+#[test]
+fn buttons_go_down_and_come_up() {
+    use rosie_app::rosie_platform::Waveform;
+    let d = tempfile::tempdir().unwrap();
+    let (p, h) = headless_in(d.path());
+    h.borrow_mut().script = parse_script(&format!("{ROOM_ROW}{RIGHT}wait 300\ntap 712 948\nwait 300\nkey home\n")).unwrap();
+    let env = env_for(d.path());
+    assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
+    let s = h.borrow();
+    let pic = inkboy::pad::PICTURE;
+    let pressed: Vec<_> = s
+        .refreshes
+        .iter()
+        .filter(|r| r.rect.y >= 860 && matches!(r.waveform, Waveform::Fast | Waveform::A2))
+        .collect();
+    let over = |x: i32, y: i32| pressed.iter().filter(|r| r.rect.contains(x, y)).count();
+    // The pad (down, up) and A (down, up).
+    assert!(over(190, 1003) >= 2, "{pressed:?}");
+    assert!(over(712, 948) >= 2, "{pressed:?}");
+    assert!(pressed.iter().all(|r| !r.full && r.rect.intersect(&pic).is_empty()));
+    // Not the whole row of buttons each time: B was not touched.
+    assert_eq!(over(566, 1048), 0);
+}

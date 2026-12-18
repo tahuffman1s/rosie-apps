@@ -1,8 +1,9 @@
 # Inkboy
 
 Plays Game Boy and Game Boy Color games on the reader, from game files you own. App id
-`eros.inkboy`, permission `books-read` (to find the game files). No network, no account, and
-no sound: the reader has no speaker.
+`eros.inkboy`, permissions `books-read` (to find the game files) and `wifi` and `network`
+(only to fetch each game's art once, which can be switched off). No account, and no sound:
+the reader has no speaker.
 
 Inkboy comes with no games. It has one small program of its own, the practice room, where a
 figure walks around so that the buttons can be tried.
@@ -20,7 +21,11 @@ The timings of the picture are still to be tuned by eye on the device. See
   where you stopped; "Continue" goes on from that exact moment.
 - **The buttons** are below the picture: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
-  and two fingers hold two buttons. Between two directions the pad presses both.
+  and two fingers hold two buttons. Between two directions the pad presses both. A button
+  held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
+  the arm held turns grey. It is sent in the panel's quickest mode, that button's part of
+  the screen alone (the buttons are drawn in black and white only, shadows as a fine
+  checkerboard, so that mode draws them exactly). Keys and a keyboard press them too.
 - **Keys**: the page-forward key presses A and the page-back key presses B (can be switched
   off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for Start, Backspace or
   right Shift for Select, Tab for fast forward, Esc for the menu.
@@ -46,7 +51,29 @@ The timings of the picture are still to be tuned by eye on the device. See
 
 Everything is in the app's data folder, under `saves/<file name of the game>/`: `battery.sav`,
 `auto.state` and `auto.shot`, `slot1.state` to `slot3.state` with their `.shot` pictures, and
-`meta.json`. Removing the app removes them.
+`meta.json`; the art in `art/`. Removing the app removes them.
+
+## The console's front and the game's art
+
+The picture sits in the front of a console: for a Game Boy game a dark grey one with two
+lines across the top and a round lower right corner, for a colour game a black one round
+at every corner, both with a power light. In the band above the picture is a label with the
+game's art (`src/art.rs`):
+
+- its **logo**, from the [libretro thumbnail collection](https://github.com/libretro-thumbnails)
+  (`Named_Logos`, which only the Game Boy set has);
+- else the **front of its box** (`Named_Boxarts`) beside its name;
+- else its **name**, in the app's letters.
+
+The collection names its pictures after the No-Intro name of the game, which is what most
+game files are called: that name is asked for straight away. Otherwise the collection's list
+of names is fetched once from GitHub (kept for a month) and the game is looked for in it by
+the words of its file name, then of the title in its header (all of them must be there; the
+shortest name wins, the USA or world release first). The art arrives while the game plays,
+and is kept in `art/` in the app's data folder; a game found to have none is asked about
+again a week later; while offline nothing is kept and nothing waits. "Game art" in the
+options switches it off. The logos and boxes belong to their makers; none comes with the
+app.
 
 ## The look
 

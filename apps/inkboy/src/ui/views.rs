@@ -382,6 +382,11 @@ impl InkApp {
                 .trail(Trail::Switch(set.page_keys))
                 .on_tap(Msg::PageKeys)
                 .el(),
+            prow("GAME ART")
+                .sub("Shows the game's logo or box above the picture, fetched once over Wi-Fi from the libretro thumbnail collection on GitHub.")
+                .trail(Trail::Switch(set.art))
+                .on_tap(Msg::Art)
+                .el(),
         ])
         .padding(Insets::new(S, 0, L, 0))
         .el()

@@ -8,7 +8,8 @@
 //! even when it stands still: it is never cleaned up into greys, which would hold the next
 //! change back while the panel leaves them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use rosie_app::rosie_platform::{retry_busy, Event, Key, Refresh, TouchPhase, Waveform};
@@ -17,6 +18,7 @@ use rosie_app::rosie_ui::Rect;
 use rosie_app::game::{GameScreen, Options};
 use rosie_app::Ctx;
 
+use crate::art::{self, Art};
 use crate::core::{button, GameBoy, H, W};
 use crate::pad::{self, Hit};
 use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
@@ -45,6 +47,12 @@ pub struct Session {
     played_us: u64,
     /// The files are written by this, off the game's way.
     writer: Writer,
+    /// The app's data folder.
+    data: PathBuf,
+    /// The game's art, once it is had; and where it comes from meanwhile.
+    pub art: Option<Art>,
+    art_rx: Option<Receiver<Art>>,
+    art_asked: bool,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<GameBoy, String> {
@@ -85,7 +93,35 @@ impl Session {
             note: None,
             played_us: 0,
             writer: Writer::default(),
+            data: data.to_path_buf(),
+            art: None,
+            art_rx: None,
+            art_asked: false,
         })
+    }
+
+    /// Start looking for the game's art, once.
+    fn ask_art(&mut self) {
+        if !self.art_asked {
+            self.art_asked = true;
+            self.art_rx = art::start(&self.game, self.gb.title(), &self.data);
+        }
+    }
+
+    /// The art, if it arrived since the last call.
+    fn new_art(&mut self) -> bool {
+        match self.art_rx.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(a)) => {
+                self.art = Some(a);
+                self.art_rx = None;
+                true
+            }
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+                self.art_rx = None;
+                false
+            }
+            _ => false,
+        }
     }
 
     /// The picture now, as greys.
@@ -219,6 +255,11 @@ struct Show {
     due_ms: u64,
     /// A button went down: the next picture is looked at at once, whenever it is due.
     poke: bool,
+    /// The buttons drawn pressed.
+    down: u8,
+    /// The panel's quickest mode, for the buttons going down and up (they are black and
+    /// white only).
+    quick: Waveform,
 }
 
 impl Show {
@@ -233,9 +274,29 @@ impl Show {
         );
     }
 
+    /// The buttons in `down` drawn pressed, the others up; only what changed is sent.
+    fn buttons(&mut self, cx: &mut Ctx, down: u8, fast: bool, speed: u32) {
+        if down == self.down {
+            return;
+        }
+        let areas = pad::pressed_areas(self.down, down);
+        pad::draw_controls(&mut self.canvas, down, fast, speed);
+        self.down = down;
+        let list: Vec<Refresh> = areas
+            .into_iter()
+            .map(|rect| Refresh {
+                rect,
+                waveform: self.quick,
+                full: false,
+            })
+            .collect();
+        let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
+    }
+
     /// Paint the whole screen afresh, the picture in black and white dots as in play.
     fn everything(&mut self, cx: &mut Ctx, s: &Session, speed: u32) {
-        pad::draw_frame(cx.text_mut(), &mut self.canvas, &s.game.name, s.fast, speed);
+        pad::draw_frame(&mut self.canvas, &s.game.name, s.game.color, s.art.as_ref(), s.fast, speed);
+        self.down = 0;
         self.grey = s.shot();
         self.next = self.grey.clone();
         let w = self.canvas.width as usize;
@@ -373,6 +434,11 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
         still_ms: u64::MAX,
         ..Options::default()
     };
+    let quick = if cx.platform_mut().display.caps().fast {
+        Waveform::Fast
+    } else {
+        Waveform::A2
+    };
     let mut show = Show {
         canvas: Canvas::new(sw, sh),
         grey: Vec::new(),
@@ -380,7 +446,13 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
         screen: GameScreen::open(cx, pad::PICTURE, (TILE as i32 * pad::SCALE) as u32, opts),
         due_ms: 0,
         poke: false,
+        down: 0,
+        quick,
     };
+    // (Not in the sim, whose runs are tests and pictures: they never use the net.)
+    if set.art && !sim {
+        s.ask_art();
+    }
     s.note = None;
     show.everything(cx, s, set.speed);
 
@@ -448,8 +520,8 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
                     Hit::Menu => leave = Some(Leave::Menu),
                     Hit::Fast => {
                         s.fast = !s.fast;
-                        let r = pad::draw_fast(cx.text_mut(), &mut show.canvas, s.fast, set.speed);
-                        show.present(cx, r, Waveform::Gl16, false);
+                        let r = pad::draw_fast(&mut show.canvas, s.fast, set.speed);
+                        show.present(cx, r, show.quick, false);
                     }
                     Hit::Buttons(b) => {
                         touches.retain(|t| t.0 != id);
@@ -511,8 +583,8 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
                         leave = Some(Leave::Menu);
                     } else if down && code == 15 {
                         s.fast = !s.fast;
-                        let r = pad::draw_fast(cx.text_mut(), &mut show.canvas, s.fast, set.speed);
-                        show.present(cx, r, Waveform::Gl16, false);
+                        let r = pad::draw_fast(&mut show.canvas, s.fast, set.speed);
+                        show.present(cx, r, show.quick, false);
                     }
                 }
                 _ => continue,
@@ -564,6 +636,16 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
         }
 
         pace.frames(s, &mut show, cx, set, now, sim, unix0);
+        // The buttons held, drawn going down and coming up.
+        let down = pressed(
+            pace.touches.iter().fold(pace.keys, |b, t| b | t.1),
+            &pace.latch,
+        );
+        show.buttons(cx, down, s.fast, set.speed);
+        if s.new_art() {
+            let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.color, s.art.as_ref());
+            show.present(cx, r, Waveform::Gl16, false);
+        }
         if now.saturating_sub(last_battery) >= 2_000_000 {
             last_battery = now;
             s.keep_battery();
