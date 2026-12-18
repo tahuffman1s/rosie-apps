@@ -950,10 +950,11 @@ impl Console {
             }
             _ => 0.0,
         };
+        // The shelf goes round: the last game is left of the first, so with two games
+        // the other one stands on both sides.
         let sides: &[i32] = match n {
             1 => &[0],
-            2 => &[1, 0],
-            3 | 4 => &[-1, 1, 0],
+            2..=4 => &[-1, 1, 0],
             _ => &[-2, 2, -1, 1, 0],
         };
         let (bw, bh, top) = (340.0f32, 380.0f32, 24.0f32);
