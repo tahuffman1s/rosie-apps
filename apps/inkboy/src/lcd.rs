@@ -20,12 +20,16 @@ const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 
 
 pub struct Lcd {
     pub c: Canvas,
+    /// How much of it is the console's screen, from the top: [`SH`], or less for a
+    /// shorter one (the Advance's).
+    pub h: i32,
 }
 
 impl Default for Lcd {
     fn default() -> Lcd {
         Lcd {
             c: Canvas::new(SW as u32, SH as u32),
+            h: SH,
         }
     }
 }
@@ -167,9 +171,10 @@ impl Lcd {
     /// A picture of the game (greys, of a size a machine has) at `x, y`, `w` by `h`; the
     /// whole screen in the same dots as when it plays.
     pub fn game(&mut self, grey: &[u8], x: i32, y: i32, w: i32, h: i32) {
-        if (x, y, w, h) == (0, 0, SW, SH) {
+        if (x, y, w) == (0, 0, SW) && h >= pad::View::for_len(grey.len()).ph as i32 {
+            // The whole screen: in the same dots as when the game plays.
             let width = self.c.width as usize;
-            pad::paint_at(&mut self.c.pixels, width, (0, 0), grey, (0, 0, SW as usize, SH as usize));
+            pad::paint_at(&mut self.c.pixels, width, (0, 0), grey, (0, 0, SW as usize, h as usize));
             return;
         }
         let v = pad::View::for_len(grey.len());

@@ -208,14 +208,21 @@ in the state that program leaves it in.
 A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
 R as white tabs against the sides right under the glass (A and S on a keyboard). Under
 the glass the controller is drawn raised, lit from above: a bright rim along its top and
-left, a dark one along its right and bottom. The other buttons are in the middle of the controller, between L and R and its bottom. Its picture is drawn as the Game Boy's is:
-in the same four greys, each the same pattern of panel dots, and as wide as the screen, 240
-game dots across 800 panel dots (three or four each) and 534 down, at the top as the
-Game Boy's picture is. The glass closes in under that wider, shorter picture; while a
-menu shows, the glass opens out to the Game Boy's height again over where the tabs were. The Advance's colours are mostly
-light (its screen was dim), so their own brightness would look washed out: the colours the
-game has (its palettes, or in the bitmap modes the picture's own) are split into four even
-shares by brightness, the darkest black and the lightest white.
+left, a dark one along its right and bottom. The other buttons are in the middle of the
+controller, between L and R and its bottom.
+
+Its picture is drawn as the Game Boy's is: in the same four greys, each the same pattern
+of panel dots, and as wide as the screen, 240 game dots across 800 panel dots (three or
+four each) and 534 down, at the top as the Game Boy's picture is, the glass closing in
+under it. The menus, the save files and the rewind are drawn to fit that shorter screen;
+back on the shelf the console is the Game Boy again. The Advance's colours are mostly light
+(its screen was dim and unlit), so their own brightness would look washed out: in each
+picture its darkest colour is made black and its lightest white, what is between is
+darkened as the Advance's screen showed it, and each goes to the nearest of the four greys.
+
+An Advance game starts with an intro of its own, after the Advance's: a ball of light runs
+along the line of the name and leaves "INKBOY" behind it, bursts in a ring, a shine runs
+back across the name, and "ADVANCE" comes up under it letter by letter.
 
 | Part | State |
 |---|---|
@@ -353,8 +360,8 @@ Nothing here has run on the PB970. In particular:
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
-`inkboy-options`, `inkboy-empty`, and `inkboy-advance` (a homebrew Pong on the Advance, drawn
-by hand rather than from a script in `sim/`).
+`inkboy-options`, `inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong
+on the Advance, drawn by hand rather than from a script in `sim/`).
 The games in the pictures are the practice room (a small program used by the tests, where
 a figure walks around) under made-up names.
 

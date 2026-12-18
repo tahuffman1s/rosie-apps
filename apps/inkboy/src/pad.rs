@@ -135,15 +135,11 @@ pub enum Look {
     Color,
     /// With L and R, the glass close around the game's picture.
     Advance,
-    /// The Advance's front while the console's own screen (a menu) is on it: the glass
-    /// as large as the Game Boy's, for the screen fills it.
-    AdvanceWide,
 }
 
 impl Look {
-    /// An Advance, either way.
     pub fn advance(self) -> bool {
-        matches!(self, Look::Advance | Look::AdvanceWide)
+        self == Look::Advance
     }
 }
 
@@ -651,7 +647,7 @@ fn draw_console_name(c: &mut Canvas, look: Look) {
     let bubble_w = |l: &str| pixel::width_of(l, bsize, false) + 2 * puff;
     let second = match look {
         Look::Color => gap + letters.iter().map(|l| bubble_w(l) - 2).sum::<i32>(),
-        Look::Advance | Look::AdvanceWide => gap + pixel::width_of("ADVANCE", size, true),
+        Look::Advance => gap + pixel::width_of("ADVANCE", size, true),
         Look::GameBoy => 0,
     };
     let x = PICTURE.x + (PICTURE.w as i32 - first - second) / 2;
@@ -943,7 +939,6 @@ mod tests {
         assert_eq!(hit(780, 720, Look::Advance), Hit::Buttons(button::R));
         assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
         assert_eq!(hit(712, 896, Look::Advance), Hit::Buttons(button::A));
-        assert_eq!(hit(40, 740, Look::AdvanceWide), Hit::Screen(28, 636));
     }
 
     #[test]

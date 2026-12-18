@@ -489,6 +489,8 @@ pub struct Show {
     /// Where the game's picture is ([`pad::game_area`]): the rest of [`pad::PICTURE`] is
     /// the console's front then, drawn with it.
     pub game_area: Rect,
+    /// The game's area when the screen was last painted whole.
+    painted_area: Rect,
 }
 
 /// The mode the buttons go down and up in: the quickest that only drives the dots that
@@ -523,6 +525,7 @@ impl Show {
             hi: vec![255; HI_W * HI_H],
             on_hi: false,
             game_area: pad::PICTURE,
+            painted_area: pad::PICTURE,
         }
     }
 
@@ -560,15 +563,16 @@ impl Show {
     pub fn paint_all(&mut self) {
         let w = self.canvas.width as usize;
         if self.on_hi {
-            paint_hi(&mut self.canvas.pixels, w, &self.hi, pad::PICTURE);
+            paint_hi(&mut self.canvas.pixels, w, &self.hi, self.game_area);
         } else {
             pad::paint(&mut self.canvas.pixels, w, &self.grey, self.game_area);
         }
     }
 
-    /// Where what is on the console's screen is: its own screen fills [`pad::PICTURE`].
+    /// Where the console's screen is: the game's picture, or the console's own screen in
+    /// its place.
     fn shown_area(&self) -> Rect {
-        if self.on_hi { pad::PICTURE } else { self.game_area }
+        self.game_area
     }
 
     fn take(&mut self, pic: Pic) {
@@ -594,7 +598,12 @@ impl Show {
         self.take(pic);
         self.paint_all();
         let all = Rect::new(0, 0, self.canvas.width, self.canvas.height);
-        if full {
+        // From one console's screen to another's of another size: the greys of the old
+        // front may be where the new screen is, and the quick mode does not clear greys.
+        let resized = std::mem::replace(&mut self.painted_area, self.game_area) != self.game_area;
+        if resized && !full {
+            self.present(cx, all, Waveform::Gc16, false);
+        } else if full {
             self.present(cx, all, Waveform::Gc16, true);
         } else {
             // Around the picture in greys, the picture (black and white) in the quick mode.
@@ -621,7 +630,7 @@ impl Show {
     fn switch(&mut self, cx: &mut Ctx, pic: Pic) {
         self.take(pic);
         self.paint_all();
-        self.present(cx, pad::PICTURE, self.quick, false);
+        self.present(cx, self.game_area, self.quick, false);
         self.send.redrawn();
     }
 

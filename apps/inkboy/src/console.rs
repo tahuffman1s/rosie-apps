@@ -21,6 +21,8 @@ use crate::art::{self, Art};
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::lcd::{self, Lcd, SH, SW};
+use crate::pixel;
+use rosie_app::rosie_ui::theme::{INK, PAPER};
 use crate::pad::{self, Hit, Led};
 use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, REWIND_FRAMES, TILE};
 use crate::shelf::{self, Game, Meta, Saves, Settings, SLOTS, SPEEDS};
@@ -40,6 +42,9 @@ const BOOT_MS: u64 = 1700;
 /// A game starts with the same intro as the console (as long, [`BOOT_MS`]); a colour
 /// game's lasts this long, while "COLOR" comes in.
 const START_MS: u64 = 2100;
+/// An Advance game's intro: a light runs along and leaves the name behind it, bursts, and
+/// "ADVANCE" comes in under it.
+const ADVANCE_MS: u64 = 2300;
 /// The intro moves in steps of this long (ms): what the panel's quick mode takes, so that
 /// every step is seen whole and none is lost on the way.
 const INTRO_STEP_MS: u64 = 120;
@@ -658,22 +663,22 @@ impl Console {
         match (self.mode, self.session.as_ref()) {
             // A colour game's intro is on the console's own front, of the colour kind.
             (Mode::Start, Some(s)) if s.game.color => Some(("#colour console".into(), false, look)),
+            (Mode::Start, Some(s)) if s.game.advance => Some(("#advance console".into(), false, look)),
             (Mode::Boot | Mode::Start | Mode::Shelf, _) | (_, None) => None,
             (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some(), look)),
         }
     }
 
-    /// The kind of front the console has now: an Advance's glass is close around the
-    /// game's picture while it plays, and as large as the Game Boy's around a menu.
+    /// The kind of front the console has now: the game's while one is open (an
+    /// Advance's for its intro and menus too), the Game Boy's on the shelf.
     pub fn front_look(&self) -> pad::Look {
         let Some(s) = self.session.as_ref() else {
             return pad::Look::GameBoy;
         };
         match (self.mode, s.game.look()) {
             (Mode::Start, _) if s.game.color => pad::Look::Color,
+            (Mode::Start, pad::Look::Advance) => pad::Look::Advance,
             (Mode::Boot | Mode::Start | Mode::Shelf, _) => pad::Look::GameBoy,
-            (Mode::Play, look) => look,
-            (_, pad::Look::Advance) => pad::Look::AdvanceWide,
             (_, look) => look,
         }
     }
@@ -689,12 +694,14 @@ impl Console {
     /// Draw the screen as it is at `now_ms`.
     pub fn draw(&mut self, l: &mut Lcd, now_ms: u64) {
         self.targets.clear();
+        // The screen is as large as the console's: an Advance's is shorter.
+        l.h = pad::game_area(self.front_look()).h as i32;
         match self.mode {
             Mode::Boot | Mode::Start => self.draw_boot(l, now_ms),
             Mode::Shelf => self.draw_shelf(l, now_ms),
             Mode::Play => {
                 if let Some(s) = self.session.as_ref() {
-                    l.game(&s.shot(), 0, 0, SW, SH);
+                    l.game(&s.shot(), 0, 0, SW, l.h);
                 }
             }
             Mode::Menu => {
@@ -724,7 +731,7 @@ impl Console {
         if let Some(note) = self.note.clone() {
             let lines = lcd::wrap(&note, 22, 4);
             let h = 80 + lines.len() as i32 * 44;
-            let y = (SH - h) / 2;
+            let y = (l.h - h) / 2;
             l.window(60, y, SW - 120, h);
             for (i, line) in lines.iter().enumerate() {
                 l.text_mid(line, 60, SW - 120, y + 42 + i as i32 * 44, 4, true);
@@ -735,7 +742,7 @@ impl Console {
 
     /// The paused game, lighter, behind a menu.
     fn behind(&self, l: &mut Lcd) {
-        l.game(&self.paused, 0, 0, SW, SH);
+        l.game(&self.paused, 0, 0, SW, l.h);
         l.fade();
     }
 
@@ -749,11 +756,15 @@ impl Console {
             return;
         }
         let color = self.mode == Mode::Start && self.session.as_ref().is_some_and(|s| s.game.color);
+        if self.mode == Mode::Start && self.session.as_ref().is_some_and(|s| s.game.advance) {
+            Self::draw_advance_intro(l, step);
+            return;
+        }
         let name = "INKBOY";
         let size = 16;
         let (w, h) = (Lcd::slanted_width(name, size), 7 * size);
         let x = (SW - w) / 2;
-        let rest = if color { 196 } else { (SH - h) / 2 - 20 };
+        let rest = if color { 196 } else { (l.h - h) / 2 - 20 };
         // Down, past where it rests, back up a little, and still.
         let fall = [-h - 20, rest - 180, rest - 40, rest + 26, rest - 10, rest];
         let y = fall[((step - 1) as usize).min(fall.len() - 1)];
@@ -797,6 +808,76 @@ impl Console {
         }
     }
 
+    /// An Advance game's intro, at its `step` (from 1), as the Advance's own: a ball of
+    /// light runs along the line of the name, which is there behind it; it bursts at the
+    /// end in a ring, a shine runs back across the name, and "ADVANCE" comes in under it
+    /// letter by letter, the last with a sparkle.
+    fn draw_advance_intro(l: &mut Lcd, step: i32) {
+        let name = "INKBOY";
+        let size = 14;
+        let (w, h) = (Lcd::slanted_width(name, size), 7 * size);
+        let x = (SW - w) / 2;
+        let y = (l.h - h) / 2 - 50;
+        let mid = y + h / 2;
+        const RUN: i32 = 6;
+        // The light's way: from off the left to past the name's end.
+        let (from, to) = (x - 80, x + w + 40);
+        if step <= RUN {
+            let bx = from + (to - from) * step / RUN;
+            l.slanted(name, x, y, size);
+            // Nothing yet ahead of the light.
+            l.rect(bx, y - 10, SW - bx, h + 20, false);
+            // The light: a white ball in a black ring, with a trail of dots behind it.
+            pixel::disc(&mut l.c, bx, mid, 34, 2, INK);
+            pixel::disc(&mut l.c, bx, mid, 26, 2, PAPER);
+            l.sparkle(bx, mid, 18);
+            for k in 1..4 {
+                let tx = bx - k * 46;
+                if tx > from {
+                    pixel::disc(&mut l.c, tx, mid, 10 - 2 * k, 2, INK);
+                }
+            }
+            return;
+        }
+        let after = step - RUN;
+        l.slanted(name, x, y, size);
+        // The burst: a ring growing round where the light stopped, then gone.
+        let ring = [40, 80, 120];
+        if let Some(r) = ring.get((after - 1) as usize) {
+            let (cx, cy) = (to, mid);
+            pixel::disc(&mut l.c, cx, cy, *r, 2, INK);
+            pixel::disc(&mut l.c, cx, cy, r - 6, 2, PAPER);
+            l.slanted(name, x, y, size);
+            l.sparkle(cx, cy, r / 2);
+        }
+        // The shine, back across the name.
+        if (2..6).contains(&after) {
+            let at = w - (after - 2) * (w + 60) / 3;
+            l.shine(x, y, w, h, at, 26);
+        }
+        // "ADVANCE" under it, a letter a step, each coming up from below.
+        let word = "ADVANCE";
+        let asize = 6;
+        let aw = pixel::width_of(word, asize, true);
+        let ax = (SW - aw) / 2;
+        let ay = y + h + 60;
+        let shown = (after - 3).clamp(0, word.len() as i32);
+        let adv = pixel::width_of("AA", asize, true) - pixel::width_of("A", asize, true);
+        for (i, ch) in word.chars().enumerate().take(shown as usize) {
+            let age = after - 3 - i as i32;
+            let lift = [24, 8, 0][(age as usize).min(2)];
+            pixel::text_of(&mut l.c, &ch.to_string(), ax + i as i32 * adv, ay + lift, asize, INK, true);
+        }
+        if shown == word.len() as i32 {
+            let age = after - 3 - word.len() as i32;
+            let r = [16, 28, 14].get(age as usize).copied().unwrap_or(0);
+            l.sparkle(ax + aw + 26, ay - 10, r);
+            // A line under it all, drawn out from the middle.
+            let half = (aw / 2) * (age + 1).min(3) / 3;
+            l.rect(SW / 2 - half, ay + 7 * asize + 20, 2 * half, 4, true);
+        }
+    }
+
     /// A game's box, `x, y, w, h`: its own if there is one, else one drawn here.
     fn draw_box(&self, l: &mut Lcd, game: &Game, x: i32, y: i32, w: i32, h: i32) {
         match self.boxes.get(&game.key) {
@@ -815,7 +896,7 @@ impl Console {
                 l.rect(x + 4, y + 4, w - 8, band, true);
                 let word = match (&game.path, game.look()) {
                     (None, _) => "INKBOY",
-                    (_, pad::Look::Advance | pad::Look::AdvanceWide) => "ADVANCE",
+                    (_, pad::Look::Advance) => "ADVANCE",
                     (_, pad::Look::Color) => "COLOR",
                     (_, pad::Look::GameBoy) => "GAME BOY",
                 };
@@ -935,7 +1016,7 @@ impl Console {
         };
         let kind = match (&game.path, game.look()) {
             (None, _) => "INKBOY",
-            (_, pad::Look::Advance | pad::Look::AdvanceWide) => "ADVANCE",
+            (_, pad::Look::Advance) => "ADVANCE",
             (_, pad::Look::Color) => "COLOR",
             (_, pad::Look::GameBoy) => "GAME BOY",
         };
@@ -948,63 +1029,71 @@ impl Console {
         l.text_mid(&tag, 0, SW, ty + 11, 3, false);
         if n > 1 {
             let page = format!("\u{25c0}  {}/{n}  \u{25b6}", self.at + 1);
-            l.text_mid(&page, 0, SW, SH - 56, 4, true);
-            self.targets.push(((0, SH - 110, 260, 110), Target::Act(Act::Left)));
-            self.targets.push(((SW - 260, SH - 110, 260, 110), Target::Act(Act::Right)));
+            l.text_mid(&page, 0, SW, l.h - 56, 4, true);
+            self.targets.push(((0, l.h - 110, 260, 110), Target::Act(Act::Left)));
+            self.targets.push(((SW - 260, l.h - 110, 260, 110), Target::Act(Act::Right)));
         }
     }
 
     /// A list in a box in the middle: a title, and rows of a name and a value, the chosen
     /// one in reverse.
     fn list(&mut self, l: &mut Lcd, title: &str, items: &[(&str, String)]) {
-        const ROW: i32 = 58;
+        // Rows as tall as fit, at most 58 dots.
+        let n = items.len().max(1) as i32;
+        let row = ((l.h - 126) / n).min(58);
         let (x, w) = (70, SW - 140);
-        let h = 110 + items.len() as i32 * ROW;
-        let y = (SH - h) / 2;
+        let h = 110 + n * row;
+        let y = (l.h - h) / 2;
         l.window(x, y, w, h);
         l.text_mid(&lcd::cut(title, 22), x, w, y + 30, 4, true);
         l.rect(x + 24, y + 76, w - 48, 3, true);
         for (i, (name, value)) in items.iter().enumerate() {
-            let ry = y + 90 + i as i32 * ROW;
+            let ry = y + 90 + i as i32 * row;
             let chosen = i == self.cursor;
             if chosen {
-                l.rect(x + 20, ry, w - 40, ROW - 4, true);
+                l.rect(x + 20, ry, w - 40, row - 4, true);
             }
-            l.text(name, x + 44, ry + 14, 4, !chosen);
+            let ty = ry + (row - 30) / 2;
+            l.text(name, x + 44, ty, 4, !chosen);
             if !value.is_empty() {
-                l.text(value, x + w - 44 - lcd::width(value, 4), ry + 14, 4, !chosen);
+                l.text(value, x + w - 44 - lcd::width(value, 4), ty, 4, !chosen);
             }
-            self.targets.push(((x + 10, ry, w - 20, ROW), Target::Row(i)));
+            self.targets.push(((x + 10, ry, w - 20, row), Target::Row(i)));
         }
     }
 
     fn draw_slots(&mut self, l: &mut Lcd, save: bool) {
         self.behind(l);
-        l.window(16, 8, SW - 32, SH - 16);
+        l.window(16, 8, SW - 32, l.h - 16);
         l.text_mid(if save { "SAVE" } else { "LOAD" }, 16, SW - 32, 34, 4, true);
         let meta = self.session.as_ref().map(|s| s.meta.clone()).unwrap_or_default();
+        // Rows as tall as fit (206 dots on the Game Boy), each with a picture of the game
+        // in its own shape.
+        let step = ((l.h - 100) / SLOTS as i32).min(206);
+        let (ph, pw) = (step - 44, (step - 44) * if l.h < SH { 3 } else { 10 } / if l.h < SH { 2 } else { 9 });
         for n in 0..SLOTS {
-            let ry = 84 + n as i32 * 206;
+            let ry = 84 + n as i32 * step;
             let chosen = n == self.cursor;
             if chosen {
-                l.frame(36, ry, SW - 72, 196, 8);
+                l.frame(36, ry, SW - 72, step - 10, 8);
             }
             match self.slot_shots.get(n).and_then(|s| s.as_ref()) {
                 Some(shot) => {
-                    l.game(shot, 60, ry + 18, 180, 162);
-                    l.frame(56, ry + 14, 188, 170, 4);
+                    l.game(shot, 60, ry + 18, pw, ph);
+                    l.frame(56, ry + 14, pw + 8, ph + 8, 4);
                 }
                 None => {
-                    l.frame(56, ry + 14, 188, 170, 2);
+                    l.frame(56, ry + 14, pw + 8, ph + 8, 2);
                 }
             }
-            l.text(&format!("FILE {}", n + 1), 280, ry + 56, 5, true);
+            let tx = 60 + pw + 40;
+            l.text(&format!("FILE {}", n + 1), tx, ry + step / 2 - 47, 5, true);
             let when = match meta.slots[n] {
                 Some(t) => now_label(t, self.unix),
                 None => "EMPTY".into(),
             };
-            l.text(&when, 280, ry + 120, 3, true);
-            self.targets.push(((36, ry, SW - 72, 196), Target::Row(n)));
+            l.text(&when, tx, ry + step / 2 + 17, 3, true);
+            self.targets.push(((36, ry, SW - 72, step - 10), Target::Row(n)));
         }
     }
 
@@ -1012,10 +1101,10 @@ impl Console {
         let Some(s) = self.session.as_ref() else { return };
         let n = s.rewind.len();
         match s.rewind.get(i) {
-            Some(m) => l.game(&m.grey, 0, 0, SW, SH),
-            None => l.game(&self.paused, 0, 0, SW, SH),
+            Some(m) => l.game(&m.grey, 0, 0, SW, l.h),
+            None => l.game(&self.paused, 0, 0, SW, l.h),
         }
-        let (top, (bx, bw)) = (SH - 150, (60, SW - 120));
+        let (top, (bx, bw)) = (l.h - 150, (60, SW - 120));
         l.window(0, top, SW, 150);
         let back = (n.saturating_sub(1) - i.min(n.saturating_sub(1))) as u64 * REWIND_FRAMES as u64;
         // Pictures of the game to seconds (59.73 a second).
@@ -1416,7 +1505,11 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             if con.mode == Mode::Boot && now_ms >= con.boot_ms + BOOT_MS {
                 con.go(Mode::Shelf);
             }
-            let start_ms = if con.session.as_ref().is_some_and(|s| s.game.color) { START_MS } else { BOOT_MS };
+            let start_ms = match con.session.as_ref() {
+                Some(s) if s.game.advance => ADVANCE_MS,
+                Some(s) if s.game.color => START_MS,
+                _ => BOOT_MS,
+            };
             if con.mode == Mode::Start && now_ms >= con.boot_ms + start_ms && go == Go::Stay {
                 go = Go::Play;
             }

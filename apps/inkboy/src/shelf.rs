@@ -41,7 +41,7 @@ impl Game {
     pub fn kind(&self) -> &'static str {
         match (&self.path, self.look()) {
             (None, _) => "Comes with Inkboy",
-            (_, Look::Advance | Look::AdvanceWide) => "Game Boy Advance",
+            (_, Look::Advance) => "Game Boy Advance",
             (_, Look::Color) => "Game Boy Color",
             (_, Look::GameBoy) => "Game Boy",
         }

@@ -562,11 +562,6 @@ impl Bus {
         self.io[at..at + 2].copy_from_slice(&v.to_le_bytes());
     }
 
-    /// The picture's mode (DISPCNT's bottom bits).
-    pub fn mode(&self) -> u8 {
-        self.io[0] & 7
-    }
-
     pub fn ie(&self) -> u16 {
         self.reg16(0x200)
     }

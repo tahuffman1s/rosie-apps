@@ -144,40 +144,23 @@ impl Gba {
     /// the bitmap modes that have none) are split into four even shares by brightness, the
     /// darkest share black and the lightest white.
     pub fn grey(&self, out: &mut [u8]) {
-        let t = self.thresholds();
+        let ramp = self.ramp();
         for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
-            let l = luma(*c);
-            *o = [0, 85, 170, 255][t.iter().filter(|&&x| l >= x).count()];
+            *o = ramp[luma(*c) as usize];
         }
     }
 
-    /// Where the four greys part: the brightness at which each lighter one starts.
-    fn thresholds(&self) -> [u8; 3] {
-        let mut seen = vec![0u64; 512];
-        let mut lumas = Vec::with_capacity(512);
-        let mut add = |c: u16| {
-            let c = c & 0x7FFF;
-            let (i, b) = (c as usize >> 6, c & 63);
-            if seen[i] >> b & 1 == 0 {
-                seen[i] |= 1 << b;
-                lumas.push(luma(c));
-            }
-        };
-        let ppu = &self.bus.ppu;
-        if matches!(self.bus.mode(), 3 | 5) {
-            ppu.frame.iter().step_by(7).for_each(|c| add(*c));
-        } else {
-            ppu.palette.chunks_exact(2).for_each(|b| add(u16::from_le_bytes([b[0], b[1]])));
+    /// The grey of each brightness in this picture. The Advance's colours are mostly light
+    /// (its screen was dim and unlit), so their own brightness looks washed out: the
+    /// picture's darkest colour is made black and its lightest white, what is between
+    /// darkened as the Advance's screen showed it, and each put to the nearest of the four
+    /// greys.
+    fn ramp(&self) -> [u8; 256] {
+        let mut seen = [false; 256];
+        for c in self.bus.ppu.frame.iter().step_by(7) {
+            seen[luma(*c) as usize] = true;
         }
-        lumas.sort_unstable();
-        let n = lumas.len();
-        if n < 4 {
-            return [64, 128, 192];
-        }
-        [1, 2, 3].map(|k| {
-            let (lo, hi) = (lumas[k * n / 4 - 1], lumas[k * n / 4]);
-            if hi > lo { (lo as u16 + hi as u16).div_ceil(2) as u8 } else { hi }
-        })
+        ramp_of(&seen)
     }
 
     /// The game's save, when it changed since the last call.
@@ -248,6 +231,20 @@ impl Gba {
 }
 
 /// The grey of a colour as the eye sees it.
+/// [`Gba::grey`]'s greys for the brightnesses `seen` in a picture.
+fn ramp_of(seen: &[bool; 256]) -> [u8; 256] {
+    let lo = seen.iter().position(|s| *s).unwrap_or(0) as f32;
+    let hi = seen.iter().rposition(|s| *s).unwrap_or(255) as f32;
+    // A picture of almost one brightness keeps its own.
+    let (lo, hi) = if hi - lo < 64.0 { (0.0, 255.0) } else { (lo, hi) };
+    let mut out = [0u8; 256];
+    for (l, o) in out.iter_mut().enumerate() {
+        let v = ((l as f32 - lo) / (hi - lo)).clamp(0.0, 1.0).powf(1.6);
+        *o = [0, 85, 170, 255][(v * 3.0).round() as usize];
+    }
+    out
+}
+
 pub fn luma(c: u16) -> u8 {
     let (r, g, b) = ((c & 31) as u32, ((c >> 5) & 31) as u32, ((c >> 10) & 31) as u32);
     ((r * 77 + g * 150 + b * 29) * 255 / (31 * 256)) as u8
@@ -272,3 +269,23 @@ pub fn header_ok(rom: &[u8]) -> bool {
     sum == rom[0xBD]
 }
 
+
+#[cfg(test)]
+mod grey_tests {
+    use super::*;
+
+    #[test]
+    fn light_colours_are_spread_over_the_four_greys() {
+        // A light picture, as the Advance's are: outlines, trees, grass, path, white.
+        let mut seen = [false; 256];
+        for l in [40, 120, 190, 220, 248] {
+            seen[l] = true;
+        }
+        let r = ramp_of(&seen);
+        assert_eq!([40, 120, 190, 220, 248].map(|l| r[l]), [0, 85, 170, 170, 255]);
+        // One brightness only: its own nearest grey.
+        let mut one = [false; 256];
+        one[200] = true;
+        assert_eq!(ramp_of(&one)[200], 170);
+    }
+}
