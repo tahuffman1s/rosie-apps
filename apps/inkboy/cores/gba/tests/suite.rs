@@ -16,6 +16,8 @@ fn rom(name: &str) -> Option<Vec<u8>> {
 /// The first failed test's number, or 0; None if the program never finished.
 fn verdict(name: &str) -> Option<Option<u32>> {
     let mut gba = Gba::new(rom(name)?, None).unwrap();
+    // On an ARM processor the code is recompiled: that is what is tested there.
+    assert_eq!(gba.recompiled(), cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none());
     for _ in 0..60 {
         gba.run_frame(false);
     }

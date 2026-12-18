@@ -643,6 +643,9 @@ version = "0.9.9"
 [[package]]
 name = "inkboy-gba"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "inout"

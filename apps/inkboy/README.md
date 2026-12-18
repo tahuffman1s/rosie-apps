@@ -212,7 +212,7 @@ black around it; each grey is one of ten even patterns of the nine dots.
 
 | Part | State |
 |---|---|
-| Processor | the ARM7TDMI, ARM and Thumb, every mode's registers, interrupts, and the pipeline (a program that rewrites its next two instructions still runs the old ones); interpreted, an instruction at a time |
+| Processor | the ARM7TDMI, ARM and Thumb, every mode's registers, interrupts, and the pipeline (a program that rewrites its next two instructions still runs the old ones); recompiled on the reader (see below), interpreted elsewhere |
 | Memory | every region with its wait states from WAITCNT, and the prefetch buffer as code a clock a halfword |
 | Picture | a line at a time: tile and affine backgrounds, the three bitmap modes, objects (affine too), windows and the object window, blending, fades and mosaic |
 | Timers, DMA, interrupts | the four timers (cascading too), the four DMA channels at once, at the blanks and for the sound FIFOs |
@@ -224,6 +224,33 @@ black around it; each grey is one of ten even patterns of the nine dots.
 `cargo test -p inkboy-gba` runs Julian Smolka's test programs (github.com/jsmolka/gba-tests)
 when `INKBOY_GBA_TEST_ROMS` points at them: every test of the ARM, Thumb, memory, BIOS, NES
 and save programs passes.
+
+#### The recompiler
+
+On the reader the game's code is recompiled: a block at a time (up to a jump, or 40
+instructions) into the reader's own ARM code, which the Cortex-A7 runs directly. The two
+processors share their instruction set, so most of a block is the game's own instructions
+with the registers swapped, and the game's flags are the reader's flags while it runs. Thumb
+instructions become the ARM instruction that does the same; a Thumb constant read from the
+cartridge is put in as the number itself.
+
+- **Memory**: reads and writes of the two work memories are done in the block itself, their
+  clocks counted; everything else (I/O, video memory, the cartridge, the saves) goes through
+  the bus as the interpreter's does.
+- **Blocks run on into each other** while no event (a line, a timer, a DMA) is due. An I/O
+  write, or code being written over, sends them back to the dispatcher first.
+- **Waits**: a loop that only reads memory and compares what it reads, such as polling the
+  line counter, is skipped to the next event instead of being run round.
+- **Code in work memory** that is written over is made again; a write next to code (data
+  kept in the same page) leaves it alone.
+- **Clocks** are counted as the interpreter counts them, a multiply's too, so timing is the
+  same either way: `tests/busy.rs` runs a busy, game-like program (`tests/busy`, made for
+  it) both ways and checks that they end in the same place with the same picture.
+- **Left to the interpreter**: mode changes, the BIOS calls, swaps and the rarer block
+  transfers, and code in video memory.
+
+Under qemu on a PC (not the reader), the busy program runs about eleven times as fast
+recompiled as interpreted. `INKBOY_GBA_INTERPRET=1` turns the recompiler off.
 
 ## Checks
 

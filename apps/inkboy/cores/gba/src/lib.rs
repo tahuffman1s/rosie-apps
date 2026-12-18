@@ -8,6 +8,7 @@
 mod bios;
 mod bus;
 mod cpu;
+mod jit;
 mod ppu;
 mod save;
 mod snap;
@@ -46,6 +47,8 @@ const VERSION: u8 = 1;
 pub struct Gba {
     cpu: Cpu,
     bus: Bus,
+    /// The recompiler, on an ARM processor (unless `INKBOY_GBA_INTERPRET` is set).
+    jit: Option<jit::Jit>,
 }
 
 impl Gba {
@@ -59,7 +62,18 @@ impl Gba {
         }
         let kind = save::detect(&rom);
         let save = save::Save::new(kind, sav);
-        Ok(Gba { cpu: Cpu::new(), bus: Bus::new(rom, save) })
+        let jit = if std::env::var_os("INKBOY_GBA_INTERPRET").is_some() { None } else { jit::Jit::new() };
+        Ok(Gba { cpu: Cpu::new(), bus: Bus::new(rom, save), jit })
+    }
+
+    /// Whether the game's code is recompiled (else interpreted).
+    pub fn recompiled(&self) -> bool {
+        self.jit.is_some()
+    }
+
+    /// Leave the code to the interpreter from now on (for comparing the two).
+    pub fn interpret(&mut self) {
+        self.jit = None;
     }
 
     /// The title in the game's header.
@@ -96,7 +110,15 @@ impl Gba {
         if bus.halted {
             bus.skip();
         } else {
-            cpu.step(bus);
+            match &mut self.jit {
+                Some(jit) if jit::compiles(cpu.next) => {
+                    jit.forget(bus);
+                    bus.left_bios();
+                    let clocks = jit.run(cpu, bus);
+                    bus.cycles += clocks as u64;
+                }
+                _ => cpu.step(bus),
+            }
             if let Some(n) = cpu.swi.take() {
                 bios::call(cpu, bus, n);
             }
@@ -143,6 +165,11 @@ impl Gba {
             return Err("This saved moment is not of this console.".into());
         }
         let backup = self.save_state();
+        if let Some(jit) = &mut self.jit {
+            jit.clear();
+        }
+        self.bus.code_pages.fill(false);
+        self.bus.dirty.clear();
         if self.apply(&data[5..]) {
             self.bus.save.dirty = true;
             return Ok(());
@@ -164,6 +191,11 @@ impl Gba {
     }
 
     /// Where the processor goes next (for tests).
+    /// A word of work memory or the cartridge, as the game would read it (for tests).
+    pub fn peek(&self, addr: u32) -> u32 {
+        self.bus.peek32(addr)
+    }
+
     pub fn pc(&self) -> u32 {
         self.cpu.next
     }

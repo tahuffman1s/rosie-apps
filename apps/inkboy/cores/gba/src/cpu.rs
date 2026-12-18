@@ -38,6 +38,9 @@ fn bank(mode: u32) -> usize {
     }
 }
 
+/// Laid out as C would, so that recompiled code finds the registers where it expects:
+/// `r` first, then `cpsr`.
+#[repr(C)]
 pub struct Cpu {
     pub r: [u32; 16],
     pub cpsr: u32,
@@ -53,9 +56,9 @@ pub struct Cpu {
     /// A software interrupt the BIOS stands in for: its number, to be done by the caller.
     pub swi: Option<u8>,
     /// The two instructions fetched after the one running.
-    pipe: [u32; 2],
+    pub pipe: [u32; 2],
     /// A jump emptied the pipeline: it fills before the next instruction.
-    flushed: bool,
+    pub flushed: bool,
 }
 
 impl Default for Cpu {
@@ -316,7 +319,7 @@ impl Cpu {
 
     // ARM state.
 
-    fn arm_op(&mut self, bus: &mut Bus, op: u32) {
+    pub(crate) fn arm_op(&mut self, bus: &mut Bus, op: u32) {
         match (op >> 25) & 7 {
             0 => {
                 if op & 0x0FFF_FFF0 == 0x012F_FF10 {
@@ -718,7 +721,7 @@ impl Cpu {
 
     // Thumb state.
 
-    fn thumb_op(&mut self, bus: &mut Bus, op: u16) {
+    pub(crate) fn thumb_op(&mut self, bus: &mut Bus, op: u16) {
         let op = op as u32;
         match op >> 11 {
             0..=2 => {

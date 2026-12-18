@@ -4,8 +4,12 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Inkboy's Game Boy Advance core: no front end, no dependencies"
+description = "Inkboy's Game Boy Advance core: no front end; on ARM, a recompiler"
 
 [lib]
 name = "inkboy_gba"
 path = "src/lib.rs"
+
+# The recompiler's memory to run code from, on the reader's processor only.
+[target.'cfg(target_arch = "arm")'.dependencies]
+libc = "0.2"

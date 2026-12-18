@@ -97,6 +97,15 @@ pub struct Bus {
     pub keys: u16,
     bios_latch: u32,
     in_bios: bool,
+    /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
+    /// made from: a write to one marks it in `dirty`, and its code goes.
+    pub code_pages: Vec<bool>,
+    pub dirty: Vec<u16>,
+    /// Something that the recompiled code must stop for happened: an I/O register written
+    /// (it may raise an interrupt, halt, start a DMA), or code written over.
+    pub stop: bool,
+    /// WAITCNT changed what memory costs: recompiled code counted the old clocks.
+    pub waits_changed: bool,
     /// Clocks per access by region (address bits 24 to 27): 16-bit, 32-bit, sequential.
     n16: [u8; 16],
     n32: [u8; 16],
@@ -137,6 +146,10 @@ impl Bus {
             keys: 0,
             bios_latch: 0xE129_F000,
             in_bios: false,
+            code_pages: vec![false; CODE_PAGES],
+            dirty: Vec::new(),
+            waits_changed: false,
+            stop: false,
             n16: [1; 16],
             n32: [1; 16],
             s16: [1; 16],
@@ -184,6 +197,7 @@ impl Bus {
                 }
                 _ => (1, 1, 1, 1),
             };
+            self.waits_changed |= (self.n16[r], self.s16[r], self.n32[r], self.s32[r]) != (n16, s16, n32, s32);
             self.n16[r] = n16;
             self.s16[r] = s16;
             self.n32[r] = n32;
@@ -191,9 +205,76 @@ impl Bus {
         }
     }
 
+    /// The clocks to fetch an instruction at `addr`, as code runs: for the recompiler.
+    pub fn code_cost(&self, addr: u32, thumb: bool) -> u32 {
+        let r = ((addr >> 24) & 15) as usize;
+        if thumb { self.s16[r] as u32 } else { self.s32[r] as u32 }
+    }
+
+    /// The clocks a word read from `addr` takes: for the recompiler.
+    pub fn read_cost16(&self, addr: u32) -> u32 {
+        self.n16[((addr >> 24) & 15) as usize] as u32
+    }
+
+    /// Where the work memories are: for the recompiler's quick accesses.
+    pub fn ewram_ptr(&self) -> *const u8 {
+        self.ewram.as_ptr()
+    }
+
+    pub fn iwram_ptr(&self) -> *const u8 {
+        self.iwram.as_ptr()
+    }
+
+    pub fn read_cost32(&self, addr: u32) -> u32 {
+        self.n32[((addr >> 24) & 15) as usize] as u32
+    }
+
+    /// Code, read without a clock or anything else happening: for the recompiler.
+    pub fn peek32(&self, addr: u32) -> u32 {
+        let a = addr & !3;
+        let w = |m: &[u8], i: usize| m.get(i..i + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        match a >> 24 {
+            2 => w(&self.ewram, (a & 0x3FFFF) as usize),
+            3 => w(&self.iwram, (a & 0x7FFF) as usize),
+            8..=0xD => w(&self.rom, (a & 0x01FF_FFFF) as usize),
+            _ => 0,
+        }
+    }
+
+    pub fn peek16(&self, addr: u32) -> u16 {
+        (self.peek32(addr) >> ((addr & 2) * 8)) as u16
+    }
+
+    /// A word of the cartridge, which never changes; none elsewhere (or past its end).
+    pub fn peek_rom32(&self, addr: u32) -> Option<u32> {
+        let a = (addr & 0x01FF_FFFC) as usize;
+        if !(0x0800_0000..0x0E00_0000).contains(&addr) || self.save.eeprom_at(addr, self.rom.len()) {
+            return None;
+        }
+        self.rom.get(a..a + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+    }
+
+    /// Code runs from outside the BIOS now (a recompiled block): reading it gives what it
+    /// last ran.
+    pub fn left_bios(&mut self) {
+        self.in_bios = false;
+    }
+
     /// After a BIOS call: what the real BIOS's way out leaves to be read.
     pub fn after_swi(&mut self) {
         self.bios_latch = 0xE3A0_2004;
+    }
+
+    /// A write to work memory at `addr`: recompiled code made from there is old now.
+    #[inline]
+    fn touch(&mut self, addr: u32) {
+        if let Some(p) = code_page(addr) {
+            if self.code_pages[p] {
+                self.code_pages[p] = false;
+                self.stop = true;
+                self.dirty.push(p as u16);
+            }
+        }
     }
 
     #[inline]
@@ -372,6 +453,7 @@ impl Bus {
     }
 
     pub fn store8(&mut self, addr: u32, v: u8) {
+        self.touch(addr);
         match addr >> 24 {
             2 => self.ewram[(addr & 0x3FFFF) as usize] = v,
             3 => self.iwram[(addr & 0x7FFF) as usize] = v,
@@ -393,6 +475,7 @@ impl Bus {
 
     pub fn store16(&mut self, raw: u32, v: u16) {
         let addr = raw & !1;
+        self.touch(addr);
         let [lo, hi] = v.to_le_bytes();
         match addr >> 24 {
             2 => {
@@ -436,6 +519,7 @@ impl Bus {
 
     pub fn store32(&mut self, raw: u32, v: u32) {
         let addr = raw & !3;
+        self.touch(addr);
         match addr >> 24 {
             2 => {
                 let a = (addr & 0x3FFFC) as usize;
@@ -535,6 +619,7 @@ impl Bus {
     }
 
     fn io_write8(&mut self, addr: u32, v: u8) {
+        self.stop = true;
         let a = (addr & 0x00FF_FFFF) as usize;
         if a >= 0x400 {
             return;
@@ -907,6 +992,19 @@ impl Bus {
         s.bool(&mut self.in_bios);
         let w = self.reg16(0x204);
         self.set_waits(w);
+    }
+}
+
+/// Pages of work memory recompiled code can come from: 1024 external, 128 internal.
+pub const CODE_PAGES: usize = 1024 + 128;
+
+/// The page of work memory `addr` is in, if it is in work memory.
+#[inline]
+pub fn code_page(addr: u32) -> Option<usize> {
+    match addr >> 24 {
+        2 => Some(((addr & 0x3FFFF) >> 8) as usize),
+        3 => Some(1024 + ((addr & 0x7FFF) >> 8) as usize),
+        _ => None,
     }
 }
 
