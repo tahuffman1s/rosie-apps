@@ -542,7 +542,7 @@ impl Show {
         if down == self.down {
             return;
         }
-        let areas = pad::pressed_areas(self.down, down);
+        let areas = pad::pressed_areas(self.down, down, look);
         pad::draw_controls(&mut self.canvas, down, fast, speed, look);
         self.down = down;
         let list: Vec<Refresh> = areas

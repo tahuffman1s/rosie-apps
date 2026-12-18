@@ -5,7 +5,7 @@ use std::path::Path;
 
 use inkboy::core::{H, W};
 use inkboy::play::Session;
-use inkboy::shelf::{read_shot, Game, Saves, Settings, PRACTICE_KEY};
+use inkboy::shelf::{read_shot, Game, Saves, Settings};
 use inkboy::ui::{demo, InkApp};
 use rosie_app::rosie_platform::sim::headless_in;
 use rosie_app::{parse_script, run_with, AppEnv};
@@ -25,6 +25,10 @@ fn env_for(root: &Path) -> AppEnv {
 /// Run the app as it starts on a reader whose files are under `root`; the exit code and what
 /// the power control was asked to do.
 fn run(root: &Path, script: &str) -> (i32, Vec<String>) {
+    // The app comes with no games: the practice room is put on the reader as a file.
+    let games = root.join("books/Games");
+    std::fs::create_dir_all(&games).unwrap();
+    std::fs::write(games.join(PRACTICE_FILE), inkboy::practice::rom()).unwrap();
     let (p, h) = headless_in(root);
     h.borrow_mut().script = parse_script(script).unwrap();
     let env = env_for(root);
@@ -32,6 +36,10 @@ fn run(root: &Path, script: &str) -> (i32, Vec<String>) {
     let log = h.borrow().power_log.clone();
     (code, log)
 }
+
+/// The practice room as a game file on the reader, and the key its saves are kept by.
+const PRACTICE_FILE: &str = "Practice.gb";
+const PRACTICE_KEY: &str = PRACTICE_FILE;
 
 fn saves(root: &Path, key: &str) -> Saves {
     Saves::new(&root.join("data"), key)
@@ -162,7 +170,6 @@ fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
             "Nine Bells",
             "Paper Kites",
             "Tiny Orchard",
-            "Practice room"
         ]
     );
 

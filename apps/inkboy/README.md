@@ -5,8 +5,8 @@ Plays Game Boy and Game Boy Color games on the reader, from game files you own. 
 (only to fetch each game's art once, which can be switched off). No account, and no sound:
 the reader has no speaker.
 
-Inkboy comes with no games. It has one small program of its own, the practice room, where a
-figure walks around so that the buttons can be tried.
+Inkboy comes with no games: put your own `.gb`, `.gbc` and `.gba` files in the books folder.
+With none, the shelf says so.
 
 The timings of the picture are still to be tuned by eye on the device. See
 [What is not known yet](#what-is-not-known-yet).
@@ -22,7 +22,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
 - **Getting games onto the reader**: copy files ending in `.gb`, `.gbc` or `.gba` into the books
   folder from a computer, in any folder up to five deep. "Find games" in the options finds
   new ones.
-- **The shelf**: the games stand on a shelf as boxes, the practice room last. Left and right
+- **The shelf**: the games stand on a shelf as boxes. Left and right
   (or the page keys, or a tap on a box at the side) slide the shelf by one, in four even
   steps; under the box in the middle is a name plate, the game's logo (else its name)
   between two lines on each side, and a black tag with its console and how long it has
@@ -206,8 +206,8 @@ in the state that program leaves it in.
 ### The Game Boy Advance
 
 A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
-R as raised tabs against the sides just under the screen, as if seen sticking up from the
-top of the console (A and S on a keyboard). Its picture is drawn as the Game Boy's is:
+R as black keys like the others, against the sides just under the screen, the other
+buttons right under them (A and S on a keyboard). Its picture is drawn as the Game Boy's is:
 in the same four greys, each the same pattern of panel dots, and as wide as the screen, 240
 game dots across 800 panel dots (three or four each) and 534 down, at the top as the
 Game Boy's picture is. The glass closes in under that wider, shorter picture; while a
@@ -354,7 +354,8 @@ Nothing here has run on the PB970. In particular:
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
 `inkboy-options`, `inkboy-empty`, and `inkboy-advance` (a homebrew Pong on the Advance, drawn
 by hand rather than from a script in `sim/`).
-The games in the pictures are the practice room under made-up names.
+The games in the pictures are the practice room (a small program used by the tests, where
+a figure walks around) under made-up names.
 
 To draw them again:
 

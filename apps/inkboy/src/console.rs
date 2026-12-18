@@ -206,11 +206,9 @@ impl Console {
         con
     }
 
-    /// The games on the reader, and last the practice room; the shelf at the game played
-    /// last.
+    /// The games on the reader; the shelf at the game played last.
     pub fn rescan(&mut self) {
         self.games = shelf::scan(&self.books);
-        self.games.push(Game::practice());
         self.metas.clear();
         self.at = self
             .settings
@@ -548,7 +546,7 @@ impl Console {
                     }
                     3 => {
                         self.rescan();
-                        let n = self.games.len() - 1;
+                        let n = self.games.len();
                         self.note = Some(match n {
                             0 => "NO GAMES FOUND".into(),
                             1 => "1 GAME FOUND".into(),
@@ -857,6 +855,9 @@ impl Console {
         l.clear();
         let n = self.games.len();
         if n == 0 {
+            l.text_mid("NO GAMES", 0, SW, 260, 6, true);
+            l.text_mid(".GB .GBC .GBA", 0, SW, 360, 4, true);
+            l.text_mid("IN THE BOOKS FOLDER", 0, SW, 410, 4, true);
             return;
         }
         let off = match self.slide {
@@ -1208,10 +1209,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                         }
                     }
                     Hit::Menu => {
-                        if playing || pad::on_menu_key(x, y) {
-                            if pad::on_menu_key(x, y) {
+                        if playing || pad::on_menu_key(x, y, con.front_look()) {
+                            if pad::on_menu_key(x, y, con.front_look()) {
                                 // MENU goes down before what it does.
-                                let r = pad::draw_menu(&mut show.canvas, true);
+                                let r = pad::draw_menu(&mut show.canvas, true, con.front_look());
                                 show.present(cx, r, KEYS, false);
                                 tap_until = now_ms + TAP_MS;
                                 menu_down = true;
@@ -1363,9 +1364,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let mut go = Go::Stay;
         if con.mode == Mode::Play {
             if fast {
+                let look = con.front_look();
                 if let Some(s) = con.session.as_mut() {
                     s.fast = !s.fast;
-                    let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed);
+                    let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed, look);
                     show.present(cx, r, KEYS, false);
                 }
             }
@@ -1477,7 +1479,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         if menu_down && tap_until <= now_ms {
             // MENU, drawn down when touched, comes up again.
             menu_down = false;
-            let r = pad::draw_menu(&mut show.canvas, false);
+            let r = pad::draw_menu(&mut show.canvas, false, con.front_look());
             show.present(cx, r, KEYS, false);
         }
         let want = con.led(now_ms, last_input / 1000);
