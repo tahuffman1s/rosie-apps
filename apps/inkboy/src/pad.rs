@@ -363,23 +363,24 @@ fn face_and_mark() -> (u8, u8) {
     }
 }
 
-/// The name of the console at the bottom right, raised from a pill of a lighter grey
-/// pressed into the body: lit from the top left.
+/// The name of the console at the bottom right, raised from a pill pressed into the body:
+/// lit from the top left.
 fn draw_emboss(c: &mut Canvas, body: u8) {
     let (name, size) = ("INKBOY", 3);
     let w = pixel::width_of(name, size, true);
     let (x, y) = (BEZEL.right() - 40 - w, 1156);
-    let (pill, light) = if body == INK { (INK_2, LINE) } else { (LINE, PAPER) };
+    let light = if body == INK { INK_2 } else { LINE };
     let r = Rect::new(x - 18, y - 12, (w + 36) as u32, 7 * size as u32 + 24);
-    // Pressed into the body: its wall in shadow at the top left, lit at the bottom right.
+    // Pressed into the body, of the body's own colour: its wall in shadow at the top left,
+    // lit at the bottom right.
     let round = [(r.h as i32 / 2) & !3; 4];
     let moved = |d: i32| Rect::new(r.x + d, r.y + d, r.w, r.h);
     plate(c, moved(-4), round, 4, INK);
     plate(c, moved(4), round, 4, light);
-    plate(c, r, round, 4, pill);
+    plate(c, r, round, 4, body);
     pixel::text_of(c, name, x + 2, y + 2, size, INK, true);
     pixel::text_of(c, name, x - 2, y - 2, size, light, true);
-    pixel::text_of(c, name, x, y, size, pill, true);
+    pixel::text_of(c, name, x, y, size, body, true);
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).

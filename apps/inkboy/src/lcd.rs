@@ -79,6 +79,34 @@ impl Lcd {
         self.dither(x, y, w, h);
     }
 
+    /// `img` in `x, y, w, h` with its greys spread from black to white and darkened, so
+    /// that a picture of light colours (a logo) still reads as dots.
+    pub fn image_strong(&mut self, img: &GreyImage, x: i32, y: i32, w: i32, h: i32) {
+        self.c.draw_image(img, r(x, y, w, h));
+        let area = r(x, y, w, h).intersect(&r(0, 0, SW, SH));
+        let width = self.c.width as usize;
+        let rows = || (area.y..area.bottom()).flat_map(move |yy| (area.x..area.right()).map(move |xx| yy as usize * width + xx as usize));
+        // The darkest and the lightest of what is drawn (white is the paper around it).
+        let (mut lo, mut hi) = (255u8, 0u8);
+        for i in rows() {
+            let p = self.c.pixels[i];
+            if p < 250 {
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        if lo < hi {
+            for i in rows() {
+                let p = self.c.pixels[i];
+                if p < 250 {
+                    let v = (p - lo) as f32 / (hi - lo) as f32;
+                    self.c.pixels[i] = (v.powf(1.6) * 235.0) as u8;
+                }
+            }
+        }
+        self.dither(x, y, w, h);
+    }
+
     /// A picture of the game (`W` by `H` greys) at `x, y`, `w` by `h`; the whole screen
     /// in the same dots as when it plays.
     pub fn game(&mut self, grey: &[u8], x: i32, y: i32, w: i32, h: i32) {
@@ -163,6 +191,16 @@ mod tests {
             pixels: vec![0, 90, 170, 255],
         };
         l.image(&img, 400, 300, 200, 200);
+        // A pale logo still comes out with ink in it.
+        let pale = GreyImage {
+            width: 2,
+            height: 1,
+            pixels: vec![200, 240],
+        };
+        l.clear();
+        l.image_strong(&pale, 100, 100, 200, 100);
+        let inked = l.c.pixels.iter().filter(|p| **p == INK).count();
+        assert!(inked > 200 * 100 / 3, "{inked}");
         let mut grey = vec![128u8; W * H];
         grey[0] = 30;
         l.game(&grey, 0, 400, 160, 144);

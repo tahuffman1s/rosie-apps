@@ -822,15 +822,33 @@ impl Console {
         let floor = (top + bh) as i32 + 8;
         l.rect(0, floor, SW, 4, true);
         let game = self.games[self.at].clone();
-        // Its name: its logo where there is one.
-        if let Some(Art::Logo(img)) = self.logos.get(&game.key) {
-            let (iw, ih) = fit(img, SW - 80, 106);
-            l.image(img, (SW - iw) / 2, floor + 14 + (106 - ih) / 2, iw, ih);
+        // Its name plate: its logo (else its name) between two lines on each side, as
+        // the label on the console's front.
+        let plate_y = floor + 18;
+        let plate_h = 124;
+        let (lx, lw) = if let Some(Art::Logo(img)) = self.logos.get(&game.key) {
+            let (iw, ih) = fit(img, 560, plate_h);
+            let x = (SW - iw) / 2;
+            l.image_strong(img, x, plate_y + (plate_h - ih) / 2, iw, ih);
+            (x, iw)
         } else {
-            let mut y = floor + 30;
-            for line in lcd::wrap(&game.name, 26, 2) {
-                l.text_mid(&line, 0, SW, y, 4, true);
-                y += 44;
+            let lines = lcd::wrap(&game.name, 20, 2);
+            let size = if lines.len() == 1 && lcd::width(&lines[0], 5) <= 560 { 5 } else { 4 };
+            let lines = if size == 5 { lines } else { lcd::wrap(&game.name, 20, 2) };
+            let step = 11 * size;
+            let mut y = plate_y + (plate_h - lines.len() as i32 * step) / 2 + 2 * size;
+            let w = lines.iter().map(|t| lcd::width(t, size)).max().unwrap_or(0);
+            for line in &lines {
+                l.text_mid(line, 0, SW, y, size, true);
+                y += step;
+            }
+            ((SW - w) / 2, w)
+        };
+        let mid = plate_y + plate_h / 2;
+        for (from, to) in [(24, lx - 28), (lx + lw + 28, SW - 24)] {
+            if to - from > 16 {
+                l.rect(from, mid - 8, to - from, 5, true);
+                l.rect(from, mid + 3, to - from, 2, true);
             }
         }
         let meta = self.meta(&game.key);
@@ -844,10 +862,16 @@ impl Console {
             (_, true) => "COLOR",
             (_, false) => "GAME BOY",
         };
-        l.text_mid(&format!("{kind} \u{b7} {info}"), 0, SW, floor + 128, 3, true);
+        // What it is, and how long it has been played, on a black tag.
+        let tag = format!("{kind} \u{b7} {info}");
+        let tw = lcd::width(&tag, 3) + 44;
+        let ty = plate_y + plate_h + 14;
+        l.rect((SW - tw) / 2 + 8, ty, tw - 16, 42, true);
+        l.rect((SW - tw) / 2, ty + 8, tw, 26, true);
+        l.text_mid(&tag, 0, SW, ty + 11, 3, false);
         if n > 1 {
             let page = format!("\u{25c0}  {}/{n}  \u{25b6}", self.at + 1);
-            l.text_mid(&page, 0, SW, SH - 64, 4, true);
+            l.text_mid(&page, 0, SW, SH - 56, 4, true);
             self.targets.push(((0, SH - 110, 260, 110), Target::Act(Act::Left)));
             self.targets.push(((SW - 260, SH - 110, 260, 110), Target::Act(Act::Right)));
         }

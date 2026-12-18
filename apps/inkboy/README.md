@@ -22,13 +22,14 @@ menus and the options. The buttons below it work them all.
   new ones.
 - **The shelf**: the games stand on a shelf as boxes, the practice room last. Left and right
   (or the page keys, or a tap on a box at the side) slide the shelf by one, in four even
-  steps; under the box in the middle are the game's logo (else its name), its console and
-  how long it has been played. A or Start
+  steps; under the box in the middle is a name plate, the game's logo (else its name)
+  between two lines on each side, and a black tag with its console and how long it has
+  been played. A or Start
   (or a tap on the box) plays it, from the moment it was left. Select or Menu opens the
   options. The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's body (grey, or black for a colour
-  game, where they are white), with the console's name raised from a lighter pill pressed
-  into the body at the bottom right: a direction pad, A and B, Select and Start. A button
+  game, where they are white), with the console's name raised from a pill of the body's
+  own colour pressed into the body at the bottom right: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
