@@ -235,6 +235,10 @@ picture is, which held back the tiles that changed at every step.
 when `INKBOY_GBA_TEST_ROMS` points at them: every test of the ARM, Thumb, memory, BIOS, NES
 and save programs passes.
 
+With `INKBOY_FUZZARM` pointing at a checkout of DenSinH's FuzzARM (github.com/DenSinH/FuzzARM),
+it runs its five ROMs of 10000 random instructions each: all pass, interpreted and
+recompiled.
+
 It also runs mGBA's test suite (github.com/mgba-emu/suite) when `INKBOY_MGBA_SUITE` points
 at a build of it that runs without a person at the keys (`cores/gba/tests/mgba-suite/
 build.sh` makes one, and gives `INKBOY_MGBA_LOG`), and fails if a suite does worse than
@@ -272,6 +276,9 @@ finish first. In the sim the pictures are shown as they are run, so a script see
 did.
 
 #### The recompiler
+
+RECOMPILER in the options switches it off (from the next picture on): the game's code is
+then interpreted, more slowly, which tells whether a fault is the recompiler's.
 
 On the reader the game's code is recompiled: a block at a time (up to a jump, or 40
 instructions) into the reader's own ARM code, which the Cortex-A7 runs directly. The two

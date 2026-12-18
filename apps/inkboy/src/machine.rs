@@ -30,6 +30,14 @@ pub mod button {
 pub static UTC_OFFSET: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 /// A console with a game in it.
+/// Whether Game Boy Advance code is recompiled (the options' RECOMPILER), from the next
+/// picture on.
+static RECOMPILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_recompile(on: bool) {
+    RECOMPILE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub trait Machine: Send {
     /// The picture's size, in the console's own dots.
     fn size(&self) -> (usize, usize);
@@ -144,6 +152,10 @@ impl Machine for Gba {
         Gba::set_clock(self, unix + UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64)
     }
     fn run_frame(&mut self, draw: bool) {
+        let want = RECOMPILE.load(std::sync::atomic::Ordering::Relaxed);
+        if want != self.recompiled() {
+            if want { self.recompile() } else { self.interpret() }
+        }
         Gba::run_frame(self, draw)
     }
     fn grey(&self, out: &mut [u8]) {

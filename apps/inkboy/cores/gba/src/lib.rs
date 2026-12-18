@@ -80,6 +80,15 @@ impl Gba {
         self.jit = None;
     }
 
+    /// Recompile the code again from now on, where the reader's processor can.
+    pub fn recompile(&mut self) {
+        if self.jit.is_none() {
+            self.jit = jit::Jit::new();
+            self.bus.code_pages.fill(false);
+            self.bus.dirty.clear();
+        }
+    }
+
     /// The title in the game's header.
     pub fn title(&self) -> String {
         header_title(&self.bus.rom)

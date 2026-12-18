@@ -187,7 +187,11 @@ impl Console {
         let mut con = Console {
             data: env.data.clone(),
             books: env.books.clone(),
-            settings: Settings::load(&env.data),
+            settings: {
+                let s = Settings::load(&env.data);
+                crate::machine::set_recompile(s.recompile);
+                s
+            },
             games: Vec::new(),
             at: 0,
             mode: Mode::Boot,
@@ -289,6 +293,7 @@ impl Console {
             ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
             ("PAGE KEYS", on(self.settings.page_keys)),
             ("GAME ART", on(self.settings.art)),
+            ("RECOMPILER", on(self.settings.recompile)),
         ];
         if self.session.is_none() {
             out.push(("FIND GAMES", String::new()));
@@ -550,6 +555,10 @@ impl Console {
                         self.boxes_asked = false;
                     }
                     3 => {
+                        self.settings.recompile = !self.settings.recompile;
+                        crate::machine::set_recompile(self.settings.recompile);
+                    }
+                    4 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {

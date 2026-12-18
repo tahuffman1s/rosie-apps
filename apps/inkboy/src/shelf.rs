@@ -328,6 +328,9 @@ pub struct Settings {
     pub art: bool,
     /// The game last played, for the "Continue" card.
     pub last: Option<String>,
+    /// Game Boy Advance code is recompiled for the reader's processor (else interpreted:
+    /// slower, to tell whether a fault is the recompiler's).
+    pub recompile: bool,
 }
 
 impl Default for Settings {
@@ -337,6 +340,7 @@ impl Default for Settings {
             page_keys: true,
             art: true,
             last: None,
+            recompile: true,
         }
     }
 }
