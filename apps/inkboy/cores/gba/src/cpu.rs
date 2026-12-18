@@ -41,6 +41,7 @@ fn bank(mode: u32) -> usize {
 /// Laid out as C would, so that recompiled code finds the registers where it expects:
 /// `r` first, then `cpsr`.
 #[repr(C)]
+#[derive(Clone)]
 pub struct Cpu {
     pub r: [u32; 16],
     pub cpsr: u32,
@@ -97,6 +98,19 @@ impl Cpu {
 
     pub fn mode(&self) -> u32 {
         self.cpsr & 0x1F
+    }
+
+    /// The two instructions after `next` fetched again, as they are in memory now, the time
+    /// they take not counted: for when the interpreter goes on from where recompiled code
+    /// left off (which keeps no pipeline), so it runs what is there and not what it last
+    /// fetched itself.
+    pub fn resync(&mut self, bus: &Bus) {
+        let pc = self.next;
+        self.pipe = if self.thumb() {
+            [bus.peek16(pc) as u32, bus.peek16(pc.wrapping_add(2)) as u32]
+        } else {
+            [bus.peek32(pc), bus.peek32(pc.wrapping_add(4))]
+        };
     }
 
     /// Go on from `addr`: in Thumb state on a halfword, in ARM on a word.

@@ -278,7 +278,7 @@ impl Console {
             books: env.books.clone(),
             settings: {
                 let s = Settings::load(&env.data);
-                crate::machine::set_recompile(s.recompile);
+                crate::machine::set_recompile(s.recompile, s.recompile_check);
                 crate::machine::set_shade(s.shade);
                 s
             },
@@ -441,7 +441,11 @@ impl Console {
             ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
             ("PAGE KEYS", on(self.settings.page_keys)),
             ("GAME ART", on(self.settings.art)),
-            ("RECOMPILER", on(self.settings.recompile)),
+            ("RECOMPILER", match (self.settings.recompile, self.settings.recompile_check) {
+                (false, _) => "OFF".to_string(),
+                (true, false) => "ON".to_string(),
+                (true, true) => "CHECKED".to_string(),
+            }),
             // A slider (see `list`).
             ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
             ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
@@ -830,8 +834,14 @@ impl Console {
                         self.boxes_asked = false;
                     }
                     3 => {
-                        self.settings.recompile = !self.settings.recompile;
-                        crate::machine::set_recompile(self.settings.recompile);
+                        // ON, then CHECKED, then OFF.
+                        let s = &mut self.settings;
+                        (s.recompile, s.recompile_check) = match (s.recompile, s.recompile_check) {
+                            (true, false) => (true, true),
+                            (true, true) => (false, false),
+                            _ => (true, false),
+                        };
+                        crate::machine::set_recompile(s.recompile, s.recompile_check);
                     }
                     4 => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
                     5 if self.ra.is_some() => {

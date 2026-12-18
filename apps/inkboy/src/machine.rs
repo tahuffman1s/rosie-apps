@@ -30,9 +30,10 @@ pub mod button {
 pub static UTC_OFFSET: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 /// A console with a game in it.
-/// Whether Game Boy Advance code is recompiled (the options' RECOMPILER), from the next
-/// picture on.
-static RECOMPILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// How Game Boy Advance code is run (the options' RECOMPILER), from the next picture on:
+/// interpreted (0), recompiled (1), or recompiled with each new block checked against the
+/// interpreter (2).
+static RECOMPILE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 
 /// How dark Game Boy Advance pictures are (the options' SHADES): a step of [`SHADES`].
 static SHADE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(DEFAULT_SHADE);
@@ -50,8 +51,8 @@ fn gamma(step: u8) -> f32 {
     1.0 + 0.2 * step as f32
 }
 
-pub fn set_recompile(on: bool) {
-    RECOMPILE.store(on, std::sync::atomic::Ordering::Relaxed);
+pub fn set_recompile(on: bool, checked: bool) {
+    RECOMPILE.store(if !on { 0 } else if checked { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub trait Machine: Send {
@@ -77,6 +78,10 @@ pub trait Machine: Send {
     fn save_state(&mut self) -> Vec<u8>;
     /// Back to a moment kept with [`save_state`](Self::save_state).
     fn load_state(&mut self, data: &[u8]) -> Result<(), String>;
+    /// What the recompiler's self-check found unlike the interpreter, since last asked.
+    fn take_log(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// The last picture in colour: red, green, blue for each dot.
     fn rgb(&self) -> Vec<u8>;
     /// A byte at an address of RetroAchievements' map of the console.
@@ -224,9 +229,13 @@ impl Machine for Gba {
         Gba::set_clock(self, unix + UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64)
     }
     fn run_frame(&mut self, draw: bool) {
-        let want = RECOMPILE.load(std::sync::atomic::Ordering::Relaxed);
+        let mode = RECOMPILE.load(std::sync::atomic::Ordering::Relaxed);
+        let want = mode > 0;
         if want != self.recompiled() {
             if want { self.recompile() } else { self.interpret() }
+        }
+        if want && (mode == 2) != self.checking() {
+            self.set_checking(mode == 2);
         }
         Gba::run_frame(self, draw)
     }
@@ -250,6 +259,9 @@ impl Machine for Gba {
     }
     fn rgb(&self) -> Vec<u8> {
         self.frame().iter().flat_map(|&c| rgb15(c)).collect()
+    }
+    fn take_log(&mut self) -> Vec<String> {
+        Gba::take_log(self)
     }
     fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {
         self.cheat_write(addr, bytes, v)

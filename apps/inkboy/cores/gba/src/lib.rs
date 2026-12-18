@@ -50,6 +50,8 @@ pub struct Gba {
     bus: Bus,
     /// The recompiler, on an ARM processor (unless `INKBOY_GBA_INTERPRET` is set).
     jit: Option<jit::Jit>,
+    /// Recompiled code ran last: the interpreter's pipeline is not what is in memory.
+    jit_ran: bool,
 }
 
 impl Gba {
@@ -67,7 +69,7 @@ impl Gba {
         let mut bus = Bus::new(rom, save);
         // Until the front end says the time of day: the world's (UTC).
         bus.rtc.now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        Ok(Gba { cpu: Cpu::new(), bus, jit })
+        Ok(Gba { cpu: Cpu::new(), bus, jit, jit_ran: false })
     }
 
     /// Whether the game's code is recompiled (else interpreted).
@@ -78,6 +80,23 @@ impl Gba {
     /// Leave the code to the interpreter from now on (for comparing the two).
     pub fn interpret(&mut self) {
         self.jit = None;
+        if std::mem::take(&mut self.jit_ran) {
+            self.cpu.resync(&self.bus);
+        }
+    }
+
+    /// Whether each block of recompiled code is checked against the interpreter the first
+    /// time it runs (see `check_block`).
+    pub fn checking(&self) -> bool {
+        self.jit.as_ref().is_some_and(|j| j.verify)
+    }
+
+    /// Check each new block against the interpreter from now on (or not). Blocks made
+    /// before are trusted as they are.
+    pub fn set_checking(&mut self, on: bool) {
+        if let Some(j) = self.jit.as_mut() {
+            j.verify = on;
+        }
     }
 
     /// Recompile the code again from now on, where the reader's processor can.
@@ -116,33 +135,183 @@ impl Gba {
 
     #[inline]
     fn step(&mut self) {
-        let (cpu, bus) = (&mut self.cpu, &mut self.bus);
-        if bus.irq_due() && cpu.irq() {
-            bus.halted = false;
-        }
-        if bus.halted {
-            bus.skip();
-        } else {
-            // An interrupt on its way (it reaches the processor a few clocks after it is
-            // asked for) comes between two instructions: one at a time till it does, as a
-            // block cannot be broken into.
-            let irq_coming = bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at;
-            match &mut self.jit {
-                Some(jit) if jit::compiles(cpu.next) && !irq_coming => {
-                    jit.forget(bus);
-                    bus.left_bios();
-                    let clocks = jit.run(cpu, bus);
-                    bus.cycles += clocks as u64;
+        let mut check = false;
+        {
+            let (cpu, bus) = (&mut self.cpu, &mut self.bus);
+            if bus.irq_due() && cpu.irq() {
+                bus.halted = false;
+            }
+            if bus.halted {
+                bus.skip();
+            } else {
+                // An interrupt on its way (it reaches the processor a few clocks after it
+                // is asked for) comes between two instructions: one at a time till it does,
+                // as a block cannot be broken into.
+                let irq_coming = bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at;
+                let jit_ran = &mut self.jit_ran;
+                let interpret = |cpu: &mut Cpu, bus: &mut Bus, jit_ran: &mut bool| {
+                    if std::mem::take(jit_ran) {
+                        cpu.resync(bus);
+                    }
+                    cpu.step(bus);
+                };
+                match &mut self.jit {
+                    Some(jit) if jit::compiles(cpu.next) && !irq_coming => {
+                        jit.forget(bus);
+                        let (unchecked, bad) = jit.status(bus, cpu);
+                        if bad {
+                            interpret(cpu, bus, jit_ran);
+                        } else if unchecked {
+                            check = true;
+                        } else {
+                            bus.left_bios();
+                            let clocks = jit.run(cpu, bus);
+                            bus.cycles += clocks as u64;
+                            *jit_ran = true;
+                        }
+                    }
+                    _ => interpret(cpu, bus, jit_ran),
                 }
-                _ => cpu.step(bus),
             }
-            if let Some(n) = cpu.swi.take() {
-                bios::call(cpu, bus, n);
-            }
+        }
+        if check {
+            self.check_block();
+        }
+        let (cpu, bus) = (&mut self.cpu, &mut self.bus);
+        if let Some(n) = cpu.swi.take() {
+            bios::call(cpu, bus, n);
         }
         if bus.cycles >= bus.next_event {
             bus.events();
         }
+    }
+
+    /// A block run for the first time, checked: run by the recompiler, then from the same
+    /// moment by the interpreter to the same place, and the two compared (the processor and
+    /// the memories). The interpreter's way is kept; a block that came out otherwise is
+    /// interpreted from then on, and what differed is written down.
+    fn check_block(&mut self) {
+        let key = self.cpu.next | self.cpu.thumb() as u32;
+        let before = self.save_state();
+        // What a saved state leaves out of the processor (a BIOS call waiting, the pipeline).
+        let cpu0 = self.cpu.clone();
+        // A state put back sets the waits afresh, which would throw every block away.
+        let waits_changed = self.bus.waits_changed;
+        let Some(jit) = self.jit.as_mut() else { return };
+        let (cpu, bus) = (&mut self.cpu, &mut self.bus);
+        bus.left_bios();
+        let (clocks, waited) = jit.run_once(cpu, bus);
+        bus.cycles += clocks as u64;
+        let jit_end = bus.cycles;
+        let (jit_next, jit_thumb) = (cpu.next, cpu.thumb());
+        let jit_cpu = (cpu.r, cpu.cpsr, cpu.spsr, cpu.swi);
+        let jit_mem = self.memories();
+        // The interpreter from the same moment, to the same place at the same time: a
+        // block can pass the place it leaves for before it leaves (a loop inside it), so
+        // the time it took tells which time round it is.
+        let run = |g: &mut Gba, most: Option<usize>| -> Option<usize> {
+            g.cpu = cpu0.clone();
+            g.apply(&before[5..]);
+            g.bus.waits_changed = waits_changed;
+            g.cpu.resync(&g.bus);
+            g.bus.left_bios();
+            let mut best: Option<(u64, usize)> = None;
+            for steps in 1..=most.unwrap_or(4096) {
+                g.cpu.step(&mut g.bus);
+                if most.is_some() {
+                    continue;
+                }
+                if g.cpu.next == jit_next && g.cpu.thumb() == jit_thumb {
+                    let off = g.bus.cycles.abs_diff(jit_end);
+                    if best.is_none_or(|(b, _)| off < b) {
+                        best = Some((off, steps));
+                    }
+                    if off == 0 {
+                        break;
+                    }
+                }
+                if g.cpu.swi.is_some() || g.bus.cycles > jit_end + 64 {
+                    break;
+                }
+            }
+            most.or(best.map(|b| b.1))
+        };
+        let found = run(self, None);
+        if let Some(steps) = found {
+            run(self, Some(steps));
+        }
+        // The interpreter's way is kept: its pipeline is right.
+        self.jit_ran = false;
+        let mut why = Vec::new();
+        if self.cpu.next != jit_next || self.cpu.thumb() != jit_thumb {
+            why.push(format!("went to {:08X} (recompiled: {:08X})", self.cpu.next, jit_next));
+        }
+        for i in 0..16 {
+            if i != 15 && self.cpu.r[i] != jit_cpu.0[i] {
+                why.push(format!("r{i} {:08X} (recompiled: {:08X})", self.cpu.r[i], jit_cpu.0[i]));
+            }
+        }
+        // The flags and the mode (not the state bit, which `next` says).
+        if (self.cpu.cpsr ^ jit_cpu.1) & !0x20 != 0 {
+            why.push(format!("cpsr {:08X} (recompiled: {:08X})", self.cpu.cpsr, jit_cpu.1));
+        }
+        if self.cpu.swi != jit_cpu.3 {
+            why.push(format!("swi {:?} (recompiled: {:?})", self.cpu.swi, jit_cpu.3));
+        }
+        let mem = self.memories();
+        for ((name, a), (_, b)) in mem.iter().zip(jit_mem.iter()) {
+            if let Some(i) = a.iter().zip(b.iter()).position(|(x, y)| x != y) {
+                why.push(format!("{name}+{i:X} {:02X} (recompiled: {:02X})", a[i], b[i]));
+            }
+        }
+        let why = (!why.is_empty()).then(|| {
+            let thumb = key & 1 != 0;
+            let code: Vec<String> = (0..12)
+                .map(|n| {
+                    let at = (key & !1).wrapping_add(n * if thumb { 2 } else { 4 });
+                    if thumb { format!("{:04X}", self.bus.peek16(at)) } else { format!("{:08X}", self.bus.peek32(at)) }
+                })
+                .collect();
+            format!(
+                "{} block at {:08X} [{}]: {}",
+                if thumb { "Thumb" } else { "ARM" },
+                key & !1,
+                code.join(" "),
+                why.join("; ")
+            )
+        });
+        let _ = waited;
+        if let Some(jit) = self.jit.as_mut() {
+            jit.checked(key, why);
+        }
+    }
+
+    /// The memories a block can change, by name: for comparing (the I/O registers that run
+    /// on by themselves left out).
+    fn memories(&self) -> Vec<(&'static str, Vec<u8>)> {
+        let mut io = self.bus.io.clone();
+        // DISPSTAT, VCOUNT, the timers' counts and IF change with time, not code.
+        for r in [4usize..8, 0x100..0x110, 0x202..0x204] {
+            for i in r {
+                if let Some(b) = io.get_mut(i) {
+                    *b = 0;
+                }
+            }
+        }
+        vec![
+            ("ewram", self.bus.ewram.clone()),
+            ("iwram", self.bus.iwram.clone()),
+            ("vram", self.bus.ppu.vram.clone()),
+            ("palette", self.bus.ppu.palette.clone()),
+            ("oam", self.bus.ppu.oam.clone()),
+            ("io", io),
+            ("save", self.bus.save.data.clone()),
+        ]
+    }
+
+    /// What the recompiler's self-check found, since last asked.
+    pub fn take_log(&mut self) -> Vec<String> {
+        self.jit.as_mut().map(|j| std::mem::take(&mut j.log)).unwrap_or_default()
     }
 
     /// The last picture, in the console's colours: 5 bits each of red, green and blue.
@@ -204,6 +373,9 @@ impl Gba {
         self.bus.dirty.clear();
         if self.apply(&data[5..]) {
             self.bus.save.dirty = true;
+            // The pipeline is not kept in a state: what is in memory there now.
+            self.cpu.resync(&self.bus);
+            self.jit_ran = false;
             return Ok(());
         }
         self.apply(&backup[5..]);

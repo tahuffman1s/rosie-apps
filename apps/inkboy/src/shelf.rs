@@ -391,6 +391,9 @@ pub struct Settings {
     /// Game Boy Advance code is recompiled for the reader's processor (else interpreted:
     /// slower, to tell whether a fault is the recompiler's).
     pub recompile: bool,
+    /// With the recompiler: each new block checked against the interpreter first (slower
+    /// to start, and what differed is written to `recompiler.log`).
+    pub recompile_check: bool,
     /// How dark Game Boy Advance pictures are: a step of `machine::SHADES`.
     pub shade: u8,
     /// A held A, or B, presses again and again (turbo).
@@ -410,6 +413,7 @@ impl Default for Settings {
             art: true,
             last: None,
             recompile: true,
+            recompile_check: false,
             shade: crate::machine::DEFAULT_SHADE,
             turbo_a: false,
             turbo_b: false,

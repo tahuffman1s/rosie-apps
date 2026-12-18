@@ -1314,8 +1314,20 @@ pub struct Jit {
     /// The blocks made from each page of work memory.
     pages: Vec<Vec<u32>>,
     /// The branches made to each block (by its start, with bit 0 set in Thumb state): where
-    /// they are. They go to the block while it is there, else back to the dispatcher.
-    incoming: HashMap<u32, Vec<usize>, Fx>,
+    /// they are, and the block they are in. They go to the block while it is there and
+    /// trusted, from a trusted block; else back to the dispatcher.
+    incoming: HashMap<u32, Vec<(usize, u32)>, Fx>,
+    /// Each block's own branches to others: where, and the target.
+    outgoing: HashMap<u32, Vec<(usize, u32)>, Fx>,
+    /// Check each block against the interpreter the first time it runs (see
+    /// `Gba::step`): until then it is not trusted, and goes on to no other block.
+    pub verify: bool,
+    /// The blocks checked (or, without checking, all).
+    trusted: std::collections::HashSet<u32, Fx>,
+    /// Blocks that came out unlike the interpreter: always interpreted.
+    bad: std::collections::HashSet<u32, Fx>,
+    /// What came out unlike, to be written down by the front end.
+    pub log: Vec<String>,
     /// The guest code each block of work memory was made from, to see whether a write
     /// near it changed it.
     sources: HashMap<u32, Vec<u16>, Fx>,
@@ -1369,13 +1381,29 @@ impl Jit {
     pub fn new() -> Option<Jit> {
         let exec = exec::Memory::new(ROOM)?;
         let stubs = Stubs { table: Box::new([0; KINDS * 256]), made_for: None };
-        Some(Jit { exec, stubs, used: STUB_ROOM, blocks: HashMap::with_hasher(Fx), pages: vec![Vec::new(); crate::bus::CODE_PAGES], incoming: Default::default(), sources: Default::default(), sites: Default::default() })
+        Some(Jit {
+            exec,
+            stubs,
+            used: STUB_ROOM,
+            blocks: HashMap::with_hasher(Fx),
+            pages: vec![Vec::new(); crate::bus::CODE_PAGES],
+            incoming: Default::default(),
+            outgoing: Default::default(),
+            verify: std::env::var_os("INKBOY_GBA_CHECK").is_some(),
+            trusted: Default::default(),
+            bad: Default::default(),
+            log: Vec::new(),
+            sources: Default::default(),
+            sites: Default::default(),
+        })
     }
 
     /// Throw away every block.
     pub fn clear(&mut self) {
         self.blocks.clear();
         self.incoming.clear();
+        self.outgoing.clear();
+        self.trusted.clear();
         self.sources.clear();
         self.sites.clear();
         self.used = STUB_ROOM;
@@ -1403,8 +1431,11 @@ impl Jit {
                 } else {
                     self.blocks.remove(&key);
                     self.sources.remove(&key);
+                    self.trusted.remove(&key);
+                    // New code there may be right where the old was not.
+                    self.bad.remove(&key);
                     // Branches to it go back to the dispatcher, as when they were made.
-                    for &site in self.incoming.get(&key).into_iter().flatten() {
+                    for &(site, _) in self.incoming.get(&key).into_iter().flatten() {
                         self.exec.write(site, &[branch(site, site + 4)]);
                     }
                 }
@@ -1419,6 +1450,63 @@ impl Jit {
     /// Run the block at the processor's place, made first if need be; gives the clocks it
     /// took.
     pub fn run(&mut self, cpu: &mut Cpu, bus: &mut Bus) -> u32 {
+        let (cycles, waited) = self.run_once(cpu, bus);
+        // A wait going round again: nothing changes before the next event.
+        if waited {
+            bus.cycles += cycles as u64;
+            bus.skip();
+            return 0;
+        }
+        cycles
+    }
+
+    /// Whether the block at the processor's place is yet to be checked (made first if
+    /// need be), or was found wrong.
+    pub fn status(&mut self, bus: &mut Bus, cpu: &Cpu) -> (bool, bool) {
+        let key = cpu.next | cpu.thumb() as u32;
+        if self.bad.contains(&key) {
+            return (false, true);
+        }
+        if !self.blocks.contains_key(&key) {
+            self.make(bus, cpu.next, cpu.thumb(), key);
+        }
+        (!self.trusted.contains(&key), false)
+    }
+
+    /// The block at `key` checked: trusted (its branches to and from trusted blocks put in),
+    /// or found wrong (never run again; `why` written down).
+    pub fn checked(&mut self, key: u32, why: Option<String>) {
+        if let Some(why) = why {
+            self.bad.insert(key);
+            self.log.push(why);
+            return;
+        }
+        self.trusted.insert(key);
+        let Some(&at) = self.blocks.get(&key) else { return };
+        for &(site, target) in self.outgoing.get(&key).into_iter().flatten() {
+            if self.trusted.contains(&target) {
+                if let Some(&to) = self.blocks.get(&target) {
+                    self.exec.write(site, &[branch(site, to + ENTRY)]);
+                }
+            }
+        }
+        let from: Vec<usize> = self
+            .incoming
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter(|(_, owner)| self.trusted.contains(owner) && self.blocks.contains_key(owner))
+            .map(|(site, _)| *site)
+            .collect();
+        for site in from {
+            self.exec.write(site, &[branch(site, at + ENTRY)]);
+        }
+    }
+
+    /// Run the block at the processor's place once (with what it goes on to, if trusted);
+    /// gives the clocks it took, and whether it was a wait going round again (the caller
+    /// skips to the next event).
+    pub fn run_once(&mut self, cpu: &mut Cpu, bus: &mut Bus) -> (u32, bool) {
         let pc = cpu.next;
         let key = pc | cpu.thumb() as u32;
         let at = match self.blocks.get(&key) {
@@ -1443,13 +1531,7 @@ impl Jit {
         if back & REFILL != 0 {
             cycles += bus.refill_cost(cpu.next, cpu.thumb());
         }
-        // A wait going round again: nothing changes before the next event.
-        if back & WAITED != 0 {
-            bus.cycles += cycles as u64;
-            bus.skip();
-            return 0;
-        }
-        cycles
+        (cycles, back & WAITED != 0)
     }
 
     fn make(&mut self, bus: &mut Bus, pc: u32, thumb: bool, key: u32) -> usize {
@@ -1467,19 +1549,16 @@ impl Jit {
         }
         self.used += bytes.next_multiple_of(16);
         self.blocks.insert(key, at);
-        // Its branches to other blocks: in now for those made, the rest once they are.
+        // Its branches to other blocks, put in once both ends are trusted (see `checked`).
+        let mut out = Vec::new();
         for (word, target) in made.links {
             let site = at + word * 4;
-            if let Some(&to) = self.blocks.get(&target) {
-                self.exec.write(site, &[branch(site, to + ENTRY)]);
-            }
-            self.incoming.entry(target).or_default().push(site);
+            self.incoming.entry(target).or_default().push((site, key));
+            out.push((site, target));
         }
-        // Branches already made to this one.
-        if let Some(sites) = self.incoming.get(&key) {
-            for &site in sites {
-                self.exec.write(site, &[branch(site, at + ENTRY)]);
-            }
+        self.outgoing.insert(key, out);
+        if !self.verify {
+            self.checked(key, None);
         }
         // Work memory the block came from: a write there throws it away.
         if code_page(pc).is_some() {

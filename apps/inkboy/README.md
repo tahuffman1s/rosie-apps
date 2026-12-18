@@ -383,8 +383,21 @@ did.
 
 #### The recompiler
 
-RECOMPILER in the options switches it off (from the next picture on): the game's code is
-then interpreted, more slowly, which tells whether a fault is the recompiler's.
+RECOMPILER in the options goes ON, CHECKED, OFF (from the next picture on). OFF
+interprets the game's code, more slowly, which tells whether a fault is the recompiler's.
+CHECKED recompiles too, but runs each block the first time by both ways from the same
+moment and compares them (the processor and the memories): one that came out unlike the
+interpreter is interpreted from then on, and what differed (where the block is, its
+instructions, and the registers or memory that differed) is written to `recompiler.log` in
+the app's data folder (`/mnt/ext1/eros/app-data/eros.inkboy/` on the reader). Blocks are
+only joined to one another once checked. It costs little in a game, whose code is mostly
+the cartridge's and checked once; code that is written over and over is checked each time.
+`tests/selfcheck.rs` runs it over games and test programs.
+
+The interpreter's pipeline (the two instructions fetched ahead) is fetched again from
+memory whenever it goes on from where recompiled code left off, which keeps none: before,
+an interrupt on its way right after a BIOS call, as when waiting for the next picture, had
+the interpreter run the instructions it had fetched long before.
 
 On the reader the game's code is recompiled: a block at a time (up to a jump, or 40
 instructions) into the reader's own ARM code, which the Cortex-A7 runs directly. The two

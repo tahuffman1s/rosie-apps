@@ -193,6 +193,8 @@ pub struct Session {
     pub popup: Option<(crate::popup::Popup, u64)>,
     /// When a screenshot was taken (ms): the picture flashes, and says so.
     pub flash: Option<u64>,
+    /// Where what the recompiler's self-check finds is written down.
+    log: PathBuf,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
@@ -246,6 +248,7 @@ impl Session {
             cheevo_src: Vec::new(),
             popup: None,
             flash: None,
+            log: data.join("recompiler.log"),
         };
         // Cheats kept from before are on again at once.
         if let Some(list) = cheats::kept(data, game) {
@@ -373,8 +376,25 @@ impl Session {
         self.writer.write(self.saves.meta_file(), bytes);
     }
 
+    /// What the recompiler's self-check found, added to its log (kept under a megabyte).
+    fn write_log(&mut self) {
+        let found = self.gb().take_log();
+        if found.is_empty() {
+            return;
+        }
+        let mut text = std::fs::read_to_string(&self.log).unwrap_or_default();
+        if text.len() > 1 << 20 {
+            text.clear();
+        }
+        for line in found {
+            text.push_str(&format!("{}: {line}\n", self.game.name));
+        }
+        crate::shelf::write_atomic(&self.log, text.as_bytes());
+    }
+
     /// Everything, to be written soon: the game goes on meanwhile.
     pub fn keep_soon(&mut self, now: i64) {
+        self.write_log();
         self.keep_battery();
         let state = self.gb().save_state();
         self.writer.write(self.saves.auto(), state);
