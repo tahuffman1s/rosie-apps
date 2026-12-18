@@ -637,6 +637,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "inkboy-gb"
+version = "0.9.9"
+
+[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1178,6 +1182,7 @@ dependencies = [
 name = "rosie-inkboy"
 version = "0.9.9"
 dependencies = [
+ "inkboy-gb",
  "png 0.18.1",
  "rosie-app",
  "serde",

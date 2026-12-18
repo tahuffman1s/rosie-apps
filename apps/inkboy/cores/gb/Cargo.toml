@@ -1,0 +1,11 @@
+[package]
+name = "inkboy-gb"
+version = "0.9.9"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Inkboy's Game Boy and Game Boy Color core: no front end, no dependencies"
+
+[lib]
+name = "inkboy_gb"
+path = "src/lib.rs"

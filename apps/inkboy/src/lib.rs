@@ -1,8 +1,14 @@
 //! Inkboy: Game Boy and Game Boy Color games on an e-ink reader.
+//!
+//! This crate is the front end: the console on the screen, its shelf, menus and saves, and
+//! how pictures reach the panel. The consoles themselves are cores of their own crates,
+//! played through [`machine::Machine`]: `inkboy-gb` for the Game Boy and Game Boy Color.
 
 pub mod art;
 pub mod console;
-pub mod core;
+/// The Game Boy and Game Boy Color core.
+pub use inkboy_gb as core;
+pub mod machine;
 mod font;
 pub mod lcd;
 pub mod pad;

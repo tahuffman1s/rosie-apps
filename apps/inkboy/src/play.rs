@@ -18,7 +18,8 @@ use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
 use crate::art::{self, Art};
-use crate::core::{button, GameBoy, H, W};
+use crate::core::{button, H, W};
+use crate::machine::{self, Machine};
 use crate::pad;
 use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
 
@@ -45,7 +46,8 @@ pub struct Moment {
 
 pub struct Session {
     pub game: Game,
-    pub gb: GameBoy,
+    /// The console, whichever it is.
+    pub gb: Box<dyn Machine>,
     pub saves: Saves,
     pub meta: Meta,
     /// Fast forward is on.
@@ -67,7 +69,7 @@ pub struct Session {
     since: u32,
 }
 
-fn boot(game: &Game, saves: &Saves) -> Result<GameBoy, String> {
+fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
     let rom = match &game.path {
         None => crate::practice::rom(),
         Some(p) => std::fs::read(p)
@@ -78,7 +80,8 @@ fn boot(game: &Game, saves: &Saves) -> Result<GameBoy, String> {
     let sav = std::fs::read(saves.battery())
         .ok()
         .or_else(|| beside.and_then(|p| std::fs::read(p).ok()));
-    GameBoy::new(rom, sav.as_deref()).map_err(|e| e.text())
+    let hint = game.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    machine::open(&hint, rom, sav.as_deref())
 }
 
 impl Session {
@@ -151,7 +154,7 @@ impl Session {
     /// Go back to moment `i` of the rewind and play on from there: the later ones go.
     pub fn rewind_to(&mut self, i: usize) -> Result<(), String> {
         let m = self.rewind.get(i).ok_or("No such moment.")?;
-        self.gb.load_state(&m.state).map_err(|e| e.text().to_string())?;
+        self.gb.load_state(&m.state)?;
         self.rewind.truncate(i + 1);
         self.since = 0;
         Ok(())
@@ -232,7 +235,7 @@ impl Session {
     pub fn load_slot(&mut self, n: usize) -> Result<(), String> {
         self.writer.flush();
         let state = std::fs::read(self.saves.slot(n)).map_err(|_| "EMPTY".to_string())?;
-        self.gb.load_state(&state).map_err(|e| e.text().to_string())?;
+        self.gb.load_state(&state)?;
         self.rewind.clear();
         self.since = 0;
         Ok(())

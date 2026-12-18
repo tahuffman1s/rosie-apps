@@ -169,15 +169,19 @@ pictures between without drawing them.
 
 Colour games are shown in the first console's four greys, as its own games are: the
 colours of each palette ranked from light to dark, never lighter than a colour's own
-brightness and at most a grey darker (`tones` in `src/core/mod.rs`). Shown by their
+brightness and at most a grey darker (`tones` in `cores/gb/src/lib.rs`). Shown by their
 brightness alone (up to 0.9.6) they were washed out, as their colours are mostly light. Games played in turns (role-playing games,
 puzzles, board and card games) suit the panel well; games that scroll all the time are
 playable; games of quick reflexes are not.
 
 ## What it plays
 
-The core is written for this app (`src/core`), for a slow processor and a slow screen: it
-makes no sound and can run a frame without drawing it.
+Inkboy is a front end (`src/`: the console on the screen, the shelf, the menus, the saves
+and how pictures reach the panel) that plays each console through a core of its own crate,
+behind one interface (`src/machine.rs`, `Machine`). The Game Boy and Game Boy Color are one
+core, `inkboy-gb` (`cores/gb`), as the colour console runs the first one's games itself. It
+is written for this app, for a slow processor and a slow screen: it makes no sound and can
+run a frame without drawing it. A Game Boy Advance core, with a recompiler, is planned.
 
 | Part | State |
 |---|---|
