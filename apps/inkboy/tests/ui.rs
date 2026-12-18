@@ -80,12 +80,12 @@ const OPEN: &str = "tap 712 948\nwait 2300\n";
 const RIGHT_TAP: &str = "tap 290 995\n";
 const LEFT_TAP: &str = "tap 90 1008\n";
 const DOWN_TAP: &str = "tap 190 1100\n";
-const SELECT: &str = "tap 350 1148\n";
+const SELECT: &str = "tap 317 1168\n";
 const RIGHT: &str = "long 290 995\n";
 const UP: &str = "long 195 900\n";
 /// A tap on the game's picture pauses it.
 const PAUSE: &str = "tap 400 400\n";
-const MENU_KEY: &str = "tap 350 895\n";
+const MENU_KEY: &str = "tap 412 916\n";
 /// Rows of the pause menu, and of the save files.
 const RESUME: &str = "tap 400 314\n";
 const REWIND: &str = "tap 400 372\n";

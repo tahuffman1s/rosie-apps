@@ -501,12 +501,12 @@ impl Show {
     }
 
     /// The buttons in `down` drawn pressed, the others up; only what changed is sent.
-    pub fn buttons(&mut self, cx: &mut Ctx, down: u16, fast: bool, speed: u32, look: pad::Look) {
+    pub fn buttons(&mut self, cx: &mut Ctx, down: u16, fast: bool, turbo: [bool; 2], look: pad::Look) {
         if down == self.down {
             return;
         }
         let areas = pad::pressed_areas(self.down, down, look);
-        pad::draw_controls(&mut self.canvas, down, fast, speed, look);
+        pad::draw_controls(&mut self.canvas, down, fast, turbo, look);
         self.down = down;
         let list: Vec<Refresh> = areas
             .into_iter()
@@ -1124,7 +1124,7 @@ impl Pace {
         // look later than it was drawn: a sixtieth of a second or so). In the sim the
         // pictures are shown as they are run, so a script sees what it did.
         s.settle();
-        show_drawn(s, show, cx, now_ms);
+        show_drawn(s, show, cx, now_ms, set.speed);
         s.lend(buttons, look, clock);
         if look {
             show.poke = false;
@@ -1132,17 +1132,61 @@ impl Pace {
         }
         if sim {
             s.settle();
-            show_drawn(s, show, cx, now_ms);
+            show_drawn(s, show, cx, now_ms, set.speed);
         }
     }
 }
 
 /// The picture the second core last drew, to the panel.
-fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64) {
-    if let Some(grey) = s.drawn.take() {
+fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32) {
+    if let Some(mut grey) = s.drawn.take() {
         let size = s.gb().size();
+        if s.fast {
+            fast_effect(&mut grey, size, speed, now_ms / FAST_STEP_MS);
+        }
         show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }
+}
+
+/// How often fast forward's effect changes (ms).
+pub const FAST_STEP_MS: u64 = 120;
+
+/// Fast forward on the game's picture, `w` by `h` greys: a tape run on, as the rewind's
+/// is run back (bands of it torn sideways, streaks across it, different at each `step`),
+/// and ▶▶ and the speed in its top right corner.
+pub fn fast_effect(grey: &mut [u8], (w, h): (usize, usize), speed: u32, step: u64) {
+    let mut seed = (step as u32).wrapping_mul(2_654_435_761) ^ 0x51ED_270B;
+    let mut next = |n: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % n.max(1)
+    };
+    let sixth = (w / 40).max(1);
+    for _ in 0..4 {
+        let y0 = next(h as u32) as usize;
+        let rows = 2 + next(6) as usize;
+        let by = sixth + next(3 * sixth as u32) as usize;
+        for y in y0..(y0 + rows).min(h) {
+            grey[y * w..(y + 1) * w].rotate_left(by % w);
+        }
+    }
+    for _ in 0..3 {
+        let y = next(h as u32) as usize;
+        let v = if next(2) == 0 { 255 } else { 0 };
+        grey[y * w..(y + 1) * w].fill(v);
+    }
+    // ▶▶ and the speed, black in a white box with a black edge.
+    let mut c = Canvas::new(w as u32, h as u32);
+    c.pixels.copy_from_slice(grey);
+    let text = format!("\u{25b6}\u{25b6}\u{d7}{speed}");
+    let tw = crate::pixel::width_of(&text, 1, true);
+    let (bw, bh) = (tw + 6, 7 + 6);
+    let (bx, by) = (w as i32 - bw - 3, 3);
+    c.fill_rect(Rect::new(bx, by, bw as u32, bh as u32), 0);
+    c.fill_rect(Rect::new(bx + 1, by + 1, bw as u32 - 2, bh as u32 - 2), 255);
+    crate::pixel::text_of(&mut c, &text, bx + 3, by + 3, 1, 0, true);
+    grey.copy_from_slice(&c.pixels);
 }
 
 #[cfg(test)]

@@ -35,8 +35,12 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
-  the arm held turns grey. Menu goes down when touched, and Fast stays down while it is on.
-  The ◀◀ key beside Fast goes straight into the rewind (and in it, a step further back).
+  the arm held turns grey. Menu is a small round key with three bars, at the top of the
+  controls in the middle; it goes down when touched. At the bottom left ◀◀ goes straight
+  into the rewind (and in it, a step further back); at the bottom right ▶▶ is fast forward,
+  down while it is on. Under A and under B a bean-shaped key curves round it, as a
+  GameCube pad's X and Y round its A: TURBO, which a touch turns on (down and white) and
+  off; while it is on, the button held presses again and again, fifteen times a second.
   Only that button's part of the screen is sent, in the panel's quickest mode, which drives
   only the dots that change. Each button's shadow also lies under the button itself, so a
   button going down uncovers only shadow (black and white dots) and the body's grey is
@@ -46,6 +50,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   (can be switched off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for
   Start, Backspace or right Shift for Select, Tab for fast forward, Esc for the menu.
 - **Fast**: runs the game at 2, 3 or 5 times its speed (3 unless changed) while it is on.
+  The picture shows ▶▶ and the speed in its top right, and runs as a tape run on would:
+  bands of it torn sideways, streaks across it, as the rewind's run back.
 - **The menu**: tap the screen or the console around it, or Menu (or press the Menu or Back
   key). The game pauses, lighter, behind a list: Resume, Rewind, Save, Load, Fast, Start
   over, Options, Games (back to the shelf). B or Menu goes on playing.
@@ -55,9 +61,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   as a tape run back would: bands of it torn sideways, streaks across it, a large ◀◀,
   until it stands still again.
 - **Options**: fast forward's speed, the page keys, the game art, the Advance's
-  recompiler, SHADES (how dark Advance pictures are, a slider of nine steps: left and right,
-  or a finger on a step), and TURBO A and TURBO B (a held A or B presses again and again,
-  fifteen times a second); on the shelf also "Find games" and "Power off".
+  recompiler, and SHADES (how dark Advance pictures are, a slider of nine steps: left and
+  right, or a finger on a step); on the shelf also "Find games" and "Power off".
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
   for five minutes pauses itself.

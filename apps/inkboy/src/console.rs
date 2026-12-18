@@ -308,6 +308,11 @@ impl Console {
         self.go(Mode::Shelf);
     }
 
+    /// The turbo toggles, A's and B's.
+    pub fn turbo(&self) -> [bool; 2] {
+        [self.settings.turbo_a, self.settings.turbo_b]
+    }
+
     /// SHADES at a step.
     fn set_shade(&mut self, step: u8) {
         self.settings.shade = step.min(crate::machine::SHADES - 1);
@@ -323,8 +328,6 @@ impl Console {
             ("RECOMPILER", on(self.settings.recompile)),
             // A slider (see `list`).
             ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
-            ("TURBO A", on(self.settings.turbo_a)),
-            ("TURBO B", on(self.settings.turbo_b)),
         ];
         if self.session.is_none() {
             out.push(("FIND GAMES", String::new()));
@@ -610,9 +613,7 @@ impl Console {
                         crate::machine::set_recompile(self.settings.recompile);
                     }
                     4 => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
-                    5 => self.settings.turbo_a = !self.settings.turbo_a,
-                    6 => self.settings.turbo_b = !self.settings.turbo_b,
-                    7 => {
+                    5 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {
@@ -749,9 +750,9 @@ impl Console {
 
     fn draw_front(&self, c: &mut Canvas) {
         match (self.front_id(), self.session.as_ref()) {
-            (Some(_), Some(_)) if self.mode == Mode::Start => pad::draw_frame(c, self.front_look(), false, self.settings.speed),
-            (Some(_), Some(s)) => pad::draw_frame(c, self.front_look(), s.fast, self.settings.speed),
-            _ => pad::draw_frame(c, pad::Look::GameBoy, false, self.settings.speed),
+            (Some(_), Some(_)) if self.mode == Mode::Start => pad::draw_frame(c, self.front_look(), false, self.turbo()),
+            (Some(_), Some(s)) => pad::draw_frame(c, self.front_look(), s.fast, self.turbo()),
+            _ => pad::draw_frame(c, pad::Look::GameBoy, false, self.turbo()),
         }
     }
 
@@ -1404,6 +1405,15 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                             acts.push(Act::Fast);
                         }
                     }
+                    Hit::Turbo(a) => {
+                        // A toggle: it stays down while on.
+                        let on = if a { &mut con.settings.turbo_a } else { &mut con.settings.turbo_b };
+                        *on = !*on;
+                        let on = *on;
+                        con.settings.save(&con.data);
+                        let r = pad::draw_turbo(&mut show.canvas, a, on, con.front_look());
+                        show.present(cx, r, KEYS, false);
+                    }
                     Hit::Rewind => {
                         // The key goes down before what it does.
                         let r = pad::draw_rewind_key(&mut show.canvas, true, con.front_look());
@@ -1553,7 +1563,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 let look = con.front_look();
                 if let Some(s) = con.session.as_mut() {
                     s.fast = !s.fast;
-                    let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed, look);
+                    let r = pad::draw_fast(&mut show.canvas, s.fast, look);
                     show.present(cx, r, KEYS, false);
                 }
             }
@@ -1661,7 +1671,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let down = pressed(pace.held(), &pace.latch);
         let fast_on = con.session.as_ref().is_some_and(|s| s.fast) && con.front_id().is_some();
         let look = con.front_look();
-        show.buttons(cx, down, fast_on, con.settings.speed, look);
+        show.buttons(cx, down, fast_on, con.turbo(), look);
         if rew_down && tap_until <= now_ms {
             rew_down = false;
             let r = pad::draw_rewind_key(&mut show.canvas, false, con.front_look());
@@ -1694,8 +1704,11 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             con.draw(&mut lcd, now / 1000);
             show.look_screen(cx, now / 1000, &lcd.c.pixels);
         } else if let Some(s) = con.session.as_ref() {
-            let grey = s.shot();
+            let mut grey = s.shot();
             let size = s.gb().size();
+            if s.fast {
+                crate::play::fast_effect(&mut grey, size, con.settings.speed, now / 1000 / crate::play::FAST_STEP_MS);
+            }
             show.look(cx, now / 1000, size, |b| b.copy_from_slice(&grey));
         }
         show.paint_all();
