@@ -57,6 +57,8 @@ struct Rtc {
     latch_prev: u8,
     /// The wall clock, as last told.
     now: i64,
+    /// The count has a starting point: from the save, or set on first being told the time.
+    seeded: bool,
 }
 
 impl Rtc {
@@ -156,6 +158,7 @@ impl Rtc {
         };
         self.held = secs;
         self.base = saved - secs as i64;
+        self.seeded = true;
     }
 }
 
@@ -440,8 +443,16 @@ impl Cart {
         }
     }
 
-    pub fn set_clock(&mut self, unix: i64) {
+    /// The time now (seconds since 1970), and how far the reader's time zone is ahead of
+    /// UTC. A clock without a save starts at the time of day there, as a new cartridge's
+    /// clock set to the time would; one with a save runs on from it, the time it was closed
+    /// counted.
+    pub fn set_clock(&mut self, unix: i64, utc_offset: i64) {
         self.rtc.now = unix;
+        if !self.rtc.seeded {
+            self.rtc.seeded = true;
+            self.rtc.set_secs((unix + utc_offset).rem_euclid(DAY as i64) as u64);
+        }
     }
 
     /// Whether the game's own save changed since the last call.
@@ -482,10 +493,16 @@ impl Cart {
         self.mode = r.bool()?;
         let secs = r.u64()? % (512 * DAY);
         let dh = r.u8()?;
-        // The clock is put back to where the state left it (as the game would expect).
-        self.rtc.halt = dh & 0x40 != 0;
+        // A running clock keeps real time: a state (the one the game was left at, a save
+        // file, the rewind) does not put it back to the moment it was taken, so the time
+        // the game was closed is counted, as on a cartridge. A stopped one is as it was.
+        let halt = dh & 0x40 != 0;
+        let keep = self.rtc.seeded && !halt && !self.rtc.halt;
+        self.rtc.halt = halt;
         self.rtc.carry = dh & 0x80 != 0;
-        self.rtc.set_secs(secs);
+        if !keep {
+            self.rtc.set_secs(secs);
+        }
         r.bytes(&mut self.rtc.latched)?;
         self.rtc.latch_prev = r.u8()?;
         self.dirty = true;
@@ -526,5 +543,39 @@ mod tests {
         };
         back.read_trailer(&t);
         assert_eq!(back.fields()[1], r.fields()[1] + 1);
+    }
+
+    /// A cartridge with a clock (MBC3 with its clock, memory and battery).
+    fn clock_cart() -> Cart {
+        let mut rom = vec![0u8; 0x8000];
+        rom[0x147] = 0x10;
+        rom[0x149] = 3;
+        rom[0x14D] = rom[0x134..=0x14C].iter().fold(0u8, |s, b| s.wrapping_sub(*b).wrapping_sub(1));
+        Cart::new(rom, None).unwrap()
+    }
+
+    #[test]
+    fn a_new_clock_starts_at_the_time_of_day_and_states_do_not_turn_it_back() {
+        let mut c = clock_cart();
+        assert!(c.has_rtc);
+        // 21:07:45 UTC, two hours ahead there.
+        let now = 1_734_556_065;
+        c.set_clock(now, 2 * 3600);
+        assert_eq!(c.rtc.fields()[..4], [45, 7, 23, 0]);
+        let mut w = Writer(Vec::new());
+        c.save(&mut w);
+        // An hour and a day later (the game closed), the state it was left at is loaded.
+        c.set_clock(now + DAY as i64 + 3600, 2 * 3600);
+        c.load(&mut Reader::new(&w.0)).unwrap();
+        assert_eq!(c.rtc.fields()[..4], [45, 7, 0, 2], "the time away is counted");
+        // A stopped clock is put back as it was.
+        c.rtc.write(4, 0x40);
+        let mut w = Writer(Vec::new());
+        c.save(&mut w);
+        let held = c.rtc.fields();
+        c.rtc.write(4, 0x00);
+        c.set_clock(now + 5 * DAY as i64, 0);
+        c.load(&mut Reader::new(&w.0)).unwrap();
+        assert_eq!(c.rtc.fields(), held);
     }
 }

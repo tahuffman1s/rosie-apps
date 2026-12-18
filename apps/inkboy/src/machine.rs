@@ -137,7 +137,7 @@ impl Machine for GameBoy {
         GameBoy::set_buttons(self, held as u8)
     }
     fn set_clock(&mut self, unix: i64) {
-        GameBoy::set_clock(self, unix)
+        GameBoy::set_clock_local(self, unix, UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64)
     }
     fn run_frame(&mut self, draw: bool) {
         GameBoy::run_frame(self, draw)

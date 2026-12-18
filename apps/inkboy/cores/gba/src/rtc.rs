@@ -202,7 +202,9 @@ impl Rtc {
             bcd(m),
             bcd(d),
             bcd((days + 4).rem_euclid(7)),
-            bcd(shown) | if hour >= 12 { 0x80 } else { 0 },
+            // The hour alone, no PM flag (as mGBA, which games are known to run on): Emerald
+            // takes 0x95 for an hour that cannot be, and its clock for broken.
+            bcd(shown),
             bcd(secs / 60 % 60),
             bcd(secs % 60),
         ];
@@ -274,11 +276,11 @@ mod tests {
         // Wednesday 18 December 2024, 21:07:45.
         rtc.now = 1_734_556_065;
         let got = talk(&mut rtc, 0x65, 7);
-        assert_eq!(got, [0x24, 0x12, 0x18, 0x03, 0x21 | 0x80, 0x07, 0x45]);
+        assert_eq!(got, [0x24, 0x12, 0x18, 0x03, 0x21, 0x07, 0x45]);
         // The control register: 24 hours.
         assert_eq!(talk(&mut rtc, 0x63, 1), [HOUR24]);
         // The time alone.
-        assert_eq!(talk(&mut rtc, 0x67, 3), [0x21 | 0x80, 0x07, 0x45]);
+        assert_eq!(talk(&mut rtc, 0x67, 3), [0x21, 0x07, 0x45]);
     }
 
     #[test]

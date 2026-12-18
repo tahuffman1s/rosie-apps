@@ -172,7 +172,13 @@ impl GameBoy {
 
     /// Tell the cartridge clock the time (seconds since 1970).
     pub fn set_clock(&mut self, unix: i64) {
-        self.bus.cart.set_clock(unix);
+        self.bus.cart.set_clock(unix, 0);
+    }
+
+    /// Tell the cartridge clock the time, and how far the local time zone is ahead of UTC
+    /// (s): a new clock starts at the local time of day.
+    pub fn set_clock_local(&mut self, unix: i64, utc_offset: i64) {
+        self.bus.cart.set_clock(unix, utc_offset);
     }
 
     /// Run until the next picture is complete (a sixtieth of a second of game time). With

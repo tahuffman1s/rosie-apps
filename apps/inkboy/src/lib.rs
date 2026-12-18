@@ -7,6 +7,7 @@
 pub mod art;
 pub mod cheats;
 pub mod cheevo;
+pub mod keys;
 pub mod retro;
 pub mod console;
 /// The Game Boy and Game Boy Color core.

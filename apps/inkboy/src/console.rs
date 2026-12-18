@@ -21,6 +21,7 @@ use crate::art::{self, Art};
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::cheats;
+use crate::keys;
 use crate::meta;
 use crate::popup::{self, Popup};
 use crate::retro;
@@ -227,16 +228,6 @@ fn now_label(then: i64, now: i64) -> String {
     }
 }
 
-/// The letters of the login's grid, a page at a time: ten a row, three rows.
-const GRID: [&str; 3] = [
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ.-_@",
-    "abcdefghijklmnopqrstuvwxyz.-_@",
-    "1234567890!#$%&*+=?/:;~^()[]{}",
-];
-/// The keys under the letters: the three pages, rub out, and done; their first column and
-/// how many columns wide.
-const GRID_KEYS: [(&str, usize, usize); 5] = [("ABC", 0, 1), ("abc", 1, 1), ("123", 2, 1), ("DEL", 3, 3), ("OK", 6, 4)];
-
 /// A login being typed.
 #[derive(Default)]
 struct LoginForm {
@@ -244,9 +235,7 @@ struct LoginForm {
     pass: String,
     /// The name (0) or the password (1).
     field: usize,
-    page: usize,
-    /// The key chosen: a letter (0 to 29) or one under them (30 and on).
-    at: usize,
+    kb: keys::Keyboard,
     status: Option<String>,
 }
 
@@ -538,7 +527,7 @@ impl Console {
                         if moving {
                             return Go::Stay;
                         }
-                        self.form.at = k;
+                        self.form.kb.at = k;
                         self.login_act(Act::A);
                         self.dirty = true;
                         return Go::Stay;
@@ -912,7 +901,6 @@ impl Console {
 
     /// A button or a key on the login.
     fn login_act(&mut self, act: Act) {
-        let f = &mut self.form;
         fn field(f: &mut LoginForm) -> &mut String {
             if f.field == 0 {
                 &mut f.user
@@ -920,39 +908,52 @@ impl Console {
                 &mut f.pass
             }
         }
-        // Where a key of the row under the letters starts.
-        let col_of = |k: usize| GRID_KEYS[k - 30].1;
-        let key_at = |col: usize| 30 + GRID_KEYS.iter().rposition(|(_, c, _)| *c <= col).unwrap_or(0);
-        match act {
-            Act::Char(c) => {
+        let f = &mut self.form;
+        let key = match act {
+            Act::Char(c) => Some(keys::Key::Char(c)),
+            Act::Del => Some(keys::Key::Del),
+            Act::Start => Some(keys::Key::Ok),
+            Act::A => f.kb.press(),
+            Act::Up => {
+                if !f.kb.step(keys::Dir::Up) {
+                    f.field = 0;
+                }
+                None
+            }
+            Act::Down => {
+                f.kb.step(keys::Dir::Down);
+                None
+            }
+            Act::Left => {
+                f.kb.step(keys::Dir::Left);
+                None
+            }
+            Act::Right => {
+                f.kb.step(keys::Dir::Right);
+                None
+            }
+            Act::Select => {
+                f.field = 1 - f.field;
+                None
+            }
+            Act::B | Act::Menu => {
+                self.form = LoginForm::default();
+                self.go(Mode::Options);
+                self.cursor = 5;
+                return;
+            }
+            _ => None,
+        };
+        match key {
+            Some(keys::Key::Char(c)) => {
                 if field(f).chars().count() < 64 {
                     field(f).push(c);
                 }
             }
-            Act::Del => {
+            Some(keys::Key::Del) => {
                 field(f).pop();
             }
-            Act::Up if f.at >= 30 => f.at = 20 + col_of(f.at),
-            Act::Up if f.at >= 10 => f.at -= 10,
-            Act::Up => f.field = 0,
-            Act::Down if f.at >= 30 => {}
-            Act::Down if f.at >= 20 => f.at = key_at(f.at % 10),
-            Act::Down => f.at += 10,
-            Act::Left if f.at >= 30 => f.at = if f.at == 30 { 34 } else { f.at - 1 },
-            Act::Left => f.at = f.at / 10 * 10 + (f.at % 10 + 9) % 10,
-            Act::Right if f.at >= 30 => f.at = if f.at == 34 { 30 } else { f.at + 1 },
-            Act::Right => f.at = f.at / 10 * 10 + (f.at % 10 + 1) % 10,
-            Act::Select => f.field = 1 - f.field,
-            Act::A => match f.at {
-                0..=29 => {
-                    let c = GRID[f.page].chars().nth(f.at).unwrap_or(' ');
-                    return self.login_act(Act::Char(c));
-                }
-                30..=32 => f.page = f.at - 30,
-                33 => return self.login_act(Act::Del),
-                _ => return self.login_act(Act::Start),
-            },
-            Act::Start => {
+            Some(keys::Key::Ok) => {
                 if f.user.trim().is_empty() {
                     f.field = 0;
                     f.status = Some("YOUR NAME?".into());
@@ -966,12 +967,7 @@ impl Console {
                     self.login_rx = Some(retro::log_in(f.user.trim().to_string(), f.pass.clone()));
                 }
             }
-            Act::B | Act::Menu => {
-                self.form = LoginForm::default();
-                self.go(Mode::Options);
-                self.cursor = 5;
-            }
-            _ => {}
+            None => {}
         }
         self.dirty = true;
     }
@@ -1645,37 +1641,13 @@ impl Console {
             }
             self.targets.push(((bx, fy, bw, 48), Target::Field(i)));
         }
-        let gy = 76 + 2 * 58 + 34;
         if let Some(st) = &f.status {
-            l.text_mid(&lcd::cut(st, 32), x, w, gy - 30, 3, true);
+            l.text_mid(&lcd::cut(st, 32), x, w, 76 + 2 * 58 + 6, 3, true);
         }
-        let kw = (w - 24) / 10;
-        let kh = ((l.h - 16 - gy - 8) / 4).min(66);
-        let key = |l: &mut Lcd, col: usize, row: usize, cols: usize, label: &str, chosen: bool| -> (i32, i32, i32, i32) {
-            let (kx, ky) = (x + 12 + col as i32 * kw, gy + row as i32 * kh);
-            let (ww, hh) = (cols as i32 * kw - 6, kh - 6);
-            l.rect(kx, ky, ww, hh, true);
-            if !chosen {
-                l.rect(kx + 2, ky + 2, ww - 4, hh - 4, false);
-            }
-            let size = if label.chars().count() > 1 { 3 } else { 4 };
-            l.text_mid(label, kx, ww, ky + (hh - 7 * size) / 2, size, !chosen);
-            (kx, ky, ww + 6, hh + 6)
-        };
-        let page = f.page;
-        let at = f.at;
-        for (i, c) in GRID[page].chars().enumerate() {
-            let r = key(l, i % 10, i / 10, 1, &c.to_string(), at == i);
-            self.targets.push((r, Target::Key(i)));
-        }
-        for (k, (label, col, cols)) in GRID_KEYS.iter().enumerate() {
-            let chosen = at == 30 + k;
-            let r = key(l, *col, 3, *cols, label, chosen);
-            if k == page {
-                // The page shown: underlined.
-                l.rect(r.0 + 10, r.1 + r.3 - 16, r.2 - 26, 3, at != 30 + k);
-            }
-            self.targets.push((r, Target::Key(30 + k)));
+        // The keyboard, at the bottom of the screen.
+        let room = 76 + 2 * 58 + 40;
+        for (r, k) in f.kb.clone().draw(l, x, w, l.h - 18, room) {
+            self.targets.push((r, Target::Key(k)));
         }
     }
 

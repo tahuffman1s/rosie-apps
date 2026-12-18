@@ -42,8 +42,9 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
   the arm held turns grey. Menu is a small round key with three bars, at the top of the
-  controls in the middle (on an Advance, just under its controller's raised edge); it goes
-  down when touched. Beside it a key with a camera takes a screenshot: the picture flashes
+  controls in the middle (on an Advance, just under its controller's raised edge), beside it
+  a key with a camera, the two together in the middle; MENU goes
+  down when touched. The camera key takes a screenshot: the picture flashes
   white and says SAVED, and it is saved in colour, three times as large, in
   `Screenshots/` in the books folder ("Pokemon Red 001.png", the next number free). At the bottom left ◀◀ goes straight
   into the rewind (and in it, a step further back); at the bottom right ▶▶ is fast forward,
@@ -90,6 +91,11 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   the game changing it. It is the `.sav` format other emulators use, including the clock of
   games that have one, which runs on while the reader is off. A `.sav` file lying next to a
   game file is picked up the first time the game is played; after that Inkboy keeps its own.
+- **Game clocks keep real time.** A Game Boy cartridge's clock (Pokémon Gold, Silver and
+  Crystal) runs on while the game is closed: going back to where it was left, to a file or
+  in the rewind does not turn it back, and a new one starts at the time of day. An
+  Advance cartridge's (Pokémon Ruby, Sapphire and Emerald) always shows the reader's date
+  and time of day.
 - **Three files** in the pause menu keep moments to come back to, each with its picture and
   the time it was saved. Loading a file goes on from it at once.
 - **The rewind** is kept in memory only (at most 32 MB, so a game with a big memory keeps
@@ -128,9 +134,10 @@ nothing waits. "Game art" in the options switches it off. The boxes belong to th
 ### Achievements
 
 [RetroAchievements](https://retroachievements.org): log in under "Achievements" in the
-options, typing the name and password on a grid of letters, as a game's own name screen
-(the direction pad and A, or a finger; Select changes field, Start logs in; a USB
-keyboard types too). Only the token the server gives back is kept (`ra/` in the app's data
+options, typing the name and password on Inkboy's keyboard: a grid of letters at the
+bottom of the console's screen, as a game's own name screen (the direction pad and A, or a
+finger; Select changes field, Start logs in; a USB keyboard types too). Anything in Inkboy
+that needs words typed uses this keyboard (`src/keys.rs`). Only the token the server gives back is kept (`ra/` in the app's data
 folder), not the password; choosing the row again logs out.
 
 Opening a game then asks for its achievements (the game is known by the MD5 of its file),
@@ -318,7 +325,7 @@ picture is, which held back the tiles that changed at every step.
 | Saves | battery RAM, 64K and 128K flash, EEPROM of 512 bytes or 8K, found by the save library's name in the game |
 | BIOS | none is needed: its calls are done in Rust (division, square roots, arc tangents, copies, the decompressors, the affine helpers, waiting for interrupts), and reading it gives what the console's does |
 | Sound | nothing is played; the FIFOs are fed, so games that wait on them go on |
-| Cartridge clock | the S-3511 on the cartridge's pins (Pokémon Ruby, Sapphire and Emerald, Boktai), showing the reader's time of day |
+| Cartridge clock | the S-3511 on the cartridge's pins (Pokémon Ruby, Sapphire and Emerald, Boktai), showing the reader's date and time of day (the hour without a PM flag, as mGBA: Emerald takes one for a broken clock) |
 | Not there | the tilt sensor, the link cable |
 
 `cargo test -p inkboy-gba` runs Julian Smolka's test programs (github.com/jsmolka/gba-tests)

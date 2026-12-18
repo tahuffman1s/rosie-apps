@@ -120,7 +120,8 @@ const LIFT: i32 = 8;
 const PUSH: i32 = 6;
 /// MENU: a small round key at the top of the controls, in the middle (on an Advance, just
 /// under its controller's raised edge: see `menu_at`).
-const MENU_AT: (i32, i32) = (412, 916);
+/// MENU, and beside it the screenshot key: the two together in the middle.
+const MENU_AT: (i32, i32) = (412 - SHOT_DX / 2, 916);
 const MENU_R: i32 = 24;
 /// The screenshot key: beside MENU, as far again to the right.
 const SHOT_DX: i32 = 66;
@@ -229,7 +230,7 @@ fn band(look: Look) -> Rect {
 }
 
 /// The console's front around the picture: from the top edge to under the glass.
-fn bezel(look: Look) -> Rect {
+pub fn bezel(look: Look) -> Rect {
     if look == Look::Advance {
         // Down to the glass's bottom: the shoulder buttons are right under it.
         let g = glass(look);
@@ -366,7 +367,7 @@ fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
 
 /// [`key`] with only the `corners` that are round (top left, top right, bottom right,
 /// bottom left), its word `size` big.
-fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], size: i32) {
+pub fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], size: i32) {
     let (face_grey, mark) = face_and_mark();
     let face = |dx: i32| Rect::new(r.x + dx, r.y + dx, r.w - KEY_LIFT as u32, r.h - KEY_LIFT as u32);
     let round = |c: &mut Canvas, at: Rect, grey: Option<u8>| {
@@ -1067,8 +1068,8 @@ mod tests {
     fn fingers_find_their_buttons() {
         assert_eq!(hit(400, 400, Look::GameBoy), Hit::Screen(388, 296));
         assert_eq!(hit(400, 70, Look::GameBoy), Hit::Menu, "the front above the screen");
-        assert_eq!(hit(412, 916, Look::GameBoy), Hit::Menu);
-        assert_eq!(hit(478, 916, Look::GameBoy), Hit::Shot);
+        assert_eq!(hit(379, 916, Look::GameBoy), Hit::Menu);
+        assert_eq!(hit(445, 916, Look::GameBoy), Hit::Shot);
         let (mx, my) = menu_at(Look::Advance);
         assert_eq!(hit(mx + SHOT_DX, my, Look::Advance), Hit::Shot);
         assert_eq!(hit(mx, my, Look::Advance), Hit::Menu);

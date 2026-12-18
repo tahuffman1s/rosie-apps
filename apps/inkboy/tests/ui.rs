@@ -85,7 +85,7 @@ const RIGHT: &str = "long 290 995\n";
 const UP: &str = "long 195 900\n";
 /// A tap on the game's picture pauses it.
 const PAUSE: &str = "tap 400 400\n";
-const MENU_KEY: &str = "tap 412 916\n";
+const MENU_KEY: &str = "tap 379 916\n";
 /// Rows of the pause menu, and of the save files.
 const RESUME: &str = "tap 400 236\n";
 const REWIND: &str = "tap 400 294\n";
@@ -371,7 +371,7 @@ fn an_achievement_comes_true_when_its_memory_says_so() {
 #[test]
 fn the_camera_saves_the_picture() {
     let d = tempfile::tempdir().unwrap();
-    let script = format!("{BOOT}{OPEN}{RIGHT}tap 478 916\nwait 300\ntap 478 916\nwait 300\nkey home\n");
+    let script = format!("{BOOT}{OPEN}{RIGHT}tap 445 916\nwait 300\ntap 445 916\nwait 300\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     let dir = d.path().join("books/Screenshots");
     let mut names: Vec<String> =
