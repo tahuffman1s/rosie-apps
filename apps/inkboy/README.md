@@ -19,7 +19,7 @@ in, bounces, shines and sparkles), and its screen shows the games, the menus and
 panel has finished the flash the app opens with, and moves in steps of 0.12 seconds, the
 time the quick mode takes, so that none is lost on the way. The buttons below it work them all.
 
-- **Getting games onto the reader**: copy files ending in `.gb` or `.gbc` into the books
+- **Getting games onto the reader**: copy files ending in `.gb`, `.gbc` or `.gba` into the books
   folder from a computer, in any folder up to five deep. "Find games" in the options finds
   new ones.
 - **The shelf**: the games stand on a shelf as boxes, the practice room last. Left and right
@@ -181,7 +181,8 @@ and how pictures reach the panel) that plays each console through a core of its 
 behind one interface (`src/machine.rs`, `Machine`). The Game Boy and Game Boy Color are one
 core, `inkboy-gb` (`cores/gb`), as the colour console runs the first one's games itself. It
 is written for this app, for a slow processor and a slow screen: it makes no sound and can
-run a frame without drawing it. A Game Boy Advance core, with a recompiler, is planned.
+run a frame without drawing it. The Game Boy Advance is a core of its own, `inkboy-gba`
+(`cores/gba`), described below; a recompiler for it is under way.
 
 | Part | State |
 |---|---|
@@ -201,6 +202,28 @@ game is played as on a Game Boy (four shades), not as on a Game Boy Color with a
 
 No part of a console's built-in start-up program is included; a game starts with the machine
 in the state that program leaves it in.
+
+### The Game Boy Advance
+
+A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
+R in the bottom corners beside SELECT and START (A and S on a keyboard). Its picture,
+240 by 160, is three panel dots a game dot, 720 by 480, in the middle of the screen with
+black around it; each grey is one of ten even patterns of the nine dots.
+
+| Part | State |
+|---|---|
+| Processor | the ARM7TDMI, ARM and Thumb, every mode's registers, interrupts, and the pipeline (a program that rewrites its next two instructions still runs the old ones); interpreted, an instruction at a time |
+| Memory | every region with its wait states from WAITCNT, and the prefetch buffer as code a clock a halfword |
+| Picture | a line at a time: tile and affine backgrounds, the three bitmap modes, objects (affine too), windows and the object window, blending, fades and mosaic |
+| Timers, DMA, interrupts | the four timers (cascading too), the four DMA channels at once, at the blanks and for the sound FIFOs |
+| Saves | battery RAM, 64K and 128K flash, EEPROM of 512 bytes or 8K, found by the save library's name in the game |
+| BIOS | none is needed: its calls are done in Rust (division, square roots, arc tangents, copies, the decompressors, the affine helpers, waiting for interrupts), and reading it gives what the console's does |
+| Sound | nothing is played; the FIFOs are fed, so games that wait on them go on |
+| Not there | the cartridge clock (Pokémon Ruby, Sapphire and Emerald say their battery is dry, and play on), the tilt sensor, the link cable |
+
+`cargo test -p inkboy-gba` runs Julian Smolka's test programs (github.com/jsmolka/gba-tests)
+when `INKBOY_GBA_TEST_ROMS` points at them: every test of the ARM, Thumb, memory, BIOS, NES
+and save programs passes.
 
 ## Checks
 

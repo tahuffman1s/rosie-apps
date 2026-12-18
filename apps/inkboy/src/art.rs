@@ -23,6 +23,16 @@ const RAW: &str = "https://raw.githubusercontent.com/libretro-thumbnails";
 const API: &str = "https://api.github.com/repos/libretro-thumbnails";
 const GB: &str = "Nintendo_-_Game_Boy";
 const GBC: &str = "Nintendo_-_Game_Boy_Color";
+const GBA: &str = "Nintendo_-_Game_Boy_Advance";
+
+/// Where to look for a game's art, the likeliest first.
+pub fn repos(color: bool, advance: bool) -> &'static [&'static str] {
+    match (advance, color) {
+        (true, _) => &[GBA],
+        (_, true) => &[GBC, GB],
+        _ => &[GB, GBC],
+    }
+}
 /// A game found to have no art is asked about again after this long (s).
 const NONE_FOR_S: u64 = 7 * 24 * 3600;
 /// A list of names is fetched again after this long (s).
@@ -124,7 +134,7 @@ pub fn header_title(path: &Path) -> String {
 /// art (the practice room).
 pub fn start(game: &Game, title: String, data: &Path) -> Option<Receiver<Art>> {
     let stem = stem(game)?;
-    let (key, color, dir) = (game.key.clone(), game.color, data.join("art"));
+    let (key, repos_of, dir) = (game.key.clone(), repos(game.color, game.advance), data.join("art"));
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("inkboy-art".into())
@@ -132,7 +142,7 @@ pub fn start(game: &Game, title: String, data: &Path) -> Option<Receiver<Art>> {
             let agent = agent();
             let get = |url: &str, max: usize| fetch(&agent, url, max);
             let kinds = [Kind::Logo, Kind::Cover];
-            if let Some(art) = find(&dir, &key, &stem, &title, color, &kinds, now_s(), &get) {
+            if let Some(art) = find(&dir, &key, &stem, &title, repos_of, &kinds, now_s(), &get) {
                 let _ = tx.send(art);
             }
         })
@@ -168,7 +178,7 @@ pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)
                 let title = header_title(path);
                 // The box, and the logo for its name (each where there is one).
                 for (kind, w, h) in [(Kind::Cover, 340, 380), (Kind::Logo, 680, 110)] {
-                    let Some(art) = find(&dir, &game.key, &stem, &title, game.color, &[kind], now_s(), get) else {
+                    let Some(art) = find(&dir, &game.key, &stem, &title, repos(game.color, game.advance), &[kind], now_s(), get) else {
                         continue;
                     };
                     let small = match art {
@@ -249,7 +259,7 @@ pub fn find(
     key: &str,
     stem: &str,
     title: &str,
-    color: bool,
+    repos: &[&str],
     kinds: &[Kind],
     now: u64,
     get: Get,
@@ -271,7 +281,7 @@ pub fn find(
         if asked.is_some_and(|t| now.saturating_sub(t) < NONE_FOR_S) {
             continue;
         }
-        match look(dir, key, stem, title, color, kind, now, get, &mut lists) {
+        match look(dir, key, stem, title, repos, kind, now, get, &mut lists) {
             Ok(Some(art)) => return Some(art),
             Ok(None) => write_atomic(&none, now.to_string().as_bytes()),
             // Offline: what was kept of the other kinds, if anything.
@@ -289,7 +299,7 @@ fn look(
     key: &str,
     stem: &str,
     title: &str,
-    color: bool,
+    repos: &[&str],
     kind: Kind,
     now: u64,
     get: Get,
@@ -300,7 +310,6 @@ fn look(
         write_atomic(&dir.join(format!("{key}.{}", kind.file())), bytes);
         Some(art)
     };
-    let repos = if color { [GBC, GB] } else { [GB, GBC] };
     // The file name as it is: a game called by its No-Intro name.
     for repo in repos {
         match get(&url(repo, kind, stem), MAX_PICTURE) {
@@ -594,6 +603,7 @@ mod tests {
             name: key.into(),
             key: key.into(),
             color: false,
+            advance: false,
         };
         let rx = boxes(vec![game("a.gb"), game("b.gb"), Game::practice()], d.path(), false);
         let got: Vec<_> = rx.iter().collect();
@@ -631,29 +641,29 @@ mod tests {
         };
         // Called by its No-Intro name: asked for straight away.
         let red = "Pokemon - Red Version (USA, Europe) (SGB Enhanced)";
-        assert!(matches!(find(d.path(), "a.gb", red, "", false, &L, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(find(d.path(), "a.gb", red, "", repos(false, false), &L, 2_000_000_000, &get), Some(Art::Logo(_))));
         assert_eq!(asked.borrow().len(), 1);
         // Kept: not asked again.
-        assert!(matches!(find(d.path(), "a.gb", red, "", false, &L, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(find(d.path(), "a.gb", red, "", repos(false, false), &L, 2_000_000_000, &get), Some(Art::Logo(_))));
         assert_eq!(asked.borrow().len(), 1);
 
         // Called otherwise: found in the list by its words.
         asked.borrow_mut().clear();
-        assert!(matches!(find(d.path(), "b.gb", "pokemon_red", "", false, &L, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(find(d.path(), "b.gb", "pokemon_red", "", repos(false, false), &L, 2_000_000_000, &get), Some(Art::Logo(_))));
         assert!(asked.borrow().iter().any(|u| u.ends_with("trees/abc")));
 
         // Nothing to be found: kept as such for a week (a box neither: the listing of
         // boxes is not there).
         asked.borrow_mut().clear();
-        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", false, &L, 2_000_000_000, &get).is_none());
+        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", repos(false, false), &L, 2_000_000_000, &get).is_none());
         assert!(d.path().join("c.gb.logo.none").exists() && d.path().join("c.gb.cover.none").exists());
         let n = asked.borrow().len();
-        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", false, &L, 2_000_100_000, &get).is_none());
+        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", repos(false, false), &L, 2_000_100_000, &get).is_none());
         assert_eq!(asked.borrow().len(), n, "not asked again within the week");
 
         // Offline: nothing is kept, so it is asked again next time.
         let offline = |_: &str, _: usize| -> Result<Vec<u8>, NetError> { Err(NetError::Offline) };
-        assert!(find(d.path(), "d.gb", "Tetris (World)", "", false, &L, 2_000_000_000, &offline).is_none());
+        assert!(find(d.path(), "d.gb", "Tetris (World)", "", repos(false, false), &L, 2_000_000_000, &offline).is_none());
         assert!(!d.path().join("d.gb.logo.none").exists());
     }
 }

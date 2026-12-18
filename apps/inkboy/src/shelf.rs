@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::core::header_ok;
+use crate::pad::Look;
 
 /// Name of the built-in practice room in the save folder.
 pub const PRACTICE_KEY: &str = "practice-room";
@@ -22,6 +23,8 @@ pub struct Game {
     /// Folder name of its saves.
     pub key: String,
     pub color: bool,
+    /// A Game Boy Advance game.
+    pub advance: bool,
 }
 
 impl Game {
@@ -31,14 +34,27 @@ impl Game {
             name: "Practice room".into(),
             key: PRACTICE_KEY.into(),
             color: false,
+            advance: false,
         }
     }
 
     pub fn kind(&self) -> &'static str {
-        match (&self.path, self.color) {
+        match (&self.path, self.look()) {
             (None, _) => "Comes with Inkboy",
-            (_, true) => "Game Boy Color",
-            (_, false) => "Game Boy",
+            (_, Look::Advance) => "Game Boy Advance",
+            (_, Look::Color) => "Game Boy Color",
+            (_, Look::GameBoy) => "Game Boy",
+        }
+    }
+
+    /// Which console it plays on.
+    pub fn look(&self) -> Look {
+        if self.advance {
+            Look::Advance
+        } else if self.color {
+            Look::Color
+        } else {
+            Look::GameBoy
         }
     }
 }
@@ -77,9 +93,9 @@ fn key_of(file: &str) -> String {
         .collect()
 }
 
-fn game_at(path: &Path) -> Option<Game> {
+pub(crate) fn game_at(path: &Path) -> Option<Game> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if ext != "gb" && ext != "gbc" {
+    if ext != "gb" && ext != "gbc" && ext != "gba" {
         return None;
     }
     let stem = path.file_stem()?.to_str()?;
@@ -88,6 +104,15 @@ fn game_at(path: &Path) -> Option<Game> {
     }
     // The header says whether it is a colour game; a file without one is still listed, and
     // says what is wrong when it is opened.
+    if ext == "gba" {
+        return Some(Game {
+            path: Some(path.to_path_buf()),
+            name: clean_name(stem),
+            key: key_of(&format!("{stem}.{ext}")),
+            color: false,
+            advance: true,
+        });
+    }
     let mut head = [0u8; 0x150];
     let color = {
         use std::io::Read;
@@ -105,6 +130,7 @@ fn game_at(path: &Path) -> Option<Game> {
         name: clean_name(stem),
         key: key_of(&format!("{stem}.{ext}")),
         color,
+        advance: false,
     })
 }
 

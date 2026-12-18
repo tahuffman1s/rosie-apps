@@ -18,7 +18,8 @@ use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::{AppEnv, Ctx};
 
 use crate::art::{self, Art};
-use crate::core::{button, H, W};
+use crate::core::{H, W};
+use crate::machine::button;
 use crate::lcd::{self, Lcd, SH, SW};
 use crate::pad::{self, Hit, Led};
 use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, REWIND_FRAMES, TILE};
@@ -665,9 +666,9 @@ impl Console {
 
     fn draw_front(&self, c: &mut Canvas) {
         match (self.front_id(), self.session.as_ref()) {
-            (Some(_), Some(s)) if self.mode == Mode::Start => pad::draw_frame(c, "INKBOY", s.game.color, None, false, self.settings.speed),
-            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.game.color, s.art.as_ref(), s.fast, self.settings.speed),
-            _ => pad::draw_frame(c, "INKBOY", false, None, false, self.settings.speed),
+            (Some(_), Some(s)) if self.mode == Mode::Start => pad::draw_frame(c, "INKBOY", s.game.look(), None, false, self.settings.speed),
+            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.game.look(), s.art.as_ref(), s.fast, self.settings.speed),
+            _ => pad::draw_frame(c, "INKBOY", pad::Look::GameBoy, None, false, self.settings.speed),
         }
     }
 
@@ -798,10 +799,11 @@ impl Console {
                 // A band across the top with the console it is for.
                 let band = h / 7;
                 l.rect(x + 4, y + 4, w - 8, band, true);
-                let word = match (&game.path, game.color) {
+                let word = match (&game.path, game.look()) {
                     (None, _) => "INKBOY",
-                    (_, true) => "COLOR",
-                    (_, false) => "GAME BOY",
+                    (_, pad::Look::Advance) => "ADVANCE",
+                    (_, pad::Look::Color) => "COLOR",
+                    (_, pad::Look::GameBoy) => "GAME BOY",
                 };
                 let size = (band / 12).clamp(1, 4);
                 if lcd::width(word, size) < w - 16 {
@@ -914,10 +916,11 @@ impl Console {
             (_, 0) if meta.last_played == 0 => "NEW".to_string(),
             (_, s) => played_label(s),
         };
-        let kind = match (&game.path, game.color) {
+        let kind = match (&game.path, game.look()) {
             (None, _) => "INKBOY",
-            (_, true) => "COLOR",
-            (_, false) => "GAME BOY",
+            (_, pad::Look::Advance) => "ADVANCE",
+            (_, pad::Look::Color) => "COLOR",
+            (_, pad::Look::GameBoy) => "GAME BOY",
         };
         // What it is, and how long it has been played, on a black tag.
         let tag = format!("{kind} \u{b7} {info}");
@@ -1018,7 +1021,7 @@ fn fit(img: &GreyImage, w: i32, h: i32) -> (i32, i32) {
 }
 
 /// Game buttons as acts.
-fn acts_of(bits: u8, out: &mut Vec<Act>) {
+fn acts_of(bits: u16, out: &mut Vec<Act>) {
     for (bit, act) in [
         (button::UP, Act::Up),
         (button::DOWN, Act::Down),
@@ -1102,7 +1105,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     let mut last_battery = 0u64;
     let mut play_from = 0u64;
     // A direction held, and when it next repeats (ms); when tapped buttons come up (ms).
-    let mut repeat = (0u8, 0u64);
+    let mut repeat = (0u16, 0u64);
     let mut tap_until = 0u64;
     // The finger that went down on the screen.
     let mut screen_finger: Option<u32> = None;
@@ -1162,7 +1165,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 }
             }
             let playing = con.mode == Mode::Play;
-            let ui = |b: u8, acts: &mut Vec<Act>| {
+            let ui = |b: u16, acts: &mut Vec<Act>| {
                 if !playing {
                     acts_of(b, acts);
                 }
@@ -1359,7 +1362,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 let s = con.session.as_mut().expect("a game is open");
                 pace.frames(s, &mut show, cx, &con.settings, now, sim, unix0);
                 if s.new_art() {
-                    let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.color, s.art.as_ref());
+                    let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.look(), s.art.as_ref());
                     // Every dot of the band driven afresh: none of the name it replaces
                     // stays behind.
                     show.present(cx, r, Waveform::Gc16, true);
@@ -1424,7 +1427,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         }
         if con.mode != Mode::Play {
             if tap_until <= now_ms {
-                pace.latch = [0; 8];
+                pace.latch = [0; button::COUNT];
             }
             if con.dirty || con.moving(now_ms) {
                 con.dirty = false;
@@ -1446,7 +1449,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         // The buttons held, drawn going down and coming up.
         let down = pressed(pace.held(), &pace.latch);
         let fast_on = con.session.as_ref().is_some_and(|s| s.fast) && con.front_id().is_some();
-        show.buttons(cx, down, fast_on, con.settings.speed);
+        let look = con.session.as_ref().map(|s| s.game.look()).unwrap_or_default();
+        show.buttons(cx, down, fast_on, con.settings.speed, look);
         if menu_down && tap_until <= now_ms {
             // MENU, drawn down when touched, comes up again.
             menu_down = false;

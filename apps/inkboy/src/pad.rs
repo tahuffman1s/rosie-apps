@@ -10,7 +10,8 @@ use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::Rect;
 
 use crate::art::Art;
-use crate::core::{button, H, W};
+use crate::core::{H, W};
+use crate::machine::button;
 use crate::pixel;
 
 /// Panel dots per game dot for the Game Boy's picture.
@@ -112,11 +113,25 @@ const FAST: Rect = Rect::new(421, 888, 104, 54);
 const SELECT: Rect = Rect::new(305, 1144, 104, 50);
 const START: Rect = Rect::new(421, 1144, 104, 50);
 
+/// Which console the front is: its name under the screen, and its buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    #[default]
+    GameBoy,
+    Color,
+    /// With L and R.
+    Advance,
+}
+
+/// The Game Boy Advance's shoulder buttons, in the corners beside SELECT and START.
+const L_KEY: Rect = Rect::new(20, 1144, 104, 50);
+const R_KEY: Rect = Rect::new(701, 1144, 104, 50);
+
 /// What a finger at some place means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     /// Game buttons held (bits of [`button`]); may be none.
-    Buttons(u8),
+    Buttons(u16),
     Menu,
     Fast,
     /// On the console's screen, this far from its top left corner (panel dots).
@@ -147,6 +162,13 @@ pub fn hit(x: i32, y: i32) -> Hit {
     }
     if grown(START, 10).contains(x, y) {
         return Hit::Buttons(button::START);
+    }
+    // Only a Game Boy Advance game has them; the others take no notice.
+    if grown(L_KEY, 10).contains(x, y) {
+        return Hit::Buttons(button::L);
+    }
+    if grown(R_KEY, 10).contains(x, y) {
+        return Hit::Buttons(button::R);
     }
     let (da, db) = (dist2(A, x, y), dist2(B, x, y));
     if da.min(db) <= ROUND_REACH * ROUND_REACH {
@@ -261,7 +283,7 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// The console's front around the picture, the same for every game: the first console's
 /// grey, square but for its round bottom right corner, with two lines across the top. The
 /// label in the band above the picture shows the game's art, or its name.
-fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
+fn draw_bezel(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) {
     // Square at the top, where it meets the edge of the screen.
     plate(c, BEZEL, [0, 0, 40, 8], 4, BODY_GREY);
     let label = draw_label(c, name, art, false);
@@ -281,7 +303,7 @@ fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
     // The glass around the picture.
     // The lens: dark around the picture, as the real ones are.
     pixel::frame(c, GLASS, 4, INK, INK);
-    draw_console_name(c, color);
+    draw_console_name(c, look);
 }
 
 /// The middle of the power light.
@@ -428,11 +450,11 @@ fn shown_name(name: &str, room: i32) -> String {
 }
 
 /// Everything on the game screen but the picture: the front of a console.
-pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
+pub fn draw_frame(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, fast: bool, speed: u32) {
     // The console's body, from edge to edge, the buttons on it.
     c.fill(BODY_GREY);
-    draw_bezel(c, name, color, art);
-    draw_controls(c, 0, fast, speed);
+    draw_bezel(c, name, look, art);
+    draw_controls(c, 0, fast, speed, look);
 }
 
 /// The grey of the console's body, the first console's, for every game.
@@ -444,9 +466,10 @@ fn face_and_mark() -> (u8, u8) {
 }
 
 /// The console's name on the lens under the picture, as the real ones have theirs: "INKBOY"
-/// in light slanted letters, and for a colour game "COLOR" after it in round letters, each
-/// its own grey and at its own height.
-fn draw_console_name(c: &mut Canvas, color: bool) {
+/// in light slanted letters, for a colour game "COLOR" after it in round letters, each its
+/// own grey and at its own height, and for an Advance game "ADVANCE" in bold white.
+fn draw_console_name(c: &mut Canvas, look: Look) {
+    let color = look == Look::Color;
     // Two kinds of letter, as on the real one: the name plain and leaning forward, "COLOR"
     // round and puffed up.
     let size = 5;
@@ -456,13 +479,16 @@ fn draw_console_name(c: &mut Canvas, color: bool) {
     let letters: Vec<String> = "COLOR".chars().map(|ch| ch.to_string()).collect();
     let (bsize, puff) = (4, 2);
     let bubble_w = |l: &str| pixel::width_of(l, bsize, false) + 2 * puff;
-    let second = if color {
-        gap + letters.iter().map(|l| bubble_w(l) - 2).sum::<i32>()
-    } else {
-        0
+    let second = match look {
+        Look::Color => gap + letters.iter().map(|l| bubble_w(l) - 2).sum::<i32>(),
+        Look::Advance => gap + pixel::width_of("ADVANCE", size, true),
+        Look::GameBoy => 0,
     };
     let x = PICTURE.x + (PICTURE.w as i32 - first - second) / 2;
     pixel::slanted(c, "INKBOY", x, y, size, LINE, false);
+    if look == Look::Advance {
+        pixel::slanted(c, "ADVANCE", x + first + gap, y, size, PAPER, true);
+    }
     if color {
         let mut lx = x + first + gap;
         let top = PICTURE.bottom() + (NAME_H - 7 * bsize - 2 * puff) / 2;
@@ -476,11 +502,11 @@ fn draw_console_name(c: &mut Canvas, color: bool) {
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
-pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> Rect {
+pub fn draw_art(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) -> Rect {
     // The band is drawn again whole, on a canvas of its own: the label may have grown.
     let mut fresh = Canvas::new(c.width, c.height);
     fresh.fill(BODY_GREY);
-    draw_bezel(&mut fresh, name, color, art);
+    draw_bezel(&mut fresh, name, look, art);
     for y in BAND.y..BAND.bottom() {
         let o = y as usize * c.width as usize;
         let row = o + BAND.x as usize..o + BAND.right() as usize;
@@ -490,12 +516,16 @@ pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> R
 }
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
-pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
+pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, speed: u32, look: Look) {
     let (face, mark) = face_and_mark();
     key(c, MENU, "MENU", false);
     draw_fast(c, fast, speed);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);
     key(c, START, "START", down & button::START != 0);
+    if look == Look::Advance {
+        key(c, L_KEY, "L", down & button::L != 0);
+        key(c, R_KEY, "R", down & button::R != 0);
+    }
 
     // The direction pad: a cross of square dots with a pointer on each arm, standing on
     // its shadow. Held, it tips towards the shadow, and the arms held turn grey.
@@ -578,7 +608,7 @@ fn disc_shade(c: &mut Canvas, cx: i32, cy: i32, radius: i32, cell: i32) {
 }
 
 /// The parts of the screen that change when the buttons held go from `was` to `now`.
-pub fn pressed_areas(was: u8, now: u8) -> Vec<Rect> {
+pub fn pressed_areas(was: u16, now: u16) -> Vec<Rect> {
     let changed = was ^ now;
     let mut out = Vec::new();
     if changed & 0x0F != 0 {
@@ -591,7 +621,7 @@ pub fn pressed_areas(was: u8, now: u8) -> Vec<Rect> {
             out.push(Rect::new(at.0 - ROUND, at.1 - ROUND, side, side));
         }
     }
-    for (bit, r) in [(button::SELECT, SELECT), (button::START, START)] {
+    for (bit, r) in [(button::SELECT, SELECT), (button::START, START), (button::L, L_KEY), (button::R, R_KEY)] {
         if changed & bit != 0 {
             out.push(r);
         }

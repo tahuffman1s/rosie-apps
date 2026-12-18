@@ -12,7 +12,7 @@ use rosie_app::AppEnv;
 
 use super::InkApp;
 use crate::console::{Console, Mode};
-use crate::core::button;
+use crate::machine::button;
 use crate::play::Session;
 use crate::shelf::Game;
 
@@ -45,7 +45,7 @@ pub fn plant_games(books: &Path) {
 }
 
 /// Play a game for a while without a screen, so it has a place, a picture and a play time.
-fn played(con: &Console, key: &str, walk: &[(u8, u32)], seconds: u64, now: i64) {
+fn played(con: &Console, key: &str, walk: &[(u16, u32)], seconds: u64, now: i64) {
     let Some(game) = con.games.iter().find(|g| g.key == key).cloned() else {
         return;
     };
@@ -73,12 +73,21 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     let _ = std::fs::remove_dir_all(env.data.join("art"));
     let _ = std::fs::remove_file(env.data.join("settings.json"));
     let _ = std::fs::remove_dir_all(env.books.join("Games"));
-    if name != "empty" && name != "play" {
+    if name != "empty" && name != "play" && name != "file" {
         plant_games(&env.books);
     }
     let mut con = Console::from_env(env);
     con.mode = Mode::Shelf;
     if name == "empty" {
+        return InkApp::with(con);
+    }
+    if name == "file" {
+        // A game file of one's own, named by INKBOY_DEMO_FILE, playing.
+        let path = std::path::PathBuf::from(std::env::var("INKBOY_DEMO_FILE").unwrap_or_default());
+        if let Some(game) = crate::shelf::game_at(&path) {
+            open(&mut con, &game, now);
+            con.mode = Mode::Play;
+        }
         return InkApp::with(con);
     }
     if name == "play" {

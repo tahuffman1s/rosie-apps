@@ -18,7 +18,8 @@ use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
 use crate::art::{self, Art};
-use crate::core::{button, H, W};
+use crate::core::{H, W};
+use crate::machine::button;
 use crate::machine::{self, Machine};
 use crate::pad;
 use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
@@ -118,7 +119,7 @@ impl Session {
     }
 
     /// Run one picture of the game, drawn when `draw` (or when a moment is kept of it).
-    pub fn step(&mut self, buttons: u8, draw: bool) {
+    pub fn step(&mut self, buttons: u16, draw: bool) {
         self.gb.set_buttons(buttons);
         self.since += 1;
         let moment = self.since >= REWIND_FRAMES;
@@ -267,16 +268,16 @@ impl Session {
 
 /// The buttons the game sees: what is held, plus what was only just tapped. Opposite
 /// directions never go down together (a real pad cannot, and games misbehave).
-pub fn pressed(held: u8, latch: &[u8; 8]) -> u8 {
-    let tapped = (0..8)
+pub fn pressed(held: u16, latch: &[u8; button::COUNT]) -> u16 {
+    let tapped = (0..button::COUNT)
         .filter(|i| latch[*i] > 0)
-        .fold(0u8, |b, i| b | 1 << i);
+        .fold(0u16, |b, i| b | 1 << i);
     let dirs = if held & 0x0F != 0 {
         held & 0x0F
     } else {
         tapped & 0x0F
     };
-    let mut out = (held | tapped) & 0xF0 | dirs;
+    let mut out = (held | tapped) & !0x0F | dirs;
     if out & (button::LEFT | button::RIGHT) == button::LEFT | button::RIGHT {
         out &= !(button::LEFT | button::RIGHT);
     }
@@ -287,8 +288,8 @@ pub fn pressed(held: u8, latch: &[u8; 8]) -> u8 {
 }
 
 /// A key of a USB keyboard as game buttons: arrows, Z and X (B and A), Enter (Start),
-/// Backspace or right Shift (Select).
-pub fn typed_button(code: u16) -> u8 {
+/// Backspace or right Shift (Select), A and S (L and R).
+pub fn typed_button(code: u16) -> u16 {
     match code {
         106 => button::RIGHT,
         105 => button::LEFT,
@@ -298,6 +299,8 @@ pub fn typed_button(code: u16) -> u8 {
         44 => button::B,
         28 | 96 => button::START,
         14 | 54 => button::SELECT,
+        30 => button::L,
+        31 => button::R,
         _ => 0,
     }
 }
@@ -323,7 +326,7 @@ pub struct Show {
     /// A button went down: the next picture is looked at at once, whenever it is due.
     pub poke: bool,
     /// The buttons drawn pressed.
-    pub down: u8,
+    pub down: u16,
     /// The panel's quickest mode, for the buttons going down and up (they are black and
     /// white only).
     pub quick: Waveform,
@@ -379,12 +382,12 @@ impl Show {
     }
 
     /// The buttons in `down` drawn pressed, the others up; only what changed is sent.
-    pub fn buttons(&mut self, cx: &mut Ctx, down: u8, fast: bool, speed: u32) {
+    pub fn buttons(&mut self, cx: &mut Ctx, down: u16, fast: bool, speed: u32, look: pad::Look) {
         if down == self.down {
             return;
         }
         let areas = pad::pressed_areas(self.down, down);
-        pad::draw_controls(&mut self.canvas, down, fast, speed);
+        pad::draw_controls(&mut self.canvas, down, fast, speed, look);
         self.down = down;
         let list: Vec<Refresh> = areas
             .into_iter()
@@ -878,16 +881,16 @@ fn paint_hi(pixels: &mut [u8], width: usize, hi: &[u8], rect: Rect) {
 #[derive(Default)]
 pub struct Pace {
     /// Fingers on the glass: their ids and the buttons under them.
-    pub touches: Vec<(u32, u8)>,
-    pub keys: u8,
+    pub touches: Vec<(u32, u16)>,
+    pub keys: u16,
     /// Pictures a tapped button stays down for yet.
-    pub latch: [u8; 8],
+    pub latch: [u8; button::COUNT],
     pub next: u64,
     pub clock_s: u64,
 }
 
 impl Pace {
-    pub fn held(&self) -> u8 {
+    pub fn held(&self) -> u16 {
         self.touches.iter().fold(self.keys, |b, t| b | t.1)
     }
 
@@ -896,11 +899,11 @@ impl Pace {
     pub fn release(&mut self) {
         self.touches.iter_mut().for_each(|t| t.1 = 0);
         self.keys = 0;
-        self.latch = [0; 8];
+        self.latch = [0; button::COUNT];
     }
 
     /// Mark `bits` as only just pressed.
-    pub fn press(&mut self, bits: u8) {
+    pub fn press(&mut self, bits: u16) {
         for (i, l) in self.latch.iter_mut().enumerate() {
             if bits & 1 << i != 0 {
                 *l = HOLD_FRAMES;
@@ -1079,7 +1082,7 @@ mod tests {
 
     #[test]
     fn a_tap_lasts_and_opposites_cancel() {
-        let mut latch = [0u8; 8];
+        let mut latch = [0u8; button::COUNT];
         latch[4] = 2;
         assert_eq!(pressed(0, &latch), button::A);
         assert_eq!(

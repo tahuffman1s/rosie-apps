@@ -2,13 +2,27 @@
 //!
 //! The front end (the shelf, the menus, the saves, the picture on the panel) plays every
 //! game through [`Machine`]. A core is a crate of its own that knows nothing of Inkboy:
-//! `inkboy-gb` for the Game Boy and Game Boy Color. [`open`] picks the core for a game file.
+//! `inkboy-gb` for the Game Boy and Game Boy Color, `inkboy-gba` for the Game Boy Advance.
+//! [`open`] picks the core for a game file.
 
 use crate::core::GameBoy;
+use inkboy_gba::Gba;
 
 /// The buttons, as the front end holds them: one bit each. A core takes the ones it has.
 pub mod button {
-    pub use crate::core::button::*;
+    pub const RIGHT: u16 = 0x01;
+    pub const LEFT: u16 = 0x02;
+    pub const UP: u16 = 0x04;
+    pub const DOWN: u16 = 0x08;
+    pub const A: u16 = 0x10;
+    pub const B: u16 = 0x20;
+    pub const SELECT: u16 = 0x40;
+    pub const START: u16 = 0x80;
+    /// The Game Boy Advance's shoulder buttons.
+    pub const L: u16 = 0x100;
+    pub const R: u16 = 0x200;
+    /// How many there are.
+    pub const COUNT: usize = 10;
 }
 
 /// A console with a game in it.
@@ -22,7 +36,7 @@ pub trait Machine: Send {
     /// The title the game file gives itself.
     fn title(&self) -> String;
     /// The buttons held now (bits of [`button`]).
-    fn set_buttons(&mut self, held: u8);
+    fn set_buttons(&mut self, held: u16);
     /// The time of day, for a game with a clock in its cartridge.
     fn set_clock(&mut self, unix: i64);
     /// Run one picture of the game; `draw`: draw it (else only run it, which is quicker).
@@ -37,9 +51,17 @@ pub trait Machine: Send {
     fn load_state(&mut self, data: &[u8]) -> Result<(), String>;
 }
 
+/// Whether a game file is for the Game Boy Advance: by its name, else by its header.
+pub fn is_advance(path_hint: &str, rom: &[u8]) -> bool {
+    let lower = path_hint.to_ascii_lowercase();
+    lower.ends_with(".gba") || (!lower.ends_with(".gb") && !lower.ends_with(".gbc") && inkboy_gba::header_ok(rom))
+}
+
 /// The console for a game file, with its save file if it has one.
 pub fn open(path_hint: &str, rom: Vec<u8>, sav: Option<&[u8]>) -> Result<Box<dyn Machine>, String> {
-    let _ = path_hint;
+    if is_advance(path_hint, &rom) {
+        return Ok(Box::new(Gba::new(rom, sav)?));
+    }
     let gb = GameBoy::new(rom, sav).map_err(|e| e.text())?;
     Ok(Box::new(gb))
 }
@@ -58,8 +80,9 @@ impl Machine for GameBoy {
     fn title(&self) -> String {
         GameBoy::title(self)
     }
-    fn set_buttons(&mut self, held: u8) {
-        GameBoy::set_buttons(self, held)
+    fn set_buttons(&mut self, held: u16) {
+        // The Game Boy's eight are the same bits.
+        GameBoy::set_buttons(self, held as u8)
     }
     fn set_clock(&mut self, unix: i64) {
         GameBoy::set_clock(self, unix)
@@ -78,5 +101,54 @@ impl Machine for GameBoy {
     }
     fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
         GameBoy::load_state(self, data).map_err(|e| e.text().to_string())
+    }
+}
+
+impl Machine for Gba {
+    fn size(&self) -> (usize, usize) {
+        (inkboy_gba::W, inkboy_gba::H)
+    }
+    fn frame_us(&self) -> u64 {
+        // 280896 clocks of 16.78 MHz: 59.73 pictures a second, as the Game Boy.
+        16_743
+    }
+    fn is_color(&self) -> bool {
+        true
+    }
+    fn title(&self) -> String {
+        Gba::title(self)
+    }
+    fn set_buttons(&mut self, held: u16) {
+        use inkboy_gba::key;
+        let map = [
+            (button::RIGHT, key::RIGHT),
+            (button::LEFT, key::LEFT),
+            (button::UP, key::UP),
+            (button::DOWN, key::DOWN),
+            (button::A, key::A),
+            (button::B, key::B),
+            (button::SELECT, key::SELECT),
+            (button::START, key::START),
+            (button::L, key::L),
+            (button::R, key::R),
+        ];
+        let keys = map.iter().filter(|(b, _)| held & b != 0).fold(0, |k, (_, g)| k | g);
+        Gba::set_keys(self, keys)
+    }
+    fn set_clock(&mut self, _unix: i64) {}
+    fn run_frame(&mut self, draw: bool) {
+        Gba::run_frame(self, draw)
+    }
+    fn grey(&self, out: &mut [u8]) {
+        Gba::grey(self, out)
+    }
+    fn changed_save(&mut self) -> Option<Vec<u8>> {
+        Gba::changed_save(self)
+    }
+    fn save_state(&mut self) -> Vec<u8> {
+        Gba::save_state(self)
+    }
+    fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
+        Gba::load_state(self, data)
     }
 }
