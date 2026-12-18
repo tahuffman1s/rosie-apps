@@ -16,35 +16,37 @@ use crate::pixel;
 pub const SCALE: i32 = 5;
 /// The console's front around the picture, on the 825 by 1200 screen: from the top edge
 /// and side to side, with the game's label in the band above the picture.
-pub const BEZEL: Rect = Rect::new(0, 0, 825, 862);
+pub const BEZEL: Rect = Rect::new(0, 0, 825, 880);
 /// Where the picture is.
 pub const PICTURE: Rect = Rect::new(12, 122, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
-/// The glass the picture is under: a margin of white above and below the picture (there is
-/// little room at the sides), in a black edge.
-const GLASS: Rect = Rect::new(4, PICTURE.y - 16, 817, PICTURE.h + 32);
+/// The glass the picture is under: a margin of white above the picture (there is little
+/// room at the sides) and the console's name below it, in a black edge.
+const GLASS: Rect = Rect::new(4, PICTURE.y - 16, 817, PICTURE.h + 16 + NAME_H as u32 + 4);
+/// The strip of the glass under the picture that holds the console's name.
+const NAME_H: i32 = 30;
 /// The band above the picture, inside the bezel: where the game's label is.
 const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (GLASS.y - BEZEL.y) as u32);
 /// The label's height, and the most it may be wide.
 const LABEL_H: i32 = 92;
 const LABEL_MAX_W: i32 = 600;
 
-const DPAD: (i32, i32) = (190, 1003);
+const DPAD: (i32, i32) = (190, 1019);
 /// How far from its middle the direction pad still answers, and the still spot in the middle.
 const DPAD_REACH: i32 = 180;
 const DPAD_REST: i32 = 24;
 const ARM: i32 = 132;
 const ARM_W: i32 = 88;
-const A: (i32, i32) = (712, 948);
-const B: (i32, i32) = (566, 1048);
+const A: (i32, i32) = (712, 964);
+const B: (i32, i32) = (566, 1064);
 const ROUND: i32 = 72;
 const ROUND_REACH: i32 = 112;
 /// How far a button stands off its shadow, and how far it goes down when pressed.
 const LIFT: i32 = 8;
 const PUSH: i32 = 6;
-const MENU: Rect = Rect::new(305, 868, 104, 54);
-const FAST: Rect = Rect::new(421, 868, 104, 54);
-const SELECT: Rect = Rect::new(305, 1124, 104, 50);
-const START: Rect = Rect::new(421, 1124, 104, 50);
+const MENU: Rect = Rect::new(305, 884, 104, 54);
+const FAST: Rect = Rect::new(421, 884, 104, 54);
+const SELECT: Rect = Rect::new(305, 1140, 104, 50);
+const START: Rect = Rect::new(421, 1140, 104, 50);
 
 /// What a finger at some place means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,7 +197,7 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// The console's front around the picture, the same for every game: the first console's
 /// grey, square but for its round bottom right corner, with two lines across the top. The
 /// label in the band above the picture shows the game's art, or its name.
-fn draw_bezel(c: &mut Canvas, name: &str, art: Option<&Art>) {
+fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
     // Square at the top, where it meets the edge of the screen.
     plate(c, BEZEL, [0, 0, 40, 8], 4, BODY_GREY);
     let label = draw_label(c, name, art, false);
@@ -214,6 +216,7 @@ fn draw_bezel(c: &mut Canvas, name: &str, art: Option<&Art>) {
     pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
     // The glass around the picture.
     pixel::frame(c, GLASS, 4, INK, PAPER);
+    draw_console_name(c, color);
 }
 
 /// The middle of the power light.
@@ -360,11 +363,11 @@ fn shown_name(name: &str, room: i32) -> String {
 }
 
 /// Everything on the game screen but the picture: the front of a console.
-pub fn draw_frame(c: &mut Canvas, name: &str, art: Option<&Art>, fast: bool, speed: u32) {
+pub fn draw_frame(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>, fast: bool, speed: u32) {
     // The console's body, from edge to edge, the buttons on it.
     let body = BODY_GREY;
     c.fill(body);
-    draw_bezel(c, name, art);
+    draw_bezel(c, name, color, art);
     draw_controls(c, 0, fast, speed);
     draw_emboss(c, body);
 }
@@ -377,12 +380,33 @@ fn face_and_mark() -> (u8, u8) {
     (INK, PAPER)
 }
 
+/// The console's name on the glass under the picture, as the real ones have theirs:
+/// "INKBOY", and for a colour game "INKBOY COLOR", its letters in turn black and grey.
+fn draw_console_name(c: &mut Canvas, color: bool) {
+    let size = 3;
+    let y = PICTURE.bottom() + (NAME_H - 7 * size) / 2 + 1;
+    let gap = 3 * size;
+    let first = pixel::width_of("INKBOY", size, true);
+    let second = if color { pixel::width_of("COLOR", size, true) + gap * 2 } else { 0 };
+    let x = PICTURE.x + (PICTURE.w as i32 - first - second) / 2;
+    pixel::text_of(c, "INKBOY", x, y, size, INK, true);
+    if color {
+        let mut cx = x + first + gap * 2;
+        for (i, ch) in "COLOR".chars().enumerate() {
+            let s = ch.to_string();
+            let grey = [INK, INK_2, INK, INK_2, INK][i];
+            pixel::text_of(c, &s, cx, y, size, grey, true);
+            cx += pixel::width_of(&s, size, true) + size;
+        }
+    }
+}
+
 /// The name of the console at the bottom right, raised from a pill pressed into the body:
 /// lit from the top left.
 fn draw_emboss(c: &mut Canvas, body: u8) {
     let (name, size) = ("INKBOY", 3);
     let w = pixel::width_of(name, size, true);
-    let (x, y) = (BEZEL.right() - 40 - w, 1156);
+    let (x, y) = (BEZEL.right() - 40 - w, 1162);
     let light = LINE;
     let r = Rect::new(x - 18, y - 12, (w + 36) as u32, 7 * size as u32 + 24);
     // Pressed into the body, of the body's own colour: its wall in shadow at the top left,
@@ -398,11 +422,11 @@ fn draw_emboss(c: &mut Canvas, body: u8) {
 }
 
 /// The label alone, after the art arrived; returns its place (the band above the picture).
-pub fn draw_art(c: &mut Canvas, name: &str, art: Option<&Art>) -> Rect {
+pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> Rect {
     // The band is drawn again whole, on a canvas of its own: the label may have grown.
     let mut fresh = Canvas::new(c.width, c.height);
     fresh.fill(BODY_GREY);
-    draw_bezel(&mut fresh, name, art);
+    draw_bezel(&mut fresh, name, color, art);
     for y in BAND.y..BAND.bottom() {
         let o = y as usize * c.width as usize;
         let row = o + BAND.x as usize..o + BAND.right() as usize;
