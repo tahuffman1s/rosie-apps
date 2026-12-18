@@ -39,8 +39,9 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   controls in the middle; it goes down when touched. At the bottom left ◀◀ goes straight
   into the rewind (and in it, a step further back); at the bottom right ▶▶ is fast forward,
   down while it is on. Over A and over B a bean-shaped key curves round it, as a
-  GameCube pad's X and Y round its A: TURBO, its word along its curve, which a touch
-  turns on (down and white) and off; while it is on, the button held presses again and again, fifteen times a second.
+  GameCube pad's X and Y round its A: TURBO, a short, thick bean a little apart from
+  the button, its word along its curve; light in a black edge, and down and black while a
+  touch has it on; while it is on, the button held presses again and again, fifteen times a second.
   Only that button's part of the screen is sent, in the panel's quickest mode, which drives
   only the dots that change. Each button's shadow also lies under the button itself, so a
   button going down uncovers only shadow (black and white dots) and the body's grey is

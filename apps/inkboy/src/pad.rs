@@ -111,7 +111,7 @@ const DPAD_REACH: i32 = 180;
 const DPAD_REST: i32 = 24;
 const ARM: i32 = 132;
 const ARM_W: i32 = 88;
-const A: (i32, i32) = (712, 980);
+const A: (i32, i32) = (712, 990);
 const B: (i32, i32) = (566, 1068);
 const ROUND: i32 = 60;
 const ROUND_REACH: i32 = 112;
@@ -131,10 +131,10 @@ const START: Rect = Rect::new(421, 1144, 104, 50);
 /// The turbo toggles: beans curving over A and B (as a GameCube pad's X and Y round its
 /// A), between these distances from the button's middle and these angles (degrees, from
 /// the right; above is negative).
-const TURBO_IN: i32 = 66;
-const TURBO_OUT: i32 = 90;
-const TURBO_FROM: f32 = -130.0;
-const TURBO_TO: f32 = -50.0;
+const TURBO_IN: i32 = 70;
+const TURBO_OUT: i32 = 96;
+const TURBO_FROM: f32 = -120.0;
+const TURBO_TO: f32 = -60.0;
 
 /// Which console the front is: its name under the screen, and its buttons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -475,8 +475,9 @@ fn in_bean(at: (i32, i32), off: i32, x: i32, y: i32) -> bool {
     })
 }
 
-/// A turbo toggle: a bean over the button at `at`, standing on its shadow; on, it is
-/// down and white in a black edge, its word black.
+/// A turbo toggle: a short, thick bean over the button at `at`, a little apart from it,
+/// standing on its shadow, as a GameCube pad's X and Y: off, light in a black edge with
+/// its word black; on, down and black with its word white.
 fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
     let r = turbo_area(at);
     let w = c.width as i32;
@@ -485,9 +486,9 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
         for x in r.x.max(0)..r.right().min(w) {
             let i = (y * w + x) as usize;
             if in_bean(at, off, x, y) {
-                // On: white inside a black edge three dots wide.
+                // Off: white inside a black edge three dots wide; on: black.
                 let inner = (-3..=3).all(|d| in_bean(at, off, x + d, y) && in_bean(at, off, x, y + d));
-                c.pixels[i] = if on && inner { PAPER } else { INK };
+                c.pixels[i] = if !on && inner { PAPER } else { INK };
             } else if in_bean(at, LIFT, x, y) || in_bean(at, 0, x, y) || in_bean(at, PUSH, x, y) {
                 // The shadow: a fine checker of black and white.
                 c.pixels[i] = if (x / 2 + y / 2) % 2 == 0 { PAPER } else { INK };
@@ -504,7 +505,7 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
         let lx = x0 + k as i32 * step;
         let dx = (lx + lw / 2 - at.0 - off) as f32;
         let ly = at.1 + off - (mid * mid - dx * dx).sqrt().round() as i32 - 7;
-        pixel::text_of(c, &ch.to_string(), lx, ly, 2, if on { INK } else { PAPER }, true);
+        pixel::text_of(c, &ch.to_string(), lx, ly, 2, if on { PAPER } else { INK }, true);
     }
 }
 
@@ -921,8 +922,8 @@ mod tests {
         assert_eq!(hit(412, 916, Look::GameBoy), Hit::Menu);
         assert_eq!(hit(750, 1165, Look::GameBoy), Hit::Fast);
         assert_eq!(hit(70, 1165, Look::GameBoy), Hit::Rewind);
-        assert_eq!(hit(712, 902, Look::GameBoy), Hit::Turbo(true));
-        assert_eq!(hit(566, 990, Look::GameBoy), Hit::Turbo(false));
+        assert_eq!(hit(712, 907, Look::GameBoy), Hit::Turbo(true));
+        assert_eq!(hit(566, 985, Look::GameBoy), Hit::Turbo(false));
         assert_eq!(hit(712, 948, Look::GameBoy), Hit::Buttons(button::A));
         assert_eq!(hit(566, 1048, Look::GameBoy), Hit::Buttons(button::B));
         assert_eq!(hit(470, 1148, Look::GameBoy), Hit::Buttons(button::START));
