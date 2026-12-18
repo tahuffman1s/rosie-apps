@@ -4,7 +4,7 @@
 use super::apu::Apu;
 use super::cart::Cart;
 use super::ppu::Ppu;
-use super::state::{Reader, StateError, Writer};
+use super::state::{Layout, Reader, StateError, Writer};
 use super::Model;
 
 /// How many cycles the processor stands still for a speed switch.
@@ -782,20 +782,20 @@ impl Bus {
         w.u8(self.div_hold);
     }
 
-    /// `old` reads the layout of version 1 states.
-    pub fn load(&mut self, r: &mut Reader, old: bool) -> Result<(), StateError> {
+    pub fn load(&mut self, r: &mut Reader, layout: Layout) -> Result<(), StateError> {
+        let old = layout == Layout::First;
         self.cart.load(r)?;
-        if old {
-            self.ppu.load_v1(r)?;
-        } else {
-            self.ppu.load(r)?;
+        match layout {
+            Layout::First => self.ppu.load_v1(r)?,
+            Layout::Early => self.ppu.load(r, false)?,
+            Layout::Current => self.ppu.load(r, true)?,
         }
         r.bytes(&mut self.wram)?;
         r.bytes(&mut self.hram)?;
-        if old {
-            self.apu.load_registers(r)?;
-        } else {
-            self.apu.load(r)?;
+        match layout {
+            Layout::First => self.apu.load_registers(r)?,
+            Layout::Early => self.apu.load_early(r)?,
+            Layout::Current => self.apu.load(r)?,
         }
         r.bytes(&mut self.hdma)?;
         r.bytes(&mut self.misc)?;
@@ -842,10 +842,16 @@ impl Bus {
         self.dma_pos = r.u8()?;
         self.dma_wait = r.u8()?.min(2);
         self.stall = r.u32()?.min(0x1000);
-        self.pause = r.u32()?.min(SWITCH_PAUSE);
-        self.div_hold = r.u8()?.min(2);
+        if layout == Layout::Early {
+            self.pause = 0;
+            self.div_hold = 0;
+        } else {
+            self.pause = r.u32()?.min(SWITCH_PAUSE);
+            self.div_hold = r.u8()?.min(2);
+        }
         self.busy = true;
-        if self.dma_pos >= 0xA0 || self.dma_src > 0xDF00 {
+        // A finished copy rests at the end of object memory; a running one is short of it.
+        if self.dma_pos > 0xA0 || (self.dma_on && self.dma_pos == 0xA0) || self.dma_src > 0xDF00 {
             return Err(StateError::Damaged);
         }
         Ok(())

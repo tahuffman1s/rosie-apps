@@ -1076,7 +1076,9 @@ impl Ppu {
         }
     }
 
-    pub fn load(&mut self, r: &mut Reader) -> Result<(), StateError> {
+    /// `circuit` is false for states of versions 0.3 and 0.4, which did not have the
+    /// dot-by-dot drawing circuit, nor what says a window has met its line.
+    pub fn load(&mut self, r: &mut Reader, circuit: bool) -> Result<(), StateError> {
         r.bytes(&mut self.vram)?;
         r.bytes(&mut self.oam)?;
         self.lcdc = r.u8()?;
@@ -1136,7 +1138,12 @@ impl Ppu {
         {
             return Err(StateError::Damaged);
         }
-        self.pipe = Pipe::load(r)?;
+        if circuit {
+            self.pipe = Pipe::load(r)?;
+        } else {
+            self.pipe = Pipe::default();
+            self.wy_hit = self.win_on && self.lcdc & 0x20 != 0;
+        }
         self.palettes();
         Ok(())
     }

@@ -128,8 +128,9 @@ in the state that program leaves it in.
   leaving and going on, slots, games found in the books folder, a broken file, keys and a
   keyboard, sleep, and every scene below.
 
-It also checks that a state saved by 0.2.1 still loads (states are of a new kind since
-0.3.0; old ones are read, and the game goes on from them).
+It also checks that states saved by 0.2.1 and by 0.4.0 still load (the kind of state
+changed in 0.3.0 and again in 0.5.0; old ones are read, and the game goes on from them), and
+that a state saved after a copy to object memory, as nearly every game makes, comes back.
 
 The core was also run against the community's test programs, which are not in this
 repository. With `INKBOY_TEST_ROMS` set to a folder that holds them, `tests/conformance.rs`

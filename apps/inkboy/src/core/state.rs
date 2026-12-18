@@ -20,6 +20,19 @@ impl StateError {
     }
 }
 
+/// The ways a state has been laid out. The version number in a state says which, except
+/// that versions 0.3 to 0.5 of the app all wrote 2 while the layout changed under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Version 0.2: less about where in a line the picture was, no sound chip timing.
+    First,
+    /// Versions 0.3 and 0.4: no console model in the head, the sound chip's old timing,
+    /// no dot-by-dot drawing circuit and no speed switch pause.
+    Early,
+    /// Version 0.5 on.
+    Current,
+}
+
 #[derive(Default)]
 pub struct Writer(pub Vec<u8>);
 

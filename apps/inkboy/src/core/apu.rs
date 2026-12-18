@@ -1314,6 +1314,22 @@ impl Apu {
     /// written, every channel silent.
     pub fn load_registers(&mut self, r: &mut Reader) -> Result<(), StateError> {
         r.bytes(&mut self.reg)?;
+        self.registers_only()
+    }
+
+    /// From a state saved by versions 0.3 and 0.4, which kept the chip's timing another
+    /// way: the registers, with the chip on or off as it was, every channel silent.
+    pub fn load_early(&mut self, r: &mut Reader) -> Result<(), StateError> {
+        r.bytes(&mut self.reg)?;
+        // Four lengths, the sweep's shadow frequency, its timer and the sequencer step.
+        r.take(4 * 2 + 2 + 1 + 1)?;
+        let on = r.u8()? & 0x10 != 0;
+        // Those versions kept the switch apart and never wrote this register.
+        self.reg[NR52] = if on { 0x80 } else { 0 };
+        self.registers_only()
+    }
+
+    fn registers_only(&mut self) -> Result<(), StateError> {
         self.on = self.reg[NR52] & 0x80 != 0;
         self.power_on_reset(false);
         self.len = [0; 4];

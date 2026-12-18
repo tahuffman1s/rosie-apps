@@ -16,7 +16,7 @@ pub use state::StateError;
 use bus::Bus;
 use cart::Cart;
 use cpu::Cpu;
-use state::{Reader, Writer};
+use state::{Layout, Reader, Writer};
 
 /// The buttons, as bits of the byte given to [`GameBoy::set_buttons`].
 pub mod button {
@@ -114,7 +114,9 @@ pub fn model_for_test(name: &str) -> Option<Model> {
 }
 
 const MAGIC: &[u8; 4] = b"INKB";
-const VERSION: u8 = 2;
+/// 3 since 0.5.1. Version 0.5.0 wrote 2 with the same layout; 0.3 and 0.4 wrote 2 with
+/// an earlier one (see [`Layout`]).
+const VERSION: u8 = 3;
 
 pub struct GameBoy {
     cpu: Cpu,
@@ -238,32 +240,42 @@ impl GameBoy {
         if r.u64()? != self.bus.cart.id {
             return Err(StateError::OtherGame);
         }
-        // A state goes on in the console it was saved in (the first version knew two,
-        // chosen by the cartridge as now).
-        if version > 1 && r.u8()? != self.bus.model.code() {
-            return Err(StateError::OtherGame);
-        }
+        let rest = &data[13..];
+        // A 2 can be either of two layouts: the later one is tried first.
+        let layouts: &[Layout] = match version {
+            1 => &[Layout::First],
+            2 => &[Layout::Current, Layout::Early],
+            _ => &[Layout::Current],
+        };
         // Checked on a copy first: a damaged state must not leave half a machine behind.
         let before = self.save_state();
-        let result = self.load_inner(&mut r, version).and_then(|_| {
-            if r.done() {
-                Ok(())
-            } else {
-                Err(StateError::Damaged)
+        let mut first_error = None;
+        for layout in layouts {
+            match self.load_inner(&mut Reader::new(rest), *layout) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                    let _ = self.load_inner(&mut Reader::new(&before[13..]), Layout::Current);
+                }
             }
-        });
-        if result.is_err() {
-            let mut r = Reader::new(&before[14..]);
-            let _ = self.load_inner(&mut r, VERSION);
         }
-        result
+        Err(first_error.unwrap_or(StateError::Damaged))
     }
 
-    fn load_inner(&mut self, r: &mut Reader, version: u8) -> Result<(), StateError> {
+    fn load_inner(&mut self, r: &mut Reader, layout: Layout) -> Result<(), StateError> {
+        // A state goes on in the console it was saved in (the first versions knew two,
+        // chosen by the cartridge as now).
+        if layout == Layout::Current && r.u8()? != self.bus.model.code() {
+            return Err(StateError::OtherGame);
+        }
         self.cpu.load(r)?;
-        self.bus.load(r, version == 1)?;
+        self.bus.load(r, layout)?;
         self.bus.halted = self.cpu.halted;
-        Ok(())
+        if r.done() {
+            Ok(())
+        } else {
+            Err(StateError::Damaged)
+        }
     }
 
     /// Collect what the program sends down the link cable (test programs report this way).

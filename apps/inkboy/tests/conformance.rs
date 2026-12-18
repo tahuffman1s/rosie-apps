@@ -11,7 +11,8 @@
 //! passes today, not what should; `cargo run --release --example survey -- <folder> <kind>`
 //! shows the rest.
 //!
-//! One test needs nothing: a state saved by the first version of the core still loads.
+//! Three tests need nothing: states saved by earlier versions of the core still load, and
+//! a state saved after a copy to object memory comes back.
 
 use inkboy::core::{model_for_test, GameBoy};
 use std::path::{Path, PathBuf};
@@ -268,11 +269,94 @@ fn a_state_from_the_first_version_still_loads() {
     assert!(gb.peek(0xC001) > high);
     // What is saved now is the new kind, and comes back as the same moment.
     let now = gb.save_state();
-    assert_eq!(now[4], 2);
+    assert_eq!(now[4], 3);
     let mut other = GameBoy::new(counting_game(), None).unwrap();
     other.load_state(&now).unwrap();
     assert_eq!(other.save_state(), now);
     // A cut-off old state is refused and changes nothing.
     assert!(other.load_state(&state[..state.len() - 1]).is_err());
     assert_eq!(other.save_state(), now);
+}
+
+/// Runs of (length, byte), as the state fixtures are kept.
+fn unrle(data: &[u8]) -> Vec<u8> {
+    data.chunks(3)
+        .flat_map(|c| std::iter::repeat_n(c[2], u16::from_le_bytes([c[0], c[1]]) as usize))
+        .collect()
+}
+
+#[test]
+fn a_state_from_versions_0_3_and_0_4_still_loads() {
+    // Saved by version 0.4.0 half a second into the counting game. Its version number
+    // is 2, as 0.5.0's is, in an earlier layout. Work memory wakes up with the same noise
+    // every time; it is kept without it, and put back here.
+    let mut state = unrle(include_bytes!("v2-early-state.rle"));
+    assert_eq!((state.len(), state[4]), (95828, 2));
+    let mut noise = 0x2545_F491_4F6C_DD1Du64;
+    for b in &mut state[62838..62838 + 0x8000] {
+        noise ^= noise << 13;
+        noise ^= noise >> 7;
+        noise ^= noise << 17;
+        *b ^= (noise >> 32) as u8;
+    }
+    let mut gb = GameBoy::new(counting_game(), None).unwrap();
+    gb.load_state(&state).unwrap();
+    let high = gb.peek(0xC001);
+    assert!(high > 0, "the count came back");
+    assert_eq!(gb.peek(0xFF07) & 7, 5);
+    // And it goes on counting from there (a byte, moving about eleven a picture).
+    for _ in 0..10 {
+        gb.run_frame(true);
+    }
+    let moved = gb.peek(0xC001).wrapping_sub(high);
+    assert!((80..150).contains(&moved), "moved {moved}");
+    let now = gb.save_state();
+    let mut other = GameBoy::new(counting_game(), None).unwrap();
+    other.load_state(&now).unwrap();
+    assert_eq!(other.save_state(), now);
+    assert!(other.load_state(&state[..state.len() - 1]).is_err());
+    assert_eq!(other.save_state(), now);
+}
+
+/// The counting game, after a copy to object memory from a routine in high memory, as
+/// nearly every game makes one each picture.
+fn copying_game() -> Vec<u8> {
+    let mut rom = counting_game();
+    let code = [
+        0x0E, 0x80, // LD C,80
+        0x21, 0x80, 0x01, // HL = 0180
+        0x06, 0x08, // B = 8
+        0x2A, 0xE2, 0x0C, 0x05, 0x20, 0xFA, // copy the routine to FF80
+        0x3E, 0xC0, 0xCD, 0x80, 0xFF, // A = C0; CALL FF80
+        0x3E, 0x05, 0xE0, 0x07, // TAC = 5
+        0x21, 0x00, 0xC0, // HL = C000
+        0x34, 0x20, 0xFD, 0x2C, 0x34, 0x2D, 0x18, 0xF8, // count
+    ];
+    // LDH (46),A, then wait out the copy's 160 cycles.
+    let routine = [0xE0, 0x46, 0x3E, 0x28, 0x3D, 0x20, 0xFD, 0xC9];
+    rom[0x150..0x150 + code.len()].copy_from_slice(&code);
+    rom[0x180..0x188].copy_from_slice(&routine);
+    rom
+}
+
+#[test]
+fn a_state_after_a_copy_to_object_memory_loads() {
+    let mut gb = GameBoy::new(copying_game(), None).unwrap();
+    for _ in 0..30 {
+        gb.run_frame(true);
+    }
+    assert!(
+        gb.peek(0xC001) > 0,
+        "the copy was over and the count went on"
+    );
+    let state = gb.save_state();
+    assert_eq!(state[4], 3);
+    let mut other = GameBoy::new(copying_game(), None).unwrap();
+    other.load_state(&state).unwrap();
+    assert_eq!(other.save_state(), state);
+    // A state written by 0.5.0, version 2 in the same layout, loads too.
+    let mut v2 = state.clone();
+    v2[4] = 2;
+    other.load_state(&v2).unwrap();
+    assert_eq!(other.save_state(), state);
 }
