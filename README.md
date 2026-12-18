@@ -22,6 +22,7 @@ apps from this repository's signed release index and installs the ones you pick.
 | [Inkboy](apps/inkboy/README.md) | `eros.inkboy` | Plays your own Game Boy and Game Boy Color game files: buttons on the screen that can be held, the place in a game kept by itself, three save slots, fast forward, and a picture drawn quickly while it moves and in clean greys when it stands still; comes with a practice room and no games; no sound |
 | [Wiki](apps/wiki/README.md) | `eros.wiki` | Wikipedia without a connection: downloads editions from Kiwix (Wikipedia and its sister projects, many languages; resumable, checksum-checked) and reads the ZIM files itself, with articles set natively in pages (tables, pictures, links), search by title, contents and history |
 | [NetSurf](apps/netsurf/README.md) | `eros.netsurf` | Web browser: NetSurf 3.11 (GPL-2.0, a separate C program) with a screen and touch backend for eros; pages turn instead of scrolling |
+| [Calculator](apps/calculator/README.md) | `eros.calculator` | Basic and scientific calculator: the answer shown as you type, usual precedence, per cent as on a desk calculator, trigonometry in degrees or radians, powers, roots, logarithms, factorials, a history of 100 calculations to reuse answers from, USB keyboard; no network |
 
 Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
 

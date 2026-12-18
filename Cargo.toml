@@ -16,6 +16,7 @@ members = [
     "apps/hiddenword",
     "apps/inkboy",
     "apps/wiki",
+    "apps/calculator",
     "xtask",
 ]
 

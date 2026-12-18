@@ -1,0 +1,10 @@
+# Typed on the keys: 12 x 3 =, then + 4 % =
+tap 130 983
+tap 318 983
+tap 694 721
+tap 506 983
+tap 694 1114
+tap 694 983
+tap 130 852
+tap 506 590
+tap 694 1114

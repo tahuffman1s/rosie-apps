@@ -1,0 +1,9 @@
+id          = "eros.calculator"
+name        = "Calculator"
+version     = "0.1.0"
+exec        = "bin/calculator"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "A calculator: basic and scientific keys (powers, roots, logarithms, trigonometry in degrees or radians, factorials, percentages), the answer shown as you type, and a history of what you worked out. Works offline."
+author      = "eros"
+permissions = []

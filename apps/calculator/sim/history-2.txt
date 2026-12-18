@@ -1,0 +1,3 @@
+# CALCULATOR_DEMO=history-2
+tap 1 1
+wait 500

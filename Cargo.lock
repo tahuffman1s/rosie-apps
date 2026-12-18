@@ -1069,6 +1069,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-calculator"
+version = "0.1.0"
+dependencies = [
+ "rosie-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rosie-calendar"
 version = "0.3.3"
 dependencies = [

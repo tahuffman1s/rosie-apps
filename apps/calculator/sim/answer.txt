@@ -1,0 +1,3 @@
+# CALCULATOR_DEMO=answer
+tap 1 1
+wait 500
