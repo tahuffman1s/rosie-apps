@@ -225,6 +225,51 @@ impl RosieApp for InkApp {
     }
 
     fn update(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
+        // A button let go of goes down onto its shadow first; the panel shows that before
+        // what the button does.
+        let sunk = kit::take_touched().map(|r| {
+            let (mut up, mut down) = (Vec::new(), Vec::new());
+            let _ = cx.draw_raw_as(Change::Pressed, |c| {
+                up = kit::region(c, r);
+                kit::sink(c, r);
+                down = kit::region(c, r);
+            });
+            (r, up, down)
+        });
+        let flow = self.handle(msg, cx);
+        if let (Flow::Stay, Some((r, up, down))) = (&flow, sunk) {
+            // Nothing else was drawn: the button comes up again (unless something else
+            // was drawn there meanwhile, such as the game's picture).
+            let _ = cx.draw_raw_as(Change::Pressed, |c| {
+                if kit::region(c, r) == down {
+                    kit::paste(c, r, &up);
+                }
+            });
+        }
+        flow
+    }
+
+    fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {
+        let pages = views::pages(self.games.len(), self.last().is_some());
+        match key {
+            Key::Home => Some(Msg::Quit),
+            Key::Back => Some(Msg::Back),
+            // In the menu of a game, the keys that play also go back to playing.
+            Key::Enter | Key::Menu if self.screen == Screen::Paused => Some(Msg::Resume),
+            Key::PageForward if self.screen == Screen::Library && self.page + 1 < pages => {
+                Some(Msg::Page(self.page + 1))
+            }
+            Key::PageBack if self.screen == Screen::Library && self.page > 0 => {
+                Some(Msg::Page(self.page - 1))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl InkApp {
+    /// What a message does.
+    fn handle(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
         match msg {
             Msg::Quit => Flow::Exit(0),
             Msg::Close | Msg::Back => self.back(),
@@ -312,23 +357,6 @@ impl RosieApp for InkApp {
                 self.settings.save(&self.data);
                 Flow::Redraw(Change::Content)
             }
-        }
-    }
-
-    fn key(&mut self, key: Key, _cx: &mut Ctx) -> Option<Msg> {
-        let pages = views::pages(self.games.len(), self.last().is_some());
-        match key {
-            Key::Home => Some(Msg::Quit),
-            Key::Back => Some(Msg::Back),
-            // In the menu of a game, the keys that play also go back to playing.
-            Key::Enter | Key::Menu if self.screen == Screen::Paused => Some(Msg::Resume),
-            Key::PageForward if self.screen == Screen::Library && self.page + 1 < pages => {
-                Some(Msg::Page(self.page + 1))
-            }
-            Key::PageBack if self.screen == Screen::Library && self.page > 0 => {
-                Some(Msg::Page(self.page - 1))
-            }
-            _ => None,
         }
     }
 }

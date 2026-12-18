@@ -1,7 +1,9 @@
 //! The parts the screens are made of, drawn in square dots (see `crate::pixel`): text,
 //! buttons, rows of a list, boxes, a framed picture.
 
+use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use rosie_app::rosie_ui::canvas::{Canvas, GreyImage};
 use rosie_app::rosie_ui::theme::*;
@@ -17,6 +19,69 @@ pub const BUTTON: u32 = 68;
 
 fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
     Rect::new(x, y, w.max(0) as u32, h.max(0) as u32)
+}
+
+// ---------------------------------------------------------------- going down
+
+thread_local! {
+    /// The raised box last touched (face and shadow), and when.
+    static TOUCHED: Cell<Option<(Rect, Instant)>> = const { Cell::new(None) };
+}
+
+/// A raised box `r` was touched: the finger going down shows its face lit (the runtime
+/// inverts the rect returned, here the face alone), and when it comes up the box goes down
+/// onto its shadow before anything else happens ([`take_touched`], [`sink`]).
+fn touched(r: Rect) -> Rect {
+    TOUCHED.with(|t| t.set(Some((r, Instant::now()))));
+    rect(r.x, r.y, r.w as i32 - T, r.h as i32 - T)
+}
+
+/// The raised box touched just now, if any: once.
+pub fn take_touched() -> Option<Rect> {
+    TOUCHED
+        .with(|t| t.take())
+        .filter(|(_, at)| at.elapsed() < Duration::from_secs(1))
+        .map(|(r, _)| r)
+}
+
+/// The dots of `r` (within the canvas), row by row.
+pub fn region(c: &Canvas, r: Rect) -> Vec<u8> {
+    let r = r.intersect(&Rect::new(0, 0, c.width, c.height));
+    let w = c.width as usize;
+    (r.y..r.bottom())
+        .flat_map(|y| {
+            let o = y as usize * w + r.x as usize;
+            c.pixels[o..o + r.w as usize].iter().copied()
+        })
+        .collect()
+}
+
+/// Put back dots taken with [`region`].
+pub fn paste(c: &mut Canvas, r: Rect, dots: &[u8]) {
+    let r = r.intersect(&Rect::new(0, 0, c.width, c.height));
+    let (w, rw) = (c.width as usize, r.w as usize);
+    for (i, y) in (r.y..r.bottom()).enumerate() {
+        let o = y as usize * w + r.x as usize;
+        c.pixels[o..o + rw].copy_from_slice(&dots[i * rw..(i + 1) * rw]);
+    }
+}
+
+/// The raised box at `r` drawn gone down: its face moved onto its shadow, paper where it
+/// was.
+pub fn sink(c: &mut Canvas, r: Rect) {
+    let r = r.intersect(&Rect::new(0, 0, c.width, c.height));
+    if r.w as i32 <= T || r.h as i32 <= T {
+        return;
+    }
+    let (w, t) = (c.width as usize, T as usize);
+    let (x0, fw) = (r.x as usize, r.w as usize - t);
+    // From the bottom up, so that what is moved is not overwritten first.
+    for y in (r.y as usize..r.bottom() as usize - t).rev() {
+        let from = y * w + x0;
+        c.pixels.copy_within(from..from + fw, (y + t) * w + x0 + t);
+    }
+    c.fill_rect(rect(r.x, r.y, r.w as i32, T), PAPER);
+    c.fill_rect(rect(r.x, r.y, T, r.h as i32), PAPER);
 }
 
 // ---------------------------------------------------------------- text
@@ -164,7 +229,9 @@ impl<M: Clone> Widget<M> for PButton<M> {
         self.r
     }
     fn tap(&self, x: i32, y: i32) -> Option<(M, Rect)> {
-        self.r.contains(x, y).then(|| (self.on_tap.clone(), self.r))
+        self.r
+            .contains(x, y)
+            .then(|| (self.on_tap.clone(), touched(self.r)))
     }
 }
 
@@ -682,6 +749,40 @@ impl<M: Clone> Widget<M> for Banner<M> {
         // A generous target around the small box.
         let at = self.close_at();
         let big = rect(at.x - 16, self.r.y, at.w as i32 + 32, self.r.h as i32);
-        big.contains(x, y).then(|| (self.close.clone(), at))
+        big.contains(x, y).then(|| (self.close.clone(), touched(at)))
+    }
+}
+
+#[cfg(test)]
+mod sink_tests {
+    use super::*;
+
+    #[test]
+    fn a_box_goes_down_onto_its_shadow() {
+        let mut c = Canvas::new(60, 40);
+        c.fill(PAPER);
+        let r = Rect::new(10, 10, 30, 20);
+        let face = pixel::raised(&mut c, r, T, PAPER);
+        let mut up = Canvas::new(60, 40);
+        up.pixels.copy_from_slice(&c.pixels);
+        sink(&mut c, r);
+        // The face's edges are where the shadow's were; the top left is paper.
+        let at = |x: i32, y: i32| c.pixels[y as usize * 60 + x as usize];
+        let mid = face.x + face.w as i32 / 2;
+        assert_eq!((at(mid, face.y), at(mid, face.y + T)), (PAPER, INK), "the top edge moved down");
+        assert_eq!(at(mid, face.bottom() + T - 1), INK, "the bottom edge is the shadow's");
+        assert_eq!(at(10, 10), PAPER);
+        // Outside the box nothing changed.
+        up.fill_rect(r, 0);
+        c.fill_rect(r, 0);
+        assert_eq!(up.pixels, c.pixels);
+        // Touched: the face lights alone, and the box is there to go down, once.
+        // What was there comes back.
+        let before = region(&up, r);
+        paste(&mut c, r, &before);
+        assert_eq!(region(&c, r), before);
+        assert_eq!(touched(r), face);
+        assert_eq!(take_touched(), Some(r));
+        assert_eq!(take_touched(), None);
     }
 }

@@ -301,3 +301,23 @@ fn buttons_go_down_and_come_up() {
     // Not the whole row of buttons each time: B was not touched.
     assert_eq!(over(566, 1048), 0);
 }
+
+/// A button of a menu lights when touched and goes down onto its shadow when let go,
+/// before the screen it leads to: quick updates of its place, then the next screen.
+#[test]
+fn a_menu_button_goes_down_when_let_go() {
+    use rosie_app::rosie_platform::Waveform;
+    let d = tempfile::tempdir().unwrap();
+    let (p, h) = headless_in(d.path());
+    h.borrow_mut().script = parse_script(&format!("{ROOM_ROW}wait 200\n{PICTURE}wait 200\n{SAVE}wait 200\nkey back\nkey back\nkey back\n")).unwrap();
+    let env = env_for(d.path());
+    assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
+    let s = h.borrow();
+    let on_save: Vec<_> = s
+        .refreshes
+        .iter()
+        .filter(|r| r.rect.contains(220, 667) && matches!(r.waveform, Waveform::Fast | Waveform::A2))
+        .collect();
+    // Lit when touched, gone down when let go (and the slots screen after).
+    assert!(on_save.len() >= 2, "{:?}", s.refreshes);
+}

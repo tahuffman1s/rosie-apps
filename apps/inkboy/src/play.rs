@@ -517,7 +517,14 @@ pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
                     y,
                     ..
                 } => match pad::hit(x, y) {
-                    Hit::Menu => leave = Some(Leave::Menu),
+                    Hit::Menu => {
+                        if pad::on_menu_key(x, y) {
+                            // MENU goes down before the menu comes.
+                            let r = pad::draw_menu(&mut show.canvas, true);
+                            show.present(cx, r, show.quick, false);
+                        }
+                        leave = Some(Leave::Menu)
+                    }
                     Hit::Fast => {
                         s.fast = !s.fast;
                         let r = pad::draw_fast(&mut show.canvas, s.fast, set.speed);

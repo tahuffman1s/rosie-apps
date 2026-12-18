@@ -102,30 +102,64 @@ fn shade(c: &mut Canvas, r: Rect) {
     pixel::checker(c, r, 2, PAPER, INK);
 }
 
-/// A small button with a word on it: black while it is on, sunk onto its shadow while it
-/// is held.
-fn key(c: &mut Canvas, r: Rect, s: &str, on: bool, down: bool) {
+/// How far a small key stands off its shadow.
+const KEY_LIFT: i32 = 6;
+
+/// A small key with a word on it, as the other buttons: a black pill standing on its
+/// shadow, sunk onto it while it is held (or while it is on, for FAST).
+fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
     c.fill_rect(r, PAPER);
-    if on {
-        pixel::block(c, r, 4, INK);
-        pixel::mid_of(c, s, r, 2, PAPER, true);
-    } else if down {
-        let sunk = Rect::new(r.x + 4, r.y + 4, r.w - 4, r.h - 4);
-        pixel::frame(c, sunk, 4, INK, PAPER);
-        pixel::mid_of(c, s, sunk, 2, INK, true);
+    let face = |dx: i32| Rect::new(r.x + dx, r.y + dx, r.w - KEY_LIFT as u32, r.h - KEY_LIFT as u32);
+    let round = |c: &mut Canvas, at: Rect, grey: Option<u8>| {
+        let rad = (at.h as i32 / 2) & !3;
+        match grey {
+            Some(g) => plate(c, at, [rad; 4], 4, g),
+            None => {
+                // The shadow's pattern in the pill's shape.
+                let mut mask = Canvas::new(at.w, at.h);
+                mask.fill(PAPER);
+                plate(&mut mask, Rect::new(0, 0, at.w, at.h), [rad; 4], 4, INK);
+                for y in 0..at.h as i32 {
+                    for x in 0..at.w as i32 {
+                        if mask.pixels[(y * at.w as i32 + x) as usize] == INK {
+                            let (px, py) = (at.x + x, at.y + y);
+                            // The 2-dot checkerboard of `shade`, by place on the screen.
+                            let dark = ((px - at.x) / 2 + (py - at.y) / 2) % 2 == 1;
+                            c.pixels[(py * c.width as i32 + px) as usize] = if dark { INK } else { PAPER };
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let at = if down {
+        face(KEY_LIFT)
     } else {
-        pixel::raised(c, r, 4, PAPER);
-        let face = Rect::new(r.x, r.y, r.w - 4, r.h - 4);
-        pixel::mid_of(c, s, face, 2, INK, true);
-    }
+        round(c, face(KEY_LIFT), None);
+        face(0)
+    };
+    round(c, at, Some(INK));
+    pixel::mid_of(c, s, at, 2, PAPER, true);
 }
 
-/// The "Fast" button alone (it changes while playing); returns its place.
+/// MENU, pressed or not; returns its place.
+pub fn draw_menu(c: &mut Canvas, down: bool) -> Rect {
+    key(c, MENU, "MENU", down);
+    MENU
+}
+
+/// Whether a finger at this place is on the MENU key itself (not on the picture).
+pub fn on_menu_key(x: i32, y: i32) -> bool {
+    grown(MENU, 6).contains(x, y)
+}
+
+/// The "Fast" button alone (it changes while playing); returns its place. While fast
+/// forward is on it stays down, with the speed on it.
 pub fn draw_fast(c: &mut Canvas, on: bool, speed: u32) -> Rect {
     if on {
-        key(c, FAST, &format!("\u{d7}{speed} ON"), true, false);
+        key(c, FAST, &format!("\u{d7}{speed} ON"), true);
     } else {
-        key(c, FAST, "FAST", false, false);
+        key(c, FAST, "FAST", false);
     }
     FAST
 }
@@ -280,10 +314,10 @@ pub fn draw_art(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) -> R
 /// The buttons, those in `down` pressed: sunk onto their shadows.
 pub fn draw_controls(c: &mut Canvas, down: u8, fast: bool, speed: u32) {
     c.fill_rect(CONTROLS, PAPER);
-    key(c, MENU, "MENU", false, false);
+    key(c, MENU, "MENU", false);
     draw_fast(c, fast, speed);
-    key(c, SELECT, "SELECT", false, down & button::SELECT != 0);
-    key(c, START, "START", false, down & button::START != 0);
+    key(c, SELECT, "SELECT", down & button::SELECT != 0);
+    key(c, START, "START", down & button::START != 0);
 
     // The direction pad: a cross of square dots with a pointer on each arm, standing on
     // its shadow. Held, it tips towards the shadow, and the arms held turn grey.

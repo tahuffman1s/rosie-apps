@@ -23,7 +23,8 @@ The timings of the picture are still to be tuned by eye on the device. See
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
-  the arm held turns grey. It is sent in the panel's quickest mode, that button's part of
+  the arm held turns grey. Menu, Fast, Select and Start are black pills like A and B; Menu
+  goes down before the menu comes, and Fast stays down while it is on. It is sent in the panel's quickest mode, that button's part of
   the screen alone (the buttons are drawn in black and white only, shadows as a fine
   checkerboard, so that mode draws them exactly). Keys and a keyboard press them too.
 - **Keys**: the page-forward key presses A and the page-back key presses B (can be switched
@@ -80,11 +81,13 @@ app.
 Everything around the game is drawn in big square dots, as on the consoles it plays
 (`src/pixel.rs`, `src/ui/kit.rs`): letters of the app's own (`src/font.rs`, five dots by
 seven), frames with stepped corners, buttons standing on hard shadows, checkered greys, and
-a direction pad and round keys made of squares. A game not played yet is a wrapped
+a direction pad and round keys made of squares. A button in the menus lights when a finger
+touches it and goes down onto its shadow when the finger lets go, before the screen it
+leads to (the panel shows the two in turn). A game not played yet is a wrapped
 cartridge marked NEW; one that has been played shows where it was left and a level, which
 goes up by one for every half hour played and means nothing. Under the list is a tip, a
-different one on each page. Nothing is animated: the panel is slow, and what stands still
-stays sharp.
+different one on each page. Apart from buttons going down, nothing moves: the panel is
+slow, and what stands still stays sharp.
 
 ## The picture on e-ink
 
