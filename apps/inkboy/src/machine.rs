@@ -34,11 +34,20 @@ pub static UTC_OFFSET: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI
 /// picture on.
 static RECOMPILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-/// Game Boy Advance pictures in the darker greys (the options' SHADES).
-static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// How dark Game Boy Advance pictures are (the options' SHADES): a step of [`SHADES`].
+static SHADE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(DEFAULT_SHADE);
 
-pub fn set_dark(on: bool) {
-    DARK.store(on, std::sync::atomic::Ordering::Relaxed);
+/// The steps of SHADES, light to dark, and the first.
+pub const SHADES: u8 = 9;
+pub const DEFAULT_SHADE: u8 = 3;
+
+pub fn set_shade(step: u8) {
+    SHADE.store(step.min(SHADES - 1), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The darkening of a step of SHADES: 1 (the colours' own brightness) to 2.6.
+fn gamma(step: u8) -> f32 {
+    1.0 + 0.2 * step as f32
 }
 
 pub fn set_recompile(on: bool) {
@@ -166,7 +175,7 @@ impl Machine for Gba {
         Gba::run_frame(self, draw)
     }
     fn grey(&self, out: &mut [u8]) {
-        Gba::grey_shaded(self, out, DARK.load(std::sync::atomic::Ordering::Relaxed))
+        Gba::grey_shaded(self, out, gamma(SHADE.load(std::sync::atomic::Ordering::Relaxed)))
     }
     fn changed_save(&mut self) -> Option<Vec<u8>> {
         Gba::changed_save(self)

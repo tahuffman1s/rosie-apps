@@ -1047,6 +1047,8 @@ pub struct Pace {
     pub latch: [u8; button::COUNT],
     pub next: u64,
     pub clock_s: u64,
+    /// Pictures run, for turbo's beat.
+    pub turbo: u32,
 }
 
 impl Pace {
@@ -1104,7 +1106,18 @@ impl Pace {
         let look = show.poke || now_ms >= show.due_ms;
         let mut buttons = Vec::with_capacity(total as usize);
         for _ in 0..total {
-            buttons.push(pressed(held, &self.latch));
+            let mut b = pressed(held, &self.latch);
+            // Turbo: a held A or B goes up and down, two pictures each (15 times a second).
+            if (self.turbo / 2) % 2 == 1 {
+                if set.turbo_a {
+                    b &= !button::A;
+                }
+                if set.turbo_b {
+                    b &= !button::B;
+                }
+            }
+            self.turbo = self.turbo.wrapping_add(1);
+            buttons.push(b);
             self.latch.iter_mut().for_each(|l| *l = l.saturating_sub(1));
         }
         // The second core runs these pictures while this one shows the last it ran (one

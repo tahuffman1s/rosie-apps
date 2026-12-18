@@ -157,16 +157,16 @@ impl Gba {
     /// the bitmap modes that have none) are split into four even shares by brightness, the
     /// darkest share black and the lightest white.
     pub fn grey(&self, out: &mut [u8]) {
-        self.grey_shaded(out, true);
+        self.grey_shaded(out, 1.6);
     }
 
-    /// [`grey`](Self::grey), `dark` or light. The Advance's colours are mostly light (its
-    /// screen was dim and unlit), so their own brightness looks washed out: they are
-    /// darkened as that screen showed them, `dark` more so, each to the nearest of the
-    /// four greys. The same for every picture, so the greys hold still as the picture
-    /// changes, and the game's own fades show.
-    pub fn grey_shaded(&self, out: &mut [u8], dark: bool) {
-        let ramp = ramp(dark);
+    /// [`grey`](Self::grey), darkened by `gamma`. The Advance's colours are mostly light
+    /// (its screen was dim and unlit), so their own brightness looks washed out: they are
+    /// darkened as that screen showed them (1 leaves them as they are, more is darker),
+    /// each to the nearest of the four greys. The same for every picture, so the greys
+    /// hold still as the picture changes, and the game's own fades show.
+    pub fn grey_shaded(&self, out: &mut [u8], gamma: f32) {
+        let ramp = ramp(gamma);
         for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
             *o = ramp[luma(*c) as usize];
         }
@@ -241,8 +241,7 @@ impl Gba {
 
 /// The grey of a colour as the eye sees it.
 /// [`Gba::grey_shaded`]'s grey of each brightness.
-fn ramp(dark: bool) -> [u8; 256] {
-    let gamma = if dark { 2.2 } else { 1.6 };
+fn ramp(gamma: f32) -> [u8; 256] {
     let mut out = [0u8; 256];
     for (l, o) in out.iter_mut().enumerate() {
         let v = (l as f32 / 255.0).powf(gamma);
@@ -284,9 +283,9 @@ mod grey_tests {
     fn light_colours_are_darkened_the_same_in_every_picture() {
         // Outlines, trees, grass, path, white.
         let at = [40, 106, 181, 220, 250];
-        let light = ramp(false);
+        let light = ramp(1.6);
         assert_eq!(at.map(|l| light[l]), [0, 85, 170, 170, 255]);
-        let dark = ramp(true);
+        let dark = ramp(2.2);
         assert_eq!(at.map(|l| dark[l]), [0, 0, 85, 170, 255]);
     }
 }

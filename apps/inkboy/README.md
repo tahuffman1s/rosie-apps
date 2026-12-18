@@ -36,6 +36,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
   the arm held turns grey. Menu goes down when touched, and Fast stays down while it is on.
+  The ◀◀ key beside Fast goes straight into the rewind (and in it, a step further back).
   Only that button's part of the screen is sent, in the panel's quickest mode, which drives
   only the dots that change. Each button's shadow also lies under the button itself, so a
   button going down uncovers only shadow (black and white dots) and the body's grey is
@@ -50,9 +51,13 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   over, Options, Games (back to the shelf). B or Menu goes on playing.
 - **Rewind**: the last two minutes of the game, a moment every half second. Left and right
   (or a finger on the bar) go back and forth through them, showing each; A plays on from
-  the one shown, B goes back to the menu and changes nothing.
-- **Options**: fast forward's speed, the page keys, the game art; on the shelf also "Find
-  games" and "Power off".
+  the one shown, B goes back to the menu and changes nothing. Going back, the picture runs
+  as a tape run back would: bands of it torn sideways, streaks across it, a large ◀◀,
+  until it stands still again.
+- **Options**: fast forward's speed, the page keys, the game art, the Advance's
+  recompiler, SHADES (how dark Advance pictures are, a slider of nine steps: left and right,
+  or a finger on a step), and TURBO A and TURBO B (a held A or B presses again and again,
+  fifteen times a second); on the shelf also "Find games" and "Power off".
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
   for five minutes pauses itself.
@@ -211,7 +216,8 @@ under it. The menus, the save files and the rewind are drawn to fit that shorter
 back on the shelf the console is the Game Boy again. The Advance's colours are mostly light
 (its screen was dim and unlit), so their own brightness would look washed out: they are
 darkened as that screen showed them, and each goes to the nearest of the four greys. SHADES
-in the options chooses how much: DARK (the first) or LIGHT. The greys are the same in
+in the options chooses how much, from their own brightness to much darker (the fourth of
+its nine steps unless changed). The greys are the same in
 every picture, so they hold still as the picture changes, and the game's own fades show.
 
 An Advance game starts with an intro of its own, after the Advance's: a ball of light runs

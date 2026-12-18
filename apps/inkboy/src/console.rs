@@ -35,6 +35,11 @@ const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
 /// It goes in steps a little apart: each step is drawn whole on the panel before the next
 /// (a tile changes at most every 120 ms), so no box is ever drawn half in one place and
 /// half in the next.
+/// Marks a row's value in `list` as a slider at a step (the number after it).
+const SLIDER: &str = "\u{1}";
+/// How long the rewind's effect shows after a step back, and how often it changes (ms).
+const SCRUB_MS: u64 = 600;
+const SCRUB_STEP_MS: u64 = 120;
 const SLIDE_STEPS: u64 = 4;
 const SLIDE_STEP_MS: u64 = 130;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
@@ -97,6 +102,8 @@ enum Act {
     Select,
     Menu,
     Fast,
+    /// The rewind key: into the rewind, or a step further back in it.
+    Rewind,
     /// A finger on the screen, at this dot, first down (`false`) or moving.
     Touch(i32, i32, bool),
 }
@@ -109,6 +116,8 @@ enum Target {
     Row(usize),
     /// The rewind's bar: the moment under the finger.
     Bar,
+    /// A step of the SHADES slider.
+    Shade(u8),
 }
 
 /// What comes of an act.
@@ -156,6 +165,8 @@ pub struct Console {
     slide: Option<(i32, u64)>,
     /// When it was switched on (ms).
     pub boot_ms: u64,
+    /// When the rewind last stepped back (ms): its effect shows a little while.
+    scrub: u64,
     /// The screen needs drawing again.
     dirty: bool,
     targets: Vec<((i32, i32, i32, i32), Target)>,
@@ -190,7 +201,7 @@ impl Console {
             settings: {
                 let s = Settings::load(&env.data);
                 crate::machine::set_recompile(s.recompile);
-                crate::machine::set_dark(!s.light_shades);
+                crate::machine::set_shade(s.shade);
                 s
             },
             games: Vec::new(),
@@ -208,6 +219,7 @@ impl Console {
             metas: HashMap::new(),
             slide: None,
             boot_ms: 0,
+            scrub: 0,
             dirty: true,
             targets: Vec::new(),
             unix: 0,
@@ -260,6 +272,14 @@ impl Console {
     }
 
     /// The game pauses: its menu, over its picture.
+    /// Into the rewind, at now.
+    pub fn open_rewind(&mut self) {
+        let Some(s) = self.session.as_mut() else { return };
+        s.remember();
+        let last = s.rewind.len() - 1;
+        self.go(Mode::Rewind(last));
+    }
+
     pub fn pause(&mut self) {
         if let Some(s) = self.session.as_mut() {
             self.paused = s.shot();
@@ -288,6 +308,12 @@ impl Console {
         self.go(Mode::Shelf);
     }
 
+    /// SHADES at a step.
+    fn set_shade(&mut self, step: u8) {
+        self.settings.shade = step.min(crate::machine::SHADES - 1);
+        crate::machine::set_shade(self.settings.shade);
+    }
+
     fn options(&self) -> Vec<(&'static str, String)> {
         let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
         let mut out = vec![
@@ -295,7 +321,10 @@ impl Console {
             ("PAGE KEYS", on(self.settings.page_keys)),
             ("GAME ART", on(self.settings.art)),
             ("RECOMPILER", on(self.settings.recompile)),
-            ("SHADES", if self.settings.light_shades { "LIGHT" } else { "DARK" }.into()),
+            // A slider (see `list`).
+            ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
+            ("TURBO A", on(self.settings.turbo_a)),
+            ("TURBO B", on(self.settings.turbo_b)),
         ];
         if self.session.is_none() {
             out.push(("FIND GAMES", String::new()));
@@ -351,13 +380,22 @@ impl Console {
                 };
                 match t {
                     Target::Bar => {
-                        if let (Mode::Rewind(_), Some(s)) = (self.mode, self.session.as_ref()) {
+                        if let (Mode::Rewind(was), Some(s)) = (self.mode, self.session.as_ref()) {
                             let n = s.rewind.len().max(1);
                             let (bx, bw) = (60, SW - 120);
                             let i = ((x - bx).clamp(0, bw) as usize * (n - 1) + bw as usize / 2) / bw as usize;
+                            if i < was {
+                                self.scrub = now_ms;
+                            }
                             self.mode = Mode::Rewind(i.min(n - 1));
                             self.dirty = true;
                         }
+                        return Go::Stay;
+                    }
+                    Target::Shade(step) => {
+                        self.set_shade(step);
+                        self.settings.save(&self.data);
+                        self.dirty = true;
                         return Go::Stay;
                     }
                     _ if moving => return Go::Stay,
@@ -404,6 +442,11 @@ impl Console {
                 match act {
                     Act::Up | Act::Prev => self.cursor = (self.cursor + rows - 1) % rows,
                     Act::Down | Act::Next => self.cursor = (self.cursor + 1) % rows,
+                    Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 4 => {
+                        let s = self.settings.shade;
+                        self.set_shade(if act == Act::Left { s.saturating_sub(1) } else { s + 1 });
+                        self.settings.save(&self.data);
+                    }
                     Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 0 => {
                         let i = SPEEDS.iter().position(|s| *s == self.settings.speed).unwrap_or(1);
                         let j = if act == Act::Left { i.saturating_sub(1) } else { (i + 1).min(SPEEDS.len() - 1) };
@@ -412,6 +455,7 @@ impl Console {
                     }
                     Act::A | Act::Start => return self.choose(),
                     Act::B | Act::Menu | Act::Select => return self.back(),
+                    Act::Rewind if self.mode == Mode::Menu => self.open_rewind(),
                     Act::Fast if self.mode == Mode::Menu => {
                         if let Some(s) = self.session.as_mut() {
                             s.fast = !s.fast;
@@ -424,7 +468,12 @@ impl Console {
             Mode::Rewind(i) => {
                 let n = self.session.as_ref().map_or(0, |s| s.rewind.len());
                 match act {
-                    Act::Left | Act::Up | Act::Prev => self.mode = Mode::Rewind(i.saturating_sub(1)),
+                    Act::Left | Act::Up | Act::Prev | Act::Rewind => {
+                        if i > 0 {
+                            self.scrub = now_ms;
+                        }
+                        self.mode = Mode::Rewind(i.saturating_sub(1));
+                    }
                     Act::Right | Act::Down | Act::Next => {
                         self.mode = Mode::Rewind((i + 1).min(n.saturating_sub(1)))
                     }
@@ -560,11 +609,10 @@ impl Console {
                         self.settings.recompile = !self.settings.recompile;
                         crate::machine::set_recompile(self.settings.recompile);
                     }
-                    4 => {
-                        self.settings.light_shades = !self.settings.light_shades;
-                        crate::machine::set_dark(!self.settings.light_shades);
-                    }
-                    5 => {
+                    4 => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
+                    5 => self.settings.turbo_a = !self.settings.turbo_a,
+                    6 => self.settings.turbo_b = !self.settings.turbo_b,
+                    7 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {
@@ -587,6 +635,7 @@ impl Console {
         match self.mode {
             Mode::Boot | Mode::Start => true,
             Mode::Shelf => self.slide.is_some_and(|(_, t)| now_ms < t + SLIDE_MS + 1),
+            Mode::Rewind(_) => now_ms < self.scrub + SCRUB_MS + 1,
             _ => false,
         }
     }
@@ -741,7 +790,7 @@ impl Console {
                 self.list(l, "START OVER?", &[("NO", String::new()), ("YES", String::new())]);
             }
             Mode::Slots(save) => self.draw_slots(l, save),
-            Mode::Rewind(i) => self.draw_rewind(l, i),
+            Mode::Rewind(i) => self.draw_rewind(l, i, now_ms),
         }
         if let Some(note) = self.note.clone() {
             let lines = lcd::wrap(&note, 22, 4);
@@ -1071,7 +1120,24 @@ impl Console {
             }
             let ty = ry + (row - 30) / 2;
             l.text(name, x + 44, ty, 4, !chosen);
-            if !value.is_empty() {
+            if let Some(step) = value.strip_prefix(SLIDER) {
+                // A slider of square dots, filled up to its step, as the console's own.
+                let step: u8 = step.parse().unwrap_or(0);
+                let n = crate::machine::SHADES as i32;
+                let (cell, gap) = (20, 6);
+                let sx = x + w - 44 - (n * (cell + gap) - gap);
+                let sy = ry + (row - 4 - cell) / 2;
+                for k in 0..n {
+                    let cx = sx + k * (cell + gap);
+                    let filled = k <= step as i32;
+                    // Inverted on the chosen row (white on its black).
+                    l.rect(cx, sy, cell, cell, !chosen);
+                    if !filled {
+                        l.rect(cx + 4, sy + 4, cell - 8, cell - 8, chosen);
+                    }
+                    self.targets.push(((cx - gap / 2, ry, cell + gap, row), Target::Shade(k as u8)));
+                }
+            } else if !value.is_empty() {
                 l.text(value, x + w - 44 - lcd::width(value, 4), ty, 4, !chosen);
             }
             self.targets.push(((x + 10, ry, w - 20, row), Target::Row(i)));
@@ -1113,7 +1179,7 @@ impl Console {
         }
     }
 
-    fn draw_rewind(&mut self, l: &mut Lcd, i: usize) {
+    fn draw_rewind(&mut self, l: &mut Lcd, i: usize, now_ms: u64) {
         let Some(s) = self.session.as_ref() else { return };
         let n = s.rewind.len();
         match s.rewind.get(i) {
@@ -1121,6 +1187,9 @@ impl Console {
             None => l.game(&self.paused, 0, 0, SW, l.h),
         }
         let (top, (bx, bw)) = (l.h - 150, (60, SW - 120));
+        if now_ms < self.scrub + SCRUB_MS {
+            rewind_effect(l, top, now_ms / SCRUB_STEP_MS);
+        }
         l.window(0, top, SW, 150);
         let back = (n.saturating_sub(1) - i.min(n.saturating_sub(1))) as u64 * REWIND_FRAMES as u64;
         // Pictures of the game to seconds (59.73 a second).
@@ -1217,6 +1286,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         con.boot_ms = clock(sim_us, sim_base) / 1000;
     }
     let mut menu_down = false;
+    let mut rew_down = false;
 
     let mut pace = Pace {
         clock_s: u64::MAX,
@@ -1271,6 +1341,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let mut exit = false;
         let mut sleep = false;
         let mut pause = false;
+        let mut rewind = false;
         let mut fast = false;
         for ev in events {
             if sim {
@@ -1331,6 +1402,19 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                             fast = true;
                         } else {
                             acts.push(Act::Fast);
+                        }
+                    }
+                    Hit::Rewind => {
+                        // The key goes down before what it does.
+                        let r = pad::draw_rewind_key(&mut show.canvas, true, con.front_look());
+                        show.present(cx, r, KEYS, false);
+                        tap_until = now_ms + TAP_MS;
+                        rew_down = true;
+                        if playing {
+                            pause = true;
+                            rewind = true;
+                        } else {
+                            acts.push(Act::Rewind);
                         }
                     }
                     Hit::Buttons(b) => {
@@ -1482,6 +1566,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     s.played(now.saturating_sub(play_from));
                 }
                 con.pause();
+                if rewind {
+                    con.open_rewind();
+                }
                 pace.release();
             } else {
                 let s = con.session.as_mut().expect("a game is open");
@@ -1575,6 +1662,11 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let fast_on = con.session.as_ref().is_some_and(|s| s.fast) && con.front_id().is_some();
         let look = con.front_look();
         show.buttons(cx, down, fast_on, con.settings.speed, look);
+        if rew_down && tap_until <= now_ms {
+            rew_down = false;
+            let r = pad::draw_rewind_key(&mut show.canvas, false, con.front_look());
+            show.present(cx, r, KEYS, false);
+        }
         if menu_down && tap_until <= now_ms {
             // MENU, drawn down when touched, comes up again.
             menu_down = false;
@@ -1628,6 +1720,37 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     end
 }
 
+/// The rewind's effect, as a tape run back: bands of the picture above `top` torn
+/// sideways, and streaks across it, different at each `step`; and a large ◀◀.
+fn rewind_effect(l: &mut Lcd, top: i32, step: u64) {
+    // A small, steady scramble of the step, for where the bands go.
+    let mut seed = (step as u32).wrapping_mul(2_654_435_761) ^ 0x9E37_79B9;
+    let mut next = |n: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % n.max(1)
+    };
+    let w = l.c.width as usize;
+    for _ in 0..4 {
+        let y0 = next(top.max(1) as u32) as i32;
+        let h = 8 + next(28) as i32;
+        let by = 16 + next(40) as usize;
+        for y in y0..(y0 + h).min(top) {
+            let row = &mut l.c.pixels[y as usize * w..y as usize * w + SW as usize];
+            row.rotate_right(by);
+        }
+    }
+    for _ in 0..3 {
+        let y = next(top.max(1) as u32) as i32;
+        let white = next(2) == 0;
+        l.rect(0, y, SW, 2 + next(4) as i32, !white);
+    }
+    // ◀◀ in a box at the top left.
+    l.window(24, 20, 156, 84);
+    l.text_mid("\u{25c0}\u{25c0}", 24, 156, 38, 7, true);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1643,3 +1766,4 @@ mod tests {
         assert_eq!(played_label(3 * 3600 + 5 * 60), "3H 05M");
     }
 }
+

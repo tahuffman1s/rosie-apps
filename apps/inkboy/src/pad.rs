@@ -120,6 +120,8 @@ const LIFT: i32 = 8;
 const PUSH: i32 = 6;
 const MENU: Rect = Rect::new(305, 888, 104, 54);
 const FAST: Rect = Rect::new(421, 888, 104, 54);
+/// The rewind key, right of FAST (clear of A).
+const REW: Rect = Rect::new(537, 888, 96, 54);
 const SELECT: Rect = Rect::new(305, 1144, 104, 50);
 const START: Rect = Rect::new(421, 1144, 104, 50);
 
@@ -239,6 +241,8 @@ pub enum Hit {
     Buttons(u16),
     Menu,
     Fast,
+    /// The rewind key.
+    Rewind,
     /// On the console's screen, this far from its top left corner (panel dots).
     Screen(i32, i32),
 }
@@ -273,6 +277,9 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
     }
     if grown(FAST, 6).contains(x, y) {
         return Hit::Fast;
+    }
+    if grown(REW, 6).contains(x, y) {
+        return Hit::Rewind;
     }
     if grown(SELECT, 10).contains(x, y) {
         return Hit::Buttons(button::SELECT);
@@ -373,6 +380,11 @@ fn shoulder(c: &mut Canvas, r: Rect, s: &str, down: bool, radii: [i32; 4]) {
 }
 
 /// MENU, pressed or not; returns its place.
+/// The rewind key, pressed or not; returns its place.
+pub fn draw_rewind_key(c: &mut Canvas, down: bool, look: Look) -> Rect {
+    at_controls(c, look, REW, false, |c| key(c, REW, "\u{25c0}\u{25c0}", down))
+}
+
 pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
     at_controls(c, look, MENU, false, |c| key(c, MENU, "MENU", down))
 }
@@ -569,6 +581,7 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, speed: u32) {
     } else {
         key(c, FAST, "FAST", false);
     }
+    key(c, REW, "\u{25c0}\u{25c0}", false);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);
     key(c, START, "START", down & button::START != 0);
 
