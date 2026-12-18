@@ -19,6 +19,7 @@ use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
 use crate::cheats;
+use crate::cheevo;
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::machine::{self, Machine};
@@ -52,18 +53,34 @@ pub struct Engine {
     since: u32,
     /// The cheats switched on.
     cheats: cheats::Active,
+    /// The achievements not yet earned, by id.
+    cheevos: Vec<(u32, cheevo::Trigger)>,
+    /// Achievements that came true, not yet taken.
+    fired: Vec<u32>,
 }
 
 impl Engine {
     fn new(m: Box<dyn Machine>) -> Engine {
-        Engine { m, since: 0, cheats: cheats::Active::default() }
+        Engine { m, since: 0, cheats: cheats::Active::default(), cheevos: Vec::new(), fired: Vec::new() }
     }
 
-    /// A picture of the game, and the cheats after it.
+    /// A picture of the game, and the cheats after it; then the achievements are tested
+    /// (not while a cheat is on).
     fn frame(&mut self, held: u16, draw: bool) {
         self.m.run_frame(draw);
         if !self.cheats.is_empty() {
             self.cheats.apply(&mut *self.m, held);
+            return;
+        }
+        if !self.cheevos.is_empty() {
+            let Engine { m, cheevos, fired, .. } = self;
+            let m: &dyn Machine = &**m;
+            let peek = |a: u32| m.ra_peek(a);
+            for (id, t) in cheevos.iter_mut() {
+                if t.test(&peek) {
+                    fired.push(*id);
+                }
+            }
         }
     }
 }
@@ -170,6 +187,10 @@ pub struct Session {
     pub cheats: Option<cheats::Found>,
     /// The names of those switched on.
     pub cheats_on: BTreeSet<String>,
+    /// The conditions of the achievements being looked for, by id.
+    cheevo_src: Vec<(u32, String)>,
+    /// The box popped up over the game, and when it came (ms).
+    pub popup: Option<(crate::popup::Popup, u64)>,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
@@ -220,6 +241,8 @@ impl Session {
             rewind: VecDeque::new(),
             cheats: None,
             cheats_on,
+            cheevo_src: Vec::new(),
+            popup: None,
         };
         // Cheats kept from before are on again at once.
         if let Some(list) = cheats::kept(data, game) {
@@ -325,6 +348,7 @@ impl Session {
         e.since = 0;
         drop(e);
         self.rewind.truncate(i + 1);
+        self.restart_cheevos();
         Ok(())
     }
 
@@ -383,6 +407,7 @@ impl Session {
         e.since = 0;
         drop(e);
         self.rewind.clear();
+        self.restart_cheevos();
         Ok(())
     }
 
@@ -436,6 +461,34 @@ impl Session {
         self.switch_cheats();
     }
 
+    /// Look for these achievements (id and condition); those whose condition cannot be read
+    /// are left out. How many are looked for.
+    pub fn set_cheevos(&mut self, list: Vec<(u32, String)>) -> usize {
+        self.cheevo_src = list;
+        self.restart_cheevos()
+    }
+
+    /// The achievements looked for from the start again: after the game jumped (a file
+    /// loaded, the rewind), each waits for its condition not to hold before it can come true.
+    fn restart_cheevos(&mut self) -> usize {
+        self.settle();
+        let list: Vec<(u32, cheevo::Trigger)> =
+            self.cheevo_src.iter().filter_map(|(id, m)| Some((*id, cheevo::Trigger::parse(m)?))).collect();
+        let n = list.len();
+        let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
+        e.cheevos = list;
+        e.fired.clear();
+        n
+    }
+
+    /// Achievements that came true since last asked.
+    pub fn take_earned(&mut self) -> Vec<u32> {
+        let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
+        let fired = std::mem::take(&mut e.fired);
+        e.cheevos.retain(|(id, _)| !fired.contains(id));
+        fired
+    }
+
     fn switch_cheats(&mut self) {
         self.settle();
         let on: Vec<cheats::Cheat> = match &self.cheats {
@@ -445,6 +498,8 @@ impl Session {
         let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
         let Engine { m, cheats, .. } = &mut *e;
         cheats.switch(&mut **m, &on.iter().collect::<Vec<_>>());
+        drop(e);
+        self.restart_cheevos();
     }
 }
 
@@ -1213,6 +1268,9 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
         let size = s.gb().size();
         if s.fast {
             fast_effect(&mut grey, size, speed, now_ms / FAST_STEP_MS);
+        }
+        if let Some((p, t0)) = &s.popup {
+            crate::popup::draw(&mut grey, size, p, now_ms.saturating_sub(*t0));
         }
         show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }

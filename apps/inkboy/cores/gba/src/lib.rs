@@ -229,6 +229,19 @@ impl Gba {
         self.bus.rtc.now = local;
     }
 
+    /// A byte at an address of RetroAchievements' map of the console: its internal work
+    /// memory, then the external (0x8000), then the cartridge's save memory (0x48000).
+    pub fn ra_peek(&self, addr: u32) -> u8 {
+        let b = &self.bus;
+        let at = |m: &[u8], i: u32| m.get(i as usize).copied().unwrap_or(0);
+        match addr {
+            0..=0x7FFF => at(&b.iwram, addr),
+            0x8000..=0x47FFF => at(&b.ewram, addr - 0x8000),
+            0x48000..=0x57FFF => at(&b.save.data, addr - 0x48000),
+            _ => 0,
+        }
+    }
+
     /// Read memory as the game would, without time passing: 1, 2 or 4 bytes. For cheats.
     pub fn cheat_read(&mut self, addr: u32, bytes: u8) -> u32 {
         match bytes {

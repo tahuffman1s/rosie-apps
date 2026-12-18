@@ -18,7 +18,7 @@ pub struct Bus {
     pub cgb: bool,
     /// A colour console, whatever the cartridge.
     hw_cgb: bool,
-    wram: Vec<u8>,
+    pub(crate) wram: Vec<u8>,
     wram_bank: usize,
     hram: [u8; 0x7F],
     pub ie: u8,

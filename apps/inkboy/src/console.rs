@@ -6,7 +6,7 @@
 //! picture does (`play::Show`): a menu is a picture like any other, so nothing flashes
 //! when the game pauses or goes on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -22,6 +22,8 @@ use crate::core::{H, W};
 use crate::machine::button;
 use crate::cheats;
 use crate::meta;
+use crate::popup::{self, Popup};
+use crate::retro;
 use crate::lcd::{self, Lcd, SH, SW};
 use crate::pixel;
 use rosie_app::rosie_ui::theme::{INK, PAPER};
@@ -90,6 +92,10 @@ pub enum Mode {
     Info,
     /// The game's cheats, to switch on and off.
     Cheats,
+    /// The game's achievements.
+    Achievements,
+    /// Logging in to RetroAchievements: the name and password typed on a grid of letters.
+    Login,
 }
 
 /// What the player asked for.
@@ -112,6 +118,10 @@ enum Act {
     Rewind,
     /// A finger on the screen, at this dot, first down (`false`) or moving.
     Touch(i32, i32, bool),
+    /// A letter typed (a keyboard's, or the grid's).
+    Char(char),
+    /// The letter before the cursor rubbed out.
+    Del,
 }
 
 /// What a place on the screen does when touched.
@@ -124,6 +134,10 @@ enum Target {
     Bar,
     /// A step of the SHADES slider.
     Shade(u8),
+    /// A key of the login grid.
+    Key(usize),
+    /// A field of the login: the name (0) or the password.
+    Field(usize),
 }
 
 /// What comes of an act.
@@ -169,6 +183,22 @@ pub struct Console {
     infos: HashMap<String, meta::News>,
     /// The game's cheats being looked for.
     cheat_rx: Option<Receiver<cheats::Found>>,
+    /// Logged in to RetroAchievements.
+    pub ra: Option<retro::Login>,
+    /// The game whose achievements are asked for, and what comes of it.
+    ra_for: Option<String>,
+    ra_rx: Option<Receiver<retro::News>>,
+    ra_set: Option<retro::Set>,
+    /// What the server said, when it said no; or that the game has none.
+    ra_note: Option<String>,
+    pub badges: HashMap<String, GreyImage>,
+    /// Boxes to pop up over the game, in turn.
+    pub popups: VecDeque<Popup>,
+    /// The login being typed.
+    form: LoginForm,
+    login_rx: Option<Receiver<Result<retro::Login, String>>>,
+    /// In the simulator: nothing from the net.
+    sim: bool,
     /// The game being looked up, and what comes of it.
     info_rx: Option<(String, Receiver<meta::News>)>,
     /// The shelf is sliding: from which side, since when (ms).
@@ -194,6 +224,33 @@ fn now_label(then: i64, now: i64) -> String {
         _ => format!("{} DAYS AGO", ago / 86_400),
     }
 }
+
+/// The letters of the login's grid, a page at a time: ten a row, three rows.
+const GRID: [&str; 3] = [
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ.-_@",
+    "abcdefghijklmnopqrstuvwxyz.-_@",
+    "1234567890!#$%&*+=?/:;~^()[]{}",
+];
+/// The keys under the letters: the three pages, rub out, and done; their first column and
+/// how many columns wide.
+const GRID_KEYS: [(&str, usize, usize); 5] = [("ABC", 0, 1), ("abc", 1, 1), ("123", 2, 1), ("DEL", 3, 3), ("OK", 6, 4)];
+
+/// A login being typed.
+#[derive(Default)]
+struct LoginForm {
+    user: String,
+    pass: String,
+    /// The name (0) or the password (1).
+    field: usize,
+    page: usize,
+    /// The key chosen: a letter (0 to 29) or one under them (30 and on).
+    at: usize,
+    status: Option<String>,
+}
+
+/// Where the achievements' rows start, and how tall each is (dots).
+const CHEEVOS_TOP: i32 = 112;
+const CHEEVO_ROW: i32 = 86;
 
 /// Where the cheats' rows start, and how tall each is (dots).
 const CHEATS_TOP: i32 = 98;
@@ -242,6 +299,16 @@ impl Console {
             metas: HashMap::new(),
             infos: HashMap::new(),
             cheat_rx: None,
+            ra: retro::load_login(&env.data),
+            ra_for: None,
+            ra_rx: None,
+            ra_set: None,
+            ra_note: None,
+            badges: HashMap::new(),
+            popups: VecDeque::new(),
+            form: LoginForm::default(),
+            login_rx: None,
+            sim: false,
             info_rx: None,
             slide: None,
             boot_ms: 0,
@@ -354,6 +421,7 @@ impl Console {
             ("RECOMPILER", on(self.settings.recompile)),
             // A slider (see `list`).
             ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
+            ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
         ];
         if self.session.is_none() {
             out.push(("GAME INFO", String::new()));
@@ -372,6 +440,13 @@ impl Console {
             ("LOAD", String::new()),
             ("FAST", if fast { "ON" } else { "OFF" }.into()),
             ("START OVER", String::new()),
+            ("ACHIEVEMENTS", match &self.ra_set {
+                Some(set) if !set.achievements.is_empty() => {
+                    let (n, _) = set.earned();
+                    format!("{n}/{}", set.achievements.len())
+                }
+                _ => String::new(),
+            }),
             ("CHEATS", match self.session.as_ref().map_or(0, |s| s.cheats_on()) {
                 0 => String::new(),
                 n => format!("\u{2605}{n}"),
@@ -389,6 +464,7 @@ impl Console {
             Mode::Slots(_) => SLOTS,
             Mode::Restart => 2,
             Mode::Cheats => self.cheat_list().map_or(0, |l| l.len()),
+            Mode::Achievements => self.ra_set.as_ref().map_or(0, |s| s.achievements.len()),
             _ => 0,
         }
     }
@@ -425,6 +501,20 @@ impl Console {
                             self.mode = Mode::Rewind(i.min(n - 1));
                             self.dirty = true;
                         }
+                        return Go::Stay;
+                    }
+                    Target::Key(k) => {
+                        if moving {
+                            return Go::Stay;
+                        }
+                        self.form.at = k;
+                        self.login_act(Act::A);
+                        self.dirty = true;
+                        return Go::Stay;
+                    }
+                    Target::Field(f) => {
+                        self.form.field = f;
+                        self.dirty = true;
                         return Go::Stay;
                     }
                     Target::Shade(step) => {
@@ -492,10 +582,30 @@ impl Console {
                     },
                     Act::B | Act::Menu | Act::Select => {
                         self.go(Mode::Menu);
+                        self.cursor = 7;
+                    }
+                    _ => {}
+                }
+                Go::Stay
+            }
+            Mode::Achievements => {
+                let n = rows.max(1);
+                let page = self.cheevo_page();
+                match act {
+                    Act::Up => self.cursor = (self.cursor + n - 1) % n,
+                    Act::Down => self.cursor = (self.cursor + 1) % n,
+                    Act::Left | Act::Prev => self.cursor = self.cursor.saturating_sub(page),
+                    Act::Right | Act::Next => self.cursor = (self.cursor + page).min(n - 1),
+                    Act::B | Act::Menu | Act::Select => {
+                        self.go(Mode::Menu);
                         self.cursor = 6;
                     }
                     _ => {}
                 }
+                Go::Stay
+            }
+            Mode::Login => {
+                self.login_act(act);
                 Go::Stay
             }
             Mode::Info => {
@@ -574,7 +684,7 @@ impl Console {
             }
             Mode::Options => {
                 self.go(Mode::Menu);
-                self.cursor = 7;
+                self.cursor = 8;
                 Go::Stay
             }
             _ => {
@@ -624,10 +734,14 @@ impl Console {
                     Go::Stay
                 }
                 6 => {
-                    self.go(Mode::Cheats);
+                    self.go(Mode::Achievements);
                     Go::Stay
                 }
                 7 => {
+                    self.go(Mode::Cheats);
+                    Go::Stay
+                }
+                8 => {
                     self.go(Mode::Options);
                     Go::Stay
                 }
@@ -684,9 +798,25 @@ impl Console {
                         crate::machine::set_recompile(self.settings.recompile);
                     }
                     4 => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
-                    5 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
-                    5 => self.go(Mode::Info),
-                    6 => {
+                    5 if self.ra.is_some() => {
+                        retro::forget_login(&self.data);
+                        self.ra = None;
+                        self.ra_for = None;
+                        self.ra_rx = None;
+                        self.ra_set = None;
+                        if let Some(s) = self.session.as_mut() {
+                            s.set_cheevos(Vec::new());
+                        }
+                        self.note = Some("LOGGED OUT".into());
+                    }
+                    5 => {
+                        self.form = LoginForm::default();
+                        self.go(Mode::Login);
+                        return Go::Stay;
+                    }
+                    6 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
+                    6 => self.go(Mode::Info),
+                    7 => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {
@@ -725,6 +855,187 @@ impl Console {
                 .cloned()
                 .collect();
             self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
+        }
+    }
+
+    /// Achievements on a page of the screen.
+    fn cheevo_page(&self) -> usize {
+        ((pad::game_area(self.front_look()).h as i32 - CHEEVOS_TOP - 90) / CHEEVO_ROW).max(1) as usize
+    }
+
+    /// A button or a key on the login.
+    fn login_act(&mut self, act: Act) {
+        let f = &mut self.form;
+        fn field(f: &mut LoginForm) -> &mut String {
+            if f.field == 0 {
+                &mut f.user
+            } else {
+                &mut f.pass
+            }
+        }
+        // Where a key of the row under the letters starts.
+        let col_of = |k: usize| GRID_KEYS[k - 30].1;
+        let key_at = |col: usize| 30 + GRID_KEYS.iter().rposition(|(_, c, _)| *c <= col).unwrap_or(0);
+        match act {
+            Act::Char(c) => {
+                if field(f).chars().count() < 64 {
+                    field(f).push(c);
+                }
+            }
+            Act::Del => {
+                field(f).pop();
+            }
+            Act::Up if f.at >= 30 => f.at = 20 + col_of(f.at),
+            Act::Up if f.at >= 10 => f.at -= 10,
+            Act::Up => f.field = 0,
+            Act::Down if f.at >= 30 => {}
+            Act::Down if f.at >= 20 => f.at = key_at(f.at % 10),
+            Act::Down => f.at += 10,
+            Act::Left if f.at >= 30 => f.at = if f.at == 30 { 34 } else { f.at - 1 },
+            Act::Left => f.at = f.at / 10 * 10 + (f.at % 10 + 9) % 10,
+            Act::Right if f.at >= 30 => f.at = if f.at == 34 { 30 } else { f.at + 1 },
+            Act::Right => f.at = f.at / 10 * 10 + (f.at % 10 + 1) % 10,
+            Act::Select => f.field = 1 - f.field,
+            Act::A => match f.at {
+                0..=29 => {
+                    let c = GRID[f.page].chars().nth(f.at).unwrap_or(' ');
+                    return self.login_act(Act::Char(c));
+                }
+                30..=32 => f.page = f.at - 30,
+                33 => return self.login_act(Act::Del),
+                _ => return self.login_act(Act::Start),
+            },
+            Act::Start => {
+                if f.user.trim().is_empty() {
+                    f.field = 0;
+                    f.status = Some("YOUR NAME?".into());
+                } else if f.pass.is_empty() {
+                    f.field = 1;
+                    f.status = Some("YOUR PASSWORD?".into());
+                } else if self.sim {
+                    f.status = Some("OFFLINE".into());
+                } else {
+                    f.status = Some("LOGGING IN...".into());
+                    self.login_rx = Some(retro::log_in(f.user.trim().to_string(), f.pass.clone()));
+                }
+            }
+            Act::B | Act::Menu => {
+                self.form = LoginForm::default();
+                self.go(Mode::Options);
+                self.cursor = 5;
+            }
+            _ => {}
+        }
+        self.dirty = true;
+    }
+
+    /// RetroAchievements, as the game goes: logged in, the game's achievements asked for,
+    /// those earned sent and popped up over the game.
+    fn cheevo_tick(&mut self, now_ms: u64) {
+        let net = self.settings.art && !self.sim;
+        if let Some(rx) = self.login_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(Ok(login)) => {
+                    retro::save_login(&self.data, &login);
+                    self.note = Some(format!("LOGGED IN AS {}", login.user.to_uppercase()));
+                    self.ra = Some(login);
+                    self.ra_for = None;
+                    self.login_rx = None;
+                    self.form = LoginForm::default();
+                    self.go(Mode::Options);
+                    self.cursor = 5;
+                }
+                Ok(Err(why)) => {
+                    self.form.status = Some(why.to_uppercase());
+                    self.login_rx = None;
+                    self.dirty = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(_) => self.login_rx = None,
+            }
+        }
+        // A game open: its achievements asked for, once.
+        match (self.session.as_ref(), self.ra.as_ref()) {
+            (Some(s), Some(login)) if self.ra_for.as_deref() != Some(s.game.key.as_str()) => {
+                self.ra_for = Some(s.game.key.clone());
+                self.ra_set = None;
+                self.ra_note = None;
+                self.ra_rx = Some(retro::start(s.game.clone(), &self.data, login.clone(), net));
+            }
+            (None, _) if self.ra_for.is_some() => {
+                self.ra_for = None;
+                self.ra_rx = None;
+                self.ra_set = None;
+                self.popups.clear();
+            }
+            _ => {}
+        }
+        if let Some(rx) = self.ra_rx.as_ref() {
+            loop {
+                match rx.try_recv() {
+                    Ok(retro::News::Set(set)) => {
+                        if let Some(s) = self.session.as_mut() {
+                            s.set_cheevos(
+                                set.achievements.iter().filter(|a| !a.earned).map(|a| (a.id, a.mem.clone())).collect(),
+                            );
+                        }
+                        self.ra_set = Some(set);
+                        self.dirty = true;
+                    }
+                    Ok(retro::News::Badge(name, img)) => {
+                        self.badges.insert(name, img);
+                        self.dirty |= self.mode == Mode::Achievements;
+                    }
+                    Ok(retro::News::None) => {
+                        if self.ra_set.as_ref().is_none_or(|s| s.achievements.is_empty()) {
+                            self.ra_set = Some(retro::Set::default());
+                        }
+                        self.dirty = true;
+                    }
+                    Ok(retro::News::Refused(why)) => {
+                        self.ra_note = Some(why.to_uppercase());
+                        self.dirty = true;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(_) => {
+                        self.ra_rx = None;
+                        break;
+                    }
+                }
+            }
+        }
+        // Earned now.
+        let earned = self.session.as_mut().map(|s| s.take_earned()).unwrap_or_default();
+        if let (Some(set), Some(login)) = (self.ra_set.as_mut(), self.ra.as_ref()) {
+            for id in earned {
+                let Some(a) = set.achievements.iter_mut().find(|a| a.id == id && !a.earned) else { continue };
+                a.earned = true;
+                self.popups.push_back(Popup {
+                    head: "\u{2605} ACHIEVEMENT! \u{2605}".into(),
+                    title: a.title.clone(),
+                    foot: format!("+{} POINTS", a.points),
+                    badge: self.badges.get(&a.badge).cloned(),
+                });
+                retro::earn(&self.data, login.clone(), id, set.hash.clone(), net);
+                if set.achievements.iter().all(|a| a.earned) {
+                    self.popups.push_back(Popup {
+                        head: "\u{2605} MASTERED! \u{2605}".into(),
+                        title: set.title.clone(),
+                        foot: format!("ALL {} \u{b7} {} POINTS", set.achievements.len(), set.points()),
+                        badge: None,
+                    });
+                }
+                retro::keep_set(&self.data, set);
+            }
+        }
+        // The boxes, one after the other, while the game plays.
+        if self.mode == Mode::Play {
+            if let Some(s) = self.session.as_mut() {
+                let done = s.popup.as_ref().is_none_or(|(_, t0)| !popup::showing(now_ms.saturating_sub(*t0)));
+                if done {
+                    s.popup = self.popups.pop_front().map(|p| (p, now_ms));
+                }
+            }
         }
     }
 
@@ -944,6 +1255,8 @@ impl Console {
             Mode::Rewind(i) => self.draw_rewind(l, i, now_ms),
             Mode::Info => self.draw_info(l, now_ms),
             Mode::Cheats => self.draw_cheats(l),
+            Mode::Achievements => self.draw_cheevos(l),
+            Mode::Login => self.draw_login(l),
         }
         if let Some(note) = self.note.clone() {
             let lines = lcd::wrap(&note, 22, 4);
@@ -1237,6 +1550,147 @@ impl Console {
             l.text_mid(&page, 0, SW, l.h - 56, 4, true);
             self.targets.push(((0, l.h - 110, 260, 110), Target::Act(Act::Left)));
             self.targets.push(((SW - 260, l.h - 110, 260, 110), Target::Act(Act::Right)));
+        }
+    }
+
+    /// Typing a login: the name and the password (as stars), over a grid of letters.
+    fn draw_login(&mut self, l: &mut Lcd) {
+        if self.session.is_some() {
+            self.behind(l);
+        } else {
+            let now = self.boot_ms;
+            self.draw_shelf(l, now);
+            l.fade();
+            self.targets.clear();
+        }
+        let (x, w) = (16, SW - 32);
+        l.window(x, 8, w, l.h - 16);
+        l.text_mid("RETROACHIEVEMENTS", x, w, 26, 4, true);
+        let f = &self.form;
+        let fields = [("NAME", f.user.clone()), ("PASSWORD", "*".repeat(f.pass.chars().count()))];
+        let bx = x + 30 + lcd::width("PASSWORD", 3) + 20;
+        for (i, (name, value)) in fields.iter().enumerate() {
+            let fy = 76 + i as i32 * 58;
+            l.text(name, x + 30, fy + 14, 3, true);
+            let bw = x + w - 30 - bx;
+            let t = if i == f.field { 4 } else { 2 };
+            l.rect(bx, fy, bw, 48, true);
+            l.rect(bx + t, fy + t, bw - 2 * t, 48 - 2 * t, false);
+            let room = ((bw - 30) / (lcd::width("MM", 3) - lcd::width("M", 3))).max(4) as usize;
+            let shown: String = {
+                let n = value.chars().count();
+                value.chars().skip(n.saturating_sub(room)).collect()
+            };
+            l.text(&shown, bx + 14, fy + 14, 3, true);
+            if i == f.field {
+                // The cursor: a block after the letters.
+                l.rect(bx + 14 + lcd::width(&shown, 3) + 4, fy + 10, 14, 28, true);
+            }
+            self.targets.push(((bx, fy, bw, 48), Target::Field(i)));
+        }
+        let gy = 76 + 2 * 58 + 34;
+        if let Some(st) = &f.status {
+            l.text_mid(&lcd::cut(st, 32), x, w, gy - 30, 3, true);
+        }
+        let kw = (w - 24) / 10;
+        let kh = ((l.h - 16 - gy - 8) / 4).min(66);
+        let key = |l: &mut Lcd, col: usize, row: usize, cols: usize, label: &str, chosen: bool| -> (i32, i32, i32, i32) {
+            let (kx, ky) = (x + 12 + col as i32 * kw, gy + row as i32 * kh);
+            let (ww, hh) = (cols as i32 * kw - 6, kh - 6);
+            l.rect(kx, ky, ww, hh, true);
+            if !chosen {
+                l.rect(kx + 2, ky + 2, ww - 4, hh - 4, false);
+            }
+            let size = if label.chars().count() > 1 { 3 } else { 4 };
+            l.text_mid(label, kx, ww, ky + (hh - 7 * size) / 2, size, !chosen);
+            (kx, ky, ww + 6, hh + 6)
+        };
+        let page = f.page;
+        let at = f.at;
+        for (i, c) in GRID[page].chars().enumerate() {
+            let r = key(l, i % 10, i / 10, 1, &c.to_string(), at == i);
+            self.targets.push((r, Target::Key(i)));
+        }
+        for (k, (label, col, cols)) in GRID_KEYS.iter().enumerate() {
+            let chosen = at == 30 + k;
+            let r = key(l, *col, 3, *cols, label, chosen);
+            if k == page {
+                // The page shown: underlined.
+                l.rect(r.0 + 10, r.1 + r.3 - 16, r.2 - 26, 3, at != 30 + k);
+            }
+            self.targets.push((r, Target::Key(30 + k)));
+        }
+    }
+
+    /// The game's achievements: a page of them, each with its picture (pale until earned),
+    /// its name, what to do and its points.
+    fn draw_cheevos(&mut self, l: &mut Lcd) {
+        self.behind(l);
+        let (x, w) = (16, SW - 32);
+        l.window(x, 8, w, l.h - 16);
+        let set = self.ra_set.clone();
+        let title = set.as_ref().filter(|s| !s.title.is_empty()).map_or("ACHIEVEMENTS".to_string(), |s| s.title.clone());
+        l.text_mid(&lcd::cut(&title, 26), x, w, 26, 4, true);
+        let cheat = self.session.as_ref().is_some_and(|s| s.cheats_on() > 0);
+        let status = match (&self.ra, &self.ra_note, &set) {
+            (None, _, _) => Some("LOG IN UNDER OPTIONS".to_string()),
+            (_, Some(n), _) => Some(n.clone()),
+            (_, _, None) => Some("LOOKING FOR ACHIEVEMENTS...".to_string()),
+            (_, _, Some(s)) if s.achievements.is_empty() => Some("NONE FOR THIS GAME".to_string()),
+            _ => None,
+        };
+        if let Some(st) = status {
+            for (i, line) in lcd::wrap(&st, 24, 3).iter().enumerate() {
+                l.text_mid(line, x, w, (l.h - 60) / 2 + i as i32 * 40, 4, true);
+            }
+            return;
+        }
+        let set = set.unwrap_or_default();
+        let (n, pts) = set.earned();
+        let sub = if cheat {
+            "PAUSED: A CHEAT IS ON".to_string()
+        } else {
+            format!("\u{2605} {n}/{} \u{b7} {pts}/{} POINTS", set.achievements.len(), set.points())
+        };
+        l.text_mid(&sub, x, w, 70, 3, true);
+        l.rect(x + 24, 100, w - 48, 3, true);
+        let page = self.cheevo_page();
+        let first = self.cursor / page * page;
+        let tx = x + 30 + 64 + 18;
+        let room = |size: i32| ((x + w - 24 - tx) / (lcd::width("MM", size) - lcd::width("M", size))).max(8) as usize;
+        for (k, a) in set.achievements.iter().enumerate().skip(first).take(page) {
+            let ry = CHEEVOS_TOP + (k - first) as i32 * CHEEVO_ROW;
+            if k == self.cursor {
+                l.frame(x + 12, ry - 4, w - 24, CHEEVO_ROW - 4, 3);
+            }
+            let (bx, by) = (x + 30, ry + (CHEEVO_ROW - 8 - 64) / 2);
+            match self.badges.get(&a.badge) {
+                Some(img) => l.image(img, bx, by, 64, 64),
+                None => {
+                    l.rect(bx, by, 64, 64, true);
+                    l.text_mid("\u{2605}", bx, 64, by + 18, 4, false);
+                }
+            }
+            if !a.earned {
+                l.lighten(bx, by, 64, 64);
+            }
+            let pts = format!("{}", a.points);
+            let head = lcd::cut(&a.title, room(3).saturating_sub(pts.len() + 1));
+            l.text(&head, tx, ry + 6, 3, true);
+            l.text(&pts, x + w - 30 - lcd::width(&pts, 3), ry + 6, 3, true);
+            for (i, line) in lcd::wrap(&a.description, room(2).saturating_sub(4), 2).iter().enumerate() {
+                l.text(line, tx, ry + 38 + i as i32 * 20, 2, true);
+            }
+            if a.earned {
+                l.text("\u{2605}", x + w - 30 - lcd::width("\u{2605}", 3), ry + 44, 3, true);
+            }
+        }
+        let pages = set.achievements.len().div_ceil(page);
+        if pages > 1 {
+            let label = format!("\u{25c0}  {}/{pages}  \u{25b6}", first / page + 1);
+            l.text_mid(&label, x, w, l.h - 62, 4, true);
+            self.targets.push(((0, l.h - 90, 260, 90), Target::Act(Act::Left)));
+            self.targets.push(((SW - 260, l.h - 90, 260, 90), Target::Act(Act::Right)));
         }
     }
 
@@ -1549,6 +2003,7 @@ fn acts_of(bits: u16, out: &mut Vec<Act>) {
 /// Run the console until it is switched off. The game open is kept on the way out.
 pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     let sim = cx.platform_mut().name == "sim";
+    con.sim = sim;
     let (sw, sh) = cx.size();
     let unix0 = cx.platform_mut().clock.unix();
     let offset = cx.platform_mut().clock.utc_offset();
@@ -1641,7 +2096,13 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 let into = now_ms % BEAT_MS;
                 w = w.min(if into < BEAT_DIM_MS { BEAT_DIM_MS - into } else { BEAT_MS - into });
             }
-            if con.boxes_rx.is_some() || con.info_rx.is_some() || con.cheat_rx.is_some() {
+            if con.boxes_rx.is_some()
+                || con.info_rx.is_some()
+                || con.cheat_rx.is_some()
+                || con.ra_rx.is_some()
+                || con.login_rx.is_some()
+                || !con.popups.is_empty()
+            {
                 w = w.min(200);
             }
             w
@@ -1808,6 +2269,19 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     Key::Power if down => sleep = true,
                     _ => continue,
                 },
+                // Typing the login: letters, rubbing out, Enter.
+                Event::Typed { code, down: true, ch, .. }
+                    if con.mode == Mode::Login && (ch.is_some() || matches!(code, 14 | 28 | 96)) =>
+                {
+                    match ch {
+                        Some('\u{8}') => acts.push(Act::Del),
+                        Some('\n' | '\r') => acts.push(Act::Start),
+                        Some(c) if !c.is_control() => acts.push(Act::Char(c)),
+                        _ if code == 14 => acts.push(Act::Del),
+                        _ if matches!(code, 28 | 96) => acts.push(Act::Start),
+                        _ => continue,
+                    }
+                }
                 Event::Typed {
                     code, down, repeat: again, ..
                 } => {
@@ -1960,6 +2434,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
             con.new_cheats();
         }
+        con.cheevo_tick(now_ms);
         match go {
             Go::Stay => {}
             Go::Exit => break End::Exit,
@@ -2036,6 +2511,15 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         // everything waiting to go out painted in.
         if con.mode != Mode::Play {
             // A look-up under way is waited for (it reads kept lists only, in the sim).
+            if con.mode == Mode::Achievements {
+                for _ in 0..300 {
+                    con.cheevo_tick(now / 1000);
+                    if con.ra_rx.is_none() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
             if con.mode == Mode::Cheats {
                 con.ask_cheats(true);
                 for _ in 0..200 {
@@ -2063,6 +2547,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             let size = s.gb().size();
             if s.fast {
                 crate::play::fast_effect(&mut grey, size, con.settings.speed, now / 1000 / crate::play::FAST_STEP_MS);
+            }
+            if let Some((p, t0)) = &s.popup {
+                popup::draw(&mut grey, size, p, (now / 1000).saturating_sub(*t0));
             }
             show.look(cx, now / 1000, size, |b| b.copy_from_slice(&grey));
         }

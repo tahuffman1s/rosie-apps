@@ -6,6 +6,8 @@
 
 pub mod art;
 pub mod cheats;
+pub mod cheevo;
+pub mod retro;
 pub mod console;
 /// The Game Boy and Game Boy Color core.
 pub use inkboy_gb as core;
@@ -16,6 +18,7 @@ pub mod lcd;
 pub mod pad;
 pub mod pixel;
 pub mod play;
+pub mod popup;
 pub mod practice;
 pub mod shelf;
 pub mod ui;

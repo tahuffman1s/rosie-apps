@@ -87,10 +87,10 @@ const UP: &str = "long 195 900\n";
 const PAUSE: &str = "tap 400 400\n";
 const MENU_KEY: &str = "tap 412 916\n";
 /// Rows of the pause menu, and of the save files.
-const RESUME: &str = "tap 400 265\n";
-const REWIND: &str = "tap 400 323\n";
-const SAVE: &str = "tap 400 381\n";
-const LOAD: &str = "tap 400 439\n";
+const RESUME: &str = "tap 400 236\n";
+const REWIND: &str = "tap 400 294\n";
+const SAVE: &str = "tap 400 352\n";
+const LOAD: &str = "tap 400 410\n";
 const FILE_1: &str = "tap 400 304\n";
 const FILE_2: &str = "tap 400 510\n";
 
@@ -343,4 +343,25 @@ fn a_cheat_keeps_memory_at_its_value() {
     s.gb().m.mem_write(0xDFF0, 1, 0);
     s.step(0, false);
     assert_eq!(read(&s), 0);
+}
+
+/// An achievement comes true on the real console once its memory is as its condition says,
+/// and not in the picture it was switched on in; a loaded moment starts it over.
+#[test]
+fn an_achievement_comes_true_when_its_memory_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let mut s = Session::open(&Game::practice(), &data, 0).unwrap();
+    s.gb().m.mem_write(0xDFF0, 1, 0x42);
+    assert_eq!(s.set_cheevos(vec![(7, "0xHdff0=66".into()), (8, "ff0000=1".into())]), 1, "floats are left out");
+    s.step(0, false);
+    assert!(s.take_earned().is_empty(), "true from the start: it waits");
+    s.gb().m.mem_write(0xDFF0, 1, 0);
+    s.step(0, false);
+    assert!(s.take_earned().is_empty());
+    s.gb().m.mem_write(0xDFF0, 1, 0x42);
+    s.step(0, false);
+    assert_eq!(s.take_earned(), [7]);
+    s.step(0, false);
+    assert!(s.take_earned().is_empty(), "once");
 }

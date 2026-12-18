@@ -1,7 +1,7 @@
 //! Demo scenes: screenshots in the sim, and the starting points of the UI tests.
 //!
 //! Scenes: boot (switching on), empty, shelf, info, play, menu, save, load, rewind,
-//! restart, options, cheats. The console is already on in each but the first, at the screen of its name.
+//! restart, options, cheats, achievements, popup, login. The console is already on in each but the first, at the screen of its name.
 //!
 //! The "games" of the scenes are copies of the practice room under made-up names: there is
 //! no game in this repository but that one.
@@ -63,6 +63,52 @@ fn plant_lists(data: &Path) {
     }
 }
 
+/// Pictures of the made-up achievements (made up too).
+const BADGES: [[&str; 8]; 4] = [
+    ["  ####  ", " #----# ", "#-o--o-#", "#------#", "#-#--#-#", "#--##--#", " #----# ", "  ####  "],
+    ["   ##   ", "  #oo#  ", "  #oo#  ", " ###### ", " #o--o# ", " #o--o# ", " ###### ", "  #  #  "],
+    ["#      #", " #    # ", "  #oo#  ", " #oooo# ", " #oooo# ", "  #oo#  ", " #    # ", "#      #"],
+    ["   #    ", "  ###   ", " #####  ", "#######+", "  ###   ", "  ###   ", "  ###   ", "  ###   "],
+];
+
+/// A badge as greys, 64 by 64.
+fn badge(rows: &[&str; 8]) -> rosie_app::rosie_ui::canvas::GreyImage {
+    let mut c = rosie_app::rosie_ui::canvas::Canvas::new(64, 64);
+    c.pixels.fill(255);
+    crate::pixel::sprite(&mut c, rows, 0, 0, 8);
+    rosie_app::rosie_ui::canvas::GreyImage { width: 64, height: 64, pixels: c.pixels }
+}
+
+/// A kept set of achievements for the made-up Lantern Cove (made up too), three earned.
+fn plant_cheevos(data: &Path) {
+    let hash = crate::retro::hex(&crate::retro::md5(&game_file(true)));
+    let a = |id: u32, title: &str, desc: &str, points: u32, earned: bool| crate::retro::Achievement {
+        id,
+        title: title.into(),
+        description: desc.into(),
+        points,
+        badge: format!("{:05}", (id - 1) % 4 + 1),
+        // Memory nothing in the practice room sets.
+        mem: format!("0xH{:04x}=255", 0xDF00 + id),
+        earned,
+    };
+    let set = crate::retro::Set {
+        game_id: 1,
+        title: "Lantern Cove".into(),
+        hash,
+        achievements: vec![
+            a(1, "First Steps", "Walk out of the lighthouse", 1, true),
+            a(2, "Lamplighter", "Light the lantern on the pier before the fog comes in", 10, true),
+            a(3, "Fog Walker", "Cross the cove at night without a light", 25, false),
+            a(4, "Old Salt", "Catch every kind of fish", 25, true),
+            a(5, "Keeper Of Keys", "Find all seven keys", 10, false),
+            a(6, "Last Island", "Reach the last island", 50, false),
+            a(7, "Night Owl", "Stay up until dawn", 5, false),
+        ],
+    };
+    crate::retro::keep_set(data, &set);
+}
+
 /// A kept list of cheats for a made-up game (made up too): memory nothing in the practice
 /// room uses.
 fn plant_cheats(data: &Path, key: &str) {
@@ -115,6 +161,7 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     let _ = std::fs::remove_dir_all(env.data.join("art"));
     let _ = std::fs::remove_dir_all(env.data.join("meta"));
     let _ = std::fs::remove_dir_all(env.data.join("cheats"));
+    let _ = std::fs::remove_dir_all(env.data.join("ra"));
     let _ = std::fs::remove_file(env.data.join("settings.json"));
     let _ = std::fs::remove_dir_all(env.books.join("Games"));
     if name != "empty" && name != "play" && name != "file" {
@@ -200,8 +247,28 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         "restart" => Mode::Restart,
         "rewind" => Mode::Rewind(0),
         "cheats" => Mode::Cheats,
+        "achievements" => Mode::Achievements,
+        "popup" => Mode::Play,
         _ => Mode::Menu,
     });
+    if matches!(name, "achievements" | "popup") {
+        plant_cheevos(&env.data);
+        con.ra = Some(crate::retro::Login { user: "Player".into(), token: "made-up".into() });
+        for (i, b) in BADGES.iter().enumerate() {
+            con.badges.insert(format!("{:05}", i + 1), badge(b));
+        }
+    }
+    if name == "popup" {
+        con.popups.push_back(crate::popup::Popup {
+            head: "\u{2605} ACHIEVEMENT! \u{2605}".into(),
+            title: "Lamplighter".into(),
+            foot: "+10 POINTS".into(),
+            badge: Some(badge(&BADGES[1])),
+        });
+    }
+    if name == "login" {
+        con.go(Mode::Login);
+    }
     if name == "cheats" {
         plant_cheats(&env.data, &game.key);
         if let Some(s) = con.session.as_mut() {

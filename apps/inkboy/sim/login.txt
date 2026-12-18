@@ -1,0 +1,12 @@
+# INKBOY_DEMO=login
+# Logging in to RetroAchievements: a name typed on the grid, then the password.
+wait 10
+tap 666 360
+tap 148 558
+tap 296 426
+tap 74 426
+tap 600 262
+tap 74 360
+tap 148 360
+tap 222 360
+wait 200

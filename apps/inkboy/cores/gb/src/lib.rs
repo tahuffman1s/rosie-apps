@@ -341,6 +341,24 @@ impl GameBoy {
         self.bus.ppu.vram[addr as usize & 0x1FFF]
     }
 
+    /// A byte at an address of RetroAchievements' map of the console: the console's own
+    /// addresses, then the colour console's work memory banks 2 to 7 (0x10000) and the
+    /// cartridge's memory banks 1 to 15 (0x16000), whichever banks are switched in.
+    pub fn ra_peek(&self, addr: u32) -> u8 {
+        let b = &self.bus;
+        let cart = |i: usize| b.cart.ram.get(i).copied().unwrap_or(0);
+        match addr {
+            0xA000..=0xBFFF => cart(addr as usize - 0xA000),
+            0xC000..=0xCFFF => b.wram[addr as usize - 0xC000],
+            0xD000..=0xDFFF => b.wram[0x1000 + addr as usize - 0xD000],
+            0xE000..=0xFDFF => b.wram[(addr as usize - 0xE000) & 0x1FFF],
+            0..=0xFFFF => b.peek(addr as u16),
+            0x10000..=0x15FFF => b.wram.get(0x2000 + (addr as usize - 0x10000)).copied().unwrap_or(0),
+            0x16000..=0x33FFF => cart(0x2000 + (addr as usize - 0x16000)),
+            _ => 0,
+        }
+    }
+
     /// Write a byte as the game would, without time passing: for cheats.
     pub fn poke(&mut self, addr: u16, v: u8) {
         self.bus.poke(addr, v)

@@ -77,6 +77,8 @@ pub trait Machine: Send {
     fn save_state(&mut self) -> Vec<u8>;
     /// Back to a moment kept with [`save_state`](Self::save_state).
     fn load_state(&mut self, data: &[u8]) -> Result<(), String>;
+    /// A byte at an address of RetroAchievements' map of the console.
+    fn ra_peek(&self, addr: u32) -> u8;
     /// Memory as the game reads it (1, 2 or 4 bytes): for cheats.
     fn mem_read(&mut self, addr: u32, bytes: u8) -> u32;
     /// Memory written as the game would: for cheats.
@@ -146,6 +148,9 @@ impl Machine for GameBoy {
     }
     fn mem_read(&mut self, addr: u32, _bytes: u8) -> u32 {
         self.peek(addr as u16) as u32
+    }
+    fn ra_peek(&self, addr: u32) -> u8 {
+        GameBoy::ra_peek(self, addr)
     }
     fn mem_write(&mut self, addr: u32, _bytes: u8, v: u32) {
         self.poke(addr as u16, v as u8)
@@ -217,6 +222,9 @@ impl Machine for Gba {
     }
     fn mem_read(&mut self, addr: u32, bytes: u8) -> u32 {
         self.cheat_read(addr, bytes)
+    }
+    fn ra_peek(&self, addr: u32) -> u8 {
+        Gba::ra_peek(self, addr)
     }
     fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {
         self.cheat_write(addr, bytes, v)
