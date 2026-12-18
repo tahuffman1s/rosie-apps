@@ -111,30 +111,28 @@ const DPAD_REACH: i32 = 180;
 const DPAD_REST: i32 = 24;
 const ARM: i32 = 132;
 const ARM_W: i32 = 88;
-const A: (i32, i32) = (712, 990);
-const B: (i32, i32) = (566, 1068);
+const A: (i32, i32) = (700, 968);
+const B: (i32, i32) = (554, 1068);
 const ROUND: i32 = 60;
 const ROUND_REACH: i32 = 112;
 /// How far a button stands off its shadow, and how far it goes down when pressed.
 const LIFT: i32 = 8;
 const PUSH: i32 = 6;
-/// MENU: a small round key at the top of the controls, in the middle.
+/// MENU: a small round key at the top of the controls, in the middle (on an Advance, just
+/// under its controller's raised edge: see `menu_at`).
 const MENU_AT: (i32, i32) = (412, 916);
 const MENU_R: i32 = 24;
-/// Where MENU is drawn (with its shadow).
-const MENU: Rect = Rect::new(MENU_AT.0 - MENU_R, MENU_AT.1 - MENU_R, 2 * MENU_R as u32 + 8, 2 * MENU_R as u32 + 8);
 /// Rewind at the bottom left, fast forward at the bottom right.
 const REW: Rect = Rect::new(20, 1140, 100, 50);
 const FAST: Rect = Rect::new(705, 1140, 100, 50);
 const SELECT: Rect = Rect::new(305, 1144, 104, 50);
 const START: Rect = Rect::new(421, 1144, 104, 50);
-/// The turbo toggles: beans curving over A and B (as a GameCube pad's X and Y round its
-/// A), between these distances from the button's middle and these angles (degrees, from
-/// the right; above is negative).
-const TURBO_IN: i32 = 70;
-const TURBO_OUT: i32 = 96;
-const TURBO_FROM: f32 = -120.0;
-const TURBO_TO: f32 = -60.0;
+/// The turbo toggles: chunky beans beside A and B (as a GameCube pad's X and Y beside its
+/// A), between these distances from the button's middle (see `turbo_side`).
+const TURBO_IN: i32 = 74;
+const TURBO_OUT: i32 = 110;
+/// How far round its button a bean reaches (degrees).
+const TURBO_SPAN: f32 = 56.0;
 
 /// Which console the front is: its name under the screen, and its buttons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -278,6 +276,10 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
             return Hit::Buttons(button::R);
         }
     }
+    // An Advance's MENU, just under its controller's edge (not moved with the rest).
+    if look == Look::Advance && on_menu(x, y, look) {
+        return Hit::Menu;
+    }
     // Under an Advance's front, its controller, the buttons higher up than on the Game Boy.
     let below = look == Look::Advance && y >= bezel(look).bottom();
     let y = if below { y + rise(look) } else { y };
@@ -285,7 +287,7 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
         return Hit::Screen(x - PICTURE.x, y - PICTURE.y);
     }
     // The console's front around the picture opens the menu, as does MENU.
-    if (!below && bezel(look).contains(x, y)) || on_menu(x, y) {
+    if (!below && bezel(look).contains(x, y)) || (look != Look::Advance && on_menu(x, y, look)) {
         return Hit::Menu;
     }
     for (at, a) in [(A, true), (B, false)] {
@@ -404,15 +406,21 @@ pub fn draw_rewind_key(c: &mut Canvas, down: bool, look: Look) -> Rect {
 }
 
 pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
-    at_controls(c, look, MENU, false, |c| {
-        c.fill_rect(MENU, BODY_GREY);
-        menu_key(c, down);
-    })
+    let r = menu_area(look);
+    if look == Look::Advance {
+        // On the raised controller's body, afresh.
+        c.fill_rect(r, BODY_GREY);
+        menu_key(c, menu_at(look), down);
+        return r;
+    }
+    c.fill_rect(r, BODY_GREY);
+    menu_key(c, MENU_AT, down);
+    r
 }
 
 /// Whether a finger at this place is on the MENU key itself (not on the picture).
 pub fn on_menu_key(x: i32, y: i32, look: Look) -> bool {
-    on_menu(x, y + rise(look))
+    on_menu(x, y, look)
 }
 
 /// The "Fast" button alone (it changes while playing); returns its place. While fast
@@ -440,44 +448,65 @@ pub fn draw_turbo(c: &mut Canvas, a: bool, on: bool, look: Look) -> Rect {
     })
 }
 
-/// Where a turbo toggle over the button at `at` is drawn (its round ends come down
-/// beside the button).
-fn turbo_area(at: (i32, i32)) -> Rect {
-    let reach = TURBO_OUT + 4;
-    let top = at.1 - reach;
-    Rect::new(at.0 - reach, top, (2 * reach + LIFT) as u32, (reach - 36 + LIFT) as u32)
+
+
+
+/// Where the turbo toggle of the button at `at` lies, as an angle round it (degrees, from
+/// the right, down positive): A's on its right, B's on its left, as a GameCube pad's X
+/// and Y beside its A.
+fn turbo_side(at: (i32, i32)) -> f32 {
+    if at == A { 0.0 } else { 180.0 }
 }
 
-/// Whether `x, y` is on the turbo toggle under the button at `at` (a little round it).
+/// How far an angle is from another, either way round (degrees).
+fn apart(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+/// Where the turbo toggle of the button at `at` is drawn: round the bean, its shadow and
+/// its going down.
+fn turbo_area(at: (i32, i32)) -> Rect {
+    let side = turbo_side(at).to_radians();
+    let mid = (TURBO_IN + TURBO_OUT) as f32 / 2.0;
+    let (cx, cy) = (at.0 as f32 + mid * side.cos(), at.1 as f32 + mid * side.sin());
+    // Half its length along the curve, and half its width, with room for the caps.
+    let half_len = mid * (TURBO_SPAN / 2.0).to_radians().sin() + (TURBO_OUT - TURBO_IN) as f32;
+    let half_w = (TURBO_OUT - TURBO_IN) as f32;
+    let (hx, hy) = if side.cos().abs() > 0.5 { (half_w, half_len) } else { (half_len, half_w) };
+    Rect::new((cx - hx) as i32 - 2, (cy - hy) as i32 - 2, (2.0 * hx) as u32 + LIFT as u32 + 4, (2.0 * hy) as u32 + LIFT as u32 + 4)
+}
+
+/// Whether `x, y` is on the turbo toggle of the button at `at` (a little round it).
 fn on_turbo(at: (i32, i32), x: i32, y: i32) -> bool {
     let (dx, dy) = ((x - at.0) as f32, (y - at.1) as f32);
     let d = (dx * dx + dy * dy).sqrt();
     let angle = dy.atan2(dx).to_degrees();
     (TURBO_IN as f32 - 2.0..=TURBO_OUT as f32 + 10.0).contains(&d)
-        && (TURBO_FROM - 8.0..=TURBO_TO + 8.0).contains(&angle)
+        && apart(angle, turbo_side(at)) <= TURBO_SPAN / 2.0 + 10.0
 }
 
-/// Whether a dot is in the bean under `at`, moved by `off`: the band between the two
-/// distances over the angles, its ends round.
+/// Whether a dot is in the bean of the button at `at`, moved by `off`: the band between the
+/// two distances over its angles, its ends round.
 fn in_bean(at: (i32, i32), off: i32, x: i32, y: i32) -> bool {
     let (cx, cy) = ((at.0 + off) as f32, (at.1 + off) as f32);
     let (dx, dy) = (x as f32 - cx, y as f32 - cy);
     let d = (dx * dx + dy * dy).sqrt();
-    let angle = dy.atan2(dx).to_degrees();
+    let side = turbo_side(at);
     let (r0, r1) = (TURBO_IN as f32, TURBO_OUT as f32);
-    if (r0..=r1).contains(&d) && (TURBO_FROM..=TURBO_TO).contains(&angle) {
+    if (r0..=r1).contains(&d) && apart(dy.atan2(dx).to_degrees(), side) <= TURBO_SPAN / 2.0 {
         return true;
     }
     let (mid, cap) = ((r0 + r1) / 2.0, (r1 - r0) / 2.0);
-    [TURBO_FROM, TURBO_TO].iter().any(|a| {
+    [side - TURBO_SPAN / 2.0, side + TURBO_SPAN / 2.0].iter().any(|a| {
         let (ex, ey) = (cx + mid * a.to_radians().cos(), cy + mid * a.to_radians().sin());
         (x as f32 - ex).powi(2) + (y as f32 - ey).powi(2) <= cap * cap
     })
 }
 
-/// A turbo toggle: a short, thick bean over the button at `at`, a little apart from it,
-/// standing on its shadow, as a GameCube pad's X and Y: off, light in a black edge with
-/// its word black; on, down and black with its word white.
+/// A turbo toggle: a chunky bean beside the button at `at`, a little apart from it,
+/// standing on its shadow, as a GameCube pad's X and Y: off, light in a black edge with a
+/// black T; on, down and black with a white T.
 fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
     let r = turbo_area(at);
     let w = c.width as i32;
@@ -486,7 +515,6 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
         for x in r.x.max(0)..r.right().min(w) {
             let i = (y * w + x) as usize;
             if in_bean(at, off, x, y) {
-                // Off: white inside a black edge three dots wide; on: black.
                 let inner = (-3..=3).all(|d| in_bean(at, off, x + d, y) && in_bean(at, off, x, y + d));
                 c.pixels[i] = if !on && inner { PAPER } else { INK };
             } else if in_bean(at, LIFT, x, y) || in_bean(at, 0, x, y) || in_bean(at, PUSH, x, y) {
@@ -495,23 +523,28 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
             }
         }
     }
-    // The word along the bean, each letter on its curve.
-    let word = "TURBO";
-    let step = pixel::width_of("TT", 2, true) - pixel::width_of("T", 2, true);
-    let lw = pixel::width_of("T", 2, true);
-    let mid = ((TURBO_IN + TURBO_OUT) / 2) as f32;
-    let x0 = at.0 + off - (word.len() as i32 * step - (step - lw)) / 2;
-    for (k, ch) in word.chars().enumerate() {
-        let lx = x0 + k as i32 * step;
-        let dx = (lx + lw / 2 - at.0 - off) as f32;
-        let ly = at.1 + off - (mid * mid - dx * dx).sqrt().round() as i32 - 7;
-        pixel::text_of(c, &ch.to_string(), lx, ly, 2, if on { PAPER } else { INK }, true);
-    }
+    let side = turbo_side(at).to_radians();
+    let mid = (TURBO_IN + TURBO_OUT) as f32 / 2.0;
+    let (tx, ty) = ((at.0 + off) as f32 + mid * side.cos(), (at.1 + off) as f32 + mid * side.sin());
+    let (tw, th) = (pixel::width_of("T", 4, true), 7 * 4);
+    pixel::text_of(c, "T", tx as i32 - tw / 2, ty as i32 - th / 2, 4, if on { PAPER } else { INK }, true);
 }
 
-/// MENU: a small round key with three bars on it, standing on its shadow.
-fn menu_key(c: &mut Canvas, down: bool) {
-    let (x, y) = MENU_AT;
+
+/// Where MENU's middle is on a look: on an Advance, just under its controller's raised
+/// edge (where the screen's own place is, not moved up with the other buttons).
+fn menu_at(look: Look) -> (i32, i32) {
+    if look == Look::Advance { (MENU_AT.0, bezel(look).bottom() + 40 + 6 + MENU_R) } else { MENU_AT }
+}
+
+/// The square MENU is drawn in, with its shadow, on a look.
+fn menu_area(look: Look) -> Rect {
+    let (x, y) = menu_at(look);
+    Rect::new(x - MENU_R, y - MENU_R, 2 * MENU_R as u32 + 8, 2 * MENU_R as u32 + 8)
+}
+
+/// MENU: a small round key with three bars on it, standing on its shadow, at `(x, y)`.
+fn menu_key(c: &mut Canvas, (x, y): (i32, i32), down: bool) {
     for d in [0, PUSH / 2, PUSH] {
         disc_shade(c, x + d, y + d, MENU_R, 4);
     }
@@ -522,9 +555,9 @@ fn menu_key(c: &mut Canvas, down: bool) {
     }
 }
 
-/// Whether a finger at this place is on MENU (a little round it).
-fn on_menu(x: i32, y: i32) -> bool {
-    dist2(MENU_AT, x, y) <= (MENU_R + 12) * (MENU_R + 12)
+/// Whether a finger at this place (the screen's) is on MENU (a little round it).
+fn on_menu(x: i32, y: i32, look: Look) -> bool {
+    dist2(menu_at(look), x, y) <= (MENU_R + 12) * (MENU_R + 12)
 }
 
 /// A box with corners rounded in steps of `step` dots: radii top left, top right, bottom
@@ -687,16 +720,20 @@ pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], lo
         // The raised controller afresh, the buttons on it.
         draw_controller(c, bezel(look).bottom());
     }
-    at_controls(c, look, CONTROLS, true, |c| draw_buttons(c, down, fast, turbo));
+    at_controls(c, look, CONTROLS, true, |c| draw_buttons(c, down, fast, turbo, look != Look::Advance));
     if look == Look::Advance {
         draw_shoulders(c, down);
+        menu_key(c, menu_at(look), false);
     }
 }
 
 /// The buttons the Game Boy has, where it has them.
-fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2]) {
+/// `menu`: MENU among them (an Advance's is drawn apart, see `menu_at`).
+fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], menu: bool) {
     let (face, mark) = face_and_mark();
-    menu_key(c, false);
+    if menu {
+        menu_key(c, MENU_AT, false);
+    }
     key(c, FAST, "\u{25b6}\u{25b6}", fast);
     key(c, REW, "\u{25c0}\u{25c0}", false);
     key(c, SELECT, "SELECT", down & button::SELECT != 0);
@@ -922,8 +959,8 @@ mod tests {
         assert_eq!(hit(412, 916, Look::GameBoy), Hit::Menu);
         assert_eq!(hit(750, 1165, Look::GameBoy), Hit::Fast);
         assert_eq!(hit(70, 1165, Look::GameBoy), Hit::Rewind);
-        assert_eq!(hit(712, 907, Look::GameBoy), Hit::Turbo(true));
-        assert_eq!(hit(566, 985, Look::GameBoy), Hit::Turbo(false));
+        assert_eq!(hit(792, 968, Look::GameBoy), Hit::Turbo(true));
+        assert_eq!(hit(462, 1068, Look::GameBoy), Hit::Turbo(false));
         assert_eq!(hit(712, 948, Look::GameBoy), Hit::Buttons(button::A));
         assert_eq!(hit(566, 1048, Look::GameBoy), Hit::Buttons(button::B));
         assert_eq!(hit(470, 1148, Look::GameBoy), Hit::Buttons(button::START));
