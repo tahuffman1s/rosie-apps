@@ -5,6 +5,7 @@
 //! played through [`machine::Machine`]: `inkboy-gb` for the Game Boy and Game Boy Color.
 
 pub mod art;
+pub mod cheats;
 pub mod console;
 /// The Game Boy and Game Boy Color core.
 pub use inkboy_gb as core;

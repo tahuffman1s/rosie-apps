@@ -7,7 +7,7 @@
 //! the panel leaves them. The console's own screens (the shelf, the menus) are pictures of
 //! the same size and go the same way.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender as Channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,6 +18,7 @@ use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
+use crate::cheats;
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::machine::{self, Machine};
@@ -49,6 +50,22 @@ pub struct Moment {
 pub struct Engine {
     pub m: Box<dyn Machine>,
     since: u32,
+    /// The cheats switched on.
+    cheats: cheats::Active,
+}
+
+impl Engine {
+    fn new(m: Box<dyn Machine>) -> Engine {
+        Engine { m, since: 0, cheats: cheats::Active::default() }
+    }
+
+    /// A picture of the game, and the cheats after it.
+    fn frame(&mut self, held: u16, draw: bool) {
+        self.m.run_frame(draw);
+        if !self.cheats.is_empty() {
+            self.cheats.apply(&mut *self.m, held);
+        }
+    }
 }
 
 impl std::ops::Deref for Engine {
@@ -105,7 +122,7 @@ impl Worker {
                         e.set_buttons(*held);
                         e.since += 1;
                         let moment = e.since >= REWIND_FRAMES;
-                        e.run_frame((b.draw && i == last) || moment);
+                        e.frame(*held, (b.draw && i == last) || moment);
                         if moment {
                             e.since = 0;
                             moments.push(Moment { state: e.save_state(), grey: grey_of(&**e) });
@@ -149,6 +166,10 @@ pub struct Session {
     writer: Writer,
     /// The moments of the last minutes, oldest first.
     pub rewind: VecDeque<Moment>,
+    /// The game's cheats, when known.
+    pub cheats: Option<cheats::Found>,
+    /// The names of those switched on.
+    pub cheats_on: BTreeSet<String>,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
@@ -181,9 +202,13 @@ impl Session {
             gb.run_frame(true);
         }
         let meta = saves.meta();
-        Ok(Session {
+        let cheats_on: BTreeSet<String> = std::fs::read(saves.cheats_on())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let mut s = Session {
             game: game.clone(),
-            engine: Arc::new(Mutex::new(Engine { m: gb, since: 0 })),
+            engine: Arc::new(Mutex::new(Engine::new(gb))),
             worker: None,
             drawn: None,
             saves,
@@ -193,7 +218,14 @@ impl Session {
             played_us: 0,
             writer: Writer::default(),
             rewind: VecDeque::new(),
-        })
+            cheats: None,
+            cheats_on,
+        };
+        // Cheats kept from before are on again at once.
+        if let Some(list) = cheats::kept(data, game) {
+            s.set_cheats(cheats::Found::List(list));
+        }
+        Ok(s)
     }
 
     /// Run one picture of the game, drawn when `draw` (or when a moment is kept of it).
@@ -204,7 +236,7 @@ impl Session {
             e.set_buttons(buttons);
             e.since += 1;
             let moment = e.since >= REWIND_FRAMES;
-            e.run_frame(draw || moment);
+            e.frame(buttons, draw || moment);
             moment
         };
         if moment {
@@ -372,9 +404,47 @@ impl Session {
         gb.run_frame(true);
         self.settle();
         self.drawn = None;
-        *self.gb() = Engine { m: gb, since: 0 };
+        *self.gb() = Engine::new(gb);
         self.rewind.clear();
+        self.switch_cheats();
         Ok(())
+    }
+
+    /// The game's cheats are known: kept, and those switched on before are on again.
+    pub fn set_cheats(&mut self, found: cheats::Found) {
+        self.cheats = Some(found);
+        self.switch_cheats();
+    }
+
+    /// The cheats switched on, as the game has them.
+    pub fn cheats_on(&self) -> usize {
+        match &self.cheats {
+            Some(cheats::Found::List(l)) => l.iter().filter(|c| self.cheats_on.contains(&c.name)).count(),
+            _ => 0,
+        }
+    }
+
+    /// A cheat of the list on or off (and written down).
+    pub fn toggle_cheat(&mut self, i: usize) {
+        let Some(cheats::Found::List(l)) = &self.cheats else { return };
+        let Some(c) = l.get(i) else { return };
+        if !self.cheats_on.remove(&c.name) {
+            self.cheats_on.insert(c.name.clone());
+        }
+        let names: Vec<&String> = self.cheats_on.iter().collect();
+        crate::shelf::write_atomic(&self.saves.cheats_on(), &serde_json::to_vec(&names).unwrap_or_default());
+        self.switch_cheats();
+    }
+
+    fn switch_cheats(&mut self) {
+        self.settle();
+        let on: Vec<cheats::Cheat> = match &self.cheats {
+            Some(cheats::Found::List(l)) => l.iter().filter(|c| self.cheats_on.contains(&c.name)).cloned().collect(),
+            _ => Vec::new(),
+        };
+        let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
+        let Engine { m, cheats, .. } = &mut *e;
+        cheats.switch(&mut **m, &on.iter().collect::<Vec<_>>());
     }
 }
 

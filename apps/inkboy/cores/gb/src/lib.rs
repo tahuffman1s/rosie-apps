@@ -341,6 +341,45 @@ impl GameBoy {
         self.bus.ppu.vram[addr as usize & 0x1FFF]
     }
 
+    /// Write a byte as the game would, without time passing: for cheats.
+    pub fn poke(&mut self, addr: u16, v: u8) {
+        self.bus.poke(addr, v)
+    }
+
+    /// Write a byte of work memory into a bank of the colour console's: for cheats.
+    pub fn poke_bank(&mut self, addr: u16, bank: u8, v: u8) {
+        self.bus.poke_bank(addr, bank, v)
+    }
+
+    /// Change the game's program where a Game Genie would: `addr` in each bank it can be
+    /// read at, where the byte there is `compare` (if given). The bytes changed and what
+    /// they were, to put them back with [`unpatch`](Self::unpatch).
+    pub fn patch(&mut self, addr: u16, v: u8, compare: Option<u8>) -> Vec<(usize, u8)> {
+        let rom = &mut self.bus.cart.rom;
+        let spots: Vec<usize> = match addr {
+            0..=0x3FFF => vec![addr as usize],
+            0x4000..=0x7FFF => (0..rom.len() / 0x4000).map(|b| b * 0x4000 + (addr as usize - 0x4000)).collect(),
+            _ => Vec::new(),
+        };
+        let mut was = Vec::new();
+        for at in spots {
+            if at < rom.len() && compare.is_none_or(|c| rom[at] == c) {
+                was.push((at, rom[at]));
+                rom[at] = v;
+            }
+        }
+        was
+    }
+
+    /// Put back bytes changed by [`patch`](Self::patch), the last first.
+    pub fn unpatch(&mut self, was: &[(usize, u8)]) {
+        for (at, v) in was.iter().rev() {
+            if let Some(b) = self.bus.cart.rom.get_mut(*at) {
+                *b = *v;
+            }
+        }
+    }
+
     /// A byte of memory as the program would read it, without time passing (tests).
     pub fn peek(&self, addr: u16) -> u8 {
         self.bus.peek(addr)

@@ -77,6 +77,20 @@ pub trait Machine: Send {
     fn save_state(&mut self) -> Vec<u8>;
     /// Back to a moment kept with [`save_state`](Self::save_state).
     fn load_state(&mut self, data: &[u8]) -> Result<(), String>;
+    /// Memory as the game reads it (1, 2 or 4 bytes): for cheats.
+    fn mem_read(&mut self, addr: u32, bytes: u8) -> u32;
+    /// Memory written as the game would: for cheats.
+    fn mem_write(&mut self, addr: u32, bytes: u8, v: u32);
+    /// A byte of a bank of work memory (the colour console's): for cheats.
+    fn mem_write_bank(&mut self, addr: u32, _bank: u8, v: u8) {
+        self.mem_write(addr, 1, v as u32)
+    }
+    /// The game's program changed where a Game Genie would; what was there before.
+    fn patch(&mut self, _addr: u16, _v: u8, _compare: Option<u8>) -> Vec<(usize, u8)> {
+        Vec::new()
+    }
+    /// The program put back as it was.
+    fn unpatch(&mut self, _was: &[(usize, u8)]) {}
 }
 
 /// Whether a game file is for the Game Boy Advance: by its name, else by its header.
@@ -129,6 +143,21 @@ impl Machine for GameBoy {
     }
     fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
         GameBoy::load_state(self, data).map_err(|e| e.text().to_string())
+    }
+    fn mem_read(&mut self, addr: u32, _bytes: u8) -> u32 {
+        self.peek(addr as u16) as u32
+    }
+    fn mem_write(&mut self, addr: u32, _bytes: u8, v: u32) {
+        self.poke(addr as u16, v as u8)
+    }
+    fn mem_write_bank(&mut self, addr: u32, bank: u8, v: u8) {
+        self.poke_bank(addr as u16, bank, v)
+    }
+    fn patch(&mut self, addr: u16, v: u8, compare: Option<u8>) -> Vec<(usize, u8)> {
+        GameBoy::patch(self, addr, v, compare)
+    }
+    fn unpatch(&mut self, was: &[(usize, u8)]) {
+        GameBoy::unpatch(self, was)
     }
 }
 
@@ -185,5 +214,11 @@ impl Machine for Gba {
     }
     fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
         Gba::load_state(self, data)
+    }
+    fn mem_read(&mut self, addr: u32, bytes: u8) -> u32 {
+        self.cheat_read(addr, bytes)
+    }
+    fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {
+        self.cheat_write(addr, bytes, v)
     }
 }

@@ -20,6 +20,7 @@ use rosie_app::{AppEnv, Ctx};
 use crate::art::{self, Art};
 use crate::core::{H, W};
 use crate::machine::button;
+use crate::cheats;
 use crate::meta;
 use crate::lcd::{self, Lcd, SH, SW};
 use crate::pixel;
@@ -87,6 +88,8 @@ pub enum Mode {
     Rewind(usize),
     /// What is known about the game in the middle of the shelf.
     Info,
+    /// The game's cheats, to switch on and off.
+    Cheats,
 }
 
 /// What the player asked for.
@@ -164,6 +167,8 @@ pub struct Console {
     metas: HashMap<String, Meta>,
     /// What is known about games (by key): from the file, then from the database.
     infos: HashMap<String, meta::News>,
+    /// The game's cheats being looked for.
+    cheat_rx: Option<Receiver<cheats::Found>>,
     /// The game being looked up, and what comes of it.
     info_rx: Option<(String, Receiver<meta::News>)>,
     /// The shelf is sliding: from which side, since when (ms).
@@ -189,6 +194,10 @@ fn now_label(then: i64, now: i64) -> String {
         _ => format!("{} DAYS AGO", ago / 86_400),
     }
 }
+
+/// Where the cheats' rows start, and how tall each is (dots).
+const CHEATS_TOP: i32 = 98;
+const CHEAT_ROW: i32 = 70;
 
 /// A file's size: "8 MB", "512 KB".
 fn size_label(bytes: u64) -> String {
@@ -232,6 +241,7 @@ impl Console {
             boxes_asked: false,
             metas: HashMap::new(),
             infos: HashMap::new(),
+            cheat_rx: None,
             info_rx: None,
             slide: None,
             boot_ms: 0,
@@ -362,6 +372,10 @@ impl Console {
             ("LOAD", String::new()),
             ("FAST", if fast { "ON" } else { "OFF" }.into()),
             ("START OVER", String::new()),
+            ("CHEATS", match self.session.as_ref().map_or(0, |s| s.cheats_on()) {
+                0 => String::new(),
+                n => format!("\u{2605}{n}"),
+            }),
             ("OPTIONS", String::new()),
             ("GAMES", String::new()),
         ]
@@ -374,6 +388,7 @@ impl Console {
             Mode::Options => self.options().len(),
             Mode::Slots(_) => SLOTS,
             Mode::Restart => 2,
+            Mode::Cheats => self.cheat_list().map_or(0, |l| l.len()),
             _ => 0,
         }
     }
@@ -458,6 +473,31 @@ impl Console {
                 }
                 Go::Stay
             }
+            Mode::Cheats => {
+                let n = rows.max(1);
+                let page = self.cheat_page();
+                match act {
+                    Act::Up => self.cursor = (self.cursor + n - 1) % n,
+                    Act::Down => self.cursor = (self.cursor + 1) % n,
+                    Act::Left | Act::Prev => self.cursor = self.cursor.saturating_sub(page),
+                    Act::Right | Act::Next => self.cursor = (self.cursor + page).min(n - 1),
+                    Act::A | Act::Start => match self.session.as_mut() {
+                        Some(s) if rows > 0 => s.toggle_cheat(self.cursor),
+                        // Offline: try again.
+                        Some(s) if s.cheats == Some(cheats::Found::Offline) => {
+                            s.cheats = None;
+                            self.cheat_rx = None;
+                        }
+                        _ => {}
+                    },
+                    Act::B | Act::Menu | Act::Select => {
+                        self.go(Mode::Menu);
+                        self.cursor = 6;
+                    }
+                    _ => {}
+                }
+                Go::Stay
+            }
             Mode::Info => {
                 let n = self.games.len().max(1);
                 match act {
@@ -534,7 +574,7 @@ impl Console {
             }
             Mode::Options => {
                 self.go(Mode::Menu);
-                self.cursor = 6;
+                self.cursor = 7;
                 Go::Stay
             }
             _ => {
@@ -584,6 +624,10 @@ impl Console {
                     Go::Stay
                 }
                 6 => {
+                    self.go(Mode::Cheats);
+                    Go::Stay
+                }
+                7 => {
                     self.go(Mode::Options);
                     Go::Stay
                 }
@@ -681,6 +725,44 @@ impl Console {
                 .cloned()
                 .collect();
             self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
+        }
+    }
+
+    /// The cheats of the game open, when known.
+    fn cheat_list(&self) -> Option<&[cheats::Cheat]> {
+        match self.session.as_ref()?.cheats.as_ref()? {
+            cheats::Found::List(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    /// Cheats on a page of the screen.
+    fn cheat_page(&self) -> usize {
+        ((pad::game_area(self.front_look()).h as i32 - CHEATS_TOP - 90) / CHEAT_ROW).max(1) as usize
+    }
+
+    /// Look for the open game's cheats, if not known yet.
+    fn ask_cheats(&mut self, sim: bool) {
+        let Some(s) = self.session.as_ref() else { return };
+        if s.cheats.is_some() || self.cheat_rx.is_some() {
+            return;
+        }
+        self.cheat_rx = Some(cheats::fetch(s.game.clone(), &self.data, self.settings.art && !sim));
+    }
+
+    /// The cheats, if they came.
+    fn new_cheats(&mut self) {
+        let Some(rx) = self.cheat_rx.as_ref() else { return };
+        match rx.try_recv() {
+            Ok(found) => {
+                if let Some(s) = self.session.as_mut() {
+                    s.set_cheats(found);
+                }
+                self.cheat_rx = None;
+                self.dirty = true;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.cheat_rx = None,
         }
     }
 
@@ -861,6 +943,7 @@ impl Console {
             Mode::Slots(save) => self.draw_slots(l, save),
             Mode::Rewind(i) => self.draw_rewind(l, i, now_ms),
             Mode::Info => self.draw_info(l, now_ms),
+            Mode::Cheats => self.draw_cheats(l),
         }
         if let Some(note) = self.note.clone() {
             let lines = lcd::wrap(&note, 22, 4);
@@ -1154,6 +1237,70 @@ impl Console {
             l.text_mid(&page, 0, SW, l.h - 56, 4, true);
             self.targets.push(((0, l.h - 110, 260, 110), Target::Act(Act::Left)));
             self.targets.push(((SW - 260, l.h - 110, 260, 110), Target::Act(Act::Right)));
+        }
+    }
+
+    /// The game's cheats: a page of them, each with a box ticked with a star when it is on.
+    fn draw_cheats(&mut self, l: &mut Lcd) {
+        self.behind(l);
+        let (x, w) = (16, SW - 32);
+        l.window(x, 8, w, l.h - 16);
+        let on = self.session.as_ref().map_or(0, |s| s.cheats_on());
+        let title = if on > 0 { format!("\u{2605} CHEATS \u{b7} {on} ON \u{2605}") } else { "\u{2605} CHEATS \u{2605}".into() };
+        l.text_mid(&title, x, w, 34, 4, true);
+        l.rect(x + 24, 80, w - 48, 3, true);
+        let status = match self.session.as_ref().and_then(|s| s.cheats.as_ref()) {
+            None => Some("LOOKING FOR CHEATS..."),
+            Some(cheats::Found::Offline) => Some("OFFLINE"),
+            Some(cheats::Found::None) => Some("NO CHEATS FOR THIS GAME"),
+            Some(cheats::Found::List(_)) => None,
+        };
+        if let Some(st) = status {
+            l.text_mid(st, x, w, (l.h - 30) / 2, 4, true);
+            self.targets.push(((0, 0, SW, SH), Target::Act(Act::A)));
+            return;
+        }
+        let list: Vec<(String, bool)> = {
+            let s = self.session.as_ref().expect("a game");
+            self.cheat_list()
+                .unwrap_or(&[])
+                .iter()
+                .map(|c| (c.name.clone(), s.cheats_on.contains(&c.name)))
+                .collect()
+        };
+        let page = self.cheat_page();
+        let first = self.cursor / page * page;
+        let size = 3;
+        let tx = x + 92;
+        let chars = ((x + w - 30 - tx) / (lcd::width("MM", size) - lcd::width("M", size))).max(8) as usize;
+        for (k, (name, is_on)) in list.iter().enumerate().skip(first).take(page) {
+            let ry = CHEATS_TOP + (k - first) as i32 * CHEAT_ROW;
+            let chosen = k == self.cursor;
+            if chosen {
+                l.rect(x + 14, ry, w - 28, CHEAT_ROW - 6, true);
+            }
+            // The box: a star in it when on.
+            let (bx, by, bs) = (x + 36, ry + (CHEAT_ROW - 6 - 36) / 2, 36);
+            l.rect(bx, by, bs, bs, !chosen);
+            l.rect(bx + 4, by + 4, bs - 8, bs - 8, chosen);
+            if *is_on {
+                l.text_mid("\u{2605}", bx, bs, by + 7, 3, !chosen);
+            }
+            let lines = lcd::wrap(name, chars, 2);
+            let th = lines.len() as i32 * 30 - 9;
+            let mut ty = ry + (CHEAT_ROW - 6 - th) / 2;
+            for line in &lines {
+                l.text(line, tx, ty, size, !chosen);
+                ty += 30;
+            }
+            self.targets.push(((x + 10, ry, w - 20, CHEAT_ROW), Target::Row(k)));
+        }
+        let pages = list.len().div_ceil(page);
+        if pages > 1 {
+            let label = format!("\u{25c0}  {}/{pages}  \u{25b6}", first / page + 1);
+            l.text_mid(&label, x, w, l.h - 62, 4, true);
+            self.targets.push(((0, l.h - 90, 260, 90), Target::Act(Act::Left)));
+            self.targets.push(((SW - 260, l.h - 90, 260, 90), Target::Act(Act::Right)));
         }
     }
 
@@ -1494,7 +1641,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 let into = now_ms % BEAT_MS;
                 w = w.min(if into < BEAT_DIM_MS { BEAT_DIM_MS - into } else { BEAT_MS - into });
             }
-            if con.boxes_rx.is_some() || con.info_rx.is_some() {
+            if con.boxes_rx.is_some() || con.info_rx.is_some() || con.cheat_rx.is_some() {
                 w = w.min(200);
             }
             w
@@ -1808,6 +1955,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 con.ask_info(sim);
             }
             con.new_info();
+            if con.mode == Mode::Cheats {
+                con.ask_cheats(sim);
+            }
+            con.new_cheats();
         }
         match go {
             Go::Stay => {}
@@ -1885,6 +2036,16 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         // everything waiting to go out painted in.
         if con.mode != Mode::Play {
             // A look-up under way is waited for (it reads kept lists only, in the sim).
+            if con.mode == Mode::Cheats {
+                con.ask_cheats(true);
+                for _ in 0..200 {
+                    con.new_cheats();
+                    if con.cheat_rx.is_none() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
             if con.mode == Mode::Info {
                 con.ask_info(true);
                 for _ in 0..200 {

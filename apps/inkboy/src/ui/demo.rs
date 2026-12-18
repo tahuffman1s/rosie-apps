@@ -1,7 +1,7 @@
 //! Demo scenes: screenshots in the sim, and the starting points of the UI tests.
 //!
 //! Scenes: boot (switching on), empty, shelf, info, play, menu, save, load, rewind,
-//! restart, options. The console is already on in each but the first, at the screen of its name.
+//! restart, options, cheats. The console is already on in each but the first, at the screen of its name.
 //!
 //! The "games" of the scenes are copies of the practice room under made-up names: there is
 //! no game in this repository but that one.
@@ -63,6 +63,29 @@ fn plant_lists(data: &Path) {
     }
 }
 
+/// A kept list of cheats for a made-up game (made up too): memory nothing in the practice
+/// room uses.
+fn plant_cheats(data: &Path, key: &str) {
+    let names = [
+        "Infinite Lives",
+        "Infinite Lantern Oil",
+        "Max Gold Coins",
+        "Walk Through Walls",
+        "Moon Jump (Hold A)",
+        "Never Get Lost In The Fog Of The Cove",
+        "Have All Keys",
+        "Fish Bite Every Cast",
+        "Start On The Last Island",
+        "Night Never Falls",
+    ];
+    let mut text = format!("cheats = {}\n", names.len());
+    for (i, n) in names.iter().enumerate() {
+        text.push_str(&format!("\ncheat{i}_desc = \"{n}\"\ncheat{i}_code = \"01{:02X}{:02X}DF\"\ncheat{i}_enable = false\n", 9 + i, 0x80 + i));
+    }
+    let _ = std::fs::create_dir_all(data.join("cheats"));
+    let _ = std::fs::write(data.join("cheats").join(format!("{key}.cht")), text);
+}
+
 /// Play a game for a while without a screen, so it has a place, a picture and a play time.
 fn played(con: &Console, key: &str, walk: &[(u16, u32)], seconds: u64, now: i64) {
     let Some(game) = con.games.iter().find(|g| g.key == key).cloned() else {
@@ -91,6 +114,7 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     let _ = std::fs::remove_dir_all(env.data.join("saves"));
     let _ = std::fs::remove_dir_all(env.data.join("art"));
     let _ = std::fs::remove_dir_all(env.data.join("meta"));
+    let _ = std::fs::remove_dir_all(env.data.join("cheats"));
     let _ = std::fs::remove_file(env.data.join("settings.json"));
     let _ = std::fs::remove_dir_all(env.books.join("Games"));
     if name != "empty" && name != "play" && name != "file" {
@@ -175,8 +199,18 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         "load" => Mode::Slots(false),
         "restart" => Mode::Restart,
         "rewind" => Mode::Rewind(0),
+        "cheats" => Mode::Cheats,
         _ => Mode::Menu,
     });
+    if name == "cheats" {
+        plant_cheats(&env.data, &game.key);
+        if let Some(s) = con.session.as_mut() {
+            let list = crate::cheats::kept(&env.data, &game).unwrap_or_default();
+            s.set_cheats(crate::cheats::Found::List(list));
+            s.toggle_cheat(0);
+            s.toggle_cheat(3);
+        }
+    }
     if let (Mode::Rewind(_), Some(s)) = (con.mode, con.session.as_mut()) {
         s.remember();
         con.mode = Mode::Rewind(s.rewind.len() / 3);

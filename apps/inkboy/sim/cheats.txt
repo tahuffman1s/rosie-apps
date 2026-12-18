@@ -1,0 +1,4 @@
+# INKBOY_DEMO=cheats
+# The game's cheats, two of them on.
+wait 10
+wait 500

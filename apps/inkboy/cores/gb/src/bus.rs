@@ -500,6 +500,17 @@ impl Bus {
         }
     }
 
+    /// A byte of work memory in a bank of the colour console's (1 to 7) at
+    /// D000-DFFF, whichever bank is switched in; elsewhere as any write.
+    pub(crate) fn poke_bank(&mut self, addr: u16, bank: u8, v: u8) {
+        if self.cgb && (0xD000..=0xDFFF).contains(&addr) {
+            let b = (bank as usize & 7).max(1);
+            self.wram[b * 0x1000 + (addr as usize - 0xD000)] = v;
+        } else {
+            self.poke(addr, v);
+        }
+    }
+
     fn wram_at(&self, addr: u16) -> usize {
         let a = addr as usize & 0x1FFF;
         if a < 0x1000 {
@@ -569,7 +580,7 @@ impl Bus {
         }
     }
 
-    fn poke(&mut self, addr: u16, v: u8) {
+    pub(crate) fn poke(&mut self, addr: u16, v: u8) {
         match addr >> 12 {
             0x0..=0x7 => self.cart.control(addr, v),
             0x8 | 0x9 => {

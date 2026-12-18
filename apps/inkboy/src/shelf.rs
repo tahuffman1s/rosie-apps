@@ -310,6 +310,10 @@ impl Saves {
     pub fn meta_file(&self) -> PathBuf {
         self.dir.join("meta.json")
     }
+    /// The names of the cheats switched on.
+    pub fn cheats_on(&self) -> PathBuf {
+        self.dir.join("cheats.json")
+    }
 }
 
 /// A saved picture of the game screen: grey levels, of a size a machine has.

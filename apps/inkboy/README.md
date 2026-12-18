@@ -59,7 +59,10 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   bands of it torn sideways, streaks across it, as the rewind's run back.
 - **The menu**: tap the screen or the console around it, or Menu (or press the Menu or Back
   key). The game pauses, lighter, behind a list: Resume, Rewind, Save, Load, Fast, Start
-  over, Options, Games (back to the shelf). B or Menu goes on playing.
+  over, Cheats, Options, Games (back to the shelf). B or Menu goes on playing.
+- **Cheats**: the game's cheats by name, a page at a time (below); A or a tap switches one
+  on or off (a star in its box), left and right turn the page. Those on stay on for the
+  game, the next time too; the menu shows how many.
 - **Rewind**: the last two minutes of the game, a moment every half second. Left and right
   (or a finger on the bar) go back and forth through them, showing each; A plays on from
   the one shown, B goes back to the menu and changes nothing. Going back, the picture runs
@@ -114,6 +117,26 @@ the words of its file name, then of the title in its header (all of them must be
 shortest name wins, the USA or world release first). Art kept from before is there at once; new art arrives while the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
 have none of a kind is asked about again a week later; while offline nothing is kept and
 nothing waits. "Game art" in the options switches it off. The boxes belong to their makers; none comes with the app.
+
+### Cheats
+
+Nothing to type: the cheats come from the [libretro database](https://github.com/libretro/libretro-database)
+(`cht/`), whose lists hold several thousand for these consoles, each with a name. A game's list
+is found by the words of its file's name (then of the title in its header) among the names
+of the lists, which are fetched from GitHub once a month; the list itself is fetched the
+first time the cheats are opened and kept in `cheats/` in the app's data folder, so it is
+there offline from then on (`src/cheats.rs`). "Game art" switched off keeps it from the net
+too.
+
+Only cheats Inkboy can do are offered. On the Game Boy and Game Boy Color: GameShark codes
+(a byte of memory kept at a value after every picture, in a bank of the colour console's
+work memory where the code says) and Game Genie codes (a byte of the game's program changed,
+where it was a given byte; put back when switched off). On the Game Boy Advance:
+CodeBreaker codes that are not encrypted (memory kept at a value, filled, ORed, ANDed or
+added to, and conditions on memory or the buttons held). That is, of the database, 11,800
+cheats for 1,374 of its 1,496 Game Boy games, 7,000 for 776 of 960 Color games and 6,650
+for 495 of 517 Advance games; codes left out are those with a value to choose (`??`),
+encrypted ones, and the Advance's GameShark and Action Replay codes.
 
 ### Game info
 
@@ -419,12 +442,13 @@ Nothing here has run on the PB970. In particular:
 | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-menu.png) |
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 | ![What is known about a game](../../docs/screenshots/inkboy-info.png) | ![The options](../../docs/screenshots/inkboy-options.png) |
+| ![A game's cheats](../../docs/screenshots/inkboy-cheats.png) | |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
 `inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong
 on the Advance, drawn by hand rather than from a script in `sim/`).
 The games in the pictures are the practice room (a small program used by the tests, where
-a figure walks around) under made-up names; the facts about Lantern Cove are made up too.
+a figure walks around) under made-up names; the facts about Lantern Cove and its cheats are made up too.
 
 To draw them again:
 

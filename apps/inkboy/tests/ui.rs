@@ -87,10 +87,10 @@ const UP: &str = "long 195 900\n";
 const PAUSE: &str = "tap 400 400\n";
 const MENU_KEY: &str = "tap 412 916\n";
 /// Rows of the pause menu, and of the save files.
-const RESUME: &str = "tap 400 314\n";
-const REWIND: &str = "tap 400 372\n";
-const SAVE: &str = "tap 400 430\n";
-const LOAD: &str = "tap 400 488\n";
+const RESUME: &str = "tap 400 265\n";
+const REWIND: &str = "tap 400 323\n";
+const SAVE: &str = "tap 400 381\n";
+const LOAD: &str = "tap 400 439\n";
 const FILE_1: &str = "tap 400 304\n";
 const FILE_2: &str = "tap 400 510\n";
 
@@ -311,4 +311,36 @@ fn buttons_go_down_and_come_up() {
     assert!(pressed.iter().all(|r| !r.full && r.rect.intersect(&pic).is_empty()));
     // Not the whole row of buttons each time: B was not touched.
     assert_eq!(over(566, 1048), 0);
+}
+
+/// A cheat switched on keeps memory at its value after every picture, comes back on when
+/// the game is opened again, and is gone when switched off.
+#[test]
+fn a_cheat_keeps_memory_at_its_value() {
+    use inkboy::cheats::Found;
+    use inkboy::play::Session;
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let game = inkboy::shelf::Game::practice();
+    let text = "cheats = 1\ncheat0_desc = \"Lucky\"\ncheat0_code = \"0177F0DF\"\n";
+    std::fs::create_dir_all(data.join("cheats")).unwrap();
+    std::fs::write(data.join("cheats").join(format!("{}.cht", game.key)), text).unwrap();
+    let mut s = Session::open(&game, &data, 0).unwrap();
+    assert!(matches!(&s.cheats, Some(Found::List(l)) if l.len() == 1));
+    let read = |s: &Session| s.gb().m.mem_read(0xDFF0, 1);
+    s.step(0, false);
+    assert_ne!(read(&s), 0x77);
+    s.toggle_cheat(0);
+    s.step(0, false);
+    assert_eq!(read(&s), 0x77);
+    assert_eq!(s.cheats_on(), 1);
+    drop(s);
+    let mut s = Session::open(&game, &data, 0).unwrap();
+    s.gb().m.mem_write(0xDFF0, 1, 0);
+    s.step(0, false);
+    assert_eq!(read(&s), 0x77, "on again");
+    s.toggle_cheat(0);
+    s.gb().m.mem_write(0xDFF0, 1, 0);
+    s.step(0, false);
+    assert_eq!(read(&s), 0);
 }

@@ -229,6 +229,24 @@ impl Gba {
         self.bus.rtc.now = local;
     }
 
+    /// Read memory as the game would, without time passing: 1, 2 or 4 bytes. For cheats.
+    pub fn cheat_read(&mut self, addr: u32, bytes: u8) -> u32 {
+        match bytes {
+            1 => self.bus.load8(addr) as u32,
+            2 => self.bus.load16(addr & !1) as u32,
+            _ => self.bus.load32(addr & !3),
+        }
+    }
+
+    /// Write memory as the game would, without time passing: 1, 2 or 4 bytes. For cheats.
+    pub fn cheat_write(&mut self, addr: u32, bytes: u8, v: u32) {
+        match bytes {
+            1 => self.bus.store8(addr, v as u8),
+            2 => self.bus.store16(addr & !1, v as u16),
+            _ => self.bus.store32(addr & !3, v),
+        }
+    }
+
     /// A word of work memory or the cartridge, as the game would read it (for tests).
     pub fn peek(&self, addr: u32) -> u32 {
         self.bus.peek32(addr)
