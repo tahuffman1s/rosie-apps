@@ -1,0 +1,17 @@
+# Needs a WAD in the books folder (ROSIE_BOOKS). The first game on the list, its menu, a new
+# game (Enter three times: the episode, the skill), then forward, forward and a turn.
+wait 500
+tap 400 300
+wait 3000
+tap 88 602
+wait 500
+tap 210 1116
+wait 500
+tap 210 1116
+wait 500
+tap 210 1116
+wait 2500
+long 210 734
+long 210 734
+long 334 858
+wait 600

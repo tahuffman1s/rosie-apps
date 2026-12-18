@@ -1,0 +1,32 @@
+[package]
+name = "rosie-inkfiend"
+version = "0.1.0"
+edition.workspace = true
+# The app's own code is AGPL-3.0-or-later; the engine in doom/ is GPL-2.0-or-later
+# (doomgeneric, from id Software's released source), which the whole binary is then
+# distributed under the terms of as well (GPL-3.0 and AGPL-3.0 combine).
+license = "AGPL-3.0-or-later AND GPL-2.0-or-later"
+repository.workspace = true
+description = "Inkfiend for Rosie: the Doom engine (doomgeneric) on e-ink, with your own WAD files"
+build = "build.rs"
+
+[lib]
+name = "inkfiend"
+path = "src/lib.rs"
+
+[[bin]]
+name = "inkfiend"
+path = "src/main.rs"
+
+[dependencies]
+rosie-app.workspace = true
+# Freedoom, fetched on request: the same HTTPS stack as Rosie's store (rustls, certificates verified).
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+tempfile = "3"
