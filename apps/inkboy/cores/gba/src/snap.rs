@@ -39,6 +39,13 @@ impl Snap {
         self.u32(v);
     }
 
+    pub fn later_u64(&mut self, v: &mut u64) {
+        if self.reading && self.pos >= self.data.len() {
+            return;
+        }
+        self.u64(v);
+    }
+
     pub fn u8(&mut self, v: &mut u8) {
         let mut b = [*v];
         self.bytes(&mut b);

@@ -108,14 +108,18 @@ impl Gba {
     #[inline]
     fn step(&mut self) {
         let (cpu, bus) = (&mut self.cpu, &mut self.bus);
-        if bus.irq_line && cpu.irq() {
+        if bus.irq_due() && cpu.irq() {
             bus.halted = false;
         }
         if bus.halted {
             bus.skip();
         } else {
+            // An interrupt on its way (it reaches the processor a few clocks after it is
+            // asked for) comes between two instructions: one at a time till it does, as a
+            // block cannot be broken into.
+            let irq_coming = bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at;
             match &mut self.jit {
-                Some(jit) if jit::compiles(cpu.next) => {
+                Some(jit) if jit::compiles(cpu.next) && !irq_coming => {
                     jit.forget(bus);
                     bus.left_bios();
                     let clocks = jit.run(cpu, bus);

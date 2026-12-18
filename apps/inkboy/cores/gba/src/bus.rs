@@ -93,6 +93,9 @@ pub struct Bus {
     pub waiting: bool,
     /// An interrupt is asked for and enabled: the processor takes it.
     pub irq_line: bool,
+    /// When an interrupt asked for reaches the processor (and wakes it): seven clocks
+    /// after it is asked for, as mGBA measured.
+    pub irq_at: u64,
     timers: [Timer; 4],
     dma: [Dma; 4],
     /// The last value DMA carried: what it writes when it reads from where it cannot.
@@ -160,6 +163,7 @@ impl Bus {
             halted: false,
             waiting: false,
             irq_line: false,
+            irq_at: u64::MAX,
             timers: [Timer::default(); 4],
             dma: [Dma::default(); 4],
             dma_latch: 0,
@@ -680,17 +684,38 @@ impl Bus {
 
     /// Ask for interrupts `bits`.
     pub fn request(&mut self, bits: u16) {
+        self.request_at(bits, self.cycles);
+    }
+
+    /// Ask for interrupts `bits`, at clock `when`.
+    fn request_at(&mut self, bits: u16, when: u64) {
         let f = self.iflags() | bits;
         self.set_reg16(0x202, f);
-        self.update_irq();
+        self.irq_from(when);
     }
 
     fn update_irq(&mut self) {
+        self.irq_from(self.cycles);
+    }
+
+    /// An interrupt asked for and enabled at `when` reaches the processor a little later.
+    fn irq_from(&mut self, when: u64) {
         let pending = self.ie() & self.iflags() & 0x3FFF != 0;
-        if pending {
+        if !pending {
+            self.irq_at = u64::MAX;
+        } else if self.irq_at == u64::MAX {
+            self.irq_at = when + 7;
+            self.next_event = self.next_event.min(self.irq_at);
+        }
+        if self.irq_at <= self.cycles {
             self.halted = false;
         }
         self.irq_line = pending && self.io[0x208] & 1 != 0;
+    }
+
+    /// An interrupt reaches the processor now.
+    pub fn irq_due(&self) -> bool {
+        self.irq_line && self.cycles >= self.irq_at
     }
 
     fn io_read16(&mut self, addr: u32) -> u16 {
@@ -753,6 +778,10 @@ impl Bus {
 
     fn io_write8(&mut self, addr: u32, v: u8) {
         self.stop = true;
+        // What is due happens first (a timer's overflow with the reload it had then).
+        if self.cycles >= self.next_event {
+            self.events();
+        }
         let a = (addr & 0x00FF_FFFF) as usize;
         if a >= 0x400 {
             return;
@@ -846,8 +875,16 @@ impl Bus {
             return tm.count;
         }
         let shift = PRESCALE[(tm.ctrl & 3) as usize];
-        let n = (self.cycles.saturating_sub(tm.since)) >> shift;
-        (tm.count as u64 + n).min(0xFFFF) as u16
+        // A divided timer ticks when the clock passes a multiple of its divider.
+        let n = if self.cycles > tm.since { (self.cycles >> shift) - (tm.since >> shift) } else { 0 };
+        let c = tm.count as u64 + n;
+        if c <= 0xFFFF {
+            return c as u16;
+        }
+        // Past an overflow not yet seen to (it is, after this instruction): counting on
+        // from the reload.
+        let period = 0x10000 - tm.reload as u64;
+        (tm.reload as u64 + (c - 0x10000) % period) as u16
     }
 
     fn timer_control(&mut self, t: usize, v: u16) {
@@ -873,7 +910,7 @@ impl Bus {
             return;
         }
         let shift = PRESCALE[(tm.ctrl & 3) as usize];
-        tm.at = tm.since + ((0x10000 - tm.count as u64) << shift);
+        tm.at = ((tm.since >> shift) + (0x10000 - tm.count as u64)) << shift;
         self.next_event = self.next_event.min(tm.at);
     }
 
@@ -885,7 +922,7 @@ impl Bus {
         let irq = tm.ctrl & 0x40 != 0;
         self.schedule_timer(t);
         if irq {
-            self.request(IRQ_TIMER0 << t);
+            self.request_at(IRQ_TIMER0 << t, when);
         }
         if t < 2 {
             self.fifo_tick(t);
@@ -1069,6 +1106,11 @@ impl Bus {
                 self.screen_event(screen);
                 continue;
             }
+            if self.irq_at <= self.cycles {
+                self.halted = false;
+            } else {
+                next = next.min(self.irq_at);
+            }
             self.next_event = next.min(screen);
             if self.next_event > self.cycles {
                 break;
@@ -1146,6 +1188,7 @@ impl Bus {
         s.bool(&mut self.in_bios);
         self.rtc.snap(s);
         s.later_u32(&mut self.dma_latch);
+        s.later_u64(&mut self.irq_at);
         let w = self.reg16(0x204);
         self.set_waits(w);
     }
