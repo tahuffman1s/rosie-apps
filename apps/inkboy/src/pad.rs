@@ -156,6 +156,50 @@ const SHOULDER_EDGE: i32 = 16;
 const SHOULDER_HELD: i32 = 6;
 
 
+/// Where the buttons under the front are, on the Game Boy.
+const CONTROLS: Rect = Rect::new(0, 884, 825, 316);
+
+/// How far up the buttons are on a look: on the Advance, whose front is shorter, they come
+/// up to its shoulder buttons, the room left over at the bottom.
+fn rise(look: Look) -> i32 {
+    if look == Look::Advance { 128 } else { 0 }
+}
+
+fn raised(r: Rect, look: Look) -> Rect {
+    Rect::new(r.x, r.y - rise(look), r.w, r.h)
+}
+
+/// Draw with `f` some of the buttons, in `area` where they are on the Game Boy, into `c`
+/// where they are on `look`; returns where that is. With `over`, only what `f` drew
+/// (not the body's grey) is put on what is there.
+fn at_controls(c: &mut Canvas, look: Look, area: Rect, over: bool, f: impl FnOnce(&mut Canvas)) -> Rect {
+    let up = rise(look);
+    if up == 0 {
+        f(c);
+        return area;
+    }
+    let mut s = Canvas::new(c.width, c.height);
+    s.fill(BODY_GREY);
+    f(&mut s);
+    let w = c.width as usize;
+    let (x0, x1) = (area.x as usize, area.right() as usize);
+    for y in area.y..area.bottom() {
+        let from = y as usize * w;
+        let to = (y - up) as usize * w;
+        if over {
+            for x in x0..x1 {
+                let p = s.pixels[from + x];
+                if p != BODY_GREY {
+                    c.pixels[to + x] = p;
+                }
+            }
+        } else {
+            c.pixels[to + x0..to + x1].copy_from_slice(&s.pixels[from + x0..from + x1]);
+        }
+    }
+    raised(area, look)
+}
+
 /// Where the game's picture is on the screen: the whole of [`PICTURE`], or the Advance's
 /// close glass around its own picture.
 pub fn game_area(look: Look) -> Rect {
@@ -225,8 +269,9 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
             return Hit::Buttons(button::R);
         }
     }
-    // Under an Advance's front, its controller.
+    // Under an Advance's front, its controller, the buttons higher up than on the Game Boy.
     let below = look == Look::Advance && y >= bezel(look).bottom();
+    let y = if below { y + rise(look) } else { y };
     if !below && PICTURE.contains(x, y) {
         return Hit::Screen(x - PICTURE.x, y - PICTURE.y);
     }
@@ -336,25 +381,25 @@ fn shoulder(c: &mut Canvas, r: Rect, s: &str, down: bool, radii: [i32; 4]) {
 }
 
 /// MENU, pressed or not; returns its place.
-pub fn draw_menu(c: &mut Canvas, down: bool) -> Rect {
-    key(c, MENU, "MENU", down);
-    MENU
+pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
+    at_controls(c, look, MENU, false, |c| key(c, MENU, "MENU", down))
 }
 
 /// Whether a finger at this place is on the MENU key itself (not on the picture).
-pub fn on_menu_key(x: i32, y: i32) -> bool {
-    grown(MENU, 6).contains(x, y)
+pub fn on_menu_key(x: i32, y: i32, look: Look) -> bool {
+    grown(raised(MENU, look), 6).contains(x, y)
 }
 
 /// The "Fast" button alone (it changes while playing); returns its place. While fast
 /// forward is on it stays down, with the speed on it.
-pub fn draw_fast(c: &mut Canvas, on: bool, speed: u32) -> Rect {
-    if on {
-        key(c, FAST, &format!("\u{d7}{speed} ON"), true);
-    } else {
-        key(c, FAST, "FAST", false);
-    }
-    FAST
+pub fn draw_fast(c: &mut Canvas, on: bool, speed: u32, look: Look) -> Rect {
+    at_controls(c, look, FAST, false, |c| {
+        if on {
+            key(c, FAST, &format!("\u{d7}{speed} ON"), true);
+        } else {
+            key(c, FAST, "FAST", false);
+        }
+    })
 }
 
 /// A box with corners rounded in steps of `step` dots: radii top left, top right, bottom
@@ -558,9 +603,6 @@ pub fn draw_frame(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, fas
     // The console's body, from edge to edge, the buttons on it.
     c.fill(BODY_GREY);
     draw_bezel(c, name, look, art);
-    if look == Look::Advance {
-        draw_controller(c, bezel(look).bottom());
-    }
     draw_controls(c, 0, fast, speed, look);
 }
 
@@ -646,7 +688,11 @@ pub fn draw_art(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) -> Re
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
 pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, speed: u32, look: Look) {
-    draw_buttons(c, down, fast, speed);
+    if look == Look::Advance {
+        // The raised controller afresh, the buttons on it.
+        draw_controller(c, bezel(look).bottom());
+    }
+    at_controls(c, look, CONTROLS, true, |c| draw_buttons(c, down, fast, speed));
     if look == Look::Advance {
         draw_shoulders(c, down);
     }
@@ -763,6 +809,7 @@ pub fn pressed_areas(was: u16, now: u16, look: Look) -> Vec<Rect> {
             out.push(r);
         }
     }
+    let mut out: Vec<Rect> = out.into_iter().map(|r| raised(r, look)).collect();
     if look == Look::Advance {
         for (bit, r) in [(button::L, L_KEY), (button::R, R_KEY)] {
             if changed & bit != 0 {
@@ -895,7 +942,7 @@ mod tests {
         assert_eq!(hit(40, 720, Look::Advance), Hit::Buttons(button::L));
         assert_eq!(hit(780, 720, Look::Advance), Hit::Buttons(button::R));
         assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
-        assert_eq!(hit(712, 968, Look::Advance), Hit::Buttons(button::A));
+        assert_eq!(hit(712, 840, Look::Advance), Hit::Buttons(button::A));
         assert_eq!(hit(40, 740, Look::AdvanceWide), Hit::Screen(28, 636));
     }
 
