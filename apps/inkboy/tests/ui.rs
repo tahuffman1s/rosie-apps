@@ -67,6 +67,8 @@ fn figure(shot: &[u8]) -> (usize, usize) {
 /// the screen, the next starts its clock.
 const BOOT: &str = "wait 10\nwait 100\nwait 1600\n";
 const A: &str = "tap 712 948\n";
+/// A on the shelf: the game starts, after its intro.
+const OPEN: &str = "tap 712 948\nwait 2400\n";
 const RIGHT_TAP: &str = "tap 290 995\n";
 const LEFT_TAP: &str = "tap 90 1008\n";
 const DOWN_TAP: &str = "tap 190 1100\n";
@@ -87,7 +89,7 @@ const FILE_2: &str = "tap 400 510\n";
 #[test]
 fn the_practice_room_is_played_left_and_gone_on_with() {
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(run(d.path(), &format!("{BOOT}{A}{RIGHT}key home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}{RIGHT}key home\n")).0, 0);
     let first = left_at(d.path(), PRACTICE_KEY);
     let (start, moved) = (figure(&untouched()), figure(&first));
     // Held for 0.6 s: about 36 pictures, a dot each.
@@ -98,9 +100,9 @@ fn the_practice_room_is_played_left_and_gone_on_with() {
     assert!(meta.last_played > 0 && meta.slots == [None; 3]);
 
     // Switched on again, the shelf is at that game, and it goes on where it was.
-    assert_eq!(run(d.path(), &format!("{BOOT}{A}wait 500\nkey home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}wait 500\nkey home\n")).0, 0);
     assert_eq!(left_at(d.path(), PRACTICE_KEY), first);
-    assert_eq!(run(d.path(), &format!("{BOOT}{A}{UP}key home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}{UP}key home\n")).0, 0);
     let further = figure(&left_at(d.path(), PRACTICE_KEY));
     assert_eq!(further.0, moved.0);
     assert!(further.1 + 30 < moved.1);
@@ -111,7 +113,7 @@ fn a_moment_is_saved_in_a_file_and_come_back_to() {
     let d = tempfile::tempdir().unwrap();
     // Walk right, save in file 1 (a note says so; a tap clears it), walk up, then load
     // the file: back to before the walk up.
-    let script = format!("{BOOT}{A}{RIGHT}{PAUSE}{SAVE}{FILE_1}{RESUME}{RESUME}{UP}{MENU_KEY}{LOAD}{FILE_1}wait 300\nkey home\n");
+    let script = format!("{BOOT}{OPEN}{RIGHT}{PAUSE}{SAVE}{FILE_1}{RESUME}{RESUME}{UP}{MENU_KEY}{LOAD}{FILE_1}wait 300\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     let s = saves(d.path(), PRACTICE_KEY);
     let kept = read_shot(&s.slot_shot(0)).unwrap();
@@ -120,11 +122,11 @@ fn a_moment_is_saved_in_a_file_and_come_back_to() {
     assert_eq!(left_at(d.path(), PRACTICE_KEY), kept);
 
     // Without the load, the walk up shows (Back goes on playing).
-    let script = format!("{BOOT}{A}{UP}{MENU_KEY}key back\nwait 200\nkey home\n");
+    let script = format!("{BOOT}{OPEN}{UP}{MENU_KEY}key back\nwait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     assert!(figure(&left_at(d.path(), PRACTICE_KEY)).1 + 30 < figure(&kept).1);
     // An empty file cannot be loaded: it says so, and the game stays paused.
-    let script = format!("{BOOT}{A}{MENU_KEY}{LOAD}{FILE_2}wait 200\nkey home\n");
+    let script = format!("{BOOT}{OPEN}{MENU_KEY}{LOAD}{FILE_2}wait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
 }
 
@@ -132,13 +134,13 @@ fn a_moment_is_saved_in_a_file_and_come_back_to() {
 fn the_rewind_goes_back_and_the_game_plays_on_from_there() {
     let d = tempfile::tempdir().unwrap();
     // Stand still for a while (moments are kept), walk right, then rewind all the way.
-    let script = format!("{BOOT}{A}wait 1500\n{RIGHT}{PAUSE}{REWIND}{}{A}wait 300\nkey home\n", LEFT_TAP.repeat(12));
+    let script = format!("{BOOT}{OPEN}wait 1500\n{RIGHT}{PAUSE}{REWIND}{}{A}wait 300\nkey home\n", LEFT_TAP.repeat(12));
     assert_eq!(run(d.path(), &script).0, 0);
     let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
     assert_eq!(now, start, "back where it stood before the walk");
     // Without the rewind, it is where the walk took it.
     let d = tempfile::tempdir().unwrap();
-    let script = format!("{BOOT}{A}wait 1500\n{RIGHT}{PAUSE}{REWIND}key back\nkey back\nwait 300\nkey home\n");
+    let script = format!("{BOOT}{OPEN}wait 1500\n{RIGHT}{PAUSE}{REWIND}key back\nkey back\nwait 300\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     assert!(figure(&left_at(d.path(), PRACTICE_KEY)).0 > start.0 + 30);
 }
@@ -165,16 +167,24 @@ fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
     );
 
     // The first box is the broken file: it does not start, and nothing is kept for it.
-    assert_eq!(run(d.path(), &format!("{BOOT}{A}wait 200\nkey home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}wait 200\nkey home\n")).0, 0);
     assert!(!d.path().join("data/saves").exists());
     // The next is a colour game: it starts, and the shelf is at it afterwards.
-    assert_eq!(run(d.path(), &format!("{BOOT}{RIGHT_TAP}{A}{RIGHT}key home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{RIGHT_TAP}{OPEN}{RIGHT}key home\n")).0, 0);
     assert!(saves(d.path(), "Clockwork Pond.gbc").auto().exists());
     assert_eq!(
         Settings::load(&d.path().join("data")).last.as_deref(),
         Some("Clockwork Pond.gbc")
     );
     assert!(figure(&left_at(d.path(), "Clockwork Pond.gbc")).0 > figure(&untouched()).0 + 30);
+}
+
+#[test]
+fn a_game_starts_after_its_intro_and_a_button_skips_it() {
+    let d = tempfile::tempdir().unwrap();
+    // A starts the practice room's intro; A again skips it, and the figure walks right.
+    assert_eq!(run(d.path(), &format!("{BOOT}{A}wait 300\n{A}{RIGHT}key home\n")).0, 0);
+    assert!(figure(&left_at(d.path(), PRACTICE_KEY)).0 > figure(&untouched()).0 + 5);
 }
 
 #[test]
@@ -191,7 +201,7 @@ fn keys_and_a_keyboard_play_too() {
     // Enter starts the game; arrow right five times, the menu key and Enter to go on,
     // arrow up, Esc for the menu, then Home.
     let script = format!(
-        "{BOOT}key enter\n{}key menu\nkey enter\n{}typed 1 -\nkey home\n",
+        "{BOOT}key enter\nwait 2400\n{}key menu\nkey enter\n{}typed 1 -\nkey home\n",
         "typed 106 -\n".repeat(5),
         "typed 103 -\n".repeat(5)
     );
@@ -207,7 +217,7 @@ fn keys_and_a_keyboard_play_too() {
 #[test]
 fn the_power_key_sleeps_and_the_game_goes_on() {
     let d = tempfile::tempdir().unwrap();
-    let (code, power) = run(d.path(), &format!("{BOOT}{A}{RIGHT}key power\n{UP}key home\n"));
+    let (code, power) = run(d.path(), &format!("{BOOT}{OPEN}{RIGHT}key power\n{UP}key home\n"));
     assert_eq!(code, 0);
     assert!(power.iter().any(|p| p.contains("suspend")), "{power:?}");
     let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
@@ -241,7 +251,7 @@ fn the_screen_moves_in_tiles_and_never_turns_to_greys() {
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
     h.borrow_mut().script = parse_script(&format!(
-        "{BOOT}{A}{RIGHT}{UP}{RIGHT}wait 1500\ntap 800 1190\nwait 1500\n{PAUSE}wait 1500\n{RESUME}{RIGHT}wait 1500\nkey home\n"
+        "{BOOT}{OPEN}{RIGHT}{UP}{RIGHT}wait 1500\ntap 800 1190\nwait 1500\n{PAUSE}wait 1500\n{RESUME}{RIGHT}wait 1500\nkey home\n"
     ))
     .unwrap();
     let env = env_for(d.path());
@@ -277,7 +287,7 @@ fn buttons_go_down_and_come_up() {
     use rosie_app::rosie_platform::Waveform;
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
-    h.borrow_mut().script = parse_script(&format!("{BOOT}{A}{RIGHT}wait 300\n{A}wait 300\nkey home\n")).unwrap();
+    h.borrow_mut().script = parse_script(&format!("{BOOT}{OPEN}{RIGHT}wait 300\n{A}wait 300\nkey home\n")).unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();

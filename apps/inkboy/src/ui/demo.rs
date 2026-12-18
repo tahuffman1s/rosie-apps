@@ -116,6 +116,11 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         .cloned()
         .unwrap_or_else(Game::practice);
     open(&mut con, &game, now);
+    if name == "start" {
+        con.go(Mode::Start);
+        con.boot_ms = 0;
+        return InkApp::with(con);
+    }
     if let Some(s) = con.session.as_mut() {
         // Two slots taken, at other places in the room; a walk to go back over.
         for _ in 0..60 {

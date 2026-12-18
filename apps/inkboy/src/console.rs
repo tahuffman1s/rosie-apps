@@ -35,7 +35,12 @@ const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
 const SLIDE_STEPS: u64 = 4;
 const SLIDE_STEP_MS: u64 = 130;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
-const BOOT_MS: u64 = 1100;
+const BOOT_MS: u64 = 1300;
+/// How long a game takes to start (ms): its logo is shown a while.
+const START_MS: u64 = 2200;
+/// The intro moves in steps of this long (ms): what the panel's quick mode takes, so that
+/// every step is seen whole and none is lost on the way.
+const INTRO_STEP_MS: u64 = 120;
 /// A direction held repeats after this long, this often (ms).
 const REPEAT_AFTER_MS: u64 = 400;
 const REPEAT_EVERY_MS: u64 = 140;
@@ -53,6 +58,8 @@ const TAP_MS: u64 = 120;
 pub enum Mode {
     /// Switching on.
     Boot,
+    /// A game starting: the console's name, then the game's.
+    Start,
     /// The games, as boxes.
     Shelf,
     Play,
@@ -141,7 +148,7 @@ pub struct Console {
     /// The shelf is sliding: from which side, since when (ms).
     slide: Option<(i32, u64)>,
     /// When it was switched on (ms).
-    boot_ms: u64,
+    pub boot_ms: u64,
     /// The screen needs drawing again.
     dirty: bool,
     targets: Vec<((i32, i32, i32, i32), Target)>,
@@ -227,8 +234,8 @@ impl Console {
             .clone()
     }
 
-    /// Start the game in the middle of the shelf.
-    fn open(&mut self) -> Go {
+    /// Start the game in the middle of the shelf: its intro first.
+    fn open(&mut self, now_ms: u64) -> Go {
         let Some(game) = self.games.get(self.at).cloned() else {
             return Go::Stay;
         };
@@ -237,7 +244,9 @@ impl Console {
                 self.session = Some(s);
                 self.settings.last = Some(game.key);
                 self.settings.save(&self.data);
-                Go::Play
+                self.go(Mode::Start);
+                self.boot_ms = now_ms;
+                Go::Stay
             }
             Err(why) => {
                 self.note = Some(why);
@@ -362,6 +371,11 @@ impl Console {
                 self.go(Mode::Shelf);
                 Go::Stay
             }
+            // Any button skips the intro.
+            Mode::Start => match act {
+                Act::Touch(..) => Go::Stay,
+                _ => Go::Play,
+            },
             Mode::Shelf => {
                 let n = self.games.len();
                 match act {
@@ -373,7 +387,7 @@ impl Console {
                         self.at = (self.at + 1) % n;
                         self.slide = Some((1, now_ms));
                     }
-                    Act::A | Act::Start => return self.open(),
+                    Act::A | Act::Start => return self.open(now_ms),
                     Act::Select | Act::Menu => self.go(Mode::Options),
                     _ => {}
                 }
@@ -557,7 +571,7 @@ impl Console {
     /// Something moves on the screen at `now_ms`: it is drawn again until it stops.
     fn moving(&self, now_ms: u64) -> bool {
         match self.mode {
-            Mode::Boot => true,
+            Mode::Boot | Mode::Start => true,
             Mode::Shelf => self.slide.is_some_and(|(_, t)| now_ms < t + SLIDE_MS + 1),
             _ => false,
         }
@@ -603,7 +617,7 @@ impl Console {
     /// The power light as it is now.
     fn led(&self, now_ms: u64, last_input_ms: u64) -> Led {
         match self.mode {
-            Mode::Boot => match now_ms.saturating_sub(self.boot_ms) {
+            Mode::Boot | Mode::Start => match now_ms.saturating_sub(self.boot_ms) {
                 0..=119 => Led::Off,
                 120..=239 => Led::Dim,
                 _ => Led::On,
@@ -663,7 +677,11 @@ impl Console {
     pub fn draw(&mut self, l: &mut Lcd, now_ms: u64) {
         self.targets.clear();
         match self.mode {
-            Mode::Boot => self.draw_boot(l, now_ms),
+            Mode::Boot => self.draw_boot(l, now_ms, None),
+            Mode::Start => {
+                let game = self.session.as_ref().map(|s| s.game.clone());
+                self.draw_boot(l, now_ms, game.as_ref())
+            }
             Mode::Shelf => self.draw_shelf(l, now_ms),
             Mode::Play => {
                 if let Some(s) = self.session.as_ref() {
@@ -712,17 +730,53 @@ impl Console {
         l.fade();
     }
 
-    fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64) {
+    /// The intro: the console's name comes down the screen in steps, two lines spread out
+    /// beneath it, and, when a game starts, the game's logo (or name) appears below.
+    fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64, game: Option<&Game>) {
         l.clear();
-        let t = now_ms.saturating_sub(self.boot_ms);
-        if t < 120 {
+        // Time in whole steps: each picture of it stays long enough to be seen whole.
+        let t = now_ms.saturating_sub(self.boot_ms) / INTRO_STEP_MS * INTRO_STEP_MS;
+        if t < INTRO_STEP_MS {
             return;
         }
         let name = "INKBOY";
         let size = 14;
         let w = lcd::width(name, size);
-        let y = -120.0 + 400.0 * eased(self.boot_ms + 120, now_ms, 700);
+        let stop = if game.is_some() { 150.0 } else { 270.0 };
+        // Six steps down, slowing as it comes to rest.
+        let fall = INTRO_STEP_MS * 6;
+        let y = -120.0 + (stop + 120.0) * eased(INTRO_STEP_MS, t, fall);
         l.text(name, (SW - w) / 2, y as i32, size, true);
+        // The lines, in three steps out from the middle.
+        let after = t.saturating_sub(INTRO_STEP_MS + fall);
+        if t >= INTRO_STEP_MS + fall {
+            let half = [80, 200, 320][((after / INTRO_STEP_MS) as usize).min(2)];
+            let ly = stop as i32 + 7 * size + 30;
+            l.rect(SW / 2 - half, ly, 2 * half, 8, true);
+            l.rect(SW / 2 - half, ly + 14, 2 * half, 4, true);
+        }
+        // The game, a step after the lines are out.
+        let Some(game) = game else { return };
+        if after < 4 * INTRO_STEP_MS {
+            return;
+        }
+        let top = stop as i32 + 7 * size + 70;
+        let room = SH - top - 40;
+        match self.logos.get(&game.key) {
+            Some(Art::Logo(img)) => {
+                let (iw, ih) = fit(img, 600, room);
+                l.image_strong(img, (SW - iw) / 2, top + (room - ih) / 2, iw, ih);
+            }
+            _ => {
+                let lines = lcd::wrap(&game.name, 20, 2);
+                let size = if lines.iter().all(|t| lcd::width(t, 5) <= SW - 80) { 5 } else { 4 };
+                let mut y = top + (room - lines.len() as i32 * 11 * size) / 2;
+                for line in &lines {
+                    l.text_mid(line, 0, SW, y, size, true);
+                    y += 11 * size;
+                }
+            }
+        }
     }
 
     /// A game's box, `x, y, w, h`: its own if there is one, else one drawn here.
@@ -1028,6 +1082,12 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         con.draw_front(c);
         pad::draw_led(c, led);
     }, false);
+    if con.mode == Mode::Boot && !sim {
+        // The panel is still busy with the flash the app opened with: an intro begun now
+        // would queue behind it and come out in jerks. It begins when the panel is done.
+        let _ = cx.platform_mut().display.wait_idle(Duration::from_millis(1200));
+        con.boot_ms = clock(sim_us, sim_base) / 1000;
+    }
     let mut menu_down = false;
 
     let mut pace = Pace {
@@ -1325,6 +1385,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
             if con.mode == Mode::Boot && now_ms >= con.boot_ms + BOOT_MS {
                 con.go(Mode::Shelf);
+            }
+            if con.mode == Mode::Start && now_ms >= con.boot_ms + START_MS && go == Go::Stay {
+                go = Go::Play;
             }
             for a in acts {
                 go = con.act(a, now_ms);

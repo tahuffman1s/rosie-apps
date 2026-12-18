@@ -14,8 +14,10 @@ The timings of the picture are still to be tuned by eye on the device. See
 ## Using it
 
 Everything happens on the console's own screen: the app opens as a console switching on (its
-power light comes on, its name comes down the screen), and its screen shows the games, the
-menus and the options. The buttons below it work them all.
+power light comes on, its name comes down the screen in steps and two lines spread under
+it), and its screen shows the games, the menus and the options. The intro begins once the
+panel has finished the flash the app opens with, and moves in steps of 0.12 seconds, the
+time the quick mode takes, so that none is lost on the way. The buttons below it work them all.
 
 - **Getting games onto the reader**: copy files ending in `.gb` or `.gbc` into the books
   folder from a computer, in any folder up to five deep. "Find games" in the options finds
@@ -25,7 +27,9 @@ menus and the options. The buttons below it work them all.
   steps; under the box in the middle is a name plate, the game's logo (else its name)
   between two lines on each side, and a black tag with its console and how long it has
   been played. A or Start
-  (or a tap on the box) plays it, from the moment it was left. Select or Menu opens the
+  (or a tap on the box) plays it, from the moment it was left, after its intro: the
+  console's name comes down, the lines spread and the game's logo (or name) appears under
+  them, for a couple of seconds. Any button skips it. Select or Menu opens the
   options. The shelf opens at the game played last.
 - **The buttons** are below the screen, on the console's body (grey, or black for a colour
   game, where they are white), with the console's name raised from a pill of the body's
@@ -274,7 +278,7 @@ Nothing here has run on the PB970. In particular:
 | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-menu.png) |
 | ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 
-Also in `docs/screenshots`: `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
+Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
 `inkboy-options`, `inkboy-empty`.
 The games in the pictures are the practice room under made-up names.
 
