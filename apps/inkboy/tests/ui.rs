@@ -63,56 +63,55 @@ fn figure(shot: &[u8]) -> (usize, usize) {
     (i % W, i / W)
 }
 
-/// The practice room is the only row of a reader without games.
-const ROOM_ROW: &str = "tap 300 475\n";
-/// The "Continue" card at the top of the list.
-const CONTINUE: &str = "tap 580 380\n";
+/// The console switching on: the script's first step goes by before the console takes
+/// the screen, the next starts its clock.
+const BOOT: &str = "wait 10\nwait 100\nwait 1600\n";
+const A: &str = "tap 712 948\n";
+const RIGHT_TAP: &str = "tap 290 995\n";
+const LEFT_TAP: &str = "tap 90 1008\n";
+const DOWN_TAP: &str = "tap 190 1100\n";
+const SELECT: &str = "tap 350 1148\n";
 const RIGHT: &str = "long 290 995\n";
 const UP: &str = "long 195 900\n";
-const PICTURE: &str = "tap 400 400\n";
-const MENU: &str = "tap 350 840\n";
-const RESUME: &str = "tap 400 585\n";
-const SAVE: &str = "tap 220 667\n";
-const LOAD: &str = "tap 600 667\n";
-const SLOT_1: &str = "tap 400 267\n";
+/// A tap on the game's picture pauses it.
+const PAUSE: &str = "tap 400 400\n";
+const MENU_KEY: &str = "tap 350 895\n";
+/// Rows of the pause menu, and of the save files.
+const RESUME: &str = "tap 400 314\n";
+const REWIND: &str = "tap 400 372\n";
+const SAVE: &str = "tap 400 430\n";
+const LOAD: &str = "tap 400 488\n";
+const FILE_1: &str = "tap 400 304\n";
+const FILE_2: &str = "tap 400 510\n";
 
 #[test]
 fn the_practice_room_is_played_left_and_gone_on_with() {
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(run(d.path(), &format!("{ROOM_ROW}{RIGHT}key home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{A}{RIGHT}key home\n")).0, 0);
     let first = left_at(d.path(), PRACTICE_KEY);
     let (start, moved) = (figure(&untouched()), figure(&first));
     // Held for 0.6 s: about 36 pictures, a dot each.
     assert_eq!(moved.1, start.1);
-    assert!(
-        (34..=40).contains(&(moved.0 - start.0)),
-        "{start:?} -> {moved:?}"
-    );
-    assert_eq!(
-        Settings::load(&d.path().join("data")).last.as_deref(),
-        Some(PRACTICE_KEY)
-    );
+    assert!((34..=40).contains(&(moved.0 - start.0)), "{start:?} -> {moved:?}");
+    assert_eq!(Settings::load(&d.path().join("data")).last.as_deref(), Some(PRACTICE_KEY));
     let meta = saves(d.path(), PRACTICE_KEY).meta();
     assert!(meta.last_played > 0 && meta.slots == [None; 3]);
 
-    // Opened again, the list offers to go on; nothing has moved meanwhile.
-    assert_eq!(
-        run(d.path(), &format!("{CONTINUE}wait 500\nkey home\n")).0,
-        0
-    );
+    // Switched on again, the shelf is at that game, and it goes on where it was.
+    assert_eq!(run(d.path(), &format!("{BOOT}{A}wait 500\nkey home\n")).0, 0);
     assert_eq!(left_at(d.path(), PRACTICE_KEY), first);
-    // And from there it goes further.
-    assert_eq!(run(d.path(), &format!("{CONTINUE}{UP}key home\n")).0, 0);
+    assert_eq!(run(d.path(), &format!("{BOOT}{A}{UP}key home\n")).0, 0);
     let further = figure(&left_at(d.path(), PRACTICE_KEY));
     assert_eq!(further.0, moved.0);
     assert!(further.1 + 30 < moved.1);
 }
 
 #[test]
-fn a_moment_is_saved_in_a_slot_and_come_back_to() {
+fn a_moment_is_saved_in_a_file_and_come_back_to() {
     let d = tempfile::tempdir().unwrap();
-    // Walk right, save in slot 1, walk up, then load the slot: back to before the walk up.
-    let script = format!("{ROOM_ROW}{RIGHT}{PICTURE}{SAVE}{SLOT_1}{RESUME}{UP}{MENU}{LOAD}{SLOT_1}wait 300\nkey home\n");
+    // Walk right, save in file 1 (a note says so; a tap clears it), walk up, then load
+    // the file: back to before the walk up.
+    let script = format!("{BOOT}{A}{RIGHT}{PAUSE}{SAVE}{FILE_1}{RESUME}{RESUME}{UP}{MENU_KEY}{LOAD}{FILE_1}wait 300\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     let s = saves(d.path(), PRACTICE_KEY);
     let kept = read_shot(&s.slot_shot(0)).unwrap();
@@ -120,26 +119,37 @@ fn a_moment_is_saved_in_a_slot_and_come_back_to() {
     assert!(s.meta().slots[0].is_some());
     assert_eq!(left_at(d.path(), PRACTICE_KEY), kept);
 
-    // Without the load, the walk up shows.
-    let script = format!("{CONTINUE}{UP}{MENU}key back\nkey back\n");
+    // Without the load, the walk up shows (Back goes on playing).
+    let script = format!("{BOOT}{A}{UP}{MENU_KEY}key back\nwait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     assert!(figure(&left_at(d.path(), PRACTICE_KEY)).1 + 30 < figure(&kept).1);
-    // An empty slot cannot be loaded: the tap does nothing and the game stays paused.
-    let script = format!("{CONTINUE}{MENU}{LOAD}tap 400 600\nkey back\nkey back\nkey back\n");
+    // An empty file cannot be loaded: it says so, and the game stays paused.
+    let script = format!("{BOOT}{A}{MENU_KEY}{LOAD}{FILE_2}wait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
 }
 
 #[test]
-fn games_in_the_books_folder_are_listed_and_a_broken_file_says_so() {
+fn the_rewind_goes_back_and_the_game_plays_on_from_there() {
+    let d = tempfile::tempdir().unwrap();
+    // Stand still for a while (moments are kept), walk right, then rewind all the way.
+    let script = format!("{BOOT}{A}wait 1500\n{RIGHT}{PAUSE}{REWIND}{}{A}wait 300\nkey home\n", LEFT_TAP.repeat(12));
+    assert_eq!(run(d.path(), &script).0, 0);
+    let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
+    assert_eq!(now, start, "back where it stood before the walk");
+    // Without the rewind, it is where the walk took it.
+    let d = tempfile::tempdir().unwrap();
+    let script = format!("{BOOT}{A}wait 1500\n{RIGHT}{PAUSE}{REWIND}key back\nkey back\nwait 300\nkey home\n");
+    assert_eq!(run(d.path(), &script).0, 0);
+    assert!(figure(&left_at(d.path(), PRACTICE_KEY)).0 > start.0 + 30);
+}
+
+#[test]
+fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
     let d = tempfile::tempdir().unwrap();
     demo::plant_games(&d.path().join("books"));
-    std::fs::write(
-        d.path().join("books/Games/Aaa broken.gb"),
-        b"this is not a game",
-    )
-    .unwrap();
+    std::fs::write(d.path().join("books/Games/Aaa broken.gb"), b"this is not a game").unwrap();
     let app = InkApp::from_env(&env_for(d.path()));
-    let names: Vec<_> = app.games.iter().map(|g| g.name.as_str()).collect();
+    let names: Vec<_> = app.con.games.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(
         names,
         [
@@ -154,14 +164,11 @@ fn games_in_the_books_folder_are_listed_and_a_broken_file_says_so() {
         ]
     );
 
-    // The first row is the broken file: it does not start, and nothing is kept for it.
-    assert_eq!(run(d.path(), "tap 300 165\nwait 200\nkey home\n").0, 0);
+    // The first box is the broken file: it does not start, and nothing is kept for it.
+    assert_eq!(run(d.path(), &format!("{BOOT}{A}wait 200\nkey home\n")).0, 0);
     assert!(!d.path().join("data/saves").exists());
-    // The second is a colour game: it starts, and is the one to go on with afterwards.
-    assert_eq!(
-        run(d.path(), &format!("tap 300 260\n{RIGHT}key home\n")).0,
-        0
-    );
+    // The next is a colour game: it starts, and the shelf is at it afterwards.
+    assert_eq!(run(d.path(), &format!("{BOOT}{RIGHT_TAP}{A}{RIGHT}key home\n")).0, 0);
     assert!(saves(d.path(), "Clockwork Pond.gbc").auto().exists());
     assert_eq!(
         Settings::load(&d.path().join("data")).last.as_deref(),
@@ -171,20 +178,25 @@ fn games_in_the_books_folder_are_listed_and_a_broken_file_says_so() {
 }
 
 #[test]
+fn the_options_are_on_the_console_too() {
+    let d = tempfile::tempdir().unwrap();
+    // SELECT on the shelf: the options; down to the page keys, and switch them.
+    assert_eq!(run(d.path(), &format!("{BOOT}{SELECT}{DOWN_TAP}{A}wait 200\nkey home\n")).0, 0);
+    assert!(!Settings::load(&d.path().join("data")).page_keys);
+}
+
+#[test]
 fn keys_and_a_keyboard_play_too() {
     let d = tempfile::tempdir().unwrap();
-    // Arrow right five times, the menu key and Enter to go on, arrow up, Esc for the menu,
-    // then Back twice: to the list, and out.
+    // Enter starts the game; arrow right five times, the menu key and Enter to go on,
+    // arrow up, Esc for the menu, then Home.
     let script = format!(
-        "{ROOM_ROW}{}key menu\nkey enter\n{}typed 1 -\nkey back\nkey back\n",
+        "{BOOT}key enter\n{}key menu\nkey enter\n{}typed 1 -\nkey home\n",
         "typed 106 -\n".repeat(5),
         "typed 103 -\n".repeat(5)
     );
     assert_eq!(run(d.path(), &script).0, 0);
-    let (start, now) = (
-        figure(&untouched()),
-        figure(&left_at(d.path(), PRACTICE_KEY)),
-    );
+    let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
     // Each press is held for 50 ms: three pictures, a dot each.
     assert!(
         (13..=18).contains(&(now.0 - start.0)) && (13..=18).contains(&(start.1 - now.1)),
@@ -195,16 +207,10 @@ fn keys_and_a_keyboard_play_too() {
 #[test]
 fn the_power_key_sleeps_and_the_game_goes_on() {
     let d = tempfile::tempdir().unwrap();
-    let (code, power) = run(
-        d.path(),
-        &format!("{ROOM_ROW}{RIGHT}key power\n{UP}key home\n"),
-    );
+    let (code, power) = run(d.path(), &format!("{BOOT}{A}{RIGHT}key power\n{UP}key home\n"));
     assert_eq!(code, 0);
     assert!(power.iter().any(|p| p.contains("suspend")), "{power:?}");
-    let (start, now) = (
-        figure(&untouched()),
-        figure(&left_at(d.path(), PRACTICE_KEY)),
-    );
+    let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
     assert!(now.0 > start.0 + 30 && now.1 + 30 < start.1);
 }
 
@@ -222,29 +228,26 @@ fn every_scene_and_its_script_runs() {
         let env = env_for(d.path());
         let (p, h) = headless_in(d.path());
         h.borrow_mut().script = parse_script(&text).unwrap();
-        assert_eq!(
-            run_with(demo::scene(&env, scene), p, env).unwrap(),
-            0,
-            "{}",
-            path.display()
-        );
+        assert_eq!(run_with(demo::scene(&env, scene), p, env).unwrap(), 0, "{}", path.display());
     }
 }
 
-/// The picture is shown in the screen mode for games: what moves goes out tile by tile in
-/// the quick mode, in black and white. It stays so when it stands still: it is never
-/// cleaned into greys, and never flashed. The mode is left with the game.
+/// Everything on the console's screen (the shelf, the menus, the game) goes out tile by
+/// tile in the quick mode, in black and white. It stays so when it stands still: it is
+/// never cleaned into greys, and never flashed. The mode is left when the console is.
 #[test]
-fn the_picture_moves_in_tiles_and_never_turns_to_greys() {
+fn the_screen_moves_in_tiles_and_never_turns_to_greys() {
     use rosie_app::rosie_platform::Waveform;
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
-    h.borrow_mut().script =
-        parse_script(&format!("{ROOM_ROW}{RIGHT}{UP}{RIGHT}wait 1500\ntap 800 1190\nwait 1500\ntap 800 1190\nwait 1500\n{RIGHT}wait 1500\nkey home\n")).unwrap();
+    h.borrow_mut().script = parse_script(&format!(
+        "{BOOT}{A}{RIGHT}{UP}{RIGHT}wait 1500\ntap 800 1190\nwait 1500\n{PAUSE}wait 1500\n{RESUME}{RIGHT}wait 1500\nkey home\n"
+    ))
+    .unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();
-    assert!(!s.game, "the game mode is left with the game");
+    assert!(!s.game, "the game mode is left with the console");
     let pic = inkboy::pad::PICTURE;
     let inside = |r: &rosie_app::rosie_ui::Rect| {
         r.x >= pic.x && r.y >= pic.y && r.right() <= pic.right() && r.bottom() <= pic.bottom()
@@ -253,27 +256,18 @@ fn the_picture_moves_in_tiles_and_never_turns_to_greys() {
         (r.x - pic.x) % 40 == 0 && (r.y - pic.y) % 40 == 0 && r.w % 40 == 0 && r.h % 40 == 0
     };
     let is_quick = |w: Waveform| matches!(w, Waveform::Fast | Waveform::A2 | Waveform::Du);
-    let quick: Vec<_> = s
-        .refreshes
-        .iter()
-        .filter(|r| is_quick(r.waveform) && inside(&r.rect))
-        .collect();
-    // (The sim's clock jumps from one script step to the next, so there are few.)
+    let quick: Vec<_> = s.refreshes.iter().filter(|r| is_quick(r.waveform) && inside(&r.rect)).collect();
     assert!(!quick.is_empty(), "what moves goes out in the quick mode");
     assert!(quick.iter().all(|r| tiled(&r.rect) && !r.full));
     // The figure is small: its steps are sent as small parts of the picture.
     assert!(quick.iter().any(|r| r.rect.w * r.rect.h < pic.w * pic.h / 4));
-    // From the first quick update on, the picture is never sent in a grey mode, though it
-    // stood still for a second and a half three times.
-    let first_quick = s
-        .refreshes
-        .iter()
-        .position(|r| is_quick(r.waveform) && inside(&r.rect))
-        .unwrap();
+    // After the first picture, the screen is never sent in a grey mode, though it stood
+    // still for a second and a half three times, and paused and went on.
+    let first_quick = s.refreshes.iter().position(|r| is_quick(r.waveform) && inside(&r.rect)).unwrap();
     assert!(s.refreshes[first_quick..]
         .iter()
-        .filter(|r| inside(&r.rect))
-        .all(|r| is_quick(r.waveform)));
+        .filter(|r| r.rect.intersect(&pic).w > 0)
+        .all(|r| is_quick(r.waveform)), "{:?}", s.refreshes);
 }
 
 /// A button held is drawn going down, and coming up when let go: only that button's part
@@ -283,7 +277,7 @@ fn buttons_go_down_and_come_up() {
     use rosie_app::rosie_platform::Waveform;
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
-    h.borrow_mut().script = parse_script(&format!("{ROOM_ROW}{RIGHT}wait 300\ntap 712 948\nwait 300\nkey home\n")).unwrap();
+    h.borrow_mut().script = parse_script(&format!("{BOOT}{A}{RIGHT}wait 300\n{A}wait 300\nkey home\n")).unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();
@@ -294,30 +288,10 @@ fn buttons_go_down_and_come_up() {
         .filter(|r| r.rect.y >= 860 && matches!(r.waveform, Waveform::Fast | Waveform::A2))
         .collect();
     let over = |x: i32, y: i32| pressed.iter().filter(|r| r.rect.contains(x, y)).count();
-    // The pad (down, up) and A (down, up).
+    // The pad (down, up) and A (down, up; the A that started the game is let go of).
     assert!(over(190, 1003) >= 2, "{pressed:?}");
     assert!(over(712, 948) >= 2, "{pressed:?}");
     assert!(pressed.iter().all(|r| !r.full && r.rect.intersect(&pic).is_empty()));
     // Not the whole row of buttons each time: B was not touched.
     assert_eq!(over(566, 1048), 0);
-}
-
-/// A button of a menu lights when touched and goes down onto its shadow when let go,
-/// before the screen it leads to: quick updates of its place, then the next screen.
-#[test]
-fn a_menu_button_goes_down_when_let_go() {
-    use rosie_app::rosie_platform::Waveform;
-    let d = tempfile::tempdir().unwrap();
-    let (p, h) = headless_in(d.path());
-    h.borrow_mut().script = parse_script(&format!("{ROOM_ROW}wait 200\n{PICTURE}wait 200\n{SAVE}wait 200\nkey back\nkey back\nkey back\n")).unwrap();
-    let env = env_for(d.path());
-    assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
-    let s = h.borrow();
-    let on_save: Vec<_> = s
-        .refreshes
-        .iter()
-        .filter(|r| r.rect.contains(220, 667) && matches!(r.waveform, Waveform::Fast | Waveform::A2))
-        .collect();
-    // Lit when touched, gone down when let go (and the slots screen after).
-    assert!(on_save.len() >= 2, "{:?}", s.refreshes);
 }

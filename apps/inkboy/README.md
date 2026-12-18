@@ -13,30 +13,40 @@ The timings of the picture are still to be tuned by eye on the device. See
 
 ## Using it
 
+Everything happens on the console's own screen: the app opens as a console switching on (its
+power light comes on, its name comes down the screen), and its screen shows the games, the
+menus and the options. The buttons below it work them all.
+
 - **Getting games onto the reader**: copy files ending in `.gb` or `.gbc` into the books
-  folder from a computer, in any folder up to five deep. "LOOK AGAIN" in the list finds them.
-  The list shows each game by its file name without tags such as "(USA)" or "[!]", says
-  whether it is a Game Boy or a Game Boy Color game, and how long it has been played.
-- **Starting**: tap a game. The game you played last is offered at the top with a picture of
-  where you stopped; "Continue" goes on from that exact moment.
-- **The buttons** are below the picture: a direction pad, A and B, Select and Start. A button
+  folder from a computer, in any folder up to five deep. "Find games" in the options finds
+  new ones.
+- **The shelf**: the games stand on a shelf as boxes, the practice room last. Left and right
+  (or the page keys, or a tap on a box at the side) slide the shelf by one; under the box in
+  the middle are the game's name, its console and how long it has been played. A or Start
+  (or a tap on the box) plays it, from the moment it was left. Select or Menu opens the
+  options. The shelf opens at the game played last.
+- **The buttons** are below the screen: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
   held is drawn pressed: A, B, Select and Start sink onto their shadows, the pad tips and
-  the arm held turns grey. Menu, Fast, Select and Start are black pills like A and B; Menu
-  goes down before the menu comes, and Fast stays down while it is on. It is sent in the panel's quickest mode, that button's part of
-  the screen alone (the buttons are drawn in black and white only, shadows as a fine
-  checkerboard, so that mode draws them exactly). Keys and a keyboard press them too.
-- **Keys**: the page-forward key presses A and the page-back key presses B (can be switched
-  off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for Start, Backspace or
-  right Shift for Select, Tab for fast forward, Esc for the menu.
-- **Fast**: runs the game at 2, 3 or 5 times its speed (3 unless changed) while it is on, for
-  long walks and slow text.
-- **The menu**: tap the picture or "Menu" (or press the Menu or Back key). It shows the
-  picture and offers Resume, Save, Load, fast forward, starting over, the settings, and the
-  way back to the list.
-- **Leaving**: Home closes the app from anywhere. The power key puts the reader to sleep in
-  the middle of a game and wakes up in it. A game left alone for five minutes pauses itself.
+  the arm held turns grey. Menu goes down when touched, and Fast stays down while it is on.
+  Only that button's part of the screen is sent, in the panel's quickest mode. In the
+  menus a direction held repeats.
+- **Keys**: while playing, the page-forward key presses A and the page-back key presses B
+  (can be switched off). A USB keyboard plays too: arrows, X for A, Z for B, Enter for
+  Start, Backspace or right Shift for Select, Tab for fast forward, Esc for the menu.
+- **Fast**: runs the game at 2, 3 or 5 times its speed (3 unless changed) while it is on.
+- **The menu**: tap the screen or the console around it, or Menu (or press the Menu or Back
+  key). The game pauses, lighter, behind a list: Resume, Rewind, Save, Load, Fast, Start
+  over, Options, Games (back to the shelf). B or Menu goes on playing.
+- **Rewind**: the last two minutes of the game, a moment every half second. Left and right
+  (or a finger on the bar) go back and forth through them, showing each; A plays on from
+  the one shown, B goes back to the menu and changes nothing.
+- **Options**: fast forward's speed, the page keys, the game art; on the shelf also "Find
+  games" and "Power off".
+- **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
+  out). The power key puts the reader to sleep and wakes up where it was. A game left alone
+  for five minutes pauses itself.
 
 ## Saving
 
@@ -48,6 +58,9 @@ The timings of the picture are still to be tuned by eye on the device. See
   game file is picked up the first time the game is played; after that Inkboy keeps its own.
 - **Three files** in the pause menu keep moments to come back to, each with its picture and
   the time it was saved. Loading a file goes on from it at once.
+- **The rewind** is kept in memory only (at most 32 MB, so a game with a big memory keeps
+  fewer moments): it is gone when the game is left, a file is loaded or the game starts
+  over.
 - **Start over** switches the game off and on: the game's own save and the files stay.
 
 Everything is in the app's data folder, under `saves/<file name of the game>/`: `battery.sav`,
@@ -56,38 +69,40 @@ Everything is in the app's data folder, under `saves/<file name of the game>/`: 
 
 ## The console's front and the game's art
 
-The picture sits in the front of a console: for a Game Boy game a dark grey one with two
-lines across the top and a round lower right corner, for a colour game a black one round
-at every corner, both with a power light. In the band above the picture is a label with the
-game's art (`src/art.rs`):
+The screen sits in the front of a console: on the shelf and for a Game Boy game a dark grey
+one with two lines across the top and a round lower right corner, for a colour game a black
+one round at every corner, both with a power light that comes on when the console starts,
+blinks while a game is paused and goes out when it is switched off. In the band above the
+screen is a label: "INKBOY" on the shelf, the game's art while it is open (`src/art.rs`):
 
 - its **logo**, from the [libretro thumbnail collection](https://github.com/libretro-thumbnails)
   (`Named_Logos`, which only the Game Boy set has);
 - else the **front of its box** (`Named_Boxarts`) beside its name;
 - else its **name**, in the app's letters.
 
+The boxes on the shelf are the fronts of the games' boxes from the same collection (else a
+box drawn by the app, with the game's logo or name on it).
+
 The collection names its pictures after the No-Intro name of the game, which is what most
 game files are called: that name is asked for straight away. Otherwise the collection's list
 of names is fetched once from GitHub (kept for a month) and the game is looked for in it by
 the words of its file name, then of the title in its header (all of them must be there; the
-shortest name wins, the USA or world release first). The art arrives while the game plays,
-and is kept in `art/` in the app's data folder; a game found to have none is asked about
-again a week later; while offline nothing is kept and nothing waits. "Game art" in the
-options switches it off. The logos and boxes belong to their makers; none comes with the
-app.
+shortest name wins, the USA or world release first). The art arrives while the game plays
+or the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
+have none of a kind is asked about again a week later; while offline nothing is kept and
+nothing waits. "Game art" in the options switches it off. The logos and boxes belong to
+their makers; none comes with the app.
 
 ## The look
 
-Everything around the game is drawn in big square dots, as on the consoles it plays
-(`src/pixel.rs`, `src/ui/kit.rs`): letters of the app's own (`src/font.rs`, five dots by
-seven), frames with stepped corners, buttons standing on hard shadows, checkered greys, and
-a direction pad and round keys made of squares. A button in the menus lights when a finger
-touches it and goes down onto its shadow when the finger lets go, before the screen it
-leads to (the panel shows the two in turn). A game not played yet is a wrapped
-cartridge marked NEW; one that has been played shows where it was left and a level, which
-goes up by one for every half hour played and means nothing. Under the list is a tip, a
-different one on each page. Apart from buttons going down, nothing moves: the panel is
-slow, and what stands still stays sharp.
+Everything is drawn in big square dots, as on the consoles it plays (`src/pixel.rs`,
+`src/lcd.rs`): letters of the app's own (`src/font.rs`, five dots by seven), windows with a
+double frame as games draw them, the chosen row in reverse, buttons standing on hard
+shadows, and a direction pad and round keys made of squares. The console's own screens are
+drawn at the panel's full sharpness, in black and white only (pictures as patterns of dots),
+so they go to the panel tile by tile in its quickest mode just as the game does: a menu
+opening over the game, the shelf sliding by one box, or the cursor moving changes only the
+tiles that change, and nothing flashes.
 
 ## The picture on e-ink
 
@@ -146,7 +161,7 @@ makes no sound and can run a frame without drawing it.
 | Link cable | nothing connected: a transfer takes its time and ends with no answer |
 | Not there | MBC6, MBC7 (tilt), HuC3, the camera, infrared, Super Game Boy borders, what a copy into object memory does to the objects of the line being sent |
 
-A game on a cartridge type that is not there is listed and says so when tapped. A Game Boy
+A game on a cartridge type that is not there is on the shelf and says so when started. A Game Boy
 game is played as on a Game Boy (four shades), not as on a Game Boy Color with added colours.
 
 No part of a console's built-in start-up program is included; a game starts with the machine
@@ -161,8 +176,8 @@ in the state that program leaves it in.
 - the practice room played on the core: walking, the walls, the save states, and the same
   picture as a colour game;
 - the app driven headless in the sim with scripted touches and keys (`tests/ui.rs`): playing,
-  leaving and going on, slots, games found in the books folder, a broken file, keys and a
-  keyboard, sleep, and every scene below.
+  leaving and going on, the save files, the rewind, the options, games found on the shelf, a
+  broken file, keys and a keyboard, sleep, and every scene below.
 
 It also checks that states saved by 0.2.1 and by 0.4.0 still load (the kind of state
 changed in 0.3.0 and again in 0.5.0; old ones are read, and the game goes on from them), and
@@ -231,19 +246,20 @@ Nothing here has run on the PB970. In particular:
 
 | | |
 |---|---|
-| ![The list of games](../../docs/screenshots/inkboy-library.png) | ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) |
-| ![Playing with fast forward, picture moving](../../docs/screenshots/inkboy-moving.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-paused.png) |
-| ![Loading a file](../../docs/screenshots/inkboy-load.png) | ![A reader without games](../../docs/screenshots/inkboy-empty.png) |
+| ![Switching on](../../docs/screenshots/inkboy-boot.png) | ![The shelf of games](../../docs/screenshots/inkboy-shelf.png) |
+| ![Playing, picture standing still](../../docs/screenshots/inkboy-play.png) | ![The menu of a paused game](../../docs/screenshots/inkboy-menu.png) |
+| ![Going back with the rewind](../../docs/screenshots/inkboy-rewind.png) | ![Loading a file](../../docs/screenshots/inkboy-load.png) |
 
-Also in `docs/screenshots`: `inkboy-save`, `inkboy-restart`, `inkboy-settings`, `inkboy-help`.
+Also in `docs/screenshots`: `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
+`inkboy-options`, `inkboy-empty`.
 The games in the pictures are the practice room under made-up names.
 
 To draw them again:
 
 ```
 ROSIE_PLATFORM=sim ROSIE_SIM_ROOT=/tmp/inkboy ROSIE_APP_DATA=/tmp/inkboy/data \
-ROSIE_BOOKS=/tmp/inkboy/books INKBOY_DEMO=library ROSIE_SIM_SCRIPT=apps/inkboy/sim/library.txt \
-ROSIE_SIM_OUT=docs/screenshots/inkboy-library.png cargo run -p rosie-inkboy
+ROSIE_BOOKS=/tmp/inkboy/books INKBOY_DEMO=shelf ROSIE_SIM_SCRIPT=apps/inkboy/sim/shelf.txt \
+ROSIE_SIM_OUT=docs/screenshots/inkboy-shelf.png cargo run -p rosie-inkboy
 ```
 
 The first line of each script in `sim/` names its scene.

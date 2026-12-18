@@ -1,2 +1,0 @@
-# INKBOY_DEMO=settings
-wait 100

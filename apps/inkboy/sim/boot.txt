@@ -1,0 +1,5 @@
+# INKBOY_DEMO=boot
+# Switching on: the light comes on, the name comes down.
+wait 10
+wait 10
+wait 900

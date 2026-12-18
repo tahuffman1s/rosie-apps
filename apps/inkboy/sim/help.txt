@@ -1,2 +1,0 @@
-# INKBOY_DEMO=help
-wait 100

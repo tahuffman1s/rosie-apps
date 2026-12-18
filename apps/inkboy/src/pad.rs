@@ -52,6 +52,8 @@ pub enum Hit {
     Buttons(u8),
     Menu,
     Fast,
+    /// On the console's screen, this far from its top left corner (panel dots).
+    Screen(i32, i32),
 }
 
 fn grown(r: Rect, by: i32) -> Rect {
@@ -63,7 +65,10 @@ fn dist2(p: (i32, i32), x: i32, y: i32) -> i32 {
 }
 
 pub fn hit(x: i32, y: i32) -> Hit {
-    // The picture and the console's front around it open the menu, as does MENU.
+    if PICTURE.contains(x, y) {
+        return Hit::Screen(x - PICTURE.x, y - PICTURE.y);
+    }
+    // The console's front around the picture opens the menu, as does MENU.
     if BEZEL.contains(x, y) || grown(MENU, 6).contains(x, y) {
         return Hit::Menu;
     }
@@ -206,15 +211,47 @@ fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
             c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
         }
     }
-    // The power light, at the left of the band: a black light in a white ring, lit by a
-    // white glint, and its word in white beside it, plain on the grey and on the black.
-    let (lx, ly) = (BEZEL.x + 34, BAND.bottom() - 30);
+    // The power light, at the left of the band, in a white ring, and its word in white
+    // beside it, plain on the grey and on the black.
+    let (lx, ly) = LED;
     pixel::disc(c, lx, ly, 16, 4, PAPER);
-    pixel::disc(c, lx, ly, 12, 4, INK);
-    c.fill_rect(Rect::new(lx - 6, ly - 8, 4, 4), PAPER);
+    draw_led(c, Led::On);
     pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
     // The glass around the picture.
     pixel::frame(c, grown(PICTURE, 4), 4, INK, PAPER);
+}
+
+/// The middle of the power light.
+const LED: (i32, i32) = (BEZEL.x + 34, BAND.y + BAND.h as i32 - 30);
+
+/// How the power light is lit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Led {
+    Off,
+    Dim,
+    On,
+}
+
+/// The power light alone; returns its place (black and white only, in its white ring).
+pub fn draw_led(c: &mut Canvas, led: Led) -> Rect {
+    let (lx, ly) = LED;
+    let r = Rect::new(lx - 12, ly - 12, 24, 24);
+    pixel::disc(c, lx, ly, 12, 4, PAPER);
+    match led {
+        Led::Off => {
+            pixel::disc(c, lx, ly, 12, 4, INK);
+            pixel::disc(c, lx, ly, 8, 4, PAPER);
+        }
+        Led::Dim => {
+            pixel::disc(c, lx, ly, 12, 4, INK);
+            pixel::checker(c, Rect::new(lx - 8, ly - 8, 16, 16), 4, PAPER, INK);
+        }
+        Led::On => {
+            pixel::disc(c, lx, ly, 12, 4, INK);
+            c.fill_rect(Rect::new(lx - 6, ly - 8, 4, 4), PAPER);
+        }
+    }
+    r
 }
 
 /// The label above the picture: where it is. With `measure` it is only measured.
@@ -494,19 +531,8 @@ pub fn paint(
     grey: &[u8],
     area: (usize, usize, usize, usize),
 ) -> Rect {
+    paint_at(pixels, width, (PICTURE.x as usize, PICTURE.y as usize), grey, area);
     let (gx, gy, gw, gh) = area;
-    let s = SCALE as usize;
-    for y in gy..gy + gh {
-        let dots = &grey[y * W + gx..y * W + gx + gw];
-        let px = PICTURE.x as usize + gx * s;
-        for sub in 0..s {
-            let py = PICTURE.y as usize + y * s + sub;
-            let row = &mut pixels[py * width + px..py * width + px + gw * s];
-            for (out, g) in row.chunks_exact_mut(s).zip(dots) {
-                out.copy_from_slice(&PATTERNS[blacks(*g)][sub % 5]);
-            }
-        }
-    }
     Rect::new(
         PICTURE.x + (gx as i32) * SCALE,
         PICTURE.y + (gy as i32) * SCALE,
@@ -515,13 +541,36 @@ pub fn paint(
     )
 }
 
+/// [`paint`] into pixels whose picture starts at `origin`.
+pub fn paint_at(
+    pixels: &mut [u8],
+    width: usize,
+    origin: (usize, usize),
+    grey: &[u8],
+    area: (usize, usize, usize, usize),
+) {
+    let (gx, gy, gw, gh) = area;
+    let s = SCALE as usize;
+    for y in gy..gy + gh {
+        let dots = &grey[y * W + gx..y * W + gx + gw];
+        let px = origin.0 + gx * s;
+        for sub in 0..s {
+            let py = origin.1 + y * s + sub;
+            let row = &mut pixels[py * width + px..py * width + px + gw * s];
+            for (out, g) in row.chunks_exact_mut(s).zip(dots) {
+                out.copy_from_slice(&PATTERNS[blacks(*g)][sub % 5]);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn fingers_find_their_buttons() {
-        assert_eq!(hit(400, 400), Hit::Menu);
+        assert_eq!(hit(400, 400), Hit::Screen(388, 278));
         assert_eq!(hit(400, 70), Hit::Menu, "the label");
         assert_eq!(hit(350, 895), Hit::Menu);
         assert_eq!(hit(470, 895), Hit::Fast);

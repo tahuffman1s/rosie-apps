@@ -1,0 +1,1385 @@
+//! The console: everything happens on its own screen. It switches on, shows the games on
+//! the reader as a shelf of boxes, plays one, and pauses into menus drawn on the same
+//! screen, over the game: save files, the rewind, the options.
+//!
+//! The screen is the game's picture size (`lcd`) and goes to the panel the way the game's
+//! picture does (`play::Show`): a menu is a picture like any other, so nothing flashes
+//! when the game pauses or goes on.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use rosie_app::game::{GameScreen, Options};
+use rosie_app::rosie_platform::{retry_busy, Event, Key, TouchPhase, Waveform};
+use rosie_app::rosie_ui::canvas::{Canvas, GreyImage};
+use rosie_app::rosie_ui::refresh::Change;
+use rosie_app::{AppEnv, Ctx};
+
+use crate::art::{self, Art};
+use crate::core::{button, H, W};
+use crate::lcd::{self, Lcd, SH, SW};
+use crate::pad::{self, Hit, Led};
+use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, REWIND_FRAMES, TILE};
+use crate::shelf::{self, Game, Meta, Saves, Settings, SLOTS, SPEEDS};
+
+/// With no button touched for this long the game is paused, to spare the battery.
+const IDLE_US: u64 = 5 * 60 * 1_000_000;
+const KEEP_EVERY_US: u64 = 60 * 1_000_000;
+/// How long the shelf takes to slide by one box (ms).
+const SLIDE_MS: u64 = 160;
+/// Switching on: the light, then the name coming down, then the shelf (ms).
+const BOOT_MS: u64 = 1500;
+/// A direction held repeats after this long, this often (ms).
+const REPEAT_AFTER_MS: u64 = 400;
+const REPEAT_EVERY_MS: u64 = 140;
+/// The power light blinks while the game is paused, this often (ms), for a minute.
+const BLINK_MS: u64 = 700;
+const BLINK_FOR_MS: u64 = 60_000;
+/// A button tapped is drawn down for this long at least (ms).
+const TAP_MS: u64 = 120;
+
+/// What is on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Switching on.
+    Boot,
+    /// The games, as boxes.
+    Shelf,
+    Play,
+    /// The game paused.
+    Menu,
+    /// The save files: to save into (`true`) or to load from.
+    Slots(bool),
+    Options,
+    /// "Start over?"
+    Restart,
+    /// Going back in time: the moment shown.
+    Rewind(usize),
+}
+
+/// What the player asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Up,
+    Down,
+    Left,
+    Right,
+    /// Page keys: the next and the one before, whatever the screen.
+    Next,
+    Prev,
+    A,
+    B,
+    Start,
+    Select,
+    Menu,
+    Fast,
+    /// A finger on the screen, at this dot, first down (`false`) or moving.
+    Touch(i32, i32, bool),
+}
+
+/// What a place on the screen does when touched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Act(Act),
+    /// A row of a list: chosen.
+    Row(usize),
+    /// The rewind's bar: the moment under the finger.
+    Bar,
+}
+
+/// What comes of an act.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Go {
+    Stay,
+    /// Play (again): the game runs from now.
+    Play,
+    Exit,
+}
+
+/// Why the console stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Exit,
+    /// The sim's script is used up: the screen stays as it is, for the screenshot.
+    ScriptEnd,
+}
+
+pub struct Console {
+    pub data: PathBuf,
+    books: PathBuf,
+    pub settings: Settings,
+    pub games: Vec<Game>,
+    /// The game in the middle of the shelf.
+    pub at: usize,
+    pub mode: Mode,
+    /// The row chosen in a list.
+    pub cursor: usize,
+    pub session: Option<Session>,
+    /// Something to say, over everything, until a button.
+    pub note: Option<String>,
+    /// The game's picture when it paused: behind its menus.
+    paused: Vec<u8>,
+    /// The pictures of the save files, while they are shown.
+    slot_shots: Vec<Option<Vec<u8>>>,
+    boxes: HashMap<String, Art>,
+    boxes_rx: Option<Receiver<(String, Art)>>,
+    /// The boxes were asked for (since the games were last looked for).
+    boxes_asked: bool,
+    metas: HashMap<String, Meta>,
+    /// The shelf is sliding: from which side, since when (ms).
+    slide: Option<(i32, u64)>,
+    /// When it was switched on (ms).
+    boot_ms: u64,
+    /// The screen needs drawing again.
+    dirty: bool,
+    targets: Vec<((i32, i32, i32, i32), Target)>,
+    /// The time, as the reader's clock has it (s).
+    pub unix: i64,
+}
+
+fn now_label(then: i64, now: i64) -> String {
+    let ago = (now - then).max(0);
+    match ago {
+        0..=59 => "JUST NOW".into(),
+        60..=3599 => format!("{} MIN AGO", ago / 60),
+        3600..=86_399 => format!("{} HR AGO", ago / 3600),
+        86_400..=172_799 => "YESTERDAY".into(),
+        _ => format!("{} DAYS AGO", ago / 86_400),
+    }
+}
+
+fn played_label(seconds: u64) -> String {
+    let (h, m) = (seconds / 3600, seconds / 60 % 60);
+    match (h, m) {
+        (0, m) => format!("{m}M"),
+        (h, m) => format!("{h}H {m:02}M"),
+    }
+}
+
+/// How far an animation is, eased: 0 to 1.
+fn eased(from_ms: u64, now_ms: u64, length: u64) -> f32 {
+    let t = (now_ms.saturating_sub(from_ms) as f32 / length as f32).min(1.0);
+    1.0 - (1.0 - t) * (1.0 - t)
+}
+
+impl Console {
+    pub fn from_env(env: &AppEnv) -> Console {
+        let mut con = Console {
+            data: env.data.clone(),
+            books: env.books.clone(),
+            settings: Settings::load(&env.data),
+            games: Vec::new(),
+            at: 0,
+            mode: Mode::Boot,
+            cursor: 0,
+            session: None,
+            note: None,
+            paused: vec![255; W * H],
+            slot_shots: Vec::new(),
+            boxes: HashMap::new(),
+            boxes_rx: None,
+            boxes_asked: false,
+            metas: HashMap::new(),
+            slide: None,
+            boot_ms: 0,
+            dirty: true,
+            targets: Vec::new(),
+            unix: 0,
+        };
+        con.rescan();
+        con
+    }
+
+    /// The games on the reader, and last the practice room; the shelf at the game played
+    /// last.
+    pub fn rescan(&mut self) {
+        self.games = shelf::scan(&self.books);
+        self.games.push(Game::practice());
+        self.metas.clear();
+        self.at = self
+            .settings
+            .last
+            .as_ref()
+            .and_then(|k| self.games.iter().position(|g| &g.key == k))
+            .unwrap_or(0);
+        self.boxes_rx = None;
+        self.boxes_asked = false;
+    }
+
+    fn meta(&mut self, key: &str) -> Meta {
+        let data = &self.data;
+        self.metas
+            .entry(key.to_string())
+            .or_insert_with(|| Saves::new(data, key).meta())
+            .clone()
+    }
+
+    /// Start the game in the middle of the shelf.
+    fn open(&mut self) -> Go {
+        let Some(game) = self.games.get(self.at).cloned() else {
+            return Go::Stay;
+        };
+        match Session::open(&game, &self.data, self.unix) {
+            Ok(s) => {
+                self.session = Some(s);
+                self.settings.last = Some(game.key);
+                self.settings.save(&self.data);
+                Go::Play
+            }
+            Err(why) => {
+                self.note = Some(why);
+                Go::Stay
+            }
+        }
+    }
+
+    /// The game pauses: its menu, over its picture.
+    pub fn pause(&mut self) {
+        if let Some(s) = self.session.as_mut() {
+            self.paused = s.shot();
+            s.keep(self.unix);
+        }
+        self.go(Mode::Menu);
+    }
+
+    pub fn go(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.cursor = 0;
+        self.dirty = true;
+        if let Mode::Slots(_) = mode {
+            self.slot_shots = (0..SLOTS)
+                .map(|n| self.session.as_ref().and_then(|s| s.slot_shot(n)))
+                .collect();
+        }
+    }
+
+    /// Back to the shelf: the game was kept when it paused.
+    fn leave(&mut self) {
+        if let Some(mut s) = self.session.take() {
+            s.keep(self.unix);
+            self.metas.remove(&s.game.key);
+        }
+        self.go(Mode::Shelf);
+    }
+
+    fn options(&self) -> Vec<(&'static str, String)> {
+        let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
+        let mut out = vec![
+            ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
+            ("PAGE KEYS", on(self.settings.page_keys)),
+            ("GAME ART", on(self.settings.art)),
+        ];
+        if self.session.is_none() {
+            out.push(("FIND GAMES", String::new()));
+            out.push(("POWER OFF", String::new()));
+        }
+        out
+    }
+
+    fn menu_items(&self) -> Vec<(&'static str, String)> {
+        let fast = self.session.as_ref().is_some_and(|s| s.fast);
+        vec![
+            ("RESUME", String::new()),
+            ("REWIND", String::new()),
+            ("SAVE", String::new()),
+            ("LOAD", String::new()),
+            ("FAST", if fast { "ON" } else { "OFF" }.into()),
+            ("START OVER", String::new()),
+            ("OPTIONS", String::new()),
+            ("GAMES", String::new()),
+        ]
+    }
+
+    /// Rows of the list on the screen now.
+    fn rows(&self) -> usize {
+        match self.mode {
+            Mode::Menu => self.menu_items().len(),
+            Mode::Options => self.options().len(),
+            Mode::Slots(_) => SLOTS,
+            Mode::Restart => 2,
+            _ => 0,
+        }
+    }
+
+    /// Do what the player asked.
+    fn act(&mut self, act: Act, now_ms: u64) -> Go {
+        if self.note.is_some() {
+            // A note goes with any button (or touch); the button does nothing else.
+            if !matches!(act, Act::Touch(_, _, true)) {
+                self.note = None;
+                self.dirty = true;
+            }
+            return Go::Stay;
+        }
+        let act = match act {
+            Act::Touch(x, y, moving) => {
+                let Some(t) = self
+                    .targets
+                    .iter()
+                    .find(|((tx, ty, tw, th), _)| x >= *tx && x < tx + tw && y >= *ty && y < ty + th)
+                    .map(|t| t.1)
+                else {
+                    return Go::Stay;
+                };
+                match t {
+                    Target::Bar => {
+                        if let (Mode::Rewind(_), Some(s)) = (self.mode, self.session.as_ref()) {
+                            let n = s.rewind.len().max(1);
+                            let (bx, bw) = (60, SW - 120);
+                            let i = ((x - bx).clamp(0, bw) as usize * (n - 1) + bw as usize / 2) / bw as usize;
+                            self.mode = Mode::Rewind(i.min(n - 1));
+                            self.dirty = true;
+                        }
+                        return Go::Stay;
+                    }
+                    _ if moving => return Go::Stay,
+                    Target::Act(a) => a,
+                    Target::Row(i) => {
+                        self.cursor = i;
+                        Act::A
+                    }
+                }
+            }
+            a => a,
+        };
+        let rows = self.rows();
+        self.dirty = true;
+        match self.mode {
+            Mode::Boot => {
+                self.go(Mode::Shelf);
+                Go::Stay
+            }
+            Mode::Shelf => {
+                let n = self.games.len();
+                match act {
+                    Act::Left | Act::Prev | Act::Up if n > 1 => {
+                        self.at = (self.at + n - 1) % n;
+                        self.slide = Some((-1, now_ms));
+                    }
+                    Act::Right | Act::Next | Act::Down if n > 1 => {
+                        self.at = (self.at + 1) % n;
+                        self.slide = Some((1, now_ms));
+                    }
+                    Act::A | Act::Start => return self.open(),
+                    Act::Select | Act::Menu => self.go(Mode::Options),
+                    _ => {}
+                }
+                Go::Stay
+            }
+            Mode::Play => Go::Stay,
+            Mode::Menu | Mode::Options | Mode::Slots(_) | Mode::Restart => {
+                match act {
+                    Act::Up | Act::Prev => self.cursor = (self.cursor + rows - 1) % rows,
+                    Act::Down | Act::Next => self.cursor = (self.cursor + 1) % rows,
+                    Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 0 => {
+                        let i = SPEEDS.iter().position(|s| *s == self.settings.speed).unwrap_or(1);
+                        let j = if act == Act::Left { i.saturating_sub(1) } else { (i + 1).min(SPEEDS.len() - 1) };
+                        self.settings.speed = SPEEDS[j];
+                        self.settings.save(&self.data);
+                    }
+                    Act::A | Act::Start => return self.choose(),
+                    Act::B | Act::Menu | Act::Select => return self.back(),
+                    Act::Fast if self.mode == Mode::Menu => {
+                        if let Some(s) = self.session.as_mut() {
+                            s.fast = !s.fast;
+                        }
+                    }
+                    _ => {}
+                }
+                Go::Stay
+            }
+            Mode::Rewind(i) => {
+                let n = self.session.as_ref().map_or(0, |s| s.rewind.len());
+                match act {
+                    Act::Left | Act::Up | Act::Prev => self.mode = Mode::Rewind(i.saturating_sub(1)),
+                    Act::Right | Act::Down | Act::Next => {
+                        self.mode = Mode::Rewind((i + 1).min(n.saturating_sub(1)))
+                    }
+                    Act::A | Act::Start => {
+                        if let Some(s) = self.session.as_mut() {
+                            if let Err(why) = s.rewind_to(i) {
+                                self.note = Some(why);
+                                return Go::Stay;
+                            }
+                        }
+                        return Go::Play;
+                    }
+                    Act::B | Act::Menu | Act::Select => self.go(Mode::Menu),
+                    _ => {}
+                }
+                Go::Stay
+            }
+        }
+    }
+
+    /// Back one step from a list.
+    fn back(&mut self) -> Go {
+        match self.mode {
+            Mode::Menu => Go::Play,
+            Mode::Options if self.session.is_none() => {
+                self.go(Mode::Shelf);
+                Go::Stay
+            }
+            Mode::Options => {
+                self.go(Mode::Menu);
+                self.cursor = 6;
+                Go::Stay
+            }
+            _ => {
+                let from = self.mode;
+                self.go(Mode::Menu);
+                self.cursor = match from {
+                    Mode::Slots(true) => 2,
+                    Mode::Slots(false) => 3,
+                    Mode::Restart => 5,
+                    _ => 0,
+                };
+                Go::Stay
+            }
+        }
+    }
+
+    /// The row under the cursor, chosen.
+    fn choose(&mut self) -> Go {
+        let at = self.cursor;
+        match self.mode {
+            Mode::Menu => match at {
+                0 => Go::Play,
+                1 => {
+                    let Some(s) = self.session.as_mut() else { return Go::Stay };
+                    // Now is the last moment of the rewind.
+                    s.remember();
+                    let last = s.rewind.len() - 1;
+                    self.go(Mode::Rewind(last));
+                    Go::Stay
+                }
+                2 => {
+                    self.go(Mode::Slots(true));
+                    Go::Stay
+                }
+                3 => {
+                    self.go(Mode::Slots(false));
+                    Go::Stay
+                }
+                4 => {
+                    if let Some(s) = self.session.as_mut() {
+                        s.fast = !s.fast;
+                    }
+                    Go::Stay
+                }
+                5 => {
+                    self.go(Mode::Restart);
+                    Go::Stay
+                }
+                6 => {
+                    self.go(Mode::Options);
+                    Go::Stay
+                }
+                _ => {
+                    self.leave();
+                    Go::Stay
+                }
+            },
+            Mode::Slots(save) => {
+                let Some(s) = self.session.as_mut() else { return Go::Stay };
+                if save {
+                    s.save_slot(at, self.unix);
+                    self.back();
+                    self.note = Some(format!("SAVED IN FILE {}", at + 1));
+                    Go::Stay
+                } else {
+                    match s.load_slot(at) {
+                        Ok(()) => Go::Play,
+                        Err(why) => {
+                            self.note = Some(why);
+                            Go::Stay
+                        }
+                    }
+                }
+            }
+            Mode::Restart => {
+                if at == 1 {
+                    if let Some(s) = self.session.as_mut() {
+                        return match s.restart(self.unix) {
+                            Ok(()) => Go::Play,
+                            Err(why) => {
+                                self.note = Some(why);
+                                Go::Stay
+                            }
+                        };
+                    }
+                }
+                self.back()
+            }
+            Mode::Options => {
+                match at {
+                    0 => {
+                        let i = SPEEDS.iter().position(|s| *s == self.settings.speed).unwrap_or(1);
+                        self.settings.speed = SPEEDS[(i + 1) % SPEEDS.len()];
+                    }
+                    1 => self.settings.page_keys = !self.settings.page_keys,
+                    2 => {
+                        self.settings.art = !self.settings.art;
+                        self.boxes_rx = None;
+                        self.boxes_asked = false;
+                    }
+                    3 => {
+                        self.rescan();
+                        let n = self.games.len() - 1;
+                        self.note = Some(match n {
+                            0 => "NO GAMES FOUND".into(),
+                            1 => "1 GAME FOUND".into(),
+                            n => format!("{n} GAMES FOUND"),
+                        });
+                    }
+                    _ => return Go::Exit,
+                }
+                self.settings.save(&self.data);
+                Go::Stay
+            }
+            _ => Go::Stay,
+        }
+    }
+
+    /// Something moves on the screen at `now_ms`: it is drawn again until it stops.
+    fn moving(&self, now_ms: u64) -> bool {
+        match self.mode {
+            Mode::Boot => true,
+            Mode::Shelf => self.slide.is_some_and(|(_, t)| now_ms < t + SLIDE_MS + 1),
+            _ => false,
+        }
+    }
+
+    /// Ask for the boxes of the games not had yet (once a shelf).
+    fn ask_boxes(&mut self, sim: bool) {
+        if !self.boxes_asked {
+            self.boxes_asked = true;
+            let games: Vec<Game> = self
+                .games
+                .iter()
+                .filter(|g| !self.boxes.contains_key(&g.key))
+                .cloned()
+                .collect();
+            self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
+        }
+    }
+
+    /// Boxes that arrived: the shelf is drawn again if it shows one of them.
+    fn new_boxes(&mut self) {
+        let Some(rx) = self.boxes_rx.as_ref() else { return };
+        loop {
+            match rx.try_recv() {
+                Ok((key, art)) => {
+                    self.boxes.insert(key, art);
+                    if self.mode == Mode::Shelf {
+                        self.dirty = true;
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.boxes_rx = None;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The power light as it is now.
+    fn led(&self, now_ms: u64, last_input_ms: u64) -> Led {
+        match self.mode {
+            Mode::Boot => match now_ms.saturating_sub(self.boot_ms) {
+                0..=199 => Led::Off,
+                200..=349 => Led::Dim,
+                _ => Led::On,
+            },
+            Mode::Shelf | Mode::Play => Led::On,
+            _ if now_ms.saturating_sub(last_input_ms) < BLINK_FOR_MS => {
+                if (now_ms / BLINK_MS).is_multiple_of(2) {
+                    Led::On
+                } else {
+                    Led::Dim
+                }
+            }
+            _ => Led::On,
+        }
+    }
+
+    /// The game's picture now, while it plays.
+    fn shot(&self) -> Vec<u8> {
+        match (self.mode, self.session.as_ref()) {
+            (Mode::Play, Some(s)) => s.shot(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What is on the console's screen: the game's picture `shot` while it plays, else
+    /// the console's own.
+    fn pic<'a>(&self, shot: &'a [u8], l: &'a Lcd) -> Pic<'a> {
+        if self.mode == Mode::Play {
+            Pic::Game(shot)
+        } else {
+            Pic::Screen(&l.c.pixels)
+        }
+    }
+
+    /// Which front the console has: the game's while one is open, else its own.
+    fn front_id(&self) -> Option<(String, bool)> {
+        match (self.mode, self.session.as_ref()) {
+            (Mode::Boot | Mode::Shelf, _) | (_, None) => None,
+            (_, Some(s)) => Some((s.game.key.clone(), s.art.is_some())),
+        }
+    }
+
+    fn draw_front(&self, c: &mut Canvas) {
+        match (self.front_id(), self.session.as_ref()) {
+            (Some(_), Some(s)) => pad::draw_frame(c, &s.game.name, s.game.color, s.art.as_ref(), s.fast, self.settings.speed),
+            _ => pad::draw_frame(c, "INKBOY", false, None, false, self.settings.speed),
+        }
+    }
+
+    /// Draw the screen as it is at `now_ms`.
+    pub fn draw(&mut self, l: &mut Lcd, now_ms: u64) {
+        self.targets.clear();
+        match self.mode {
+            Mode::Boot => self.draw_boot(l, now_ms),
+            Mode::Shelf => self.draw_shelf(l, now_ms),
+            Mode::Play => {
+                if let Some(s) = self.session.as_ref() {
+                    l.game(&s.shot(), 0, 0, SW, SH);
+                }
+            }
+            Mode::Menu => {
+                self.behind(l);
+                let title = self.session.as_ref().map_or(String::new(), |s| s.game.name.clone());
+                let items = self.menu_items();
+                self.list(l, &title, &items);
+            }
+            Mode::Options => {
+                if self.session.is_some() {
+                    self.behind(l);
+                } else {
+                    self.draw_shelf(l, now_ms);
+                    l.fade();
+                    self.targets.clear();
+                }
+                let items = self.options();
+                self.list(l, "OPTIONS", &items);
+            }
+            Mode::Restart => {
+                self.behind(l);
+                self.list(l, "START OVER?", &[("NO", String::new()), ("YES", String::new())]);
+            }
+            Mode::Slots(save) => self.draw_slots(l, save),
+            Mode::Rewind(i) => self.draw_rewind(l, i),
+        }
+        if let Some(note) = self.note.clone() {
+            let lines = lcd::wrap(&note, 22, 4);
+            let h = 80 + lines.len() as i32 * 44;
+            let y = (SH - h) / 2;
+            l.window(60, y, SW - 120, h);
+            for (i, line) in lines.iter().enumerate() {
+                l.text_mid(line, 60, SW - 120, y + 42 + i as i32 * 44, 4, true);
+            }
+            self.targets.clear();
+        }
+    }
+
+    /// The paused game, lighter, behind a menu.
+    fn behind(&self, l: &mut Lcd) {
+        l.game(&self.paused, 0, 0, SW, SH);
+        l.fade();
+    }
+
+    fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64) {
+        l.clear();
+        let t = now_ms.saturating_sub(self.boot_ms);
+        if t < 350 {
+            return;
+        }
+        let name = "INKBOY";
+        let size = 14;
+        let w = lcd::width(name, size);
+        let y = -120.0 + 400.0 * eased(self.boot_ms + 350, now_ms, 750);
+        l.text(name, (SW - w) / 2, y as i32, size, true);
+    }
+
+    /// A game's box, `x, y, w, h`: its own if there is one, else one drawn here.
+    fn draw_box(&self, l: &mut Lcd, game: &Game, x: i32, y: i32, w: i32, h: i32) {
+        match self.boxes.get(&game.key) {
+            Some(Art::Cover(img)) => {
+                let (iw, ih) = fit(img, w - 8, h - 8);
+                let (ix, iy) = (x + (w - iw) / 2, y + h - ih - 4);
+                l.image(img, ix, iy, iw, ih);
+                l.frame(ix - 4, iy - 4, iw + 8, ih + 8, 4);
+            }
+            art => {
+                l.rect(x, y, w, h, false);
+                l.frame(x, y, w, h, 4);
+                // A band across the top with the console it is for.
+                let band = h / 7;
+                l.rect(x + 4, y + 4, w - 8, band, true);
+                let word = match (&game.path, game.color) {
+                    (None, _) => "INKBOY",
+                    (_, true) => "COLOR",
+                    (_, false) => "GAME BOY",
+                };
+                let size = (band / 12).clamp(1, 4);
+                if lcd::width(word, size) < w - 16 {
+                    l.text_mid(word, x, w, y + 4 + (band - 7 * size) / 2, size, false);
+                }
+                let room = (x + 14, y + band + 14, w - 28, h - band - 44);
+                match art {
+                    Some(Art::Logo(img)) => {
+                        let (iw, ih) = fit(img, room.2, room.3);
+                        l.image(img, room.0 + (room.2 - iw) / 2, room.1 + (room.3 - ih) / 2, iw, ih);
+                    }
+                    _ => {
+                        // As big as lets every word fit on a line.
+                        let longest = game.name.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(1) as i32;
+                        let size = (1..=4).rev().find(|z| longest * 7 * z <= room.2).unwrap_or(1);
+                        let (adv, line) = (7 * size, 11 * size);
+                        let cols = ((room.2 + size) / adv).max(1) as usize;
+                        let most = (room.3 / line).max(1) as usize;
+                        let lines = lcd::wrap(&game.name, cols, most);
+                        let top = room.1 + (room.3 - lines.len() as i32 * line) / 2 + 2 * size;
+                        for (i, text) in lines.iter().enumerate() {
+                            l.text_mid(text, room.0, room.2, top + i as i32 * line, size, true);
+                        }
+                    }
+                }
+                // A stripe along the bottom.
+                for i in 0..3 {
+                    l.rect(x + 14, y + h - 26 + i * 6, w - 28, 2, true);
+                }
+            }
+        }
+    }
+
+    fn draw_shelf(&mut self, l: &mut Lcd, now_ms: u64) {
+        l.clear();
+        let n = self.games.len();
+        if n == 0 {
+            return;
+        }
+        let off = match self.slide {
+            Some((dir, t)) if now_ms < t + SLIDE_MS => dir as f32 * (1.0 - eased(t, now_ms, SLIDE_MS)),
+            _ => 0.0,
+        };
+        let sides: &[i32] = match n {
+            1 => &[0],
+            2 => &[1, 0],
+            3 | 4 => &[-1, 1, 0],
+            _ => &[-2, 2, -1, 1, 0],
+        };
+        let (bw, bh, top) = (340.0f32, 380.0f32, 24.0f32);
+        for &d in sides {
+            let i = (self.at as i32 + d).rem_euclid(n as i32) as usize;
+            let p = d as f32 + off;
+            let scale = 1.0 - 0.4 * p.abs().min(1.0);
+            let (w, h) = (bw * scale, bh * scale);
+            let cx = SW as f32 / 2.0 + p * 300.0;
+            let (x, y) = ((cx - w / 2.0).round() as i32, (top + bh - h).round() as i32);
+            let game = self.games[i].clone();
+            // Lighter the further from the middle.
+            self.draw_box(l, &game, x, y, w as i32, h as i32);
+            let target = if d != 0 {
+                l.lighten(x, y, w as i32, h as i32);
+                if d < 0 { Act::Left } else { Act::Right }
+            } else {
+                Act::A
+            };
+            self.targets.push(((x, y, w as i32, h as i32), Target::Act(target)));
+        }
+        // The shelf they stand on.
+        let floor = (top + bh) as i32 + 8;
+        l.rect(0, floor, SW, 4, true);
+        let game = self.games[self.at].clone();
+        let mut y = floor + 30;
+        for line in lcd::wrap(&game.name, 26, 2) {
+            l.text_mid(&line, 0, SW, y, 4, true);
+            y += 44;
+        }
+        let meta = self.meta(&game.key);
+        let info = match (&game.path, meta.seconds) {
+            (None, 0) => "PRACTICE".to_string(),
+            (_, 0) if meta.last_played == 0 => "NEW".to_string(),
+            (_, s) => played_label(s),
+        };
+        let kind = match (&game.path, game.color) {
+            (None, _) => "INKBOY",
+            (_, true) => "COLOR",
+            (_, false) => "GAME BOY",
+        };
+        l.text_mid(&format!("{kind} \u{b7} {info}"), 0, SW, floor + 128, 3, true);
+        if n > 1 {
+            let page = format!("\u{25c0}  {}/{n}  \u{25b6}", self.at + 1);
+            l.text_mid(&page, 0, SW, SH - 64, 4, true);
+            self.targets.push(((0, SH - 110, 260, 110), Target::Act(Act::Left)));
+            self.targets.push(((SW - 260, SH - 110, 260, 110), Target::Act(Act::Right)));
+        }
+    }
+
+    /// A list in a box in the middle: a title, and rows of a name and a value, the chosen
+    /// one in reverse.
+    fn list(&mut self, l: &mut Lcd, title: &str, items: &[(&str, String)]) {
+        const ROW: i32 = 58;
+        let (x, w) = (70, SW - 140);
+        let h = 110 + items.len() as i32 * ROW;
+        let y = (SH - h) / 2;
+        l.window(x, y, w, h);
+        l.text_mid(&lcd::cut(title, 22), x, w, y + 30, 4, true);
+        l.rect(x + 24, y + 76, w - 48, 3, true);
+        for (i, (name, value)) in items.iter().enumerate() {
+            let ry = y + 90 + i as i32 * ROW;
+            let chosen = i == self.cursor;
+            if chosen {
+                l.rect(x + 20, ry, w - 40, ROW - 4, true);
+            }
+            l.text(name, x + 44, ry + 14, 4, !chosen);
+            if !value.is_empty() {
+                l.text(value, x + w - 44 - lcd::width(value, 4), ry + 14, 4, !chosen);
+            }
+            self.targets.push(((x + 10, ry, w - 20, ROW), Target::Row(i)));
+        }
+    }
+
+    fn draw_slots(&mut self, l: &mut Lcd, save: bool) {
+        self.behind(l);
+        l.window(16, 8, SW - 32, SH - 16);
+        l.text_mid(if save { "SAVE" } else { "LOAD" }, 16, SW - 32, 34, 4, true);
+        let meta = self.session.as_ref().map(|s| s.meta.clone()).unwrap_or_default();
+        for n in 0..SLOTS {
+            let ry = 84 + n as i32 * 206;
+            let chosen = n == self.cursor;
+            if chosen {
+                l.frame(36, ry, SW - 72, 196, 8);
+            }
+            match self.slot_shots.get(n).and_then(|s| s.as_ref()) {
+                Some(shot) => {
+                    l.game(shot, 60, ry + 18, 180, 162);
+                    l.frame(56, ry + 14, 188, 170, 4);
+                }
+                None => {
+                    l.frame(56, ry + 14, 188, 170, 2);
+                }
+            }
+            l.text(&format!("FILE {}", n + 1), 280, ry + 56, 5, true);
+            let when = match meta.slots[n] {
+                Some(t) => now_label(t, self.unix),
+                None => "EMPTY".into(),
+            };
+            l.text(&when, 280, ry + 120, 3, true);
+            self.targets.push(((36, ry, SW - 72, 196), Target::Row(n)));
+        }
+    }
+
+    fn draw_rewind(&mut self, l: &mut Lcd, i: usize) {
+        let Some(s) = self.session.as_ref() else { return };
+        let n = s.rewind.len();
+        match s.rewind.get(i) {
+            Some(m) => l.game(&m.grey, 0, 0, SW, SH),
+            None => l.game(&self.paused, 0, 0, SW, SH),
+        }
+        let (top, (bx, bw)) = (SH - 150, (60, SW - 120));
+        l.window(0, top, SW, 150);
+        let back = (n.saturating_sub(1) - i.min(n.saturating_sub(1))) as u64 * REWIND_FRAMES as u64;
+        // Pictures of the game to seconds (59.73 a second).
+        let secs = back * FRAME_US / 1_000_000;
+        l.text("\u{25c0}\u{25c0} REWIND", 40, top + 30, 4, true);
+        let label = if secs == 0 { "NOW".to_string() } else { format!("-{}:{:02}", secs / 60, secs % 60) };
+        l.text(&label, SW - 40 - lcd::width(&label, 4), top + 30, 4, true);
+        l.rect(bx, top + 100, bw, 6, true);
+        let x = if n > 1 { bx + (i * bw as usize / (n - 1)) as i32 } else { bx + bw };
+        l.rect(x - 14, top + 78, 28, 50, true);
+        l.rect(x - 8, top + 84, 16, 38, false);
+        self.targets.push(((0, top, SW, 150), Target::Bar));
+    }
+}
+
+/// The size `img` is drawn at to fit `w` by `h`.
+fn fit(img: &GreyImage, w: i32, h: i32) -> (i32, i32) {
+    let s = (w as f32 / img.width.max(1) as f32).min(h as f32 / img.height.max(1) as f32);
+    (((img.width as f32 * s) as i32).clamp(1, w.max(1)), ((img.height as f32 * s) as i32).clamp(1, h.max(1)))
+}
+
+/// Game buttons as acts.
+fn acts_of(bits: u8, out: &mut Vec<Act>) {
+    for (bit, act) in [
+        (button::UP, Act::Up),
+        (button::DOWN, Act::Down),
+        (button::LEFT, Act::Left),
+        (button::RIGHT, Act::Right),
+        (button::A, Act::A),
+        (button::B, Act::B),
+        (button::START, Act::Start),
+        (button::SELECT, Act::Select),
+    ] {
+        if bits & bit != 0 {
+            out.push(act);
+        }
+    }
+}
+
+/// Run the console until it is switched off. The game open is kept on the way out.
+pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
+    let sim = cx.platform_mut().name == "sim";
+    let (sw, sh) = cx.size();
+    let unix0 = cx.platform_mut().clock.unix();
+    let started = Instant::now();
+    let mut sim_us: Option<u64> = None;
+    let mut sim_base = 0;
+    let clock = |sim_us: Option<u64>, sim_base: u64| -> u64 {
+        if sim {
+            sim_us.map_or(0, |t| t - sim_base)
+        } else {
+            started.elapsed().as_micros() as u64
+        }
+    };
+    // The quickest mode, black and white, and never a clean-up into greys: a picture that
+    // stood still goes on at once when it changes.
+    let opts = Options {
+        still_ms: u64::MAX,
+        ..Options::default()
+    };
+    let quick = if cx.platform_mut().display.caps().fast {
+        Waveform::Fast
+    } else {
+        Waveform::A2
+    };
+    let screen = GameScreen::open(cx, pad::PICTURE, (TILE as i32 * pad::SCALE) as u32, opts);
+    let mut show = Show::new(Canvas::new(sw, sh), screen, quick);
+    let mut lcd = Lcd::default();
+    con.unix = unix0;
+    con.boot_ms = 0;
+    con.ask_boxes(sim);
+    if let Some(s) = con.session.as_mut() {
+        if con.settings.art && !sim {
+            s.ask_art();
+        }
+        if con.mode != Mode::Play {
+            con.paused = s.shot();
+        }
+    }
+    let mut led = con.led(0, 0);
+    con.draw(&mut lcd, 0);
+    con.dirty = false;
+    let mut front = con.front_id();
+    let shot = con.shot();
+    show.everything(cx, con.pic(&shot, &lcd), |c| {
+        con.draw_front(c);
+        pad::draw_led(c, led);
+    }, true);
+    let mut menu_down = false;
+
+    let mut pace = Pace {
+        clock_s: u64::MAX,
+        ..Pace::default()
+    };
+    let mut last_input = 0u64;
+    let mut last_keep = 0u64;
+    let mut last_battery = 0u64;
+    let mut play_from = 0u64;
+    // A direction held, and when it next repeats (ms); when tapped buttons come up (ms).
+    let mut repeat = (0u8, 0u64);
+    let mut tap_until = 0u64;
+    // The finger that went down on the screen.
+    let mut screen_finger: Option<u32> = None;
+
+    let end = loop {
+        let now = clock(sim_us, sim_base);
+        let now_ms = now / 1000;
+        let wait_ms = if con.mode == Mode::Play {
+            pace.next.saturating_sub(now).min(FRAME_US) / 1000
+        } else if con.moving(now_ms) || !show.at_rest() {
+            20
+        } else {
+            let mut w = 1000u64;
+            if repeat.0 != 0 {
+                w = w.min(repeat.1.saturating_sub(now_ms));
+            }
+            if tap_until > now_ms {
+                w = w.min(tap_until - now_ms);
+            }
+            if !matches!(con.mode, Mode::Shelf | Mode::Play) {
+                w = w.min(BLINK_MS - now_ms % BLINK_MS);
+            }
+            if con.boxes_rx.is_some() {
+                w = w.min(200);
+            }
+            w
+        };
+        let events = cx
+            .platform_mut()
+            .input
+            .poll(Some(Duration::from_millis(wait_ms.max(1))))
+            .unwrap_or_default();
+        if sim && events.is_empty() {
+            break End::ScriptEnd;
+        }
+        let mut acts: Vec<Act> = Vec::new();
+        let mut exit = false;
+        let mut sleep = false;
+        let mut pause = false;
+        let mut fast = false;
+        for ev in events {
+            if sim {
+                let t = ev.time_ms() * 1000;
+                if sim_us.is_none() {
+                    sim_base = t;
+                }
+                sim_us = Some(t.max(sim_us.unwrap_or(0)));
+                // The script's time jumps from event to event: the game runs through the
+                // time up to this one with the buttons as they were.
+                if con.mode == Mode::Play {
+                    let s = con.session.as_mut().expect("a game is open");
+                    pace.frames(s, &mut show, cx, &con.settings, clock(sim_us, sim_base), sim, unix0);
+                }
+            }
+            let playing = con.mode == Mode::Play;
+            let ui = |b: u8, acts: &mut Vec<Act>| {
+                if !playing {
+                    acts_of(b, acts);
+                }
+            };
+            match ev {
+                // A wait in a sim script: only time passes.
+                Event::Touch { id: u32::MAX, .. } => continue,
+                Event::Touch {
+                    id,
+                    phase: TouchPhase::Down,
+                    x,
+                    y,
+                    ..
+                } => match pad::hit(x, y) {
+                    Hit::Screen(sx, sy) => {
+                        if playing {
+                            pause = true;
+                        } else {
+                            screen_finger = Some(id);
+                            acts.push(Act::Touch(sx, sy, false));
+                        }
+                    }
+                    Hit::Menu => {
+                        if playing || pad::on_menu_key(x, y) {
+                            if pad::on_menu_key(x, y) {
+                                // MENU goes down before what it does.
+                                let r = pad::draw_menu(&mut show.canvas, true);
+                                show.present(cx, r, show.quick, false);
+                                tap_until = now_ms + TAP_MS;
+                                menu_down = true;
+                            }
+                            if playing {
+                                pause = true;
+                            } else {
+                                acts.push(Act::Menu);
+                            }
+                        }
+                    }
+                    Hit::Fast => {
+                        if playing {
+                            fast = true;
+                        } else {
+                            acts.push(Act::Fast);
+                        }
+                    }
+                    Hit::Buttons(b) => {
+                        pace.touches.retain(|t| t.0 != id);
+                        pace.touches.push((id, b));
+                        pace.press(b);
+                        tap_until = now_ms + TAP_MS;
+                        ui(b, &mut acts);
+                    }
+                },
+                Event::Touch {
+                    id,
+                    phase: TouchPhase::Move,
+                    x,
+                    y,
+                    ..
+                } => {
+                    if screen_finger == Some(id) {
+                        if let Hit::Screen(sx, sy) = pad::hit(x, y) {
+                            acts.push(Act::Touch(sx, sy, true));
+                        }
+                    }
+                    // A finger sliding from one button to another, as a thumb does on a pad.
+                    if let (Some(t), Hit::Buttons(b)) =
+                        (pace.touches.iter_mut().find(|t| t.0 == id), pad::hit(x, y))
+                    {
+                        let new = b & !t.1;
+                        t.1 = b;
+                        pace.press(new);
+                        ui(new, &mut acts);
+                    }
+                }
+                Event::Touch {
+                    id,
+                    phase: TouchPhase::Up,
+                    ..
+                } => {
+                    pace.touches.retain(|t| t.0 != id);
+                    if screen_finger == Some(id) {
+                        screen_finger = None;
+                    }
+                }
+                Event::Key { key, down, .. } => match key {
+                    Key::PageForward | Key::PageBack | Key::Enter if playing => {
+                        let bit = match key {
+                            Key::PageBack => button::B,
+                            Key::Enter => button::START,
+                            _ => button::A,
+                        };
+                        if !con.settings.page_keys && key != Key::Enter {
+                        } else if down {
+                            pace.keys |= bit;
+                            pace.press(bit);
+                        } else {
+                            pace.keys &= !bit;
+                        }
+                    }
+                    Key::PageForward if down => acts.push(Act::Next),
+                    Key::PageBack if down => acts.push(Act::Prev),
+                    Key::Enter if down => acts.push(Act::A),
+                    Key::Menu | Key::Back if down && playing => pause = true,
+                    Key::Menu if down => acts.push(Act::Menu),
+                    Key::Back if down => acts.push(Act::B),
+                    Key::Home if down => exit = true,
+                    Key::Power if down => sleep = true,
+                    _ => continue,
+                },
+                Event::Typed {
+                    code, down, repeat: again, ..
+                } => {
+                    let bit = typed_button(code);
+                    if bit != 0 && down && !again {
+                        pace.keys |= bit;
+                        pace.press(bit);
+                        ui(bit, &mut acts);
+                    } else if bit != 0 && !down {
+                        pace.keys &= !bit;
+                    } else if down && code == 1 {
+                        if playing {
+                            pause = true;
+                        } else {
+                            acts.push(Act::B);
+                        }
+                    } else if down && code == 15 {
+                        if playing {
+                            fast = true;
+                        } else {
+                            acts.push(Act::Fast);
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+                _ => continue,
+            }
+            last_input = now;
+            show.poke = true;
+        }
+        let now = clock(sim_us, sim_base);
+        let now_ms = now / 1000;
+        con.unix = unix0 + (now / 1_000_000) as i64;
+        if exit {
+            break End::Exit;
+        }
+        if sleep {
+            // The power key: write everything down, sleep, and go on where it was.
+            if let Some(s) = con.session.as_mut() {
+                s.keep(con.unix);
+            }
+            let _ = cx.platform_mut().display.wait_idle(Duration::from_secs(2));
+            if let Some(p) = cx.platform_mut().power.as_mut() {
+                let _ = retry_busy(5, Duration::from_millis(300), || p.suspend());
+            }
+            if !sim {
+                let _ = cx.platform_mut().input.poll(Some(Duration::from_millis(50)));
+            }
+            pace.touches.clear();
+            pace.keys = 0;
+            let now = clock(sim_us, sim_base);
+            show.screen.resume(cx);
+            con.draw(&mut lcd, now / 1000);
+            let shot = con.shot();
+            show.everything(cx, con.pic(&shot, &lcd), |c| {
+                con.draw_front(c);
+                pad::draw_led(c, led);
+            }, true);
+            pace.next = now;
+            last_input = now;
+            continue;
+        }
+
+        let mut go = Go::Stay;
+        if con.mode == Mode::Play {
+            if fast {
+                if let Some(s) = con.session.as_mut() {
+                    s.fast = !s.fast;
+                    let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed);
+                    show.present(cx, r, show.quick, false);
+                }
+            }
+            if !sim && now.saturating_sub(last_input) > IDLE_US {
+                pause = true;
+            }
+            if pause {
+                if let Some(s) = con.session.as_mut() {
+                    s.played(now.saturating_sub(play_from));
+                }
+                con.pause();
+                pace.release();
+            } else {
+                let s = con.session.as_mut().expect("a game is open");
+                pace.frames(s, &mut show, cx, &con.settings, now, sim, unix0);
+                if s.new_art() {
+                    let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.color, s.art.as_ref());
+                    show.present(cx, r, Waveform::Gl16, false);
+                    front = Some((s.game.key.clone(), true));
+                }
+                if now.saturating_sub(last_battery) >= 2_000_000 {
+                    last_battery = now;
+                    s.keep_battery();
+                }
+                if !sim && now.saturating_sub(last_keep) >= KEEP_EVERY_US {
+                    last_keep = now;
+                    // Written by the writer's thread: the game does not wait for the storage.
+                    s.keep_soon(con.unix);
+                }
+            }
+        } else {
+            // A direction held repeats.
+            let dirs = pace.held() & 0x0F;
+            if dirs == 0 {
+                repeat.0 = 0;
+            } else if repeat.0 != dirs {
+                repeat = (dirs, now_ms + REPEAT_AFTER_MS);
+            } else if now_ms >= repeat.1 {
+                repeat.1 = now_ms + REPEAT_EVERY_MS;
+                acts_of(dirs, &mut acts);
+            }
+            if con.mode == Mode::Boot && now_ms >= con.boot_ms + BOOT_MS {
+                con.go(Mode::Shelf);
+            }
+            for a in acts {
+                go = con.act(a, now_ms);
+                if go != Go::Stay {
+                    break;
+                }
+            }
+            if con.mode == Mode::Shelf {
+                con.ask_boxes(sim);
+            }
+            con.new_boxes();
+        }
+        match go {
+            Go::Stay => {}
+            Go::Exit => break End::Exit,
+            Go::Play => {
+                con.mode = Mode::Play;
+                con.note = None;
+                pace.release();
+                pace.next = now;
+                play_from = now;
+                last_input = now;
+                show.poke = true;
+                if let Some(s) = con.session.as_mut() {
+                    if con.settings.art && !sim {
+                        s.ask_art();
+                    }
+                }
+            }
+        }
+        if con.mode != Mode::Play {
+            if tap_until <= now_ms {
+                pace.latch = [0; 8];
+            }
+            if con.dirty || con.moving(now_ms) {
+                con.dirty = false;
+                con.draw(&mut lcd, now_ms);
+                show.look_screen(cx, now_ms, &lcd.c.pixels);
+            }
+        }
+        // The front: the game's or the console's own.
+        if con.front_id() != front {
+            front = con.front_id();
+            let shot = con.shot();
+            led = con.led(now_ms, last_input / 1000);
+            show.everything(cx, con.pic(&shot, &lcd), |c| {
+                con.draw_front(c);
+                pad::draw_led(c, led);
+            }, false);
+        }
+        show.flush(cx, now_ms);
+        // The buttons held, drawn going down and coming up.
+        let down = pressed(pace.held(), &pace.latch);
+        let fast_on = con.session.as_ref().is_some_and(|s| s.fast) && con.front_id().is_some();
+        show.buttons(cx, down, fast_on, con.settings.speed);
+        if menu_down && tap_until <= now_ms {
+            // MENU, drawn down when touched, comes up again.
+            menu_down = false;
+            let r = pad::draw_menu(&mut show.canvas, false);
+            show.present(cx, r, show.quick, false);
+        }
+        let want = con.led(now_ms, last_input / 1000);
+        if want != led {
+            led = want;
+            let r = pad::draw_led(&mut show.canvas, led);
+            show.present(cx, r, Waveform::Du, false);
+        }
+    };
+    let now = clock(sim_us, sim_base);
+    if let Some(s) = con.session.as_mut() {
+        if con.mode == Mode::Play {
+            s.played(now.saturating_sub(play_from));
+        }
+        s.keep(unix0 + (now / 1_000_000) as i64);
+    }
+    if end == End::ScriptEnd {
+        // The picture of the sim is taken from the app's own canvas: give it ours, with
+        // everything waiting to go out painted in.
+        if con.mode != Mode::Play {
+            con.draw(&mut lcd, now / 1000);
+            show.look_screen(cx, now / 1000, &lcd.c.pixels);
+        } else if let Some(s) = con.session.as_ref() {
+            show.look(cx, now / 1000, |b| s.gb.grey(b));
+        }
+        show.paint_all();
+        let px = show.canvas.pixels.clone();
+        let _ = cx.draw_raw_as(Change::Screen, |c| c.pixels.copy_from_slice(&px));
+    } else if !sim {
+        // Switching off: the screen goes blank and the light goes out.
+        lcd.clear();
+        show.look_screen(cx, now / 1000, &lcd.c.pixels);
+        for step in 0..8 {
+            show.flush(cx, now / 1000 + step * 40);
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        for l in [Led::Dim, Led::Off] {
+            let r = pad::draw_led(&mut show.canvas, l);
+            show.present(cx, r, Waveform::Du, false);
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        let _ = cx.platform_mut().display.wait_idle(Duration::from_secs(2));
+    }
+    show.screen.close(cx);
+    end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_are_said_shortly() {
+        assert_eq!(now_label(100, 130), "JUST NOW");
+        assert_eq!(now_label(0, 600), "10 MIN AGO");
+        assert_eq!(now_label(0, 7200), "2 HR AGO");
+        assert_eq!(now_label(0, 90_000), "YESTERDAY");
+        assert_eq!(now_label(0, 3 * 86_400), "3 DAYS AGO");
+        assert_eq!(played_label(47 * 60), "47M");
+        assert_eq!(played_label(3 * 3600 + 5 * 60), "3H 05M");
+    }
+}

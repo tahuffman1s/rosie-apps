@@ -1,13 +1,14 @@
-//! A game's art for the top of the game screen: its logo, or else its box, from the
-//! libretro thumbnail collection (github.com/libretro-thumbnails), fetched once and kept.
+//! A game's art: its logo for the label above the picture, and its box for the shelf of
+//! games, from the libretro thumbnail collection (github.com/libretro-thumbnails), fetched
+//! once and kept.
 //!
 //! The pictures there are named after the No-Intro name of the game ("Pokemon - Red Version
 //! (USA, Europe) (SGB Enhanced)"), which is what most game files are called. A file of that
 //! name is asked for straight away. Otherwise the list of the collection's names is fetched
 //! (and kept) and the game is looked for in it by the words of its file name, then by the
-//! title in its header. A game without art keeps its name in words; it is asked about again
-//! a week later. Nothing is fetched while the reader is offline, and nothing waits for it:
-//! the art arrives while the game plays.
+//! title in its header. A game without art of a kind is asked about again a week later.
+//! Nothing is fetched while the reader is offline, and nothing waits for it: the art arrives
+//! while the game plays, or while the shelf is looked at.
 
 use std::io::Read;
 use std::path::Path;
@@ -41,7 +42,7 @@ pub enum Art {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub enum Kind {
     Logo,
     Cover,
 }
@@ -59,6 +60,20 @@ impl Kind {
             Kind::Cover => "cover.png",
         }
     }
+    fn none(self) -> &'static str {
+        match self {
+            Kind::Logo => "logo.none",
+            Kind::Cover => "cover.none",
+        }
+    }
+}
+
+impl Art {
+    pub fn image(&self) -> &GreyImage {
+        match self {
+            Art::Logo(i) | Art::Cover(i) => i,
+        }
+    }
 }
 
 /// Why nothing came back from the net.
@@ -73,31 +88,118 @@ pub enum NetError {
 /// Fetches a URL's body.
 pub type Get<'a> = &'a dyn Fn(&str, usize) -> Result<Vec<u8>, NetError>;
 
-/// The art of `game`, looked for on a thread of its own: what was kept at once, what is
-/// fetched when it arrives. `None` for a game that cannot have art (the practice room).
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .user_agent(concat!(
+            "rosie-inkboy/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/tahuffman1s/rosie-apps)"
+        ))
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(40))
+        .build()
+}
+
+fn stem(game: &Game) -> Option<String> {
+    Some(Path::new(game.path.as_ref()?).file_stem()?.to_string_lossy().to_string())
+}
+
+/// The title in a game file's header, read from the file.
+pub fn header_title(path: &Path) -> String {
+    let mut head = [0u8; 0x150];
+    let ok = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head));
+    if ok.is_err() {
+        return String::new();
+    }
+    head[0x134..0x144]
+        .iter()
+        .take_while(|b| **b != 0)
+        .filter(|b| b.is_ascii_graphic() || **b == b' ')
+        .map(|b| *b as char)
+        .collect()
+}
+
+/// The label of `game` (its logo, else its box), looked for on a thread of its own: what
+/// was kept at once, what is fetched when it arrives. `None` for a game that cannot have
+/// art (the practice room).
 pub fn start(game: &Game, title: String, data: &Path) -> Option<Receiver<Art>> {
-    let stem = Path::new(game.path.as_ref()?).file_stem()?.to_string_lossy().to_string();
+    let stem = stem(game)?;
     let (key, color, dir) = (game.key.clone(), game.color, data.join("art"));
     let (tx, rx) = channel();
     std::thread::Builder::new()
         .name("inkboy-art".into())
         .spawn(move || {
-            let agent = ureq::AgentBuilder::new()
-                .user_agent(concat!(
-                    "rosie-inkboy/",
-                    env!("CARGO_PKG_VERSION"),
-                    " (+https://github.com/tahuffman1s/rosie-apps)"
-                ))
-                .timeout_connect(Duration::from_secs(10))
-                .timeout(Duration::from_secs(40))
-                .build();
+            let agent = agent();
             let get = |url: &str, max: usize| fetch(&agent, url, max);
-            if let Some(art) = find(&dir, &key, &stem, &title, color, now_s(), &get) {
+            let kinds = [Kind::Logo, Kind::Cover];
+            if let Some(art) = find(&dir, &key, &stem, &title, color, &kinds, now_s(), &get) {
                 let _ = tx.send(art);
             }
         })
         .ok()?;
     Some(rx)
+}
+
+/// The boxes of `games` (else their logos), one after the other on a thread of their own,
+/// each made small enough for the shelf. Only what was kept when `net` is off.
+pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)> {
+    let dir = data.join("art");
+    let (tx, rx) = channel();
+    let _ = std::thread::Builder::new()
+        .name("inkboy-boxes".into())
+        .spawn(move || {
+            let agent = agent();
+            let online = |url: &str, max: usize| fetch(&agent, url, max);
+            let offline = |_: &str, _: usize| Err(NetError::Offline);
+            let get: Get = if net { &online } else { &offline };
+            for game in games {
+                let (Some(stem), Some(path)) = (stem(&game), game.path.as_ref()) else {
+                    continue;
+                };
+                let title = header_title(path);
+                let kinds = [Kind::Cover, Kind::Logo];
+                if let Some(art) = find(&dir, &game.key, &stem, &title, game.color, &kinds, now_s(), get) {
+                    let small = match art {
+                        Art::Cover(i) => Art::Cover(shrink(&i, 160, 180)),
+                        Art::Logo(i) => Art::Logo(shrink(&i, 160, 180)),
+                    };
+                    if tx.send((game.key, small)).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+    rx
+}
+
+/// A picture made smaller (never bigger) to fit `w` by `h`, each dot the average of what
+/// it covers.
+pub fn shrink(img: &GreyImage, w: u32, h: u32) -> GreyImage {
+    let scale = (w as f32 / img.width as f32).min(h as f32 / img.height as f32);
+    if scale >= 1.0 || img.width == 0 || img.height == 0 {
+        return img.clone();
+    }
+    let (nw, nh) = (
+        ((img.width as f32 * scale) as u32).max(1),
+        ((img.height as f32 * scale) as u32).max(1),
+    );
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    let mut pixels = Vec::with_capacity((nw * nh) as usize);
+    for y in 0..nh as usize {
+        let (y0, y1) = (y * ih / nh as usize, ((y + 1) * ih / nh as usize).max(y * ih / nh as usize + 1));
+        for x in 0..nw as usize {
+            let (x0, x1) = (x * iw / nw as usize, ((x + 1) * iw / nw as usize).max(x * iw / nw as usize + 1));
+            let (mut sum, mut n) = (0u32, 0u32);
+            for yy in y0..y1.min(ih) {
+                for xx in x0..x1.min(iw) {
+                    sum += img.pixels[yy * iw + xx] as u32;
+                    n += 1;
+                }
+            }
+            pixels.push((sum / n.max(1)) as u8);
+        }
+    }
+    GreyImage { width: nw, height: nh, pixels }
 }
 
 fn now_s() -> u64 {
@@ -127,75 +229,111 @@ fn fetch(agent: &ureq::Agent, url: &str, max: usize) -> Result<Vec<u8>, NetError
     }
 }
 
-/// The art kept for a game, or found and fetched (and kept). See the module text.
+/// The art kept for a game, or found and fetched (and kept): the first of `kinds` that
+/// there is. See the module text.
+#[allow(clippy::too_many_arguments)]
 pub fn find(
     dir: &Path,
     key: &str,
     stem: &str,
     title: &str,
     color: bool,
+    kinds: &[Kind],
     now: u64,
     get: Get,
 ) -> Option<Art> {
-    let kept = |k: Kind| dir.join(format!("{key}.{}", k.file()));
-    for kind in [Kind::Logo, Kind::Cover] {
-        if let Some(art) = std::fs::read(kept(kind)).ok().and_then(|b| decode(kind, &b)) {
+    let kept = |k: Kind| -> Option<Art> {
+        std::fs::read(dir.join(format!("{key}.{}", k.file())))
+            .ok()
+            .and_then(|b| decode(k, &b))
+    };
+    let mut lists: Vec<(String, Option<Vec<String>>)> = Vec::new();
+    for (i, &kind) in kinds.iter().enumerate() {
+        if let Some(art) = kept(kind) {
             return Some(art);
         }
-    }
-    let none = dir.join(format!("{key}.none"));
-    let asked = std::fs::read_to_string(&none)
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok());
-    if asked.is_some_and(|t| now.saturating_sub(t) < NONE_FOR_S) {
-        return None;
-    }
-    let repos = if color { [GBC, GB] } else { [GB, GBC] };
-    let mut lists: Vec<(String, Option<Vec<String>>)> = Vec::new();
-    for kind in [Kind::Logo, Kind::Cover] {
-        // The file name as it is: a game called by its No-Intro name.
-        for repo in repos {
-            match get(&url(repo, kind, stem), MAX_PICTURE) {
-                Ok(bytes) => {
-                    if let Some(art) = decode(kind, &bytes) {
-                        write_atomic(&kept(kind), &bytes);
-                        return Some(art);
-                    }
-                }
-                Err(NetError::Offline) => return None,
-                Err(NetError::NotThere) => {}
-            }
+        let none = dir.join(format!("{key}.{}", kind.none()));
+        let asked = std::fs::read_to_string(&none)
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        if asked.is_some_and(|t| now.saturating_sub(t) < NONE_FOR_S) {
+            continue;
         }
-        // Else by the words of its name in the list of names.
-        for repo in repos {
-            let id = format!("{repo}.{}", kind.dir());
-            if !lists.iter().any(|(i, _)| *i == id) {
-                let list = names(dir, repo, kind, now, get);
-                lists.push((id.clone(), list));
-            }
-            let Some((_, Some(list))) = lists.iter().find(|(i, _)| *i == id) else {
-                continue;
-            };
-            let Some(name) = best(list, &clean_name(stem)).or_else(|| best(list, title)) else {
-                continue;
-            };
-            match get(&url(repo, kind, name), MAX_PICTURE) {
-                Ok(bytes) => {
-                    if let Some(art) = decode(kind, &bytes) {
-                        write_atomic(&kept(kind), &bytes);
-                        return Some(art);
-                    }
-                }
-                Err(NetError::Offline) => return None,
-                Err(NetError::NotThere) => {}
-            }
+        match look(dir, key, stem, title, color, kind, now, get, &mut lists) {
+            Ok(Some(art)) => return Some(art),
+            Ok(None) => write_atomic(&none, now.to_string().as_bytes()),
+            // Offline: what was kept of the other kinds, if anything.
+            Err(()) => return kinds[i + 1..].iter().find_map(|k| kept(*k)),
         }
-    }
-    // Asked everywhere and answered: nothing for this game, for a while.
-    if lists.iter().all(|(_, l)| l.is_some()) {
-        write_atomic(&none, now.to_string().as_bytes());
     }
     None
+}
+
+/// One kind of art, fetched: `Ok(None)` when it was asked about everywhere and there is
+/// none, `Err` when not everything could be asked.
+#[allow(clippy::too_many_arguments)]
+fn look(
+    dir: &Path,
+    key: &str,
+    stem: &str,
+    title: &str,
+    color: bool,
+    kind: Kind,
+    now: u64,
+    get: Get,
+    lists: &mut Vec<(String, Option<Vec<String>>)>,
+) -> Result<Option<Art>, ()> {
+    let keep = |bytes: &[u8]| -> Option<Art> {
+        let art = decode(kind, bytes)?;
+        write_atomic(&dir.join(format!("{key}.{}", kind.file())), bytes);
+        Some(art)
+    };
+    let repos = if color { [GBC, GB] } else { [GB, GBC] };
+    // The file name as it is: a game called by its No-Intro name.
+    for repo in repos {
+        match get(&url(repo, kind, stem), MAX_PICTURE) {
+            Ok(bytes) => {
+                if let Some(art) = keep(&bytes) {
+                    return Ok(Some(art));
+                }
+            }
+            Err(NetError::Offline) => return Err(()),
+            Err(NetError::NotThere) => {}
+        }
+    }
+    // Else by the words of its name in the list of names.
+    let mut all = true;
+    for repo in repos {
+        let id = format!("{repo}.{}", kind.dir());
+        if !lists.iter().any(|(i, _)| *i == id) {
+            let list = names(dir, repo, kind, now, get);
+            lists.push((id.clone(), list));
+        }
+        let Some((_, list)) = lists.iter().find(|(i, _)| *i == id) else {
+            continue;
+        };
+        let Some(list) = list else {
+            all = false;
+            continue;
+        };
+        let Some(name) = best(list, &clean_name(stem)).or_else(|| best(list, title)) else {
+            continue;
+        };
+        match get(&url(repo, kind, name), MAX_PICTURE) {
+            Ok(bytes) => {
+                if let Some(art) = keep(&bytes) {
+                    return Ok(Some(art));
+                }
+            }
+            Err(NetError::Offline) => return Err(()),
+            Err(NetError::NotThere) => {}
+        }
+    }
+    if all {
+        Ok(None)
+    } else {
+        Err(())
+    }
 }
 
 /// The address of a picture. The collection writes `&*/:`<>?\|` in names as `_`.
@@ -432,6 +570,35 @@ mod tests {
         assert_eq!((img.width, img.height, img.pixels.clone()), (2, 1, vec![0, 0]));
     }
 
+    const L: [Kind; 2] = [Kind::Logo, Kind::Cover];
+
+    #[test]
+    fn the_shelf_gets_the_boxes_kept_without_the_net() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("art")).unwrap();
+        std::fs::write(d.path().join("art/a.gb.cover.png"), png_of(1, 1, &[0, 0, 0, 255])).unwrap();
+        let game = |key: &str| Game {
+            path: Some(d.path().join(key)),
+            name: key.into(),
+            key: key.into(),
+            color: false,
+        };
+        let rx = boxes(vec![game("a.gb"), game("b.gb"), Game::practice()], d.path(), false);
+        let got: Vec<_> = rx.iter().collect();
+        assert_eq!(got.len(), 1);
+        assert!(matches!(&got[0], (k, Art::Cover(_)) if k == "a.gb"));
+        // Nothing was asked, so nothing is marked as missing.
+        assert!(!d.path().join("art/b.gb.cover.none").exists());
+    }
+
+    #[test]
+    fn a_picture_is_made_smaller_to_fit() {
+        let img = GreyImage { width: 4, height: 2, pixels: vec![0, 0, 255, 255, 0, 0, 255, 255] };
+        let s = shrink(&img, 2, 2);
+        assert_eq!((s.width, s.height, s.pixels), (2, 1, vec![0, 255]));
+        assert_eq!(shrink(&img, 10, 10).width, 4);
+    }
+
     #[test]
     fn art_is_fetched_once_by_name_or_from_the_list_and_kept() {
         let d = tempfile::tempdir().unwrap();
@@ -452,28 +619,29 @@ mod tests {
         };
         // Called by its No-Intro name: asked for straight away.
         let red = "Pokemon - Red Version (USA, Europe) (SGB Enhanced)";
-        assert!(matches!(find(d.path(), "a.gb", red, "", false, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(find(d.path(), "a.gb", red, "", false, &L, 2_000_000_000, &get), Some(Art::Logo(_))));
         assert_eq!(asked.borrow().len(), 1);
         // Kept: not asked again.
-        assert!(matches!(find(d.path(), "a.gb", red, "", false, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(find(d.path(), "a.gb", red, "", false, &L, 2_000_000_000, &get), Some(Art::Logo(_))));
         assert_eq!(asked.borrow().len(), 1);
 
         // Called otherwise: found in the list by its words.
         asked.borrow_mut().clear();
-        assert!(matches!(find(d.path(), "b.gb", "pokemon_red", "", false, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(find(d.path(), "b.gb", "pokemon_red", "", false, &L, 2_000_000_000, &get), Some(Art::Logo(_))));
         assert!(asked.borrow().iter().any(|u| u.ends_with("trees/abc")));
 
-        // Nothing to be found: kept as such for a week.
+        // Nothing to be found: kept as such for a week (a box neither: the listing of
+        // boxes is not there).
         asked.borrow_mut().clear();
-        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", false, 2_000_000_000, &get).is_none());
-        assert!(d.path().join("c.gb.none").exists());
+        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", false, &L, 2_000_000_000, &get).is_none());
+        assert!(d.path().join("c.gb.logo.none").exists() && d.path().join("c.gb.cover.none").exists());
         let n = asked.borrow().len();
-        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", false, 2_000_100_000, &get).is_none());
+        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", false, &L, 2_000_100_000, &get).is_none());
         assert_eq!(asked.borrow().len(), n, "not asked again within the week");
 
         // Offline: nothing is kept, so it is asked again next time.
         let offline = |_: &str, _: usize| -> Result<Vec<u8>, NetError> { Err(NetError::Offline) };
-        assert!(find(d.path(), "d.gb", "Tetris (World)", "", false, 2_000_000_000, &offline).is_none());
-        assert!(!d.path().join("d.gb.none").exists());
+        assert!(find(d.path(), "d.gb", "Tetris (World)", "", false, &L, 2_000_000_000, &offline).is_none());
+        assert!(!d.path().join("d.gb.logo.none").exists());
     }
 }

@@ -1,7 +1,6 @@
 # INKBOY_DEMO=play
-# Resume, walk right and up, then stand still: the picture stays in black and white dots.
-tap 400 590
-wait 300
+# Walk right and up, then stand still: the picture stays in black and white dots.
+wait 10
 long 290 995
 long 195 900
 wait 1000

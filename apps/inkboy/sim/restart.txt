@@ -1,2 +1,3 @@
 # INKBOY_DEMO=restart
-wait 100
+wait 10
+wait 500

@@ -1,39 +1,47 @@
-//! Playing: the game with its saves, and the loop that runs it on the reader.
+//! Playing: the game with its saves and its rewind, and how its picture goes to the panel.
 //!
-//! The loop reads fingers and keys as they go down and come up (a button is held for as
-//! long as the finger is on it, and two fingers hold two buttons), runs the game at its
-//! real speed, and shows its picture in the screen mode for games (`rosie_app::game`): a
-//! tile of the picture that changes goes to the panel at once, in the quick two-tone mode,
-//! without waiting for the rest of the panel. The picture stays in black and white dots
-//! even when it stands still: it is never cleaned up into greys, which would hold the next
-//! change back while the panel leaves them.
+//! The picture is shown in the screen mode for games (`rosie_app::game`): a tile of the
+//! picture that changes goes to the panel at once, in the quick two-tone mode, without
+//! waiting for the rest of the panel. It stays in black and white dots even when it stands
+//! still: it is never cleaned up into greys, which would hold the next change back while
+//! the panel leaves them. The console's own screens (the shelf, the menus) are pictures of
+//! the same size and go the same way.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
 
-use rosie_app::rosie_platform::{retry_busy, Event, Key, Refresh, TouchPhase, Waveform};
+use rosie_app::game::GameScreen;
+use rosie_app::rosie_platform::{Refresh, Waveform};
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
-use rosie_app::game::{GameScreen, Options};
 use rosie_app::Ctx;
 
 use crate::art::{self, Art};
 use crate::core::{button, GameBoy, H, W};
-use crate::pad::{self, Hit};
+use crate::pad;
 use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
 
 /// One picture of the game, in microseconds (59.73 a second).
-const FRAME_US: u64 = 16_743;
+pub const FRAME_US: u64 = 16_743;
 /// A touch shorter than this many pictures still counts as a press this long.
-const HOLD_FRAMES: u8 = 3;
-/// With no button touched for this long the game is paused, to spare the battery.
-const IDLE_US: u64 = 5 * 60 * 1_000_000;
-const KEEP_EVERY_US: u64 = 60 * 1_000_000;
+pub const HOLD_FRAMES: u8 = 3;
 /// How often the game's picture is looked at and sent to the panel (ms): about as often
 /// as the panel's quick mode can start a new picture of a part of the screen, and seldom
 /// enough that its updates in flight never run out.
-const SHOW_EVERY_MS: u64 = 40;
+pub const SHOW_EVERY_MS: u64 = 40;
+/// The rewind keeps a moment every this many pictures of the game (half a second), and
+/// this many of them (two minutes).
+pub const REWIND_FRAMES: u32 = 30;
+pub const REWIND_KEEP: usize = 240;
+/// The most memory the rewind takes (bytes): a game with a big memory keeps fewer moments.
+const REWIND_BYTES: usize = 32 << 20;
+
+/// A moment of the game the rewind can go back to, and its picture.
+pub struct Moment {
+    pub state: Vec<u8>,
+    pub grey: Vec<u8>,
+}
 
 pub struct Session {
     pub game: Game,
@@ -53,6 +61,10 @@ pub struct Session {
     pub art: Option<Art>,
     art_rx: Option<Receiver<Art>>,
     art_asked: bool,
+    /// The moments of the last minutes, oldest first.
+    pub rewind: VecDeque<Moment>,
+    /// Pictures of the game since the last moment was kept.
+    since: u32,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<GameBoy, String> {
@@ -97,11 +109,56 @@ impl Session {
             art: None,
             art_rx: None,
             art_asked: false,
+            rewind: VecDeque::new(),
+            since: 0,
         })
     }
 
+    /// Run one picture of the game, drawn when `draw` (or when a moment is kept of it).
+    pub fn step(&mut self, buttons: u8, draw: bool) {
+        self.gb.set_buttons(buttons);
+        self.since += 1;
+        let moment = self.since >= REWIND_FRAMES;
+        self.gb.run_frame(draw || moment);
+        if moment {
+            self.remember();
+        }
+    }
+
+    /// Keep this moment for the rewind.
+    pub fn remember(&mut self) {
+        self.since = 0;
+        let state = self.gb.save_state();
+        let grey = self.shot();
+        let each = state.len() + grey.len();
+        let most = (REWIND_BYTES / each.max(1)).clamp(2, REWIND_KEEP);
+        while self.rewind.len() > most {
+            self.rewind.pop_front();
+        }
+        if self.rewind.len() >= most {
+            // The oldest goes, and its room serves again.
+            if let Some(mut old) = self.rewind.pop_front() {
+                old.state.clear();
+                old.state.extend_from_slice(&state);
+                old.grey.copy_from_slice(&grey);
+                self.rewind.push_back(old);
+                return;
+            }
+        }
+        self.rewind.push_back(Moment { state, grey });
+    }
+
+    /// Go back to moment `i` of the rewind and play on from there: the later ones go.
+    pub fn rewind_to(&mut self, i: usize) -> Result<(), String> {
+        let m = self.rewind.get(i).ok_or("No such moment.")?;
+        self.gb.load_state(&m.state).map_err(|e| e.text().to_string())?;
+        self.rewind.truncate(i + 1);
+        self.since = 0;
+        Ok(())
+    }
+
     /// Start looking for the game's art, once.
-    fn ask_art(&mut self) {
+    pub fn ask_art(&mut self) {
         if !self.art_asked {
             self.art_asked = true;
             self.art_rx = art::start(&self.game, self.gb.title(), &self.data);
@@ -109,7 +166,7 @@ impl Session {
     }
 
     /// The art, if it arrived since the last call.
-    fn new_art(&mut self) -> bool {
+    pub fn new_art(&mut self) -> bool {
         match self.art_rx.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok(a)) => {
                 self.art = Some(a);
@@ -132,7 +189,7 @@ impl Session {
     }
 
     /// The game's own save, when it changed: written soon, without waiting for it.
-    fn keep_battery(&mut self) {
+    pub fn keep_battery(&mut self) {
         if let Some(sav) = self.gb.changed_save() {
             self.writer.write(self.saves.battery(), sav);
         }
@@ -144,7 +201,7 @@ impl Session {
     }
 
     /// Everything, to be written soon: the game goes on meanwhile.
-    fn keep_soon(&mut self, now: i64) {
+    pub fn keep_soon(&mut self, now: i64) {
         self.keep_battery();
         self.writer.write(self.saves.auto(), self.gb.save_state());
         self.writer.write(self.saves.auto_shot(), self.shot());
@@ -170,9 +227,16 @@ impl Session {
 
     pub fn load_slot(&mut self, n: usize) -> Result<(), String> {
         self.writer.flush();
-        let state =
-            std::fs::read(self.saves.slot(n)).map_err(|_| "This slot is empty.".to_string())?;
-        self.gb.load_state(&state).map_err(|e| e.text().to_string())
+        let state = std::fs::read(self.saves.slot(n)).map_err(|_| "EMPTY".to_string())?;
+        self.gb.load_state(&state).map_err(|e| e.text().to_string())?;
+        self.rewind.clear();
+        self.since = 0;
+        Ok(())
+    }
+
+    /// Time played, counted until it is next kept.
+    pub fn played(&mut self, us: u64) {
+        self.played_us += us;
     }
 
     pub fn slot_shot(&self, n: usize) -> Option<Vec<u8>> {
@@ -187,24 +251,15 @@ impl Session {
         gb.set_clock(now);
         gb.run_frame(true);
         self.gb = gb;
+        self.rewind.clear();
+        self.since = 0;
         Ok(())
     }
 }
 
-/// Why the loop ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Leave {
-    /// The player asked for the menu (or the game paused itself).
-    Menu,
-    /// Home: save and close the app.
-    Exit,
-    /// The sim's script is used up: the screen stays as it is, for the screenshot.
-    ScriptEnd,
-}
-
 /// The buttons the game sees: what is held, plus what was only just tapped. Opposite
 /// directions never go down together (a real pad cannot, and games misbehave).
-fn pressed(held: u8, latch: &[u8; 8]) -> u8 {
+pub fn pressed(held: u8, latch: &[u8; 8]) -> u8 {
     let tapped = (0..8)
         .filter(|i| latch[*i] > 0)
         .fold(0u8, |b, i| b | 1 << i);
@@ -225,7 +280,7 @@ fn pressed(held: u8, latch: &[u8; 8]) -> u8 {
 
 /// A key of a USB keyboard as game buttons: arrows, Z and X (B and A), Enter (Start),
 /// Backspace or right Shift (Select).
-fn typed_button(code: u16) -> u8 {
+pub fn typed_button(code: u16) -> u8 {
     match code {
         106 => button::RIGHT,
         105 => button::LEFT,
@@ -240,30 +295,63 @@ fn typed_button(code: u16) -> u8 {
 }
 
 /// A tile of the picture, in game dots: the game's own tile size, 40 dots of the panel.
-const TILE: usize = 8;
+pub const TILE: usize = 8;
 
-struct Show {
-    canvas: Canvas,
-    /// The game's picture as last looked at, as greys.
+/// The screen while the console is on: its front, and the picture on its screen.
+pub struct Show {
+    pub canvas: Canvas,
+    /// The picture as last looked at, as greys.
     grey: Vec<u8>,
-    /// The game's new picture, before it is compared with `grey` (kept to spare an
-    /// allocation a picture).
+    /// The new picture, before it is compared with `grey` (kept to spare an allocation a
+    /// picture).
     next: Vec<u8>,
     /// The picture on the panel: what goes out when, and how (`rosie_app::game`).
-    screen: GameScreen,
+    pub screen: GameScreen,
     /// When the game's picture is next looked at (ms).
-    due_ms: u64,
+    pub due_ms: u64,
     /// A button went down: the next picture is looked at at once, whenever it is due.
-    poke: bool,
+    pub poke: bool,
     /// The buttons drawn pressed.
-    down: u8,
+    pub down: u8,
     /// The panel's quickest mode, for the buttons going down and up (they are black and
     /// white only).
-    quick: Waveform,
+    pub quick: Waveform,
+    /// The console's own screen as last looked at (panel dots, black and white), and
+    /// whether it is what is shown rather than the game's picture.
+    hi: Vec<u8>,
+    on_hi: bool,
 }
 
+/// What is on the console's screen.
+pub enum Pic<'a> {
+    /// The game's picture, as greys.
+    Game(&'a [u8]),
+    /// The console's own screen, in panel dots.
+    Screen(&'a [u8]),
+}
+
+/// A tile of the console's own screen, in panel dots.
+const HI_TILE: usize = TILE * pad::SCALE as usize;
+const HI_W: usize = W * pad::SCALE as usize;
+const HI_H: usize = H * pad::SCALE as usize;
+
 impl Show {
-    fn present(&self, cx: &mut Ctx, rect: Rect, waveform: Waveform, full: bool) {
+    pub fn new(canvas: Canvas, screen: GameScreen, quick: Waveform) -> Show {
+        Show {
+            canvas,
+            grey: vec![255; W * H],
+            next: vec![255; W * H],
+            screen,
+            due_ms: 0,
+            poke: false,
+            down: 0,
+            quick,
+            hi: vec![255; HI_W * HI_H],
+            on_hi: false,
+        }
+    }
+
+    pub fn present(&self, cx: &mut Ctx, rect: Rect, waveform: Waveform, full: bool) {
         let _ = cx.platform_mut().display.present(
             &self.canvas.frame(),
             &[Refresh {
@@ -275,7 +363,7 @@ impl Show {
     }
 
     /// The buttons in `down` drawn pressed, the others up; only what changed is sent.
-    fn buttons(&mut self, cx: &mut Ctx, down: u8, fast: bool, speed: u32) {
+    pub fn buttons(&mut self, cx: &mut Ctx, down: u8, fast: bool, speed: u32) {
         if down == self.down {
             return;
         }
@@ -293,24 +381,113 @@ impl Show {
         let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
     }
 
-    /// Paint the whole screen afresh, the picture in black and white dots as in play.
-    fn everything(&mut self, cx: &mut Ctx, s: &Session, speed: u32) {
-        pad::draw_frame(&mut self.canvas, &s.game.name, s.game.color, s.art.as_ref(), s.fast, speed);
-        self.down = 0;
-        self.grey = s.shot();
-        self.next = self.grey.clone();
+    /// The console's screen as it is, painted into the canvas whole.
+    pub fn paint_all(&mut self) {
         let w = self.canvas.width as usize;
-        pad::paint(&mut self.canvas.pixels, w, &self.grey, (0, 0, W, H));
+        if self.on_hi {
+            paint_hi(&mut self.canvas.pixels, w, &self.hi, pad::PICTURE);
+        } else {
+            pad::paint(&mut self.canvas.pixels, w, &self.grey, (0, 0, W, H));
+        }
+    }
+
+    fn take(&mut self, pic: Pic) {
+        match pic {
+            Pic::Game(grey) => {
+                self.grey.copy_from_slice(grey);
+                self.next.copy_from_slice(grey);
+                self.on_hi = false;
+            }
+            Pic::Screen(px) => {
+                self.hi.copy_from_slice(px);
+                self.on_hi = true;
+            }
+        }
+    }
+
+    /// Paint the whole screen afresh: the front drawn by `front`, and `pic`. `full`: with
+    /// a flash, else only what changed.
+    pub fn everything(&mut self, cx: &mut Ctx, pic: Pic, front: impl FnOnce(&mut Canvas), full: bool) {
+        front(&mut self.canvas);
+        self.down = 0;
+        self.take(pic);
+        self.paint_all();
         let all = Rect::new(0, 0, self.canvas.width, self.canvas.height);
-        self.present(cx, all, Waveform::Gc16, true);
+        if full {
+            self.present(cx, all, Waveform::Gc16, true);
+        } else {
+            // Around the picture in greys, the picture (black and white) in the quick mode.
+            let p = pad::PICTURE;
+            let (w, h) = (all.w as i32, all.h as i32);
+            let around = [
+                Rect::new(0, 0, w as u32, p.y as u32),
+                Rect::new(0, p.y, p.x as u32, p.h),
+                Rect::new(p.right(), p.y, (w - p.right()) as u32, p.h),
+                Rect::new(0, p.bottom(), w as u32, (h - p.bottom()) as u32),
+            ];
+            let mut list: Vec<Refresh> = around
+                .into_iter()
+                .map(|rect| Refresh { rect, waveform: Waveform::Gc16, full: false })
+                .collect();
+            list.push(Refresh { rect: p, waveform: self.quick, full: false });
+            let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
+        }
         self.screen.redrawn();
     }
 
-    /// The game has a new picture: the tiles of it that changed go to the panel at once
-    /// (a tile that keeps changing at the pace the panel can show it).
-    fn update(&mut self, cx: &mut Ctx, s: &Session, now: u64) {
-        let now_ms = now / 1000;
-        s.gb.grey(&mut self.next);
+    /// The console's screen goes from the game's picture to its own or back: all of it at
+    /// once, in the quick mode.
+    fn switch(&mut self, cx: &mut Ctx, pic: Pic) {
+        self.take(pic);
+        self.paint_all();
+        self.present(cx, pad::PICTURE, self.quick, false);
+        self.screen.redrawn();
+    }
+
+    /// The console's own screen, `px` (panel dots): the tiles of it that changed are
+    /// marked, to go to the panel with [`flush`](Self::flush).
+    pub fn look_screen(&mut self, cx: &mut Ctx, now_ms: u64, px: &[u8]) {
+        if !self.on_hi {
+            self.switch(cx, Pic::Screen(px));
+            return;
+        }
+        for ty in 0..HI_H / HI_TILE {
+            for tx in 0..HI_W / HI_TILE {
+                let mut differs = false;
+                for y in 0..HI_TILE {
+                    let o = (ty * HI_TILE + y) * HI_W + tx * HI_TILE;
+                    if self.hi[o..o + HI_TILE] != px[o..o + HI_TILE] {
+                        differs = true;
+                        break;
+                    }
+                }
+                if differs {
+                    let r = Rect::new(
+                        pad::PICTURE.x + (tx * HI_TILE) as i32,
+                        pad::PICTURE.y + (ty * HI_TILE) as i32,
+                        HI_TILE as u32,
+                        HI_TILE as u32,
+                    );
+                    self.screen.changed(r, now_ms);
+                }
+            }
+        }
+        self.hi.copy_from_slice(px);
+    }
+
+    /// A new picture of the game, put in `next` by `fill`: the tiles of it that changed are
+    /// marked, to go to the panel with [`flush`](Self::flush).
+    pub fn look(&mut self, cx: &mut Ctx, now_ms: u64, fill: impl FnOnce(&mut [u8])) {
+        fill(&mut self.next);
+        if self.on_hi {
+            // From the console's own screen to the game's: all of it at once.
+            self.grey.copy_from_slice(&self.next);
+            self.on_hi = false;
+            self.paint_all();
+            self.present(cx, pad::PICTURE, self.quick, false);
+            self.screen.redrawn();
+            return;
+        }
         let (old, new) = (&self.grey, &self.next);
         for ty in 0..H / TILE {
             let band = ty * TILE * W..(ty + 1) * TILE * W;
@@ -335,15 +512,26 @@ impl Show {
             }
         }
         std::mem::swap(&mut self.grey, &mut self.next);
+    }
+
+    /// Send the tiles that are due (a tile that keeps changing at the pace the panel can
+    /// show it).
+    pub fn flush(&mut self, cx: &mut Ctx, now_ms: u64) {
         let Show {
             screen,
             canvas,
             grey,
+            hi,
+            on_hi,
             ..
         } = self;
         let width = canvas.width as usize;
         // Only the quick mode is ever asked for: nothing is cleaned into greys.
         screen.show(cx, canvas, now_ms, |c, rect, _quality| {
+            if *on_hi {
+                paint_hi(&mut c.pixels, width, hi, rect);
+                return;
+            }
             let dots = |v: i32| (v / pad::SCALE) as usize;
             let area = (
                 dots(rect.x - pad::PICTURE.x),
@@ -354,32 +542,61 @@ impl Show {
             pad::paint(&mut c.pixels, width, grey, area);
         });
     }
+
+    /// Nothing waits to go to the panel.
+    pub fn at_rest(&self) -> bool {
+        self.screen.at_rest()
+    }
+}
+
+/// The console's own screen `hi` into `rect` of the screen.
+fn paint_hi(pixels: &mut [u8], width: usize, hi: &[u8], rect: Rect) {
+    for y in rect.y..rect.bottom() {
+        let sy = (y - pad::PICTURE.y) as usize;
+        let sx = (rect.x - pad::PICTURE.x) as usize;
+        let o = y as usize * width + rect.x as usize;
+        pixels[o..o + rect.w as usize].copy_from_slice(&hi[sy * HI_W + sx..sy * HI_W + sx + rect.w as usize]);
+    }
 }
 
 /// What is held, and when the game's next picture is due.
-struct Pace {
+#[derive(Default)]
+pub struct Pace {
     /// Fingers on the glass: their ids and the buttons under them.
-    touches: Vec<(u32, u8)>,
-    keys: u8,
+    pub touches: Vec<(u32, u8)>,
+    pub keys: u8,
     /// Pictures a tapped button stays down for yet.
-    latch: [u8; 8],
-    next: u64,
-    clock_s: u64,
+    pub latch: [u8; 8],
+    pub next: u64,
+    pub clock_s: u64,
 }
 
 impl Pace {
-    /// Run the pictures that are due at `now`, and show the last of them.
+    pub fn held(&self) -> u8 {
+        self.touches.iter().fold(self.keys, |b, t| b | t.1)
+    }
+
+    /// Let go of everything: what is held now holds nothing until it moves or is pressed
+    /// again (a finger that chose a game is still on A when it starts).
+    pub fn release(&mut self) {
+        self.touches.iter_mut().for_each(|t| t.1 = 0);
+        self.keys = 0;
+        self.latch = [0; 8];
+    }
+
+    /// Mark `bits` as only just pressed.
+    pub fn press(&mut self, bits: u8) {
+        for (i, l) in self.latch.iter_mut().enumerate() {
+            if bits & 1 << i != 0 {
+                *l = HOLD_FRAMES;
+            }
+        }
+    }
+
+    /// Run the pictures that are due at `now` (us), and look at the last of them when the
+    /// picture is due.
     #[allow(clippy::too_many_arguments)]
-    fn frames(
-        &mut self,
-        s: &mut Session,
-        show: &mut Show,
-        cx: &mut Ctx,
-        set: &Settings,
-        now: u64,
-        sim: bool,
-        unix0: i64,
-    ) {
+    pub fn frames(&mut self, s: &mut Session, show: &mut Show, cx: &mut Ctx, set: &Settings, now: u64, sim: bool, unix0: i64) {
         if now < self.next {
             return;
         }
@@ -398,7 +615,7 @@ impl Pace {
             s.gb.set_clock(unix0 + (now / 1_000_000) as i64);
         }
         let total = n * if s.fast { set.speed as u64 } else { 1 };
-        let held = self.touches.iter().fold(self.keys, |b, t| b | t.1);
+        let held = self.held();
         // The picture is looked at and sent at a steady pace, not with every picture of
         // the game: sent sixty times a second, an animation that changes the whole screen
         // (a battle) has the panel's updates all in flight within a few pictures, and then
@@ -407,279 +624,15 @@ impl Pace {
         let now_ms = now / 1000;
         let look = show.poke || now_ms >= show.due_ms;
         for i in 0..total {
-            s.gb.set_buttons(pressed(held, &self.latch));
-            s.gb.run_frame(look && i + 1 == total);
+            s.step(pressed(held, &self.latch), look && i + 1 == total);
             self.latch.iter_mut().for_each(|l| *l = l.saturating_sub(1));
         }
         if look {
             show.poke = false;
             show.due_ms = now_ms + SHOW_EVERY_MS;
-            show.update(cx, s, now);
+            show.look(cx, now_ms, |b| s.gb.grey(b));
         }
     }
-}
-
-/// Run the game until the player leaves it. Everything is saved on the way out.
-pub fn run(s: &mut Session, cx: &mut Ctx, set: &Settings) -> Leave {
-    let sim = cx.platform_mut().name == "sim";
-    let (sw, sh) = cx.size();
-    let unix0 = cx.platform_mut().clock.unix();
-    let started = Instant::now();
-    let mut sim_us: Option<u64> = None;
-    let mut sim_base = 0;
-    // The quickest mode, black and white, and never a clean-up into greys: a picture that
-    // stood still goes on at once when it changes, instead of first leaving the greys in the
-    // slower mode that can.
-    let opts = Options {
-        still_ms: u64::MAX,
-        ..Options::default()
-    };
-    let quick = if cx.platform_mut().display.caps().fast {
-        Waveform::Fast
-    } else {
-        Waveform::A2
-    };
-    let mut show = Show {
-        canvas: Canvas::new(sw, sh),
-        grey: Vec::new(),
-        next: vec![0; W * H],
-        screen: GameScreen::open(cx, pad::PICTURE, (TILE as i32 * pad::SCALE) as u32, opts),
-        due_ms: 0,
-        poke: false,
-        down: 0,
-        quick,
-    };
-    // (Not in the sim, whose runs are tests and pictures: they never use the net.)
-    if set.art && !sim {
-        s.ask_art();
-    }
-    s.note = None;
-    show.everything(cx, s, set.speed);
-
-    let mut pace = Pace {
-        touches: Vec::new(),
-        keys: 0,
-        latch: [0; 8],
-        next: 0,
-        clock_s: u64::MAX,
-    };
-    let mut last_input = 0u64;
-    let mut last_keep = 0u64;
-    let mut last_battery = 0u64;
-
-    let leave = loop {
-        let now = if sim {
-            sim_us.map_or(0, |t| t - sim_base)
-        } else {
-            started.elapsed().as_micros() as u64
-        };
-        let wait = Duration::from_micros(pace.next.saturating_sub(now).min(FRAME_US));
-        let events = cx.platform_mut().input.poll(Some(wait)).unwrap_or_default();
-        if sim && events.is_empty() {
-            break Leave::ScriptEnd;
-        }
-        let mut leave = None;
-        let mut sleep = false;
-        for ev in events {
-            if sim {
-                let t = ev.time_ms() * 1000;
-                if sim_us.is_none() {
-                    sim_base = t;
-                }
-                sim_us = Some(t.max(sim_us.unwrap_or(0)));
-                // The script's time jumps from event to event: the game runs through the
-                // time up to this one with the buttons as they were.
-                pace.frames(
-                    s,
-                    &mut show,
-                    cx,
-                    set,
-                    sim_us.unwrap_or(0) - sim_base,
-                    sim,
-                    unix0,
-                );
-            }
-            let (touches, keys, latch) = (&mut pace.touches, &mut pace.keys, &mut pace.latch);
-            let press = |bits: u8, latch: &mut [u8; 8]| {
-                for (i, l) in latch.iter_mut().enumerate() {
-                    if bits & 1 << i != 0 {
-                        *l = HOLD_FRAMES;
-                    }
-                }
-            };
-            match ev {
-                // A wait in a sim script: only time passes.
-                Event::Touch { id: u32::MAX, .. } => continue,
-                Event::Touch {
-                    id,
-                    phase: TouchPhase::Down,
-                    x,
-                    y,
-                    ..
-                } => match pad::hit(x, y) {
-                    Hit::Menu => {
-                        if pad::on_menu_key(x, y) {
-                            // MENU goes down before the menu comes.
-                            let r = pad::draw_menu(&mut show.canvas, true);
-                            show.present(cx, r, show.quick, false);
-                        }
-                        leave = Some(Leave::Menu)
-                    }
-                    Hit::Fast => {
-                        s.fast = !s.fast;
-                        let r = pad::draw_fast(&mut show.canvas, s.fast, set.speed);
-                        show.present(cx, r, show.quick, false);
-                    }
-                    Hit::Buttons(b) => {
-                        touches.retain(|t| t.0 != id);
-                        touches.push((id, b));
-                        press(b, latch);
-                    }
-                },
-                Event::Touch {
-                    id,
-                    phase: TouchPhase::Move,
-                    x,
-                    y,
-                    ..
-                } => {
-                    // A finger sliding from one button to another, as a thumb does on a pad.
-                    if let (Some(t), Hit::Buttons(b)) =
-                        (touches.iter_mut().find(|t| t.0 == id), pad::hit(x, y))
-                    {
-                        press(b & !t.1, latch);
-                        t.1 = b;
-                    }
-                }
-                Event::Touch {
-                    id,
-                    phase: TouchPhase::Up,
-                    ..
-                } => touches.retain(|t| t.0 != id),
-                Event::Key { key, down, .. } => match key {
-                    Key::PageForward | Key::PageBack | Key::Enter => {
-                        let bit = match key {
-                            Key::PageBack => button::B,
-                            Key::Enter => button::START,
-                            _ => button::A,
-                        };
-                        if !set.page_keys && key != Key::Enter {
-                        } else if down {
-                            *keys |= bit;
-                            press(bit, latch);
-                        } else {
-                            *keys &= !bit;
-                        }
-                    }
-                    Key::Menu | Key::Back if down => leave = Some(Leave::Menu),
-                    Key::Home if down => leave = Some(Leave::Exit),
-                    Key::Power if down => sleep = true,
-                    _ => {}
-                },
-                Event::Typed {
-                    code, down, repeat, ..
-                } => {
-                    let bit = typed_button(code);
-                    if repeat {
-                    } else if bit != 0 && down {
-                        *keys |= bit;
-                        press(bit, latch);
-                    } else if bit != 0 {
-                        *keys &= !bit;
-                    } else if down && code == 1 {
-                        leave = Some(Leave::Menu);
-                    } else if down && code == 15 {
-                        s.fast = !s.fast;
-                        let r = pad::draw_fast(&mut show.canvas, s.fast, set.speed);
-                        show.present(cx, r, show.quick, false);
-                    }
-                }
-                _ => continue,
-            }
-            last_input = now;
-            show.poke = true;
-        }
-        let now = if sim {
-            sim_us.map_or(0, |t| t - sim_base)
-        } else {
-            started.elapsed().as_micros() as u64
-        };
-        let unix = unix0 + (now / 1_000_000) as i64;
-        if let Some(l) = leave {
-            s.played_us += now;
-            break l;
-        }
-        if sleep {
-            // The power key: write everything down, sleep, and go on where it was.
-            s.keep(unix);
-            let _ = cx.platform_mut().display.wait_idle(Duration::from_secs(2));
-            if let Some(p) = cx.platform_mut().power.as_mut() {
-                let _ = retry_busy(5, Duration::from_millis(300), || p.suspend());
-            }
-            if !sim {
-                let _ = cx
-                    .platform_mut()
-                    .input
-                    .poll(Some(Duration::from_millis(50)));
-            }
-            pace.touches.clear();
-            pace.keys = 0;
-            let now = if sim {
-                now
-            } else {
-                started.elapsed().as_micros() as u64
-            };
-            show.screen.resume(cx);
-            show.everything(cx, s, set.speed);
-            pace.next = now;
-            last_input = now;
-            continue;
-        }
-        if !sim && now.saturating_sub(last_input) > IDLE_US {
-            s.note =
-                Some("Paused after five minutes without a button, to spare the battery.".into());
-            s.played_us += last_input;
-            break Leave::Menu;
-        }
-
-        pace.frames(s, &mut show, cx, set, now, sim, unix0);
-        // The buttons held, drawn going down and coming up.
-        let down = pressed(
-            pace.touches.iter().fold(pace.keys, |b, t| b | t.1),
-            &pace.latch,
-        );
-        show.buttons(cx, down, s.fast, set.speed);
-        if s.new_art() {
-            let r = pad::draw_art(&mut show.canvas, &s.game.name, s.game.color, s.art.as_ref());
-            show.present(cx, r, Waveform::Gl16, false);
-        }
-        if now.saturating_sub(last_battery) >= 2_000_000 {
-            last_battery = now;
-            s.keep_battery();
-        }
-        if !sim && now.saturating_sub(last_keep) >= KEEP_EVERY_US {
-            last_keep = now;
-            // Written by the writer's thread: the game does not wait for the storage.
-            s.keep_soon(unix);
-        }
-    };
-    let now = if sim {
-        sim_us.map_or(0, |t| t - sim_base)
-    } else {
-        started.elapsed().as_micros() as u64
-    };
-    if leave == Leave::ScriptEnd {
-        s.played_us += now;
-        // The picture of the sim is taken from the app's own canvas: give it ours.
-        let px = show.canvas.pixels.clone();
-        let _ = cx.draw_raw_as(rosie_app::rosie_ui::refresh::Change::Screen, |c| {
-            c.pixels.copy_from_slice(&px)
-        });
-    }
-    s.keep(unix0 + (now / 1_000_000) as i64);
-    // The menus are ordinary screens.
-    show.screen.close(cx);
-    leave
 }
 
 #[cfg(test)]
@@ -699,6 +652,27 @@ mod tests {
         latch[0] = 1;
         assert_eq!(pressed(button::UP, &latch), button::UP | button::A);
         assert_eq!(pressed(0, &latch), button::RIGHT | button::A);
+    }
+
+    #[test]
+    fn the_rewind_goes_back_and_plays_on_from_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Session::open(&Game::practice(), dir.path(), 1000).unwrap();
+        for _ in 0..REWIND_FRAMES * 4 {
+            s.step(button::RIGHT, false);
+        }
+        assert_eq!(s.rewind.len(), 4);
+        let back = s.rewind[1].grey.clone();
+        // A moment is the picture it was kept with.
+        s.rewind_to(1).unwrap();
+        assert_eq!(s.shot(), back);
+        assert_eq!(s.rewind.len(), 2);
+        // Every moment is kept small enough for two minutes of them.
+        assert!(s.rewind[0].state.len() < 200_000, "{}", s.rewind[0].state.len());
+        for _ in 0..REWIND_FRAMES as usize * (REWIND_KEEP + 5) {
+            s.step(0, false);
+        }
+        assert_eq!(s.rewind.len(), REWIND_KEEP);
     }
 
     #[test]
