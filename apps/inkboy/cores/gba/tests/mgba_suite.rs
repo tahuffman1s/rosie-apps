@@ -34,6 +34,21 @@ fn log() -> Option<String> {
     Some(read(&gba))
 }
 
+/// How many of each suite passed when last checked, interpreted and recompiled (on an ARM
+/// processor): fewer is a step back. The timing ones differ (see the README).
+const PASSED: &[(&str, u32, u32)] = &[
+    ("Memory tests", 1552, 1552),
+    ("I/O read tests", 130, 130),
+    ("Timing tests", 1213, 1201),
+    ("Timer count-up tests", 483, 451),
+    ("Timer IRQ tests", 65, 34),
+    ("Shifter tests", 140, 140),
+    ("Carry tests", 93, 93),
+    ("Multiply long tests", 52, 52),
+    ("BIOS math tests", 615, 615),
+    ("DMA tests", 1244, 1244),
+];
+
 #[test]
 fn mgba_suite() {
     let Some(log) = log() else {
@@ -42,4 +57,14 @@ fn mgba_suite() {
     };
     println!("{log}");
     assert!(log.contains("DONE"), "the suite never finished");
+    let recompiled = cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none();
+    for &(name, interpreted, jit) in PASSED {
+        let want = if recompiled { jit } else { interpreted };
+        let line = log
+            .lines()
+            .find(|l| l.starts_with(&format!("RESULT {name} ")))
+            .unwrap_or_else(|| panic!("{name}: no result"));
+        let passed: u32 = line.rsplit(' ').next().unwrap().split('/').next().unwrap().parse().unwrap();
+        assert!(passed >= want, "{name}: {passed} passed, {want} before");
+    }
 }

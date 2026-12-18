@@ -235,6 +235,33 @@ picture is, which held back the tiles that changed at every step.
 when `INKBOY_GBA_TEST_ROMS` points at them: every test of the ARM, Thumb, memory, BIOS, NES
 and save programs passes.
 
+It also runs mGBA's test suite (github.com/mgba-emu/suite) when `INKBOY_MGBA_SUITE` points
+at a build of it that runs without a person at the keys (`cores/gba/tests/mgba-suite/
+build.sh` makes one, and gives `INKBOY_MGBA_LOG`), and fails if a suite does worse than
+it did:
+
+| Suite | Interpreted | Recompiled |
+|---|---|---|
+| Memory | 1552 / 1552 | 1552 / 1552 |
+| I/O reads | 130 / 130 | 130 / 130 |
+| DMA | 1244 / 1244 | 1244 / 1244 |
+| BIOS math | 615 / 615 | 615 / 615 |
+| Shifter, carry | all | all |
+| Multiply long | 52 / 72 (the carry flag a multiply leaves) | 52 / 72 |
+| Timing | 1213 / 2020 | 1201 / 2020 |
+| Timer count-up | 483 / 936 | 451 / 936 |
+| Timer interrupts | 65 / 90 | 34 / 90 |
+| Serial port, misc. | few (no link cable) | few |
+
+What the timing still gets wrong: the prefetch buffer is counted on the quick side (code
+from the cartridge with it on costs a clock a halfword; the console is that quick only in
+long runs, and a game counted slower than the console runs would miss frames it makes
+there), DMA starts at once (the console takes two clocks, the processor going on
+meanwhile), the BIOS's waits for an interrupt are not clock for clock the BIOS's, and the
+suite's C loop is built here with another compiler than its numbers were measured with.
+Recompiled code takes the time of a block at once, so a timer read in it, or an
+interrupt, may come a few clocks off.
+
 #### Two cores
 
 The reader's processor has two cores. While a game plays, the second runs its pictures
