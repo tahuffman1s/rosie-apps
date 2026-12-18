@@ -54,6 +54,9 @@ fn off_cycles() -> u32 {
 fn off_next_event() -> u32 {
     std::mem::offset_of!(Bus, next_event) as u32
 }
+fn off_pending() -> u32 {
+    std::mem::offset_of!(Bus, pending) as u32
+}
 fn off_stop() -> u32 {
     std::mem::offset_of!(Bus, stop) as u32
 }
@@ -238,49 +241,76 @@ enum Thumb {
     Interp,
 }
 
-extern "C" fn ld32(bus: *mut Bus, addr: u32) -> u32 {
-    let bus = unsafe { &mut *bus };
-    bus.read32(addr).rotate_right((addr & 3) * 8)
+/// Where each slow access of the blocks returns to (in the reader's code): the r15 of the
+/// guest instruction there, the clocks its block had counted up to it, and its state.
+type Sites = HashMap<u32, (u32, u32, bool), Fx>;
+
+thread_local! {
+    static SITES: std::cell::Cell<*const Sites> = const { std::cell::Cell::new(std::ptr::null()) };
 }
 
-extern "C" fn ld16(bus: *mut Bus, addr: u32) -> u32 {
-    let bus = unsafe { &mut *bus };
-    (bus.read16(addr) as u32).rotate_right((addr & 1) * 8)
+/// A slow access, made at its time: the clocks counted so far in the blocks (that the bus
+/// has not yet) are added around it, and what open bus shows is the code at its place.
+fn at_site<R>(bus: &mut Bus, ret: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
+    let site = SITES.with(|s| {
+        let p = s.get();
+        if p.is_null() { None } else { unsafe { (*p).get(&ret).copied() } }
+    });
+    let pending = match site {
+        Some((r15, cycles, thumb)) => {
+            bus.prefetch = r15;
+            bus.prefetch_thumb = thumb;
+            cycles as u64 + bus.pending as u64
+        }
+        None => 0,
+    };
+    bus.cycles += pending;
+    let v = f(bus);
+    bus.cycles -= pending;
+    v
 }
 
-extern "C" fn ld8(bus: *mut Bus, addr: u32) -> u32 {
-    let bus = unsafe { &mut *bus };
-    bus.read8(addr) as u32
+extern "C" fn ld32(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
+    at_site(unsafe { &mut *bus }, ret, |bus| bus.read32(addr).rotate_right((addr & 3) * 8))
 }
 
-extern "C" fn lds8(bus: *mut Bus, addr: u32) -> u32 {
-    let bus = unsafe { &mut *bus };
-    bus.read8(addr) as i8 as u32
+extern "C" fn ld16(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
+    at_site(unsafe { &mut *bus }, ret, |bus| (bus.read16(addr) as u32).rotate_right((addr & 1) * 8))
 }
 
-extern "C" fn lds16(bus: *mut Bus, addr: u32) -> u32 {
-    let bus = unsafe { &mut *bus };
-    if addr & 1 != 0 {
-        bus.read8(addr) as i8 as u32
-    } else {
-        bus.read16(addr) as i16 as u32
-    }
+extern "C" fn ld8(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
+    at_site(unsafe { &mut *bus }, ret, |bus| bus.read8(addr) as u32)
 }
 
-extern "C" fn st32(bus: *mut Bus, addr: u32, v: u32) {
-    unsafe { &mut *bus }.write32(addr, v);
+extern "C" fn lds8(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
+    at_site(unsafe { &mut *bus }, ret, |bus| bus.read8(addr) as i8 as u32)
 }
 
-extern "C" fn st16(bus: *mut Bus, addr: u32, v: u32) {
-    unsafe { &mut *bus }.write16(addr, v as u16);
+extern "C" fn lds16(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
+    at_site(unsafe { &mut *bus }, ret, |bus| {
+        if addr & 1 != 0 {
+            bus.read8(addr) as i8 as u32
+        } else {
+            bus.read16(addr) as i16 as u32
+        }
+    })
 }
 
-extern "C" fn st8(bus: *mut Bus, addr: u32, v: u32) {
-    unsafe { &mut *bus }.write8(addr, v as u8);
+extern "C" fn st32(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
+    at_site(unsafe { &mut *bus }, ret, |bus| bus.write32(addr, v));
+}
+
+extern "C" fn st16(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
+    at_site(unsafe { &mut *bus }, ret, |bus| bus.write16(addr, v as u16));
+}
+
+extern "C" fn st8(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
+    at_site(unsafe { &mut *bus }, ret, |bus| bus.write8(addr, v as u8));
 }
 
 /// One instruction by the interpreter: `at` its address, with bit 0 set in Thumb state.
-/// Gives 1 if it went somewhere else (or called the BIOS), when the block must end.
+/// Gives 1 if it went somewhere else (the pipeline is refilled) and 2 if it called the BIOS
+/// (which counts its own way back), when the block must end; else 0.
 extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     let (cpu, bus) = unsafe { (&mut *cpu, &mut *bus) };
     let thumb = at & 1 != 0;
@@ -290,17 +320,33 @@ extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     cpu.r[15] = pc.wrapping_add(size * 2);
     cpu.flushed = false;
     let control = cpu.cpsr & 0xFF;
+    bus.nonseq = false;
+    // At its time, as a slow access is (see `at_site`), its own code on the bus.
+    let pending = bus.pending as u64;
+    bus.cycles += pending;
+    bus.prefetch = cpu.r[15];
+    bus.prefetch_thumb = thumb;
     if thumb {
         cpu.thumb_op(bus, op as u16);
     } else if cpu.cond(op >> 28) {
         cpu.arm_op(bus, op);
     }
+    // The bus carried data: the next fetch is not sequential (a jump's refill counts it).
+    if bus.nonseq && !cpu.flushed {
+        bus.cycles += bus.nonseq_cost(cpu.next, thumb) as u64;
+    }
+    bus.nonseq = false;
+    bus.cycles -= pending;
     // A new mode, or interrupts let in: back to the dispatcher before going on to another
     // block.
     if cpu.cpsr & 0xFF != control {
         bus.stop = true;
     }
-    (cpu.flushed || cpu.swi.is_some()) as u32
+    if cpu.flushed {
+        1
+    } else {
+        2 * cpu.swi.is_some() as u32
+    }
 }
 
 /// Turning one block of guest code into the reader's.
@@ -320,12 +366,23 @@ struct Block<'a> {
     /// Branches to put in once their target's block is made: where, and the target (with
     /// bit 0 set in Thumb state).
     links: Vec<(usize, u32)>,
+    /// The slow accesses' return places (words into the block), and their r15 and clocks.
+    sites: Vec<(usize, u32, u32)>,
 }
 
 impl Block<'_> {
     /// The clocks to refill the pipeline at `target`, known now.
     fn refill(&self, target: u32) -> u32 {
-        2 * self.bus.code_cost(target, self.thumb)
+        self.bus.refill_cost(target, self.thumb)
+    }
+
+    /// The bus carried data (when the instruction runs): the next fetch, at `next`, is
+    /// not sequential.
+    fn after_data(&mut self, next: u32) {
+        let n = self.bus.nonseq_cost(next, self.thumb);
+        if n > 0 {
+            self.a.put(0xE280_0000 | EXTRA << 16 | EXTRA << 12 | n); // add r8, r8, #n
+        }
     }
 
     /// Leave for `target`, a place known now, having taken `cycles`. If the target is code
@@ -371,6 +428,11 @@ impl Block<'_> {
     /// Done by the interpreter, ending the block if it jumps.
     fn interp(&mut self, op: u32, at: u32) {
         self.a.store_flags();
+        // The clocks counted so far, for the interpreter to run it at its time.
+        self.a.mov_imm(12, self.cycles);
+        self.a.put(0xE08C_C000 | CHAIN); // add r12, r12, r6
+        self.a.put(0xE08C_C000 | EXTRA); // add r12, r12, r8
+        self.a.put(0xE580_C000 | BUS << 16 | off_pending()); // str r12, [bus, #pending]
         self.a.mov(0, CTX);
         self.a.mov(1, BUS);
         self.a.mov_imm(2, op);
@@ -378,6 +440,10 @@ impl Block<'_> {
         self.a.call(interp as *const () as usize);
         self.a.put(0xE350_0000); // cmp r0, #0
         let stay = self.a.branch_hole(0x0); // beq
+        self.a.put(0xE350_0001); // cmp r0, #1
+        let jumped = self.a.branch_hole(0x0); // beq
+        self.a.ret(self.cycles);
+        self.a.land(jumped);
         self.a.ret(self.cycles | REFILL);
         self.a.land(stay);
         self.a.load_flags();
@@ -403,7 +469,7 @@ impl Block<'_> {
                 } else if !imm && op & 0x0FC0_00F0 == 0x0000_0090 {
                     self.mul(op, pc, fallback);
                 } else if !imm && op & 0x0F80_00F0 == 0x0080_0090 {
-                    self.mul_long(op, fallback);
+                    self.mul_long(op, pc, fallback);
                 } else if !imm && op & 0x0FB0_0FF0 == 0x0100_0090 {
                     interp(self);
                 } else if !imm && op & 0x90 == 0x90 {
@@ -502,30 +568,46 @@ impl Block<'_> {
         if rd == 15 {
             return self.interp(fallback.0, fallback.1);
         }
+        let cond = op >> 28;
+        let skip = (cond != AL).then(|| self.a.branch_hole(cond ^ 1));
         self.a.load_reg(0, rn, pc);
         self.a.load_reg(2, rs, pc);
         self.a.load_reg(1, rm, pc);
         self.a.mul_clocks(true);
-        self.a.put((op & 0xFFF0_00F0) | 3 << 16 | 2 << 8 | 1);
-        self.a.store_reg(op >> 28, 3, rd);
-        self.cycles += (op >> 21) & 1;
+        self.a.put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 2 << 8 | 1);
+        self.a.store_reg(AL, 3, rd);
+        // The accumulate's clock, then the next fetch not sequential.
+        if op & (1 << 21) != 0 {
+            self.a.put(0xE280_0001 | EXTRA << 16 | EXTRA << 12); // add r8, r8, #1
+        }
+        self.after_data(self.next_of(pc));
+        if let Some(s) = skip {
+            self.a.land(s);
+        }
     }
 
-    fn mul_long(&mut self, op: u32, fallback: (u32, u32)) {
+    fn mul_long(&mut self, op: u32, pc: u32, fallback: (u32, u32)) {
         let (hi, lo) = ((op >> 16) & 15, (op >> 12) & 15);
         let (rs, rm) = ((op >> 8) & 15, op & 15);
         if hi == 15 || lo == 15 || hi == lo || rs == 15 || rm == 15 {
             return self.interp(fallback.0, fallback.1);
         }
+        let cond = op >> 28;
+        let skip = (cond != AL).then(|| self.a.branch_hole(cond ^ 1));
         self.a.load_reg(3, hi, 0);
         self.a.load_reg(4, lo, 0);
         self.a.load_reg(2, rs, 0);
         self.a.load_reg(1, rm, 0);
         self.a.mul_clocks(op & (1 << 22) != 0);
-        self.a.put((op & 0xFFF0_00F0) | 3 << 16 | 4 << 12 | 2 << 8 | 1);
-        self.a.store_reg(op >> 28, 4, lo);
-        self.a.store_reg(op >> 28, 3, hi);
-        self.cycles += 1 + ((op >> 21) & 1);
+        self.a.put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 4 << 12 | 2 << 8 | 1);
+        self.a.store_reg(AL, 4, lo);
+        self.a.store_reg(AL, 3, hi);
+        let extra = 1 + ((op >> 21) & 1);
+        self.a.put(0xE280_0000 | EXTRA << 16 | EXTRA << 12 | extra); // add r8, r8, #extra
+        self.after_data(self.next_of(pc));
+        if let Some(s) = skip {
+            self.a.land(s);
+        }
     }
 
     /// A load or store of a word or byte.
@@ -572,11 +654,13 @@ impl Block<'_> {
     }
 
     /// Call the stub for a `kind` of access at the address in r0 (see [`Stubs`]).
-    fn stub(&mut self, kind: usize) {
+    fn stub(&mut self, kind: usize, pc: u32) {
         self.a.put(0xE1A0_3C20); // mov r3, r0, lsr #24
         self.a.mov_imm(12, self.table + kind as u32 * 1024);
         self.a.put(0xE79C_C103); // ldr r12, [r12, r3, lsl #2]
         self.a.put(0xE12F_FF3C); // blx r12
+        // Where it comes back to: a slow access looks itself up by it.
+        self.sites.push((self.a.here(), pc, self.cycles));
     }
 
     /// A block transfer (LDM, STM; Thumb's PUSH and POP), when it is a plain one.
@@ -616,24 +700,29 @@ impl Block<'_> {
             }
             self.a.mov(0, 5);
             if load {
-                self.stub(LD32);
+                self.stub(LD32, pc);
                 if i != 15 {
                     self.a.store_reg(AL, 0, i);
                 }
             } else {
                 self.a.load_reg(1, i, pc);
-                self.stub(ST32);
+                self.stub(ST32, pc);
             }
             self.a.put(0xE285_5004); // add r5, r5, #4
         }
         if load {
             self.cycles += 1;
-            if list & (1 << 15) != 0 {
-                let (thumb, cycles) = (self.thumb, self.cycles);
-                self.a.exit_dynamic(0, thumb, cycles);
-                if cond == AL {
-                    self.done = true;
-                }
+        }
+        if load && list & (1 << 15) != 0 {
+            let (thumb, cycles) = (self.thumb, self.cycles);
+            self.a.exit_dynamic(0, thumb, cycles);
+            if cond == AL {
+                self.done = true;
+            }
+        } else {
+            self.after_data(self.next_of(pc));
+            if !load {
+                self.stop_after_store(pc);
             }
         }
         if let Some(s) = skip {
@@ -673,7 +762,7 @@ impl Block<'_> {
         if addr != 0 {
             self.a.mov(0, addr);
         }
-        self.stub(m.f);
+        self.stub(m.f, pc);
         if m.wb {
             self.a.store_reg(AL, 4, m.rn);
         }
@@ -689,11 +778,36 @@ impl Block<'_> {
                 }
             } else {
                 self.a.store_reg(AL, 0, m.rd);
+                self.after_data(self.next_of(pc));
             }
+        } else {
+            self.after_data(self.next_of(pc));
+            self.stop_after_store(pc);
         }
         if let Some(s) = skip {
             self.a.land(s);
         }
+    }
+
+    /// After a store: if it wrote over code (or to an I/O register, which may start DMA or
+    /// let an interrupt in), leave for the dispatcher at the next instruction, which may
+    /// be the code just written (the console's pipeline has not fetched it yet). The
+    /// game's flags are in the reader's, so this goes by a jump worked out, not a compare.
+    fn stop_after_store(&mut self, pc: u32) {
+        let next = self.next_of(pc);
+        let cycles = self.cycles;
+        let a = &mut self.a;
+        a.put(0xE5D0_C000 | BUS << 16 | off_stop()); // ldrb r12, [bus, #stop]
+        a.put(0xE08F_F10C); // add pc, pc, r12, lsl #2: on to the jump, or past it
+        a.put(0xE1A0_0000); // nop (not run)
+        let go_on = a.branch_hole(AL);
+        a.exit_to(next, cycles);
+        a.land(go_on);
+    }
+
+    /// The instruction after the one whose r15 reads as `pc`.
+    fn next_of(&self, pc: u32) -> u32 {
+        pc.wrapping_sub(if self.thumb { 2 } else { 4 })
     }
 
     /// A Thumb instruction at `at`; `next` is the halfword after it. Gives how many
@@ -811,6 +925,10 @@ impl Stubs {
             w.extend([
                 0xE92D_4010, // push {r4, lr}
                 0xE10F_4000, // mrs r4, cpsr
+                // The clocks of the blocks run so far, and where this access returns to.
+                0xE086_C000 | EXTRA, // add r12, r6, r8
+                0xE580_C000 | BUS << 16 | off_pending(), // str r12, [bus, #pending]
+                0xE1A0_300E, // mov r3, lr
                 0xE1A0_2001, // mov r2, r1
                 0xE1A0_1000, // mov r1, r0
                 0xE1A0_0000 | BUS, // mov r0, r9
@@ -1138,11 +1256,12 @@ pub struct Made {
     pub asm: Asm,
     pub end: u32,
     links: Vec<(usize, u32)>,
+    sites: Vec<(usize, u32, u32)>,
 }
 
 /// Make the block of guest code at `pc` (in Thumb state if `thumb`).
 pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32) -> Made {
-    let mut b = Block { a: Asm::default(), bus, table, thumb, cycles: 0, done: false, start: pc, wait: false, links: Vec::new() };
+    let mut b = Block { a: Asm::default(), bus, table, thumb, cycles: 0, done: false, start: pc, wait: false, links: Vec::new(), sites: Vec::new() };
     let mut w = Wait { ok: true, written: 0, read_first: 0, flags: 0 };
     b.a.prologue();
     let mut at = pc;
@@ -1182,7 +1301,7 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32) -> Made {
         let cycles = b.cycles;
         b.leave(at, cycles);
     }
-    Made { asm: b.a, end: at, links: b.links }
+    Made { asm: b.a, end: at, links: b.links, sites: b.sites }
 }
 
 /// The recompiled blocks and the memory they run from.
@@ -1200,6 +1319,8 @@ pub struct Jit {
     /// The guest code each block of work memory was made from, to see whether a write
     /// near it changed it.
     sources: HashMap<u32, Vec<u16>, Fx>,
+    /// The slow accesses' places in the blocks (see `at_site`).
+    sites: Sites,
 }
 
 /// The guest code from `start` to `end`, as halfwords.
@@ -1248,7 +1369,7 @@ impl Jit {
     pub fn new() -> Option<Jit> {
         let exec = exec::Memory::new(ROOM)?;
         let stubs = Stubs { table: Box::new([0; KINDS * 256]), made_for: None };
-        Some(Jit { exec, stubs, used: STUB_ROOM, blocks: HashMap::with_hasher(Fx), pages: vec![Vec::new(); crate::bus::CODE_PAGES], incoming: Default::default(), sources: Default::default() })
+        Some(Jit { exec, stubs, used: STUB_ROOM, blocks: HashMap::with_hasher(Fx), pages: vec![Vec::new(); crate::bus::CODE_PAGES], incoming: Default::default(), sources: Default::default(), sites: Default::default() })
     }
 
     /// Throw away every block.
@@ -1256,6 +1377,7 @@ impl Jit {
         self.blocks.clear();
         self.incoming.clear();
         self.sources.clear();
+        self.sites.clear();
         self.used = STUB_ROOM;
         self.pages.iter_mut().for_each(|p| p.clear());
     }
@@ -1312,10 +1434,14 @@ impl Jit {
         bus.prefetch = pc.wrapping_add(if cpu.thumb() { 4 } else { 8 });
         bus.prefetch_thumb = cpu.thumb();
         let f: Entry = unsafe { std::mem::transmute(self.exec.at(at)) };
+        SITES.with(|s| s.set(&self.sites));
         let back = f(cpu, bus);
+        SITES.with(|s| s.set(std::ptr::null()));
+        // What the stubs' slow ways noted is counted already, in the blocks.
+        bus.nonseq = false;
         let mut cycles = back & !(REFILL | WAITED);
         if back & REFILL != 0 {
-            cycles += 2 * bus.code_cost(cpu.next, cpu.thumb());
+            cycles += bus.refill_cost(cpu.next, cpu.thumb());
         }
         // A wait going round again: nothing changes before the next event.
         if back & WAITED != 0 {
@@ -1334,6 +1460,11 @@ impl Jit {
         }
         let at = self.used;
         self.exec.write(at, &made.asm.w);
+        let thumb_bit = thumb;
+        for &(word, r15, cycles) in &made.sites {
+            let ret = self.exec.at(at + word * 4) as u32;
+            self.sites.insert(ret, (r15, cycles, thumb_bit));
+        }
         self.used += bytes.next_multiple_of(16);
         self.blocks.insert(key, at);
         // Its branches to other blocks: in now for those made, the rest once they are.

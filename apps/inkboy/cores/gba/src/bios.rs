@@ -6,8 +6,16 @@ use crate::cpu::{Cpu, MODE_IRQ, MODE_SVC, MODE_SYS};
 
 /// Do software interrupt `n` for the processor, as the BIOS would.
 pub fn call(cpu: &mut Cpu, bus: &mut Bus, n: u8) {
-    // A call costs about what the BIOS's way in and out does.
-    bus.idle(20);
+    // A call costs what the BIOS's way in and out does (as mGBA measured it): its own
+    // clocks, reading the call's number, and the refill on the way back; the waits for
+    // an interrupt are counted as they go.
+    let (back, thumb) = (cpu.next, cpu.thumb());
+    if (0x02..=0x05).contains(&n) {
+        bus.idle(20);
+    } else {
+        // (mGBA's figure counts the three accesses' waits only: their own clocks less.)
+        bus.idle(42 + bus.read_cost16(back) as u64 + bus.refill_cost(back, thumb) as u64);
+    }
     let r = &mut cpu.r;
     match n {
         0x00 => soft_reset(cpu, bus),
@@ -24,19 +32,28 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, n: u8) {
             r[1] = 1;
             intr_wait(cpu, bus, true, 1);
         }
-        0x06 => div(r, r[0] as i32, r[1] as i32),
-        0x07 => div(r, r[1] as i32, r[0] as i32),
-        0x08 => r[0] = (r[0] as f64).sqrt() as u32,
+        0x06 => bus.idle(div(r, r[0] as i32, r[1] as i32)),
+        0x07 => bus.idle(div(r, r[1] as i32, r[0] as i32)),
+        0x08 => {
+            let (root, clocks) = sqrt(r[0]);
+            r[0] = root;
+            bus.idle(clocks);
+        }
         0x09 => {
-            let (v, a, b) = arctan(r[0] as i32);
+            let (v, a, b, clocks) = arctan(r[0] as i32);
             (r[0], r[1], r[3]) = (v as u32, a as u32, b as u32);
+            bus.idle(clocks);
         }
         0x0A => {
             let (v, a) = arctan2(r[0] as i32, r[1] as i32);
             r[0] = v as u32 & 0xFFFF;
-            if let Some(a) = a {
-                r[1] = a as u32;
-            }
+            bus.idle(match a {
+                Some((a, clocks)) => {
+                    r[1] = a as u32;
+                    clocks
+                }
+                None => 11,
+            });
             r[3] = 0x170;
         }
         0x0B => cpu_set(bus, r[0], r[1], r[2]),
@@ -77,32 +94,91 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, n: u8) {
     bus.after_swi();
 }
 
-fn div(r: &mut [u32; 16], a: i32, b: i32) {
+/// The BIOS's division of `a` by `b`; the clocks it takes, by how many steps.
+fn div(r: &mut [u32; 16], a: i32, b: i32) -> u64 {
     if b == 0 {
         r[0] = if a < 0 { u32::MAX } else { 1 };
         r[1] = a as u32;
         r[3] = 1;
-        return;
+    } else {
+        let q = a.wrapping_div(b);
+        r[0] = q as u32;
+        r[1] = a.wrapping_rem(b) as u32;
+        r[3] = q.unsigned_abs();
     }
-    let q = a.wrapping_div(b);
-    r[0] = q as u32;
-    r[1] = a.wrapping_rem(b) as u32;
-    r[3] = q.unsigned_abs();
+    let loops = (b.leading_zeros() as i32 - a.leading_zeros() as i32).max(1) as u64;
+    4 + 13 * loops + 7
+}
+
+/// The BIOS's square root of `x`, and the clocks it takes (its steps as mGBA counts them).
+fn sqrt(x: u32) -> (u32, u64) {
+    if x == 0 {
+        return (0, 53);
+    }
+    let mut c = 15u64;
+    let (mut upper, mut bound) = (x, 1u32);
+    while bound < upper {
+        upper >>= 1;
+        bound <<= 1;
+        c += 6;
+    }
+    loop {
+        c += 6;
+        upper = x;
+        let mut accum = 0u32;
+        let mut lower = bound;
+        loop {
+            c += 5;
+            let old = lower;
+            if lower <= upper >> 1 {
+                lower <<= 1;
+            }
+            if old >= upper >> 1 {
+                break;
+            }
+        }
+        loop {
+            c += 8;
+            accum <<= 1;
+            if upper >= lower {
+                accum += 1;
+                upper -= lower;
+            }
+            if lower == bound {
+                break;
+            }
+            lower >>= 1;
+        }
+        let old = bound;
+        bound = bound.wrapping_add(accum) >> 1;
+        if bound >= old {
+            return (old, c);
+        }
+    }
+}
+
+/// How long a multiply whose result is `r` takes, by how wide `r` is.
+fn mul_wait(r: i32) -> u64 {
+    let top = |m: u32| (r as u32 & m) == m || r as u32 & m == 0;
+    if top(0xFFFF_FF00) { 1 } else if top(0xFFFF_0000) { 2 } else if top(0xFF00_0000) { 3 } else { 4 }
 }
 
 /// The BIOS's arctangent of `x` (1.14 fixed point), and what it leaves in r1 and r3: the
 /// square it works from and the last step of its series.
-fn arctan(x: i32) -> (i32, i32, i32) {
+fn arctan(x: i32) -> (i32, i32, i32, u64) {
     let a = -(x.wrapping_mul(x) >> 14);
+    let mut c = 37 + mul_wait(x.wrapping_mul(x)) + mul_wait(0xA9i32.wrapping_mul(a));
     let mut b = (0xA9i32.wrapping_mul(a) >> 14) + 0x390;
     for k in [0x91C, 0xFB6, 0x16AA, 0x2081, 0x3651, 0xA2F9] {
+        c += mul_wait(b.wrapping_mul(a));
         b = (b.wrapping_mul(a) >> 14) + k;
     }
-    ((x.wrapping_mul(b) >> 16) as i16 as i32, a, b)
+    ((x.wrapping_mul(b) >> 16) as i16 as i32, a, b, c)
 }
 
-/// The BIOS's angle of `x, y`, and what it leaves in r1 (when it works one out).
-fn arctan2(x: i32, y: i32) -> (i32, Option<i32>) {
+/// The BIOS's angle of `x, y`, and what it leaves in r1 and the clocks it takes (when it
+/// works one out).
+fn arctan2(x: i32, y: i32) -> (i32, Option<(i32, u64)>) {
     if y == 0 {
         return (if x >= 0 { 0 } else { 0x8000 }, None);
     }
@@ -110,8 +186,8 @@ fn arctan2(x: i32, y: i32) -> (i32, Option<i32>) {
         return (if y >= 0 { 0x4000 } else { 0xC000 }, None);
     }
     let at = |n: i32, d: i32| {
-        let (v, a, _) = arctan(n.wrapping_shl(14).wrapping_div(d));
-        (v, a)
+        let (v, a, _, c) = arctan(n.wrapping_shl(14).wrapping_div(d));
+        (v, (a, c))
     };
     let (v, a, add, neg) = if y >= 0 {
         if x >= 0 && x >= y {
@@ -219,22 +295,26 @@ fn ram_reset(bus: &mut Bus, flags: u32) {
     }
 }
 
-fn cpu_set(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32) {
+/// CpuSet; `per` is what the BIOS's loop takes besides the accesses, a unit at a time
+/// (CpuFastSet copies eight words a time, so its loop's cost is spread over them).
+fn copy(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32, per: u64) {
     let count = ctrl & 0x1F_FFFF;
     let fill = ctrl & (1 << 24) != 0;
     let word = ctrl & (1 << 26) != 0;
     if src < 0x0200_0000 {
         return;
     }
-    bus.idle(count as u64 * 2);
+    // Its way in, and then each unit: read, written, and the loop round them, each access
+    // as long as the memory makes it.
+    bus.idle(10 + count as u64 * per);
     // The addresses go to the bus as they are: memory ignores their low bits, but the
     // save's 8-bit memory sees them, and a halfword read from an odd address is turned
     // round as the processor's own.
     if word {
-        let v = bus.load32(src);
+        let v = bus.read32(src);
         for _ in 0..count {
-            let x = if fill { v } else { bus.load32(src) };
-            bus.store32(dst, x);
+            let x = if fill { v } else { bus.read32(src) };
+            bus.write32(dst, x);
             dst = dst.wrapping_add(4);
             if !fill {
                 src = src.wrapping_add(4);
@@ -242,13 +322,13 @@ fn cpu_set(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32) {
         }
     } else {
         let half = |bus: &mut Bus, at: u32| {
-            let v = bus.load16(at);
+            let v = bus.read16(at);
             if at & 1 != 0 { v >> 8 } else { v }
         };
         let v = half(bus, src);
         for _ in 0..count {
             let x = if fill { v } else { half(bus, src) };
-            bus.store16(dst, x);
+            bus.write16(dst, x);
             dst = dst.wrapping_add(2);
             if !fill {
                 src = src.wrapping_add(2);
@@ -257,9 +337,13 @@ fn cpu_set(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32) {
     }
 }
 
+fn cpu_set(bus: &mut Bus, src: u32, dst: u32, ctrl: u32) {
+    copy(bus, src, dst, ctrl, 6);
+}
+
 fn cpu_fast_set(bus: &mut Bus, src: u32, dst: u32, ctrl: u32) {
     let count = (ctrl & 0x1F_FFFF).div_ceil(8) * 8;
-    cpu_set(bus, src, dst, (ctrl & (1 << 24)) | (1 << 26) | count);
+    copy(bus, src, dst, (ctrl & (1 << 24)) | (1 << 26) | count, 1);
 }
 
 fn sin_cos(theta: u32) -> (i32, i32) {

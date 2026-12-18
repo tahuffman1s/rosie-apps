@@ -106,6 +106,12 @@ pub struct Bus {
     /// it runs Thumb code: what a read of nothing gives ("open bus") is the code there.
     pub prefetch: u32,
     pub prefetch_thumb: bool,
+    /// The bus was used for data (or the pipeline is refilled): the processor's next
+    /// fetch is not sequential, and costs a nonsequential access.
+    pub nonseq: bool,
+    /// Recompiled code's clocks not yet added to `cycles` (they are when its block ends):
+    /// handed to the bus around a slow access so that the access happens at its time.
+    pub pending: u32,
     /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
     /// made from: a write to one marks it in `dirty`, and its code goes.
     pub code_pages: Vec<bool>,
@@ -159,6 +165,8 @@ impl Bus {
             in_bios: false,
             prefetch: 0x0800_0008,
             prefetch_thumb: false,
+            nonseq: false,
+            pending: 0,
             code_pages: vec![false; CODE_PAGES],
             dirty: Vec::new(),
             waits_changed: false,
@@ -222,6 +230,19 @@ impl Bus {
     pub fn code_cost(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
         if thumb { self.s16[r] as u32 } else { self.s32[r] as u32 }
+    }
+
+    /// What a fetch at `addr` costs more when it is not sequential (after the bus carried
+    /// data): for the recompiler.
+    pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> u32 {
+        let r = ((addr >> 24) & 15) as usize;
+        if thumb { (self.n16[r] - self.s16[r]) as u32 } else { (self.n32[r] - self.s32[r]) as u32 }
+    }
+
+    /// The clocks to refill the pipeline at `addr`: a nonsequential fetch, then a
+    /// sequential one.
+    pub fn refill_cost(&self, addr: u32, thumb: bool) -> u32 {
+        2 * self.code_cost(addr, thumb) + self.nonseq_cost(addr, thumb)
     }
 
     /// The clocks a word read from `addr` takes: for the recompiler.
@@ -338,7 +359,8 @@ impl Bus {
     #[inline]
     pub fn fetch32(&mut self, addr: u32) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        self.cycles += self.s32[r] as u64;
+        self.cycles += if self.nonseq { self.n32[r] } else { self.s32[r] } as u64;
+        self.nonseq = false;
         if r == 0 {
             self.in_bios = true;
             // Outside the BIOS, reading it gives what the pipeline last took from it.
@@ -352,7 +374,8 @@ impl Bus {
     #[inline]
     pub fn fetch16(&mut self, addr: u32) -> u16 {
         let r = ((addr >> 24) & 15) as usize;
-        self.cycles += self.s16[r] as u64;
+        self.cycles += if self.nonseq { self.n16[r] } else { self.s16[r] } as u64;
+        self.nonseq = false;
         if r == 0 {
             self.in_bios = true;
             self.bios_latch = self.read_bios32(addr & !3);
@@ -364,31 +387,37 @@ impl Bus {
     }
 
     pub fn read8(&mut self, addr: u32) -> u8 {
+        self.nonseq = true;
         self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
         self.load8(addr)
     }
 
     pub fn read16(&mut self, addr: u32) -> u16 {
+        self.nonseq = true;
         self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
         self.load16(addr)
     }
 
     pub fn read32(&mut self, addr: u32) -> u32 {
+        self.nonseq = true;
         self.cycles += self.n32[((addr >> 24) & 15) as usize] as u64;
         self.load32(addr)
     }
 
     pub fn write8(&mut self, addr: u32, v: u8) {
+        self.nonseq = true;
         self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
         self.store8(addr, v);
     }
 
     pub fn write16(&mut self, addr: u32, v: u16) {
+        self.nonseq = true;
         self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
         self.store16(addr, v);
     }
 
     pub fn write32(&mut self, addr: u32, v: u32) {
+        self.nonseq = true;
         self.cycles += self.n32[((addr >> 24) & 15) as usize] as u64;
         self.store32(addr, v);
     }
@@ -806,6 +835,8 @@ impl Bus {
         tm.ctrl = v & 0xC7;
         if !was_on && v & 0x80 != 0 {
             tm.count = tm.reload;
+            // A timer switched on starts counting two clocks later.
+            tm.since = now + 2;
         }
         self.schedule_timer(t);
     }
@@ -942,30 +973,36 @@ impl Bus {
         }
         let (mut src, mut dst) = (d.src, d.dst);
         self.cycles += 2;
-        for _ in 0..count {
+        for i in 0..count {
+            // The first unit's accesses are nonsequential, the rest sequential.
+            let r = |a: u32| ((a >> 24) & 15) as usize;
+            self.cycles += match (word, i == 0) {
+                (true, true) => self.n32[r(src)] + self.n32[r(dst)],
+                (true, false) => self.s32[r(src)] + self.s32[r(dst)],
+                (false, true) => self.n16[r(src)] + self.n16[r(dst)],
+                (false, false) => self.s16[r(src)] + self.s16[r(dst)],
+            } as u64;
             // Nothing below the work memory (the BIOS included) can be read by DMA, nor
             // the cartridge by DMA 0 (its addresses wrap below 0x08000000): those give
             // the last value carried again.
             let readable = (0x0200_0000..0x1000_0000).contains(&src);
             if word {
                 if readable {
-                    self.dma_latch = self.read32(src & !3);
-                } else {
-                    self.cycles += 1;
+                    self.dma_latch = self.load32(src & !3);
                 }
-                self.write32(dst & !3, self.dma_latch);
+                self.store32(dst & !3, self.dma_latch);
             } else {
                 if readable {
-                    let v = self.read16(src & !1) as u32;
+                    let v = self.load16(src & !1) as u32;
                     self.dma_latch = v * 0x0001_0001;
-                } else {
-                    self.cycles += 1;
                 }
-                self.write16(dst & !1, (self.dma_latch >> ((dst & 2) * 8)) as u16);
+                self.store16(dst & !1, (self.dma_latch >> ((dst & 2) * 8)) as u16);
             }
             src = src.wrapping_add(src_step as u32);
             dst = dst.wrapping_add(dst_step as u32);
         }
+        // The bus was DMA's: the processor's next fetch is not sequential.
+        self.nonseq = true;
         if fifo {
             let f = ((d.dst - 0x0400_00A0) / 4) as usize;
             self.fifo[f] = (self.fifo[f] + 16).min(32);

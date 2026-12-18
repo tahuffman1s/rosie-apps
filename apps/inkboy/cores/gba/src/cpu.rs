@@ -171,6 +171,7 @@ impl Cpu {
         let pc = self.next;
         if self.thumb() {
             if self.flushed {
+                bus.nonseq = true;
                 self.pipe = [bus.fetch16(pc) as u32, bus.fetch16(pc.wrapping_add(2)) as u32];
                 self.flushed = false;
             }
@@ -184,6 +185,7 @@ impl Cpu {
             self.thumb_op(bus, op);
         } else {
             if self.flushed {
+                bus.nonseq = true;
                 self.pipe = [bus.fetch32(pc), bus.fetch32(pc.wrapping_add(4))];
                 self.flushed = false;
             }
@@ -521,6 +523,8 @@ impl Cpu {
         let rm = self.r[(op & 15) as usize];
         let mut r = rm.wrapping_mul(rs);
         bus.idle(mul_clocks(rs, true));
+        // After the multiplier's own clocks the next fetch is not sequential.
+        bus.nonseq = true;
         if op & (1 << 21) != 0 {
             r = r.wrapping_add(self.r[rn]);
             bus.idle(1);
@@ -543,6 +547,7 @@ impl Cpu {
             (rm as u64) * (rs as u64)
         };
         bus.idle(mul_clocks(rs, signed) + 1);
+        bus.nonseq = true;
         if op & (1 << 21) != 0 {
             r = r.wrapping_add(((self.r[hi] as u64) << 32) | self.r[lo] as u64);
             bus.idle(1);
@@ -928,6 +933,7 @@ impl Cpu {
             0xD => {
                 let v = d.wrapping_mul(rs);
                 bus.idle(mul_clocks(d, true));
+                bus.nonseq = true;
                 self.r[rd] = v;
                 self.set_nz(v);
             }
