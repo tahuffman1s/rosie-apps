@@ -206,11 +206,11 @@ in the state that program leaves it in.
 ### The Game Boy Advance
 
 A game ending in `.gba` plays on the Advance: "INKBOY ADVANCE" under the screen, and L and
-R as tabs at the top of the controls, against the sides just under the console's front
-(A and S on a keyboard). Its picture is drawn as the Game Boy's is:
+R as raised tabs against the sides just under the screen, as if seen sticking up from the
+top of the console (A and S on a keyboard). Its picture is drawn as the Game Boy's is:
 in the same four greys, each the same pattern of panel dots, and as wide as the screen, 240
-game dots across 800 panel dots (three or four each) and 534 down. The glass closes in
-around that wider, shorter picture, so the console's front comes down to meet it; while a
+game dots across 800 panel dots (three or four each) and 534 down, at the top as the
+Game Boy's picture is. The glass closes in under that wider, shorter picture; while a
 menu shows, the glass opens out to the Game Boy's height again over where the tabs were. The Advance's colours are mostly
 light (its screen was dim), so their own brightness would look washed out: the colours the
 game has (its palettes, or in the bitmap modes the picture's own) are split into four even

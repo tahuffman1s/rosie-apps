@@ -51,7 +51,8 @@ impl View {
         let g = gcd(num, den);
         let (num, den) = (num / g, den / g);
         let (pw, ph) = ((w * num).div_ceil(den), (h * num).div_ceil(den));
-        View { w, h, num, den, x0: (aw - pw) / 2, y0: (ah - ph) / 2, pw, ph }
+        // At the top, as a console's screen is, the room left over under it.
+        View { w, h, num, den, x0: (aw - pw) / 2, y0: 0, pw, ph }
     }
 
     /// The picture whose greys are `len` long: the Game Boy's unless another size has as
@@ -148,8 +149,11 @@ impl Look {
 
 /// The Game Boy Advance's shoulder buttons: tabs at the top of the controls, against the
 /// sides, just under the console's front.
-const L_KEY: Rect = Rect::new(0, 816, 150, 52);
-const R_KEY: Rect = Rect::new(825 - 150, 816, 150, 52);
+const L_KEY: Rect = Rect::new(0, 716, 150, 60);
+const R_KEY: Rect = Rect::new(825 - 150, 716, 150, 60);
+/// How thick a shoulder button's edge shows under its face, at rest and held.
+const SHOULDER_EDGE: i32 = 16;
+const SHOULDER_HELD: i32 = 6;
 
 /// Where the game's picture is on the screen: the whole of [`PICTURE`], or the Advance's
 /// close glass around its own picture.
@@ -309,8 +313,22 @@ fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], 
 
 /// The Advance's shoulder buttons, those in `down` pressed.
 fn draw_shoulders(c: &mut Canvas, down: u16) {
-    key_shaped(c, L_KEY, "L", down & button::L != 0, [false, true, true, false], 3);
-    key_shaped(c, R_KEY, "R", down & button::R != 0, [true, false, false, true], 3);
+    shoulder(c, L_KEY, "L", down & button::L != 0, [0, 24, 16, 0]);
+    shoulder(c, R_KEY, "R", down & button::R != 0, [24, 0, 0, 16]);
+}
+
+/// A shoulder button seen from above its edge, as the real ones stick out of the top of
+/// the console: a white face, the black of its thickness under it. Held, the face goes
+/// down over its edge. Only black and white change, so it may be drawn quickly.
+fn shoulder(c: &mut Canvas, r: Rect, s: &str, down: bool, radii: [i32; 4]) {
+    plate(c, r, radii, 4, INK);
+    let edge = if down { SHOULDER_HELD } else { SHOULDER_EDGE };
+    let face = Rect::new(r.x, r.bottom() - edge - (r.h as i32 - SHOULDER_EDGE), r.w, r.h - SHOULDER_EDGE as u32);
+    plate(c, face, radii.map(|v| v.min(face.h as i32 / 2)), 4, PAPER);
+    // A line across the face, as the ridge of the real one.
+    let y = face.y + face.h as i32 - 10;
+    c.fill_rect(Rect::new(face.x + 16, y, face.w - 32, 2), INK);
+    pixel::mid_of(c, s, Rect::new(face.x, face.y, face.w, face.h - 10), 3, INK, true);
 }
 
 /// MENU, pressed or not; returns its place.
@@ -829,12 +847,13 @@ mod tests {
         assert_eq!(hit(270, 923, Look::GameBoy), Hit::Buttons(button::UP | button::RIGHT));
         assert_eq!(hit(190, 1003, Look::GameBoy), Hit::Buttons(0));
         assert_eq!(hit(650, 1190, Look::GameBoy), Hit::Buttons(0));
-            // On the Advance, L and R are tabs at the top corners, and the label is between them.
-        assert_eq!(hit(40, 840, Look::Advance), Hit::Buttons(button::L));
-        assert_eq!(hit(780, 840, Look::Advance), Hit::Buttons(button::R));
+        // On the Advance, L and R are tabs under the glass; while a menu shows, the glass
+        // is there instead.
+        assert_eq!(hit(40, 740, Look::Advance), Hit::Buttons(button::L));
+        assert_eq!(hit(780, 740, Look::Advance), Hit::Buttons(button::R));
         assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
         assert_eq!(hit(712, 968, Look::Advance), Hit::Buttons(button::A));
-        assert_eq!(hit(40, 840, Look::AdvanceWide), Hit::Menu);
+        assert_eq!(hit(40, 740, Look::AdvanceWide), Hit::Screen(28, 636));
     }
 
     #[test]
@@ -887,8 +906,8 @@ mod tests {
     #[test]
     fn a_wider_picture_fills_the_width_on_white() {
         let v = View::of(240, 160);
-        // Ten panel dots for three game dots: 800 across, 534 down, in the middle.
-        assert_eq!(v, View { w: 240, h: 160, num: 10, den: 3, x0: 0, y0: 93, pw: 800, ph: 534 });
+        // Ten panel dots for three game dots: 800 across, 534 down, at the top.
+        assert_eq!(v, View { w: 240, h: 160, num: 10, den: 3, x0: 0, y0: 0, pw: 800, ph: 534 });
         assert_eq!(View::for_len(240 * 160), v);
         assert_eq!(View::for_len(W * H), View::of(W, H));
         assert_eq!(View::of(W, H), View { w: W, h: H, num: 5, den: 1, x0: 0, y0: 0, pw: 800, ph: 720 });
@@ -896,10 +915,9 @@ mod tests {
         assert_eq!(v.dots_across(0, 40), (0, 12));
         assert_eq!(v.dots_across(40, 80), (12, 24));
         assert_eq!(v.dots_across(760, 800), (228, 240));
-        assert_eq!(v.dots_down(0, 40), (0, 0));
-        assert_eq!(v.dots_down(80, 120), (0, 8));
-        assert_eq!(v.dots_down(600, 640), (152, 160));
-        assert_eq!(v.dots_down(640, 680), (0, 0));
+        assert_eq!(v.dots_down(0, 40), (0, 12));
+        assert_eq!(v.dots_down(520, 560), (156, 160));
+        assert_eq!(v.dots_down(560, 600), (0, 0));
         assert_eq!(View::of(W, H).dots_across(40, 80), (8, 16));
 
         let mut grey = vec![255u8; 240 * 160];
@@ -907,10 +925,10 @@ mod tests {
         let mut px = vec![7u8; 825 * 1200];
         paint(&mut px, 825, &grey, PICTURE);
         let at = |x: usize, y: usize| px[(PICTURE.y as usize + y) * 825 + PICTURE.x as usize + x];
-        assert_eq!((at(0, 0), at(400, 92), at(799, 719)), (255, 255, 255), "white around");
+        assert_eq!((at(400, 540), at(799, 719)), (255, 255), "white under");
         // The black game dot: the first four panel dots across and down (10 / 3, rounded up).
-        assert_eq!((at(0, 93), at(3, 96)), (0, 0), "the black game dot");
-        assert_eq!((at(4, 93), at(0, 97)), (255, 255));
+        assert_eq!((at(0, 0), at(3, 3)), (0, 0), "the black game dot");
+        assert_eq!((at(4, 0), at(0, 4)), (255, 255));
         // A grey is the Game Boy's pattern for it, wherever the game dots fall.
         let mut grey = vec![170u8; 240 * 160];
         grey[1] = 85;
