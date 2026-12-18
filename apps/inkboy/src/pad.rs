@@ -192,7 +192,7 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// colour game a black one, round at every corner. The label in the band above the picture
 /// shows the game's art, or its name.
 fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
-    let (body, led) = if color { (INK, LINE) } else { (INK_2, INK) };
+    let body = if color { INK } else { INK_2 };
     // Square at the top, where it meets the edge of the screen.
     let radii = if color { [0, 0, 32, 32] } else { [0, 0, 40, 8] };
     plate(c, BEZEL, radii, 4, body);
@@ -206,10 +206,13 @@ fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
             c.fill_rect(Rect::new(from, y, (BEZEL.right() - 20 - from) as u32, 4), grey);
         }
     }
-    // The power light, at the left of the band.
-    let (lx, ly) = (BEZEL.x + 30, BAND.bottom() - 24);
-    pixel::disc(c, lx, ly, 8, 4, led);
-    pixel::text_of(c, "POWER", lx + 14, ly - 4, 1, LINE, true);
+    // The power light, at the left of the band: a black light in a white ring, lit by a
+    // white glint, and its word in white beside it, plain on the grey and on the black.
+    let (lx, ly) = (BEZEL.x + 34, BAND.bottom() - 30);
+    pixel::disc(c, lx, ly, 16, 4, PAPER);
+    pixel::disc(c, lx, ly, 12, 4, INK);
+    c.fill_rect(Rect::new(lx - 6, ly - 8, 4, 4), PAPER);
+    pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
     // The glass around the picture.
     pixel::frame(c, grown(PICTURE, 4), 4, INK, PAPER);
 }
