@@ -1,8 +1,8 @@
 //! Playing: the game with its saves and its rewind, and how its picture goes to the panel.
 //!
-//! The picture is shown in the screen mode for games (`rosie_app::game`): a tile of the
-//! picture that changes goes to the panel at once, in the quick two-tone mode, without
-//! waiting for the rest of the panel. It stays in black and white dots even when it stands
+//! The picture is shown with the panel in its mode for games (`rosie_app::game`), in the
+//! quick two-tone mode: a small change goes to the panel at once, tile by tile, and a new
+//! screen (a battle beginning) goes out whole, as one picture ([`Sender`]). It stays in black and white dots even when it stands
 //! still: it is never cleaned up into greys, which would hold the next change back while
 //! the panel leaves them. The console's own screens (the shelf, the menus) are pictures of
 //! the same size and go the same way.
@@ -309,8 +309,11 @@ pub struct Show {
     /// The new picture, before it is compared with `grey` (kept to spare an allocation a
     /// picture).
     next: Vec<u8>,
-    /// The picture on the panel: what goes out when, and how (`rosie_app::game`).
+    /// The panel in its mode for games (`rosie_app::game`): a pixel on its way is turned
+    /// around rather than waited for.
     pub screen: GameScreen,
+    /// Which tiles of the picture go out when: see [`Sender`].
+    send: Sender,
     /// When the game's picture is next looked at (ms).
     pub due_ms: u64,
     /// A button went down: the next picture is looked at at once, whenever it is due.
@@ -350,6 +353,7 @@ impl Show {
             grey: vec![255; W * H],
             next: vec![255; W * H],
             screen,
+            send: Sender::default(),
             due_ms: 0,
             poke: false,
             down: 0,
@@ -440,7 +444,7 @@ impl Show {
             list.push(Refresh { rect: p, waveform: self.quick, full: false });
             let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
         }
-        self.screen.redrawn();
+        self.send.redrawn();
     }
 
     /// The console's screen goes from the game's picture to its own or back: all of it at
@@ -449,7 +453,7 @@ impl Show {
         self.take(pic);
         self.paint_all();
         self.present(cx, pad::PICTURE, self.quick, false);
-        self.screen.redrawn();
+        self.send.redrawn();
     }
 
     /// The console's own screen, `px` (panel dots): the tiles of it that changed are
@@ -459,27 +463,20 @@ impl Show {
             self.switch(cx, Pic::Screen(px));
             return;
         }
-        for ty in 0..HI_H / HI_TILE {
-            for tx in 0..HI_W / HI_TILE {
-                let mut differs = false;
-                for y in 0..HI_TILE {
+        let mut changes = 0;
+        for ty in 0..ROWS {
+            for tx in 0..COLS {
+                let differs = (0..HI_TILE).any(|y| {
                     let o = (ty * HI_TILE + y) * HI_W + tx * HI_TILE;
-                    if self.hi[o..o + HI_TILE] != px[o..o + HI_TILE] {
-                        differs = true;
-                        break;
-                    }
-                }
+                    self.hi[o..o + HI_TILE] != px[o..o + HI_TILE]
+                });
                 if differs {
-                    let r = Rect::new(
-                        pad::PICTURE.x + (tx * HI_TILE) as i32,
-                        pad::PICTURE.y + (ty * HI_TILE) as i32,
-                        HI_TILE as u32,
-                        HI_TILE as u32,
-                    );
-                    self.screen.changed(r, now_ms);
+                    self.send.mark(tx, ty);
+                    changes += 1;
                 }
             }
         }
+        self.send.looked(changes, now_ms);
         self.hi.copy_from_slice(px);
     }
 
@@ -493,68 +490,287 @@ impl Show {
             self.on_hi = false;
             self.paint_all();
             self.present(cx, pad::PICTURE, self.quick, false);
-            self.screen.redrawn();
+            self.send.redrawn();
             return;
         }
         let (old, new) = (&self.grey, &self.next);
-        for ty in 0..H / TILE {
+        let mut changes = 0;
+        for ty in 0..ROWS {
             let band = ty * TILE * W..(ty + 1) * TILE * W;
             if old[band.clone()] == new[band] {
                 // Most pictures change in a few places: a whole row of tiles at once.
                 continue;
             }
-            for tx in 0..W / TILE {
+            for tx in 0..COLS {
                 let differs = (0..TILE).any(|y| {
                     let o = (ty * TILE + y) * W + tx * TILE;
                     old[o..o + TILE] != new[o..o + TILE]
                 });
                 if differs {
-                    let r = Rect::new(
-                        pad::PICTURE.x + (tx * TILE) as i32 * pad::SCALE,
-                        pad::PICTURE.y + (ty * TILE) as i32 * pad::SCALE,
-                        TILE as u32 * pad::SCALE as u32,
-                        TILE as u32 * pad::SCALE as u32,
-                    );
-                    self.screen.changed(r, now_ms);
+                    self.send.mark(tx, ty);
+                    changes += 1;
                 }
             }
         }
+        self.send.looked(changes, now_ms);
         std::mem::swap(&mut self.grey, &mut self.next);
     }
 
-    /// Send the tiles that are due (a tile that keeps changing at the pace the panel can
-    /// show it).
+    /// Send the tiles that are due: see [`Sender`].
     pub fn flush(&mut self, cx: &mut Ctx, now_ms: u64) {
-        let Show {
-            screen,
-            canvas,
-            grey,
-            hi,
-            on_hi,
-            ..
-        } = self;
-        let width = canvas.width as usize;
-        // Only the quick mode is ever asked for: nothing is cleaned into greys.
-        screen.show(cx, canvas, now_ms, |c, rect, _quality| {
-            if *on_hi {
-                paint_hi(&mut c.pixels, width, hi, rect);
-                return;
+        let Some(out) = self.send.step(now_ms) else {
+            return;
+        };
+        let width = self.canvas.width as usize;
+        for c in &out.cells {
+            let rect = c.rect();
+            if self.on_hi {
+                paint_hi(&mut self.canvas.pixels, width, &self.hi, rect);
+            } else {
+                let area = (c.col * TILE, c.row * TILE, c.cols * TILE, c.rows * TILE);
+                pad::paint(&mut self.canvas.pixels, width, &self.grey, area);
             }
-            let dots = |v: i32| (v / pad::SCALE) as usize;
-            let area = (
-                dots(rect.x - pad::PICTURE.x),
-                dots(rect.y - pad::PICTURE.y),
-                dots(rect.w as i32),
-                dots(rect.h as i32),
-            );
-            pad::paint(&mut c.pixels, width, grey, area);
-        });
+        }
+        // Tiles drawn by a full redraw first go in the mode that also drives a pixel from
+        // a grey, then in the quickest.
+        let leave = if matches!(self.quick, Waveform::A2 | Waveform::Fast) { Waveform::Du } else { self.quick };
+        let list: Vec<Refresh> = out
+            .cells
+            .iter()
+            .map(|c| Refresh {
+                rect: c.rect(),
+                waveform: if out.leave { leave } else { self.quick },
+                full: false,
+            })
+            .collect();
+        if cx.platform_mut().display.present(&self.canvas.frame(), &list).is_err() {
+            // The panel took no more: the same again a moment later.
+            self.send.not_sent(&out.cells);
+        }
     }
 
     /// Nothing waits to go to the panel.
     pub fn at_rest(&self) -> bool {
-        self.screen.at_rest()
+        self.send.at_rest()
     }
+}
+
+/// Tiles across and down the picture (of 8 game dots, 40 panel dots).
+pub const COLS: usize = W / TILE;
+pub const ROWS: usize = H / TILE;
+/// The least time between two updates of the same tile (ms): what the quick mode takes to
+/// show it whole.
+const TILE_GAP_MS: u64 = 120;
+/// A change this big (a share of the tiles, in percent) is a new screen: it goes out whole,
+/// at once, rather than tile by tile as each is ready.
+const BIG_PERCENT: usize = 35;
+/// A new screen goes out once the picture has stood still for a look (the game finished
+/// drawing it), or after this long (ms) if it keeps moving.
+const BIG_HOLD_MS: u64 = 100;
+/// The driver takes 64 updates in flight; stay well below, counting each for this long.
+const MAX_IN_FLIGHT: usize = 40;
+const FLIGHT_MS: u64 = 250;
+/// The most rectangles one step sends.
+const MAX_RECTS: usize = 6;
+
+/// Tiles `col .. col + cols`, `row .. row + rows`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cells {
+    pub col: usize,
+    pub row: usize,
+    pub cols: usize,
+    pub rows: usize,
+}
+
+impl Cells {
+    fn rect(&self) -> Rect {
+        let t = (TILE as i32 * pad::SCALE) as u32;
+        Rect::new(
+            pad::PICTURE.x + (self.col as u32 * t) as i32,
+            pad::PICTURE.y + (self.row as u32 * t) as i32,
+            self.cols as u32 * t,
+            self.rows as u32 * t,
+        )
+    }
+    fn area(&self) -> usize {
+        self.cols * self.rows
+    }
+    fn join(&self, o: &Cells) -> Cells {
+        let (c0, r0) = (self.col.min(o.col), self.row.min(o.row));
+        let (c1, r1) = ((self.col + self.cols).max(o.col + o.cols), (self.row + self.rows).max(o.row + o.rows));
+        Cells { col: c0, row: r0, cols: c1 - c0, rows: r1 - r0 }
+    }
+}
+
+/// What goes out now.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Out {
+    pub cells: Vec<Cells>,
+    /// From a full redraw's greys: in the mode that drives from them.
+    pub leave: bool,
+}
+
+/// Which tiles of the picture go to the panel when.
+///
+/// - **A small change goes out at once**, tile by tile: a tile that stood still (a button
+///   was pressed, a cursor moved) is sent the moment it changes; one that keeps changing
+///   is sent again only when the panel has shown it whole ([`TILE_GAP_MS`]).
+/// - **A new screen goes out whole.** When much of the picture changes at once (a battle
+///   begins, a menu opens, the screen flashes or scrolls) the tiles would otherwise go out
+///   at different moments, each when it is ready, and the panel shows a patchwork of two
+///   pictures for a while. Instead the whole change waits until every tile in it is ready
+///   and the game has finished drawing (the picture stood still for a look, or
+///   [`BIG_HOLD_MS`] passed), and goes out as one picture.
+/// - **Never too many in flight**: the driver refuses more than 64 updates at once.
+pub struct Sender {
+    dirty: [bool; COLS * ROWS],
+    sent: [Option<u64>; COLS * ROWS],
+    /// Shown by a full redraw: not yet sent in the quick mode.
+    fresh: [bool; COLS * ROWS],
+    /// How many tiles the last look found changed.
+    last_changes: usize,
+    /// When a big change began to wait.
+    big_since: Option<u64>,
+    flight: VecDeque<u64>,
+}
+
+impl Default for Sender {
+    fn default() -> Sender {
+        Sender {
+            dirty: [false; COLS * ROWS],
+            sent: [None; COLS * ROWS],
+            fresh: [true; COLS * ROWS],
+            last_changes: 0,
+            big_since: None,
+            flight: VecDeque::new(),
+        }
+    }
+}
+
+impl Sender {
+    pub fn mark(&mut self, col: usize, row: usize) {
+        self.dirty[row * COLS + col] = true;
+    }
+
+    /// A look at the picture found `changes` tiles changed.
+    pub fn looked(&mut self, changes: usize, _now_ms: u64) {
+        self.last_changes = changes;
+    }
+
+    /// The whole picture was drawn by other means.
+    pub fn redrawn(&mut self) {
+        *self = Sender::default();
+    }
+
+    pub fn at_rest(&self) -> bool {
+        !self.dirty.contains(&true)
+    }
+
+    pub fn not_sent(&mut self, cells: &[Cells]) {
+        for c in cells {
+            for row in c.row..c.row + c.rows {
+                for col in c.col..c.col + c.cols {
+                    self.dirty[row * COLS + col] = true;
+                    self.sent[row * COLS + col] = None;
+                }
+            }
+        }
+    }
+
+    /// What goes to the panel at `now_ms`, if anything.
+    pub fn step(&mut self, now_ms: u64) -> Option<Out> {
+        while self.flight.front().is_some_and(|t| *t <= now_ms) {
+            self.flight.pop_front();
+        }
+        let ready = |i: usize, s: &Sender| s.sent[i].is_none_or(|t| now_ms.saturating_sub(t) >= TILE_GAP_MS);
+        let dirty = self.dirty.iter().filter(|d| **d).count();
+        if dirty == 0 {
+            self.big_since = None;
+            return None;
+        }
+        let room = MAX_IN_FLIGHT.saturating_sub(self.flight.len());
+        if room < 2 {
+            return None;
+        }
+        let mask: Vec<bool> = if dirty * 100 >= COLS * ROWS * BIG_PERCENT {
+            // A new screen: all of it together, when all of it is ready.
+            let since = *self.big_since.get_or_insert(now_ms);
+            let all_ready = (0..COLS * ROWS).all(|i| !self.dirty[i] || ready(i, self));
+            let drawn = self.last_changes == 0 || now_ms.saturating_sub(since) >= BIG_HOLD_MS;
+            if !(all_ready && drawn) {
+                return None;
+            }
+            self.big_since = None;
+            self.dirty.to_vec()
+        } else {
+            self.big_since = None;
+            (0..COLS * ROWS).map(|i| self.dirty[i] && ready(i, self)).collect()
+        };
+        if !mask.contains(&true) {
+            return None;
+        }
+        // Tiles from a full redraw go first, apart, in the mode that drives from greys.
+        let fresh: Vec<bool> = mask.iter().zip(&self.fresh).map(|(m, f)| *m && *f).collect();
+        let leave = fresh.contains(&true);
+        let mask = if leave { fresh } else { mask };
+        let cells = merge(&mask, MAX_RECTS.min(room / 2).max(1));
+        for (i, m) in mask.iter().enumerate() {
+            if *m {
+                self.dirty[i] = false;
+                self.fresh[i] = false;
+                self.sent[i] = Some(now_ms);
+            }
+        }
+        self.flight.extend(std::iter::repeat_n(now_ms + FLIGHT_MS, cells.len()));
+        Some(Out { cells, leave })
+    }
+}
+
+/// The marked tiles as rectangles that hold nothing else: runs of a row, joined with the
+/// same run in the rows below.
+fn exact(mask: &[bool]) -> Vec<Cells> {
+    let mut out: Vec<Cells> = Vec::new();
+    for row in 0..ROWS {
+        let mut col = 0;
+        while col < COLS {
+            if !mask[row * COLS + col] {
+                col += 1;
+                continue;
+            }
+            let start = col;
+            while col < COLS && mask[row * COLS + col] {
+                col += 1;
+            }
+            match out.iter_mut().find(|c| c.col == start && c.cols == col - start && c.row + c.rows == row) {
+                Some(c) => c.rows += 1,
+                None => out.push(Cells { col: start, row, cols: col - start, rows: 1 }),
+            }
+        }
+    }
+    out
+}
+
+/// The marked tiles in at most `max` rectangles, which may take in unmarked tiles (the
+/// panel drives only the pixels that change): the two whose joining adds the least are
+/// joined until they are few enough.
+fn merge(mask: &[bool], max: usize) -> Vec<Cells> {
+    let mut v = exact(mask);
+    while v.len() > max {
+        let mut best = (usize::MAX, 0, 1);
+        for i in 0..v.len() {
+            for j in i + 1..v.len() {
+                let extra = v[i].join(&v[j]).area().saturating_sub(v[i].area() + v[j].area());
+                if extra < best.0 {
+                    best = (extra, i, j);
+                }
+            }
+        }
+        let (_, i, j) = best;
+        let joined = v[i].join(&v[j]);
+        v.swap_remove(j);
+        v[i] = joined;
+    }
+    v
 }
 
 /// The console's own screen `hi` into `rect` of the screen.
@@ -646,6 +862,76 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sender whose tiles have all been sent once in the quick mode.
+    fn sender() -> Sender {
+        Sender {
+            fresh: [false; COLS * ROWS],
+            ..Sender::default()
+        }
+    }
+
+    fn one(col: usize, row: usize) -> Cells {
+        Cells { col, row, cols: 1, rows: 1 }
+    }
+
+    #[test]
+    fn a_small_change_goes_out_at_once_and_a_busy_tile_is_paced() {
+        let mut s = sender();
+        s.mark(3, 4);
+        s.looked(1, 1000);
+        assert_eq!(s.step(1000).unwrap().cells, vec![one(3, 4)]);
+        s.mark(3, 4);
+        s.mark(10, 10);
+        s.looked(2, 1040);
+        assert_eq!(s.step(1040).unwrap().cells, vec![one(10, 10)], "a still tile at once");
+        assert!(s.step(1080).is_none(), "the busy one waits for the panel");
+        assert_eq!(s.step(1120).unwrap().cells, vec![one(3, 4)]);
+        assert!(s.at_rest());
+    }
+
+    #[test]
+    fn a_new_screen_goes_out_whole_once_drawn() {
+        let mut s = sender();
+        // A tile at the side was sent a moment ago.
+        s.mark(0, 0);
+        s.looked(1, 0);
+        s.step(0).unwrap();
+        // The game starts drawing a new screen: most of it changes, look after look.
+        let all = |s: &mut Sender| (0..ROWS).for_each(|r| (0..COLS).for_each(|c| s.mark(c, r)));
+        all(&mut s);
+        s.looked(COLS * ROWS, 40);
+        assert!(s.step(40).is_none(), "nothing in patches");
+        all(&mut s);
+        s.looked(COLS * ROWS, 80);
+        assert!(s.step(80).is_none(), "still drawing");
+        // It has stood still for a look, and every tile is ready: one picture.
+        s.looked(0, 120);
+        let out = s.step(120).unwrap();
+        assert_eq!(out.cells, vec![Cells { col: 0, row: 0, cols: COLS, rows: ROWS }]);
+        assert!(s.at_rest());
+        // A screen that keeps moving goes out whole all the same, a moment later.
+        all(&mut s);
+        s.looked(COLS * ROWS, 300);
+        assert!(s.step(300).is_none());
+        all(&mut s);
+        s.looked(COLS * ROWS, 360);
+        assert!(s.step(360).is_none());
+        s.looked(COLS * ROWS, 400);
+        assert_eq!(s.step(400).unwrap().cells.len(), 1);
+    }
+
+    #[test]
+    fn after_a_full_redraw_tiles_leave_the_greys_first() {
+        let mut s = Sender::default();
+        s.mark(2, 2);
+        s.looked(1, 0);
+        let out = s.step(0).unwrap();
+        assert!(out.leave);
+        s.mark(2, 2);
+        s.looked(1, 200);
+        assert!(!s.step(200).unwrap().leave);
+    }
 
     #[test]
     fn a_tap_lasts_and_opposites_cancel() {

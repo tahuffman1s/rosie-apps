@@ -993,8 +993,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             started.elapsed().as_micros() as u64
         }
     };
-    // The quickest mode, black and white, and never a clean-up into greys: a picture that
-    // stood still goes on at once when it changes.
+    // The panel in its mode for games. Which parts of the picture go out when is the
+    // console's own (`play::Sender`); the screen mode only keeps the panel in game mode.
     let opts = Options {
         still_ms: u64::MAX,
         ..Options::default()

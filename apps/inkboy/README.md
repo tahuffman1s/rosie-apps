@@ -81,7 +81,10 @@ screen, buttons and all: on the shelf and for a Game Boy game a dark grey one wi
 across the top, for a colour game a black one, both with a power light that comes on when the console starts,
 beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
 and goes out when it is switched off. In the band above the
-screen is a label: "INKBOY" on the shelf, the game's art while it is open (`src/art.rs`):
+screen is a label, white with a black edge on a shadow, like a sticker on the console: "INKBOY"
+on the shelf, the game's art while it is open (`src/art.rs`), its greys spread from black to
+white so that art made for colour prints strong. The picture sits under a glass with a white
+margin above and below it:
 
 - its **logo**, from the [libretro thumbnail collection](https://github.com/libretro-thumbnails)
   (`Named_Logos`, which only the Game Boy set has);
@@ -120,8 +123,8 @@ Inkboy looks at the picture 25 times a second (at once after a button) and runs 
 pictures between without drawing them.
 
 - Each game dot is five panel dots, so the picture is 800 by 720. It is cut into tiles of
-  eight game dots (the games' own tiles), and the reader's screen mode for games decides
-  tile by tile what goes to the panel (`rosie_app::game` in the Rosie SDK).
+  eight game dots (the games' own tiles), and `play::Sender` decides what goes to the panel
+  when, with the panel in its mode for games (`rosie_app::game` in the Rosie SDK).
 - A tile that changes is sent at once, in the panel's quickest mode, black and white. It
   does not wait for the panel to finish what it was drawing: a button shows on the next
   panel frame. The picture is black and white dots only: each game dot is five by five
@@ -132,6 +135,11 @@ pictures between without drawing them.
 - A tile that changes all the time is sent about eight times a second: the quick mode
   takes 0.12 seconds to turn a dot, and a picture sent sooner is never seen whole. The other
   tiles do not wait for it.
+- A new screen goes out whole. When a third or more of the picture changes at once (a
+  battle begins, the screen flashes or scrolls, a menu opens), sending each tile when it is
+  ready showed a patchwork of two pictures for a moment, which looked like lag. Instead the
+  change waits until every tile in it is ready and the game has finished drawing it (the
+  picture stood still for a look, or 0.1 seconds passed), and goes out as one picture.
 - Changes are gathered and sent every 40 ms rather than with every picture of the game.
   An animation that changes the whole screen (a battle) sent sixty times a second had all
   the panel's updates in flight within a few pictures, and then nothing went out for up to

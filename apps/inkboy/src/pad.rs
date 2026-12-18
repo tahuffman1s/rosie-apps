@@ -5,7 +5,7 @@
 //! are made of a fixed pattern of the two nearest it can, so a part of the picture that
 //! does not change in the game does not change on the panel either.
 
-use rosie_app::rosie_ui::canvas::Canvas;
+use rosie_app::rosie_ui::canvas::{Canvas, GreyImage};
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::Rect;
 
@@ -16,11 +16,14 @@ use crate::pixel;
 pub const SCALE: i32 = 5;
 /// The console's front around the picture, on the 825 by 1200 screen: from the top edge
 /// and side to side, with the game's label in the band above the picture.
-pub const BEZEL: Rect = Rect::new(0, 0, 825, 856);
+pub const BEZEL: Rect = Rect::new(0, 0, 825, 862);
 /// Where the picture is.
 pub const PICTURE: Rect = Rect::new(12, 122, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
+/// The glass the picture is under: a margin of white above and below the picture (there is
+/// little room at the sides), in a black edge.
+const GLASS: Rect = Rect::new(4, PICTURE.y - 16, 817, PICTURE.h + 32);
 /// The band above the picture, inside the bezel: where the game's label is.
-const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (PICTURE.y - 4 - BEZEL.y) as u32);
+const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (GLASS.y - BEZEL.y) as u32);
 /// The label's height, and the most it may be wide.
 const LABEL_H: i32 = 92;
 const LABEL_MAX_W: i32 = 600;
@@ -215,7 +218,7 @@ fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
     draw_led(c, Led::On);
     pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
     // The glass around the picture.
-    pixel::frame(c, grown(PICTURE, 4), 4, INK, PAPER);
+    pixel::frame(c, GLASS, 4, INK, PAPER);
 }
 
 /// The middle of the power light.
@@ -253,7 +256,7 @@ pub fn draw_led(c: &mut Canvas, led: Led) -> Rect {
 
 /// The label above the picture: where it is. With `measure` it is only measured.
 fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> Rect {
-    let inner_h = LABEL_H - 12;
+    let inner_h = LABEL_H - 18;
     let fit = |w: u32, h: u32, max_w: i32| -> (i32, i32) {
         let scale = (inner_h as f32 / h as f32).min(max_w as f32 / w as f32);
         (((w as f32 * scale).round() as i32).max(1), ((h as f32 * scale).round() as i32).max(1))
@@ -268,7 +271,7 @@ fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> R
     };
     let (content_w, kind) = match art {
         Some(Art::Logo(img)) => {
-            let (w, _) = fit(img.width, img.height, LABEL_MAX_W - 24);
+            let (w, _) = fit(img.width, img.height, LABEL_MAX_W - 32);
             (w, 0)
         }
         Some(Art::Cover(img)) => {
@@ -283,7 +286,7 @@ fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> R
             (pixel::width_of(&shown, text_scale(&shown, room), true) + 16, 2)
         }
     };
-    let w = (content_w + 24).clamp(160, LABEL_MAX_W);
+    let w = (content_w + 32).clamp(160, LABEL_MAX_W);
     let r = Rect::new(
         BAND.x + (BAND.w as i32 - w) / 2,
         BAND.y + (BAND.h as i32 - LABEL_H) / 2,
@@ -293,11 +296,24 @@ fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> R
     if measure {
         return r;
     }
-    pixel::frame(c, r, 3, INK, PAPER);
-    let inner = Rect::new(r.x + 12, r.y + 6, (w - 24) as u32, inner_h as u32);
+    // A label stuck on the front: a black edge with round corners standing off the body on
+    // its shadow, white, and a fine grey line just inside the edge.
+    let inset = |d: i32| Rect::new(r.x + d, r.y + d, (w - 2 * d) as u32, (LABEL_H - 2 * d) as u32);
+    plate(c, Rect::new(r.x + 6, r.y + 6, r.w, r.h), [16; 4], 4, INK);
+    plate(c, r, [16; 4], 4, INK);
+    plate(c, inset(4), [12; 4], 4, PAPER);
+    plate(c, inset(6), [8; 4], 2, LINE);
+    plate(c, inset(8), [8; 4], 2, PAPER);
+    let inner = Rect::new(r.x + 16, r.y + 9, (w - 32) as u32, inner_h as u32);
+    // The art with its greys spread from black to white, so a pale logo prints strong.
+    let art = art.map(|a| match a {
+        Art::Logo(img) => Art::Logo(strong(img)),
+        Art::Cover(img) => Art::Cover(strong(img)),
+    });
+    let art = art.as_ref();
     match (art, kind) {
         (Some(Art::Logo(img)), _) => {
-            let (iw, ih) = fit(img.width, img.height, LABEL_MAX_W - 24);
+            let (iw, ih) = fit(img.width, img.height, LABEL_MAX_W - 32);
             let dst = Rect::new(
                 inner.x + (inner.w as i32 - iw) / 2,
                 inner.y + (inner.h as i32 - ih) / 2,
@@ -320,6 +336,26 @@ fn draw_label(c: &mut Canvas, name: &str, art: Option<&Art>, measure: bool) -> R
         }
     }
     r
+}
+
+/// `img` with its greys spread from black to nearly white and darkened a little, the white
+/// around it left alone: art made for colour (a yellow logo) still reads in greys.
+pub fn strong(img: &GreyImage) -> GreyImage {
+    let inked = || img.pixels.iter().copied().filter(|p| *p < 248);
+    let (lo, hi) = (inked().min().unwrap_or(0), inked().max().unwrap_or(255));
+    let pixels = img
+        .pixels
+        .iter()
+        .map(|&p| {
+            if p >= 248 || hi <= lo {
+                p
+            } else {
+                let v = (p - lo) as f32 / (hi - lo) as f32;
+                (v.powf(1.3) * 225.0) as u8
+            }
+        })
+        .collect();
+    GreyImage { width: img.width, height: img.height, pixels }
 }
 
 /// The game's name, shortened to fit `room` dots at the smaller size.
