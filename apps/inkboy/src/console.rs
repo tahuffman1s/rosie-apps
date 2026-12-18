@@ -41,7 +41,7 @@ const SLIDE_STEP_MS: u64 = 130;
 const BOOT_MS: u64 = 1700;
 /// A game starts with the same intro as the console (as long, [`BOOT_MS`]); a colour
 /// game's lasts this long, while "COLOR" comes in.
-const START_MS: u64 = 2100;
+const START_MS: u64 = 1900;
 /// An Advance game's intro: a light runs along and leaves the name behind it, bursts, and
 /// "ADVANCE" comes in under it.
 const ADVANCE_MS: u64 = 2300;
@@ -789,7 +789,9 @@ impl Console {
                 l.sparkle(sx, sy, r);
             }
         }
-        // A colour game: "COLOR" in round letters, dropping in one by one.
+        // A colour game: "COLOR" in round letters, popping up one a step where they stay
+        // (a letter moving would be drawn again and again, more than the quick mode keeps
+        // up with), a sparkle over the newest.
         if color && landed {
             let (bsize, puff) = (17, 8);
             let letters = ["C", "O", "L", "O", "R"];
@@ -799,9 +801,11 @@ impl Console {
             for (i, c) in letters.iter().enumerate() {
                 let age = after - i as i32;
                 if age >= 0 {
-                    let bounce = [-50, 12, 0][(age as usize).min(2)];
                     let sit = [6, -6, 6, -6, 6][i];
-                    l.bubble(c, lx, top + sit + bounce, bsize, puff, i % 2 == 1);
+                    l.bubble(c, lx, top + sit, bsize, puff, i % 2 == 1);
+                    if age == 0 {
+                        l.sparkle(lx + Lcd::bubble_width(c, bsize, puff) - 8, top + sit - 10, 18);
+                    }
                 }
                 lx += Lcd::bubble_width(c, bsize, puff) - 4;
             }
@@ -811,7 +815,7 @@ impl Console {
     /// An Advance game's intro, at its `step` (from 1), as the Advance's own: a ball of
     /// light runs along the line of the name, which is there behind it; it bursts at the
     /// end in a ring, a shine runs back across the name, and "ADVANCE" comes in under it
-    /// letter by letter, the last with a sparkle.
+    /// letter by letter, then a sparkle.
     fn draw_advance_intro(l: &mut Lcd, step: i32) {
         let name = "INKBOY";
         let size = 14;
@@ -855,7 +859,7 @@ impl Console {
             let at = w - (after - 2) * (w + 60) / 3;
             l.shine(x, y, w, h, at, 26);
         }
-        // "ADVANCE" under it, a letter a step, each coming up from below.
+        // "ADVANCE" under it, a letter a step, each where it stays.
         let word = "ADVANCE";
         let asize = 6;
         let aw = pixel::width_of(word, asize, true);
@@ -864,9 +868,7 @@ impl Console {
         let shown = (after - 3).clamp(0, word.len() as i32);
         let adv = pixel::width_of("AA", asize, true) - pixel::width_of("A", asize, true);
         for (i, ch) in word.chars().enumerate().take(shown as usize) {
-            let age = after - 3 - i as i32;
-            let lift = [24, 8, 0][(age as usize).min(2)];
-            pixel::text_of(&mut l.c, &ch.to_string(), ax + i as i32 * adv, ay + lift, asize, INK, true);
+            pixel::text_of(&mut l.c, &ch.to_string(), ax + i as i32 * adv, ay, asize, INK, true);
         }
         if shown == word.len() as i32 {
             let age = after - 3 - word.len() as i32;
