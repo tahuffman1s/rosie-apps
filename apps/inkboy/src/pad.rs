@@ -149,42 +149,12 @@ impl Look {
 
 /// The Game Boy Advance's shoulder buttons: tabs at the top of the controls, against the
 /// sides, just under the console's front.
-const L_KEY: Rect = Rect::new(0, 716, 150, 60);
-const R_KEY: Rect = Rect::new(825 - 150, 716, 150, 60);
+const L_KEY: Rect = Rect::new(0, 694, 150, 60);
+const R_KEY: Rect = Rect::new(825 - 150, 694, 150, 60);
+/// How thick a shoulder button's edge shows under its face, at rest and held.
+const SHOULDER_EDGE: i32 = 16;
+const SHOULDER_HELD: i32 = 6;
 
-/// Where the buttons under the front start, on the Game Boy.
-const CONTROLS: Rect = Rect::new(0, 884, 825, 316);
-
-/// How far up the buttons are on a look: on the Advance, whose front is shorter, they come
-/// up to its shoulder buttons, the room left over at the bottom.
-fn rise(look: Look) -> i32 {
-    if look == Look::Advance { 104 } else { 0 }
-}
-
-fn raised(r: Rect, look: Look) -> Rect {
-    Rect::new(r.x, r.y - rise(look), r.w, r.h)
-}
-
-/// Draw with `f` some of the buttons, in `area` where they are on the Game Boy, into `c`
-/// where they are on `look`; returns where that is.
-fn at_controls(c: &mut Canvas, look: Look, area: Rect, f: impl FnOnce(&mut Canvas)) -> Rect {
-    let up = rise(look);
-    if up == 0 {
-        f(c);
-        return area;
-    }
-    let mut s = Canvas::new(c.width, c.height);
-    s.fill(BODY_GREY);
-    f(&mut s);
-    let w = c.width as usize;
-    for y in area.y..area.bottom() {
-        let from = y as usize * w;
-        let to = (y - up) as usize * w;
-        let (x0, x1) = (area.x as usize, area.right() as usize);
-        c.pixels[to + x0..to + x1].copy_from_slice(&s.pixels[from + x0..from + x1]);
-    }
-    raised(area, look)
-}
 
 /// Where the game's picture is on the screen: the whole of [`PICTURE`], or the Advance's
 /// close glass around its own picture.
@@ -212,8 +182,9 @@ fn band(look: Look) -> Rect {
 /// The console's front around the picture: from the top edge to under the glass.
 fn bezel(look: Look) -> Rect {
     if look == Look::Advance {
+        // Down to the glass's bottom: the shoulder buttons are right under it.
         let g = glass(look);
-        Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (g.bottom() + 16 - BEZEL.y) as u32)
+        Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (g.bottom() - BEZEL.y) as u32)
     } else {
         BEZEL
     }
@@ -254,9 +225,8 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
             return Hit::Buttons(button::R);
         }
     }
-    // Under an Advance's front, the buttons, higher up than on the Game Boy.
+    // Under an Advance's front, its controller.
     let below = look == Look::Advance && y >= bezel(look).bottom();
-    let y = if below { y + rise(look) } else { y };
     if !below && PICTURE.contains(x, y) {
         return Hit::Screen(x - PICTURE.x, y - PICTURE.y);
     }
@@ -345,33 +315,46 @@ fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], 
     pixel::mid_of(c, s, at, size, mark, true);
 }
 
-/// The Advance's shoulder buttons, those in `down` pressed: as the other buttons, square
-/// against the sides.
+/// The Advance's shoulder buttons, those in `down` pressed, right under the glass.
 fn draw_shoulders(c: &mut Canvas, down: u16) {
-    key_shaped(c, L_KEY, "L", down & button::L != 0, [false, true, true, false], 3);
-    key_shaped(c, R_KEY, "R", down & button::R != 0, [true, false, false, true], 3);
+    shoulder(c, L_KEY, "L", down & button::L != 0, [0, 24, 16, 0]);
+    shoulder(c, R_KEY, "R", down & button::R != 0, [24, 0, 0, 16]);
+}
+
+/// A shoulder button seen from above its edge, as the real ones stick out of the top of
+/// the console: a white face, the black of its thickness under it. Held, the face goes
+/// down over its edge. Only black and white change, so it may be drawn quickly.
+fn shoulder(c: &mut Canvas, r: Rect, s: &str, down: bool, radii: [i32; 4]) {
+    plate(c, r, radii, 4, INK);
+    let edge = if down { SHOULDER_HELD } else { SHOULDER_EDGE };
+    let face = Rect::new(r.x, r.bottom() - edge - (r.h as i32 - SHOULDER_EDGE), r.w, r.h - SHOULDER_EDGE as u32);
+    plate(c, face, radii.map(|v| v.min(face.h as i32 / 2)), 4, PAPER);
+    // A line across the face, as the ridge of the real one.
+    let y = face.y + face.h as i32 - 10;
+    c.fill_rect(Rect::new(face.x + 16, y, face.w - 32, 2), INK);
+    pixel::mid_of(c, s, Rect::new(face.x, face.y, face.w, face.h - 10), 3, INK, true);
 }
 
 /// MENU, pressed or not; returns its place.
-pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
-    at_controls(c, look, MENU, |c| key(c, MENU, "MENU", down))
+pub fn draw_menu(c: &mut Canvas, down: bool) -> Rect {
+    key(c, MENU, "MENU", down);
+    MENU
 }
 
 /// Whether a finger at this place is on the MENU key itself (not on the picture).
-pub fn on_menu_key(x: i32, y: i32, look: Look) -> bool {
-    grown(raised(MENU, look), 6).contains(x, y)
+pub fn on_menu_key(x: i32, y: i32) -> bool {
+    grown(MENU, 6).contains(x, y)
 }
 
 /// The "Fast" button alone (it changes while playing); returns its place. While fast
 /// forward is on it stays down, with the speed on it.
-pub fn draw_fast(c: &mut Canvas, on: bool, speed: u32, look: Look) -> Rect {
-    at_controls(c, look, FAST, |c| {
-        if on {
-            key(c, FAST, &format!("\u{d7}{speed} ON"), true);
-        } else {
-            key(c, FAST, "FAST", false);
-        }
-    })
+pub fn draw_fast(c: &mut Canvas, on: bool, speed: u32) -> Rect {
+    if on {
+        key(c, FAST, &format!("\u{d7}{speed} ON"), true);
+    } else {
+        key(c, FAST, "FAST", false);
+    }
+    FAST
 }
 
 /// A box with corners rounded in steps of `step` dots: radii top left, top right, bottom
@@ -575,7 +558,30 @@ pub fn draw_frame(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>, fas
     // The console's body, from edge to edge, the buttons on it.
     c.fill(BODY_GREY);
     draw_bezel(c, name, look, art);
+    if look == Look::Advance {
+        draw_controller(c, bezel(look).bottom());
+    }
     draw_controls(c, 0, fast, speed, look);
+}
+
+/// The Advance's controller: a raised part of the body from under the glass to the
+/// bottom, lit from above. A bright rim along its top and left, a dark one along its right
+/// and bottom, a shadow cast on it by the glass, and its top shaded off where it curves.
+fn draw_controller(c: &mut Canvas, top: i32) {
+    let (w, h) = (c.width as i32, c.height as i32);
+    // The shadow of the glass, then the lit rim, then the curve down to the body's grey.
+    c.fill_rect(Rect::new(0, top, w as u32, 6), INK);
+    c.fill_rect(Rect::new(0, top + 6, w as u32, 4), PAPER);
+    c.fill_rect(Rect::new(0, top + 10, w as u32, 6), LINE);
+    pixel::checker(c, Rect::new(0, top + 16, w as u32, 10), 2, LINE, BODY_GREY);
+    pixel::checker(c, Rect::new(0, top + 26, w as u32, 14), 2, INK_3, BODY_GREY);
+    // The sides: lit on the left, in shade on the right, and the shaded underside.
+    c.fill_rect(Rect::new(0, top + 10, 4, (h - top - 10) as u32), LINE);
+    pixel::checker(c, Rect::new(4, top + 16, 6, (h - top - 16) as u32), 2, LINE, BODY_GREY);
+    c.fill_rect(Rect::new(w - 6, top + 10, 6, (h - top - 10) as u32), INK);
+    pixel::checker(c, Rect::new(w - 14, top + 10, 8, (h - top - 10) as u32), 2, INK, BODY_GREY);
+    c.fill_rect(Rect::new(0, h - 6, w as u32, 6), INK);
+    pixel::checker(c, Rect::new(6, h - 14, (w - 20) as u32, 8), 2, INK, BODY_GREY);
 }
 
 /// The grey of the console's body, the first console's, for every game.
@@ -640,11 +646,7 @@ pub fn draw_art(c: &mut Canvas, name: &str, look: Look, art: Option<&Art>) -> Re
 
 /// The buttons, those in `down` pressed: sunk onto their shadows.
 pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, speed: u32, look: Look) {
-    at_controls(c, look, CONTROLS, |c| draw_buttons(c, down, fast, speed));
-    if rise(look) > 0 {
-        let gone = Rect::new(0, CONTROLS.bottom() - rise(look), CONTROLS.w, rise(look) as u32);
-        c.fill_rect(gone, BODY_GREY);
-    }
+    draw_buttons(c, down, fast, speed);
     if look == Look::Advance {
         draw_shoulders(c, down);
     }
@@ -761,10 +763,11 @@ pub fn pressed_areas(was: u16, now: u16, look: Look) -> Vec<Rect> {
             out.push(r);
         }
     }
-    let mut out: Vec<Rect> = out.into_iter().map(|r| raised(r, look)).collect();
-    for (bit, r) in [(button::L, L_KEY), (button::R, R_KEY)] {
-        if changed & bit != 0 {
-            out.push(r);
+    if look == Look::Advance {
+        for (bit, r) in [(button::L, L_KEY), (button::R, R_KEY)] {
+            if changed & bit != 0 {
+                out.push(r);
+            }
         }
     }
     out
@@ -889,8 +892,8 @@ mod tests {
         assert_eq!(hit(650, 1190, Look::GameBoy), Hit::Buttons(0));
         // On the Advance, L and R are tabs under the glass; while a menu shows, the glass
         // is there instead.
-        assert_eq!(hit(40, 740, Look::Advance), Hit::Buttons(button::L));
-        assert_eq!(hit(780, 740, Look::Advance), Hit::Buttons(button::R));
+        assert_eq!(hit(40, 720, Look::Advance), Hit::Buttons(button::L));
+        assert_eq!(hit(780, 720, Look::Advance), Hit::Buttons(button::R));
         assert_eq!(hit(400, 70, Look::Advance), Hit::Menu);
         assert_eq!(hit(712, 968, Look::Advance), Hit::Buttons(button::A));
         assert_eq!(hit(40, 740, Look::AdvanceWide), Hit::Screen(28, 636));

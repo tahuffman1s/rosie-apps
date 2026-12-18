@@ -1209,10 +1209,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                         }
                     }
                     Hit::Menu => {
-                        if playing || pad::on_menu_key(x, y, con.front_look()) {
-                            if pad::on_menu_key(x, y, con.front_look()) {
+                        if playing || pad::on_menu_key(x, y) {
+                            if pad::on_menu_key(x, y) {
                                 // MENU goes down before what it does.
-                                let r = pad::draw_menu(&mut show.canvas, true, con.front_look());
+                                let r = pad::draw_menu(&mut show.canvas, true);
                                 show.present(cx, r, KEYS, false);
                                 tap_until = now_ms + TAP_MS;
                                 menu_down = true;
@@ -1364,10 +1364,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let mut go = Go::Stay;
         if con.mode == Mode::Play {
             if fast {
-                let look = con.front_look();
                 if let Some(s) = con.session.as_mut() {
                     s.fast = !s.fast;
-                    let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed, look);
+                    let r = pad::draw_fast(&mut show.canvas, s.fast, con.settings.speed);
                     show.present(cx, r, KEYS, false);
                 }
             }
@@ -1479,7 +1478,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         if menu_down && tap_until <= now_ms {
             // MENU, drawn down when touched, comes up again.
             menu_down = false;
-            let r = pad::draw_menu(&mut show.canvas, false, con.front_look());
+            let r = pad::draw_menu(&mut show.canvas, false);
             show.present(cx, r, KEYS, false);
         }
         let want = con.led(now_ms, last_input / 1000);
