@@ -16,37 +16,37 @@ use crate::pixel;
 pub const SCALE: i32 = 5;
 /// The console's front around the picture, on the 825 by 1200 screen: from the top edge
 /// and side to side, with the game's label in the band above the picture.
-pub const BEZEL: Rect = Rect::new(0, 0, 825, 880);
+pub const BEZEL: Rect = Rect::new(0, 0, 825, 884);
 /// Where the picture is.
-pub const PICTURE: Rect = Rect::new(12, 122, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
-/// The glass the picture is under: a margin of white above the picture (there is little
-/// room at the sides) and the console's name below it, in a black edge.
-const GLASS: Rect = Rect::new(4, PICTURE.y - 16, 817, PICTURE.h + 16 + NAME_H as u32 + 4);
+pub const PICTURE: Rect = Rect::new(12, 104, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
+/// The lens the picture is under: dark, a margin above the picture (there is little room at
+/// the sides) and the console's name below it.
+const GLASS: Rect = Rect::new(4, PICTURE.y - 8, 817, PICTURE.h + 8 + NAME_H as u32 + 4);
 /// The strip of the glass under the picture that holds the console's name.
-const NAME_H: i32 = 30;
+const NAME_H: i32 = 52;
 /// The band above the picture, inside the bezel: where the game's label is.
 const BAND: Rect = Rect::new(BEZEL.x, BEZEL.y, BEZEL.w, (GLASS.y - BEZEL.y) as u32);
 /// The label's height, and the most it may be wide.
-const LABEL_H: i32 = 92;
+const LABEL_H: i32 = 82;
 const LABEL_MAX_W: i32 = 600;
 
-const DPAD: (i32, i32) = (190, 1019);
+const DPAD: (i32, i32) = (190, 1023);
 /// How far from its middle the direction pad still answers, and the still spot in the middle.
 const DPAD_REACH: i32 = 180;
 const DPAD_REST: i32 = 24;
 const ARM: i32 = 132;
 const ARM_W: i32 = 88;
-const A: (i32, i32) = (712, 964);
-const B: (i32, i32) = (566, 1064);
+const A: (i32, i32) = (712, 968);
+const B: (i32, i32) = (566, 1068);
 const ROUND: i32 = 72;
 const ROUND_REACH: i32 = 112;
 /// How far a button stands off its shadow, and how far it goes down when pressed.
 const LIFT: i32 = 8;
 const PUSH: i32 = 6;
-const MENU: Rect = Rect::new(305, 884, 104, 54);
-const FAST: Rect = Rect::new(421, 884, 104, 54);
-const SELECT: Rect = Rect::new(305, 1140, 104, 50);
-const START: Rect = Rect::new(421, 1140, 104, 50);
+const MENU: Rect = Rect::new(305, 888, 104, 54);
+const FAST: Rect = Rect::new(421, 888, 104, 54);
+const SELECT: Rect = Rect::new(305, 1144, 104, 50);
+const START: Rect = Rect::new(421, 1144, 104, 50);
 
 /// What a finger at some place means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,7 +215,8 @@ fn draw_bezel(c: &mut Canvas, name: &str, color: bool, art: Option<&Art>) {
     draw_led(c, Led::On);
     pixel::text_of(c, "POWER", lx + 24, ly - 7, 2, PAPER, true);
     // The glass around the picture.
-    pixel::frame(c, GLASS, 4, INK, PAPER);
+    // The lens: dark around the picture, as the real ones are.
+    pixel::frame(c, GLASS, 4, INK, INK);
     draw_console_name(c, color);
 }
 
@@ -380,23 +381,83 @@ fn face_and_mark() -> (u8, u8) {
     (INK, PAPER)
 }
 
-/// The console's name on the glass under the picture, as the real ones have theirs:
-/// "INKBOY", and for a colour game "INKBOY COLOR", its letters in turn black and grey.
+/// The console's name on the lens under the picture, as the real ones have theirs: "INKBOY"
+/// in light slanted letters, and for a colour game "COLOR" after it in round letters, each
+/// its own grey and at its own height.
 fn draw_console_name(c: &mut Canvas, color: bool) {
-    let size = 3;
-    let y = PICTURE.bottom() + (NAME_H - 7 * size) / 2 + 1;
+    // Two kinds of letter, as on the real one: the name plain and leaning forward, "COLOR"
+    // round and puffed up.
+    let size = 5;
+    let y = PICTURE.bottom() + (NAME_H - 7 * size) / 2;
     let gap = 3 * size;
-    let first = pixel::width_of("INKBOY", size, true);
-    let second = if color { pixel::width_of("COLOR", size, true) + gap * 2 } else { 0 };
+    let first = pixel::width_of("INKBOY", size, false) + 7 * size / 3;
+    let letters: Vec<String> = "COLOR".chars().map(|ch| ch.to_string()).collect();
+    let (bsize, puff) = (4, 2);
+    let bubble_w = |l: &str| pixel::width_of(l, bsize, false) + 2 * puff;
+    let second = if color {
+        gap + letters.iter().map(|l| bubble_w(l) - 2).sum::<i32>()
+    } else {
+        0
+    };
     let x = PICTURE.x + (PICTURE.w as i32 - first - second) / 2;
-    pixel::text_of(c, "INKBOY", x, y, size, INK, true);
+    slanted(c, "INKBOY", x, y, size, LINE, false);
     if color {
-        let mut cx = x + first + gap * 2;
-        for (i, ch) in "COLOR".chars().enumerate() {
-            let s = ch.to_string();
-            let grey = [INK, INK_2, INK, INK_2, INK][i];
-            pixel::text_of(c, &s, cx, y, size, grey, true);
-            cx += pixel::width_of(&s, size, true) + size;
+        let mut lx = x + first + gap;
+        let top = PICTURE.bottom() + (NAME_H - 7 * bsize - 2 * puff) / 2;
+        for (i, l) in letters.iter().enumerate() {
+            let ly = top + [2, -1, 2, -1, 2][i];
+            let grey = [PAPER, LINE, PAPER, LINE, PAPER][i];
+            bubble(c, l, lx, ly, bsize, puff, grey);
+            lx += bubble_w(l) - 2;
+        }
+    }
+}
+
+/// A round, puffed-up letter: its thin strokes grown by a round dot `puff` wide all round,
+/// in a dark rim that keeps it apart from the letter it leans on. `x, y`: its top left.
+fn bubble(c: &mut Canvas, l: &str, x: i32, y: i32, size: i32, puff: i32, grey: u8) {
+    let (w, h) = (pixel::width_of(l, size, false), 7 * size);
+    let mut t = Canvas::new(w as u32, h as u32);
+    t.fill(PAPER);
+    pixel::text_of(&mut t, l, 0, 0, size, INK, false);
+    let ink: Vec<(i32, i32)> = (0..h)
+        .flat_map(|r| (0..w).map(move |q| (q, r)))
+        .filter(|(q, r)| t.pixels[(r * w + q) as usize] == INK)
+        .collect();
+    for (r, colour) in [(puff + 1, INK), (puff, grey)] {
+        for &(q, row) in &ink {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx * dx + dy * dy <= r * r + r / 2 {
+                        let (px, py) = (x + puff + q + dx, y + puff + row + dy);
+                        if px >= 0 && py >= 0 && (px as u32) < c.width && (py as u32) < c.height {
+                            c.pixels[py as usize * c.width as usize + px as usize] = colour;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `s` leaning forward: drawn upright apart, then each row moved right by a third of its
+/// height above the bottom.
+fn slanted(c: &mut Canvas, s: &str, x: i32, y: i32, size: i32, grey: u8, bold: bool) {
+    let h = 7 * size;
+    let w = pixel::width_of(s, size, bold);
+    let mut t = Canvas::new(w as u32, h as u32);
+    t.fill(0x7F);
+    pixel::text_of(&mut t, s, 0, 0, size, grey, bold);
+    for row in 0..h {
+        let shift = (h - 1 - row) / 3;
+        for col in 0..w {
+            let v = t.pixels[(row * w + col) as usize];
+            if v != 0x7F {
+                let (px, py) = (x + col + shift, y + row);
+                if px >= 0 && py >= 0 && (px as u32) < c.width && (py as u32) < c.height {
+                    c.pixels[py as usize * c.width as usize + px as usize] = v;
+                }
+            }
         }
     }
 }
@@ -656,7 +717,7 @@ mod tests {
 
     #[test]
     fn fingers_find_their_buttons() {
-        assert_eq!(hit(400, 400), Hit::Screen(388, 278));
+        assert_eq!(hit(400, 400), Hit::Screen(388, 296));
         assert_eq!(hit(400, 70), Hit::Menu, "the label");
         assert_eq!(hit(350, 895), Hit::Menu);
         assert_eq!(hit(470, 895), Hit::Fast);

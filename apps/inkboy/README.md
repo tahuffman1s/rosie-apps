@@ -80,8 +80,9 @@ Everything is in the app's data folder, under `saves/<file name of the game>/`: 
 
 The screen sits in the front of a console, which goes from edge to edge of the reader's
 screen, buttons and all: a dark grey one with two lines across the top, the same for every
-game, Game Boy or colour, with the console's name on the glass under the picture ("INKBOY",
-or "INKBOY COLOR" for a colour game, as the real ones have theirs) and a power light that comes on when the console starts,
+game, Game Boy or colour, a dark lens around the picture with the console's name under it, as
+the real ones have theirs ("INKBOY" in light slanted letters, and for a colour game "COLOR"
+after it in round puffed-up letters, each its own grey and at its own height) and a power light that comes on when the console starts,
 beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
 and goes out when it is switched off. In the band above the
 screen is a label, white with a black edge on a shadow, like a sticker on the console: "INKBOY"
