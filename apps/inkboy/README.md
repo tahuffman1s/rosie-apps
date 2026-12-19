@@ -79,6 +79,16 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
 - **Options**: fast forward's speed, the page keys, the game art, the Advance's
   recompiler, and SHADES (how dark Advance pictures are, a slider of nine steps: left and
   right, or a finger on a step); on the shelf also "Game info", "Find games" and "Power off".
+  For the Advance's picture there are also GREYS (8, or the Game Boy's 4, which some
+  games of few colours and much text look cleaner in) and PICTURE: FULL, as wide as the
+  screen, a game dot three or four panel dots; or SHARP, three panel dots a game dot,
+  every dot alike and each grey a mark in its own square, a tenth smaller with the glass
+  black around it. Letters and thin lines are cleaner sharp.
+  The recompiler, SHADES, GREYS, PICTURE and the two turbo buttons changed while a game is
+  open are that game's own, and come back with it; changed on the shelf they are every
+  other game's. While a game is open the options end with THIS GAME: OWN when its options
+  are unlike the others' (choosing it gives them up), AS ALL when they are the same, and
+  then it follows them.
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
   for five minutes pauses itself.
@@ -317,13 +327,17 @@ the glass the controller is drawn raised, lit from above: a bright rim along its
 left, a dark one along its right and bottom. The other buttons are in the middle of the
 controller, between L and R and its bottom.
 
-Its picture is drawn as the Game Boy's is: in the same four greys, each the same pattern
-of panel dots, and as wide as the screen, 240 game dots across 800 panel dots (three or
+Its picture is drawn as the Game Boy's is, each grey a pattern of panel dots, but in eight
+greys where the Game Boy has four, and as wide as the screen, 240 game dots across 800 panel dots (three or
 four each) and 534 down, at the top as the Game Boy's picture is, the glass closing in
 under it. The menus, the save files and the rewind are drawn to fit that shorter screen;
 back on the shelf the console is the Game Boy again. The Advance's colours are mostly light
 (its screen was dim and unlit), so their own brightness would look washed out: they are
-darkened as that screen showed them, and each goes to the nearest of the four greys. SHADES
+darkened as that screen showed them, the lightest made white and the darkest black (a text
+box's paper and a cloud are clean white, outlines and letters clean black), and each goes
+to the nearest of eight greys. With four (up to 0.10.22) a sky's shading came out as three
+bands and colours of a like brightness as one grey; eight show the shading, and tell a red
+coat from blue trousers. SHADES
 in the options chooses how much, from their own brightness to much darker (the fourth of
 its nine steps unless changed). The greys are the same in
 every picture, so they hold still as the picture changes, and the game's own fades show.
@@ -382,6 +396,26 @@ meanwhile), the BIOS's waits for an interrupt are not clock for clock the BIOS's
 suite's C loop is built here with another compiler than its numbers were measured with.
 Recompiled code takes the time of a block at once, so a timer read in it, or an
 interrupt, may come a few clocks off.
+
+#### The picture's speed
+
+A line is drawn from its layers a tile's row at a time (a background's, an object's),
+the palettes kept as colours as they are written, the windows worked out once for the line,
+and the layer under the top one only looked for where a blend wants it. `tests/picture.rs`
+holds the picture still: two programs made for it (`tests/picture`: a game's usual screen
+of four tile backgrounds, 128 objects and a blend; and every display register, the objects
+and video memory set at random each picture, through all six modes) must draw what they
+drew before. `INKBOY_PICTURE_TIME=1` prints how long their pictures take: the game's
+screen, a hard one, in two thirds of the time it took. A picture's greys are looked up in
+a table made once for each step of SHADES.
+
+A line is only drawn again when something it is drawn from changed since it was drawn:
+video memory, the palettes, the objects or a display register, written with another value
+than it had (a game standing still writes the same again each picture, which is no
+change; a background's reference point counts whenever written, as it starts the
+background from there). A screen that stands still, as most of a game played in turns
+does, costs nothing to draw: 300 pictures of the game's screen standing still take a
+thirtieth of the time they take moving.
 
 #### Two cores
 
@@ -531,8 +565,10 @@ Nothing here has run on the PB970. In particular:
 | ![Logging in on the reader](../../docs/screenshots/inkboy-login.png) | |
 
 Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
-`inkboy-empty`, and `inkboy-advance` and `inkboy-advance-menu` (a homebrew Pong
-on the Advance, drawn by hand rather than from a script in `sim/`).
+`inkboy-empty`, `inkboy-advance-menu` (a homebrew Pong on the Advance), and `inkboy-advance`,
+`inkboy-advance-sharp` and `inkboy-advance-options`: a town standing still, a program made
+for these pictures (`cores/gba/tests/picture/town`), shown with `INKBOY_DEMO=file
+INKBOY_DEMO_FILE=<the program>` as wide as the screen, sharp, and under its options.
 The games in the pictures are the practice room (a small program used by the tests, where
 a figure walks around) under made-up names; the facts about Lantern Cove, its cheats and its achievements are made up too.
 

@@ -51,6 +51,14 @@ fn gamma(step: u8) -> f32 {
     1.0 + 0.2 * step as f32
 }
 
+/// How many greys Game Boy Advance pictures have (the options' GREYS): 8, or the Game
+/// Boy's 4.
+static GREYS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(8);
+
+pub fn set_greys(greys: u8) {
+    GREYS.store(if greys == 4 { 4 } else { 8 }, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn set_recompile(on: bool, checked: bool) {
     RECOMPILE.store(if !on { 0 } else if checked { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
@@ -240,7 +248,8 @@ impl Machine for Gba {
         Gba::run_frame(self, draw)
     }
     fn grey(&self, out: &mut [u8]) {
-        Gba::grey_shaded(self, out, gamma(SHADE.load(std::sync::atomic::Ordering::Relaxed)))
+        use std::sync::atomic::Ordering::Relaxed;
+        Gba::grey_in(self, out, gamma(SHADE.load(Relaxed)), GREYS.load(Relaxed) as usize)
     }
     fn changed_save(&mut self) -> Option<Vec<u8>> {
         Gba::changed_save(self)

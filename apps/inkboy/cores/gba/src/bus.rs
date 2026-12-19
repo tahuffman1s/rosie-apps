@@ -591,8 +591,11 @@ impl Bus {
                 let a = vram_index(addr);
                 let bitmap = self.io[0] & 7 >= 3;
                 if a < if bitmap { 0x14000 } else { 0x10000 } {
-                    self.ppu.vram[a & !1] = v;
-                    self.ppu.vram[a | 1] = v;
+                    if self.ppu.vram[a & !1] != v || self.ppu.vram[a | 1] != v {
+                        self.ppu.vram[a & !1] = v;
+                        self.ppu.vram[a | 1] = v;
+                        self.ppu.changed();
+                    }
                 }
             }
             0xE | 0xF => self.save.write8(addr & 0xFFFF, v),
@@ -620,19 +623,23 @@ impl Bus {
                 self.io_write8(addr + 1, hi);
             }
             5 => {
-                let a = (addr & 0x3FE) as usize;
-                self.ppu.palette[a] = lo;
-                self.ppu.palette[a + 1] = hi;
+                self.ppu.set_colour((addr & 0x3FE) as usize, v);
             }
             6 => {
                 let a = vram_index(addr);
-                self.ppu.vram[a] = lo;
-                self.ppu.vram[a + 1] = hi;
+                if self.ppu.vram[a] != lo || self.ppu.vram[a + 1] != hi {
+                    self.ppu.vram[a] = lo;
+                    self.ppu.vram[a + 1] = hi;
+                    self.ppu.changed();
+                }
             }
             7 => {
                 let a = (addr & 0x3FE) as usize;
-                self.ppu.oam[a] = lo;
-                self.ppu.oam[a + 1] = hi;
+                if self.ppu.oam[a] != lo || self.ppu.oam[a + 1] != hi {
+                    self.ppu.oam[a] = lo;
+                    self.ppu.oam[a + 1] = hi;
+                    self.ppu.changed();
+                }
             }
             8..=0xD => {
                 if self.save.eeprom_at(addr, self.rom.len()) {
@@ -787,6 +794,11 @@ impl Bus {
         let a = (addr & 0x00FF_FFFF) as usize;
         if a >= 0x400 {
             return;
+        }
+        // The display's registers: the picture is drawn from them. A reference point
+        // written, even the same again, starts its background from there on this line.
+        if a < 0x56 && (self.io[a] != v || (0x28..0x40).contains(&a)) {
+            self.ppu.changed();
         }
         match a {
             0x004 => self.io[4] = (self.io[4] & 7) | (v & 0xF8),

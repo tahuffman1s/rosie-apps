@@ -319,25 +319,29 @@ impl Gba {
         &self.bus.ppu.frame
     }
 
-    /// The last picture as greys, 0 black to 255 white, [`W`] by [`H`]: in the four greys
-    /// of the Game Boy, as the front end shows the Game Boy Color's games. The Advance's
-    /// colours are mostly light (its screen was dim), so their own brightness would look
-    /// washed out: instead the colours the game has (its palettes, or the picture's own in
-    /// the bitmap modes that have none) are split into four even shares by brightness, the
-    /// darkest share black and the lightest white.
+    /// The last picture as greys, 0 black to 255 white, [`W`] by [`H`], darkened as
+    /// [`grey_shaded`](Self::grey_shaded) does by 1.6.
     pub fn grey(&self, out: &mut [u8]) {
         self.grey_shaded(out, 1.6);
     }
 
-    /// [`grey`](Self::grey), darkened by `gamma`. The Advance's colours are mostly light
-    /// (its screen was dim and unlit), so their own brightness looks washed out: they are
-    /// darkened as that screen showed them (1 leaves them as they are, more is darker),
-    /// each to the nearest of the four greys. The same for every picture, so the greys
-    /// hold still as the picture changes, and the game's own fades show.
+    /// The last picture as greys, darkened by `gamma`. The Advance's colours are mostly
+    /// light (its screen was dim and unlit), so their own brightness looks washed out: they
+    /// are darkened as that screen showed them (1 leaves them as they are, more is darker),
+    /// the lightest made white and the darkest black, and each goes to the nearest of
+    /// [`GREYS`] greys: enough to tell colours of a like brightness apart and to show a
+    /// sky's shading, where four left bands. The same for every picture, so the greys hold
+    /// still as the picture changes, and the game's own fades show.
     pub fn grey_shaded(&self, out: &mut [u8], gamma: f32) {
-        let ramp = ramp(gamma);
+        self.grey_in(out, gamma, GREYS);
+    }
+
+    /// [`grey_shaded`](Self::grey_shaded) in `greys` greys rather than [`GREYS`] (2 at
+    /// least): 4 are the Game Boy's own.
+    pub fn grey_in(&self, out: &mut [u8], gamma: f32, greys: usize) {
+        let table = table(gamma, greys.clamp(2, 16));
         for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
-            *o = ramp[luma(*c) as usize];
+            *o = table[(*c & 0x7FFF) as usize];
         }
     }
 
@@ -442,15 +446,43 @@ impl Gba {
     }
 }
 
-/// The grey of a colour as the eye sees it.
+/// How many greys an Advance picture has, black and white among them. The panel shows a
+/// grey as a pattern of black dots, and can tell this many apart at a game dot's size.
+pub const GREYS: usize = 8;
+
+/// Brightness (after the darkening) at or under this is black, at or over [`WHITE`] white:
+/// a text box's paper and a sky's clouds are white and outlines black, with nothing
+/// speckled in them, and the greys between are spread over what is left.
+const BLACK: f32 = 0.05;
+const WHITE: f32 = 0.85;
+
 /// [`Gba::grey_shaded`]'s grey of each brightness.
-fn ramp(gamma: f32) -> [u8; 256] {
+fn ramp(gamma: f32, greys: usize) -> [u8; 256] {
     let mut out = [0u8; 256];
+    let top = (greys - 1) as f32;
     for (l, o) in out.iter_mut().enumerate() {
         let v = (l as f32 / 255.0).powf(gamma);
-        *o = [0, 85, 170, 255][(v * 3.0).round() as usize];
+        let step = (((v - BLACK) / (WHITE - BLACK)).clamp(0.0, 1.0) * top).round();
+        *o = (step * 255.0 / top).round() as u8;
     }
     out
+}
+
+/// The grey of every colour at `gamma` in `greys` greys, worked out once for each asked for.
+fn table(gamma: f32, greys: usize) -> std::sync::Arc<[u8]> {
+    type Made = Option<((u32, usize), std::sync::Arc<[u8]>)>;
+    static MADE: std::sync::Mutex<Made> = std::sync::Mutex::new(None);
+    let key = (gamma.to_bits(), greys);
+    let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
+    match &*made {
+        Some((k, table)) if *k == key => table.clone(),
+        _ => {
+            let ramp = ramp(gamma, greys);
+            let table: std::sync::Arc<[u8]> = (0..0x8000u16).map(|c| ramp[luma(c) as usize]).collect();
+            *made = Some((key, table.clone()));
+            table
+        }
+    }
 }
 
 pub fn luma(c: u16) -> u8 {
@@ -486,9 +518,26 @@ mod grey_tests {
     fn light_colours_are_darkened_the_same_in_every_picture() {
         // Outlines, trees, grass, path, white.
         let at = [40, 106, 181, 220, 250];
-        let light = ramp(1.6);
-        assert_eq!(at.map(|l| light[l]), [0, 85, 170, 170, 255]);
-        let dark = ramp(2.2);
-        assert_eq!(at.map(|l| dark[l]), [0, 0, 85, 170, 255]);
+        let step = |g: u8| (g as usize * (GREYS - 1) + 127) / 255;
+        let light = ramp(1.6, GREYS);
+        assert_eq!(at.map(|l| step(light[l])), [0, 2, 5, 6, 7]);
+        let dark = ramp(2.2, GREYS);
+        assert_eq!(at.map(|l| step(dark[l])), [0, 1, 4, 6, 7]);
+    }
+
+    #[test]
+    fn there_are_eight_greys_from_black_to_white() {
+        let ramp = ramp(1.6, GREYS);
+        let mut seen: Vec<u8> = ramp.to_vec();
+        seen.dedup();
+        assert_eq!(seen.len(), GREYS);
+        assert_eq!((ramp[0], ramp[255]), (0, 255));
+        assert!(ramp.windows(2).all(|w| w[0] <= w[1]));
+        // Paper that is not quite white is white, ink that is not quite black is black.
+        assert_eq!((ramp[245], ramp[30]), (255, 0));
+        // Four are the Game Boy's.
+        let mut four = super::ramp(1.6, 4).to_vec();
+        four.dedup();
+        assert_eq!(four, [0, 85, 170, 255]);
     }
 }

@@ -24,6 +24,19 @@ pub struct Ppu {
     obj_prio: [u8; W],
     obj_semi: [bool; W],
     obj_win: [bool; W],
+    /// An object of this line blends (so the layer below the top one is wanted).
+    any_semi: bool,
+    /// The palettes as colours (see [`Ppu::set_colour`]).
+    pal: [u16; 512],
+    /// What each dot of the line being drawn shows, by the windows.
+    win: [u8; W],
+    /// Counts the changes to what a picture is drawn from (video memory, the palettes, the
+    /// objects, the display registers), and what it was when each line of [`frame`]
+    /// (Self::frame) was drawn: a line whose count is the same would come out the same, and
+    /// is left as it is. A game standing still writes the same values again each picture,
+    /// which is no change.
+    version: u64,
+    line_at: [u64; H],
 }
 
 impl Default for Ppu {
@@ -62,7 +75,18 @@ impl Ppu {
             obj_prio: [4; W],
             obj_semi: [false; W],
             obj_win: [false; W],
+            any_semi: false,
+            pal: [0; 512],
+            win: [0x3F; W],
+            version: 0,
+            line_at: [u64::MAX; H],
         }
+    }
+
+    /// Something a picture is drawn from changed.
+    #[inline]
+    pub fn changed(&mut self) {
+        self.version += 1;
     }
 
     /// A reference point was written: background `bg` (2 or 3) starts from it now.
@@ -87,12 +111,25 @@ impl Ppu {
         }
     }
 
+    /// A halfword of the palettes was written, at byte `at`.
+    pub fn set_colour(&mut self, at: usize, v: u16) {
+        if self.palette[at..at + 2] != v.to_le_bytes() {
+            self.palette[at..at + 2].copy_from_slice(&v.to_le_bytes());
+            self.pal[at / 2] = v & 0x7FFF;
+            self.changed();
+        }
+    }
+
     fn colour(&self, index: usize) -> u16 {
-        r16(&self.palette, index * 2) & 0x7FFF
+        self.pal[index & 511]
     }
 
     pub fn render_line(&mut self, io: &[u8], line: u32) {
         let line = line as usize;
+        if self.line_at[line] == self.version {
+            return;
+        }
+        self.line_at[line] = self.version;
         let dispcnt = r16(io, 0);
         let out = line * W;
         if dispcnt & 0x80 != 0 {
@@ -100,26 +137,35 @@ impl Ppu {
             return;
         }
         let mode = dispcnt & 7;
+        // The backgrounds this mode has, of those switched on.
+        let mut drawn = [false; 4];
         for bg in 0..4 {
-            self.bg[bg].fill(CLEAR);
             if dispcnt & (0x100 << bg) == 0 {
                 continue;
             }
-            match (mode, bg) {
-                (0, _) | (1, 0) | (1, 1) => self.text_bg(io, bg, line),
-                (1, 2) | (2, 2) | (2, 3) => self.affine_bg(io, bg),
-                (3, 2) | (4, 2) | (5, 2) => self.bitmap_bg(io, mode, dispcnt),
-                _ => {}
+            let kind = match (mode, bg) {
+                (0, _) | (1, 0) | (1, 1) => 1,
+                (1, 2) | (2, 2) | (2, 3) => 2,
+                (3, 2) | (4, 2) | (5, 2) => 3,
+                _ => continue,
+            };
+            self.bg[bg].fill(CLEAR);
+            drawn[bg] = true;
+            match kind {
+                1 => self.text_bg(io, bg, line),
+                2 => self.affine_bg(io, bg),
+                _ => self.bitmap_bg(io, mode, dispcnt),
             }
         }
         self.obj.fill(CLEAR);
         self.obj_prio.fill(4);
         self.obj_semi.fill(false);
         self.obj_win.fill(false);
+        self.any_semi = false;
         if dispcnt & 0x1000 != 0 {
             self.objects(io, line, dispcnt);
         }
-        self.compose(io, line, dispcnt);
+        self.compose(io, line, dispcnt, drawn);
     }
 
     fn mosaic(io: &[u8]) -> (usize, usize) {
@@ -127,7 +173,76 @@ impl Ppu {
         ((m & 15) as usize + 1, ((m >> 4) & 15) as usize + 1)
     }
 
+    /// A tile background's line. Without mosaic, a tile's row at a time.
     fn text_bg(&mut self, io: &[u8], bg: usize, line: usize) {
+        let cnt = r16(io, 0x08 + bg * 2);
+        if cnt & 0x40 != 0 && Ppu::mosaic(io) != (1, 1) {
+            return self.text_bg_mosaic(io, bg, line);
+        }
+        let hofs = (r16(io, 0x10 + bg * 4) & 0x1FF) as usize;
+        let vofs = (r16(io, 0x12 + bg * 4) & 0x1FF) as usize;
+        let chars = ((cnt >> 2) & 3) as usize * 0x4000;
+        let screen = ((cnt >> 8) & 31) as usize * 0x800;
+        let deep = cnt & 0x80 != 0;
+        let (w, h) = match cnt >> 14 {
+            0 => (256, 256),
+            1 => (512, 256),
+            2 => (256, 512),
+            _ => (512, 512),
+        };
+        let py = (line + vofs) & (h - 1);
+        let row_block = (py / 256) * if w == 512 { 2 } else { 1 };
+        let row_at = screen + row_block * 0x800 + ((py % 256) / 8) * 64;
+        let Ppu { vram, pal, bg: lines, .. } = self;
+        let out = &mut lines[bg];
+        let mut x = 0;
+        while x < W {
+            let px = (x + hofs) & (w - 1);
+            // The rest of this tile on this line.
+            let start = px % 8;
+            let run = (8 - start).min(W - x);
+            let entry_at = row_at + (px / 256) * 0x800 + ((px % 256) / 8) * 2;
+            let dots = &mut out[x..x + run];
+            x += run;
+            let Some(e) = vram.get(entry_at..entry_at + 2) else { continue };
+            let entry = u16::from_le_bytes([e[0], e[1]]) as usize;
+            let tile = entry & 0x3FF;
+            let fy = if entry & 0x800 != 0 { 7 - py % 8 } else { py % 8 };
+            // Flipped, the row is read from its other end.
+            let flip = if entry & 0x400 != 0 { 7 } else { 0 };
+            if deep {
+                let a = chars + tile * 64 + fy * 8;
+                if a >= 0x10000 {
+                    continue;
+                }
+                let row = &vram[a..a + 8];
+                for (i, d) in dots.iter_mut().enumerate() {
+                    let idx = row[(start + i) ^ flip] as usize;
+                    if idx != 0 {
+                        *d = pal[idx];
+                    }
+                }
+            } else {
+                let a = chars + tile * 32 + fy * 4;
+                if a >= 0x10000 {
+                    continue;
+                }
+                let row = u32::from_le_bytes([vram[a], vram[a + 1], vram[a + 2], vram[a + 3]]);
+                if row == 0 {
+                    continue;
+                }
+                let colours = &pal[(entry >> 12) * 16..][..16];
+                for (i, d) in dots.iter_mut().enumerate() {
+                    let n = (row >> (((start + i) ^ flip) * 4)) & 15;
+                    if n != 0 {
+                        *d = colours[n as usize];
+                    }
+                }
+            }
+        }
+    }
+
+    fn text_bg_mosaic(&mut self, io: &[u8], bg: usize, line: usize) {
         let cnt = r16(io, 0x08 + bg * 2);
         let hofs = (r16(io, 0x10 + bg * 4) & 0x1FF) as usize;
         let vofs = (r16(io, 0x12 + bg * 4) & 0x1FF) as usize;
@@ -310,62 +425,94 @@ impl Ppu {
             } else {
                 (0, 0, 0, 0)
             };
-            for i in 0..bw {
-                let sx = x + i as i32;
-                if !(0..W as i32).contains(&sx) {
-                    continue;
+            // The part of it on the screen.
+            let from = (-x).max(0) as usize;
+            let to = bw.min((W as i32 - x).max(0) as usize);
+            if from >= to {
+                continue;
+            }
+            let colours = if deep { 256 } else { 256 + pal * 16 };
+            let Ppu { vram, pal: palette, obj, obj_prio, obj_semi, obj_win, any_semi, .. } = self;
+            // A dot of it, of colour `idx` of its palette, at `sx` on the screen.
+            let mut put = |sx: usize, idx: usize| {
+                if idx == 0 {
+                } else if mode == 2 {
+                    obj_win[sx] = true;
+                } else if obj[sx] == CLEAR || prio < obj_prio[sx] {
+                    obj[sx] = palette[colours + idx];
+                    obj_prio[sx] = prio;
+                    obj_semi[sx] = mode == 1;
+                    *any_semi |= mode == 1;
                 }
-                let sx = sx as usize;
-                let (tx, ty) = if affine {
+            };
+            if affine {
+                for i in from..to {
                     let (ix, iy) = (i as i32 - (bw / 2) as i32, rel as i32 - (bh / 2) as i32);
                     let tx = ((pa * ix + pb * iy) >> 8) + (w / 2) as i32;
                     let ty = ((pc * ix + pd * iy) >> 8) + (h / 2) as i32;
                     if tx < 0 || ty < 0 || tx >= w as i32 || ty >= h as i32 {
                         continue;
                     }
-                    (tx as usize, ty as usize)
-                } else {
-                    let i = if mosaic { i - (i % mw) } else { i };
-                    let tx = if a1 & 0x1000 != 0 { w - 1 - i } else { i };
-                    let ty = if a1 & 0x2000 != 0 { h - 1 - rel } else { rel };
-                    (tx, ty)
-                };
-                let idx = if deep {
-                    let t = (tile & !1) + (ty / 8) * stride + (tx / 8) * 2;
-                    let a = 0x10000 + (t & 0x3FF) * 32 + (ty % 8) * 8 + tx % 8;
-                    let v = self.vram[a] as usize;
-                    if v == 0 { 0 } else { 256 + v }
-                } else {
-                    let t = tile + (ty / 8) * stride + tx / 8;
-                    let a = 0x10000 + (t & 0x3FF) * 32 + (ty % 8) * 4 + (tx % 8) / 2;
-                    let b = self.vram[a];
-                    let v = if tx & 1 != 0 { b >> 4 } else { b & 15 } as usize;
-                    if v == 0 { 0 } else { 256 + pal * 16 + v }
-                };
-                if idx == 0 {
-                    continue;
+                    let (tx, ty) = (tx as usize, ty as usize);
+                    let idx = if deep {
+                        let t = (tile & !1) + (ty / 8) * stride + (tx / 8) * 2;
+                        vram[0x10000 + (t & 0x3FF) * 32 + (ty % 8) * 8 + tx % 8] as usize
+                    } else {
+                        let t = tile + (ty / 8) * stride + tx / 8;
+                        let b = vram[0x10000 + (t & 0x3FF) * 32 + (ty % 8) * 4 + (tx % 8) / 2];
+                        (if tx & 1 != 0 { b >> 4 } else { b & 15 }) as usize
+                    };
+                    put((x + i as i32) as usize, idx);
                 }
-                if mode == 2 {
-                    self.obj_win[sx] = true;
-                    continue;
+                continue;
+            }
+            // Not turned: a row of its tiles, read a tile at a time (its dots 4 bits each,
+            // or 8). Flipped, the row is read from its other end (its sizes are powers
+            // of two).
+            let ty = if a1 & 0x2000 != 0 { h - 1 - rel } else { rel };
+            let flip = if a1 & 0x1000 != 0 { w - 1 } else { 0 };
+            let (first, across, row_in, bits) = if deep {
+                ((tile & !1) + (ty / 8) * stride, 2, (ty % 8) * 8, 8)
+            } else {
+                (tile + (ty / 8) * stride, 1, (ty % 8) * 4, 4)
+            };
+            let mut have = (usize::MAX, 0u64);
+            for i in from..to {
+                let tx = (if mosaic { i - (i % mw) } else { i }) ^ flip;
+                if have.0 != tx / 8 {
+                    let a = 0x10000 + ((first + (tx / 8) * across) & 0x3FF) * 32 + row_in;
+                    let dots = if deep {
+                        u64::from_le_bytes(vram[a..a + 8].try_into().unwrap())
+                    } else {
+                        u32::from_le_bytes(vram[a..a + 4].try_into().unwrap()) as u64
+                    };
+                    have = (tx / 8, dots);
                 }
-                if self.obj[sx] == CLEAR || prio < self.obj_prio[sx] {
-                    self.obj[sx] = self.colour(idx);
-                    self.obj_prio[sx] = prio;
-                    self.obj_semi[sx] = mode == 1;
-                }
+                let idx = (have.1 >> ((tx % 8) * bits)) as usize & ((1 << bits) - 1);
+                put((x + i as i32) as usize, idx);
             }
         }
     }
 
-    fn compose(&mut self, io: &[u8], line: usize, dispcnt: u16) {
-        let bldcnt = r16(io, 0x50);
-        let alpha = r16(io, 0x52);
-        let (eva, evb) = (((alpha & 31) as u32).min(16), (((alpha >> 8) & 31) as u32).min(16));
-        let evy = ((r16(io, 0x54) & 31) as u32).min(16);
-        let effect = (bldcnt >> 6) & 3;
-        let windows = dispcnt & 0xE000 != 0;
-        let inside = |h: u16, v: u16, x: usize| {
+    /// What each dot of `line` shows, by the windows: bits 0 to 3 the backgrounds, 4 the
+    /// objects, 5 the blends.
+    fn windows(&mut self, io: &[u8], line: usize, dispcnt: u16) {
+        let (winin, winout) = (r16(io, 0x48), r16(io, 0x4A));
+        self.win.fill((winout & 0x3F) as u8);
+        if dispcnt & 0x8000 != 0 {
+            let inside = ((winout >> 8) & 0x3F) as u8;
+            for (w, o) in self.win.iter_mut().zip(&self.obj_win) {
+                if *o {
+                    *w = inside;
+                }
+            }
+        }
+        // Window 0 goes over window 1.
+        for n in [1, 0] {
+            if dispcnt & (0x2000 << n) == 0 {
+                continue;
+            }
+            let (h, v) = (r16(io, 0x40 + n * 2), r16(io, 0x44 + n * 2));
             let (x1, mut x2) = ((h >> 8) as usize, (h & 0xFF) as usize);
             let (y1, mut y2) = ((v >> 8) as usize, (v & 0xFF) as usize);
             if x2 > W || (x1 > x2 && x2 == 0) {
@@ -374,81 +521,125 @@ impl Ppu {
             if y2 > H {
                 y2 = H;
             }
-            let in_x = if x1 <= x2 { x >= x1 && x < x2 } else { x >= x1 || x < x2 };
             let in_y = if y1 <= y2 { line >= y1 && line < y2 } else { line >= y1 || line < y2 };
-            in_x && in_y
-        };
-        let (win0h, win1h, win0v, win1v) = (r16(io, 0x40), r16(io, 0x42), r16(io, 0x44), r16(io, 0x46));
-        let (winin, winout) = (r16(io, 0x48), r16(io, 0x4A));
-        let prios: [u16; 4] = std::array::from_fn(|i| r16(io, 0x08 + i * 2) & 3);
-        let backdrop = self.colour(0);
-        let out = line * W;
-        for x in 0..W {
-            let enable = if !windows {
-                0x3F
-            } else if dispcnt & 0x2000 != 0 && inside(win0h, win0v, x) {
-                winin & 0x3F
-            } else if dispcnt & 0x4000 != 0 && inside(win1h, win1v, x) {
-                (winin >> 8) & 0x3F
-            } else if dispcnt & 0x8000 != 0 && self.obj_win[x] {
-                (winout >> 8) & 0x3F
+            if !in_y {
+                continue;
+            }
+            let inside = ((winin >> (n * 8)) & 0x3F) as u8;
+            if x1 <= x2 {
+                self.win[x1.min(W)..x2].fill(inside);
             } else {
-                winout & 0x3F
-            };
+                self.win[x1.min(W)..].fill(inside);
+                self.win[..x2].fill(inside);
+            }
+        }
+    }
+
+    /// The line put together from its layers: `drawn` the backgrounds it has.
+    fn compose(&mut self, io: &[u8], line: usize, dispcnt: u16, drawn: [bool; 4]) {
+        let bldcnt = r16(io, 0x50);
+        let alpha = r16(io, 0x52);
+        let (eva, evb) = (((alpha & 31) as u32).min(16), (((alpha >> 8) & 31) as u32).min(16));
+        let evy = ((r16(io, 0x54) & 31) as u32).min(16);
+        let effect = (bldcnt >> 6) & 3;
+        let windows = dispcnt & 0xE000 != 0;
+        if windows {
+            self.windows(io, line, dispcnt);
+        }
+        // The backgrounds from the front: by priority, then by number.
+        let mut order = [(0usize, 0u8); 4];
+        let mut n = 0;
+        for p in 0..4u8 {
+            for bg in 0..4 {
+                if drawn[bg] && (r16(io, 0x08 + bg * 2) & 3) as u8 == p {
+                    order[n] = (bg, p);
+                    n += 1;
+                }
+            }
+        }
+        let order = &order[..n];
+        let backdrop = self.pal[0];
+        let out = line * W;
+        // The layer under the top one only matters to a blend.
+        let blends = effect == 1 || self.any_semi;
+        let Ppu { frame, bg, obj, obj_prio, obj_semi, win, .. } = self;
+        let frame = &mut frame[out..out + W];
+        for x in 0..W {
+            let enable = if windows { win[x] } else { 0x3F };
             // The top two layers here: (colour, layer), layer 4 the objects, 5 the backdrop.
             let mut top = (backdrop, 5usize);
             let mut below = (backdrop, 5usize);
+            let most = if blends && enable & 0x20 != 0 { 2 } else { 1 };
             let mut found = 0;
-            'prio: for p in 0..4u8 {
-                if enable & 0x10 != 0 && self.obj[x] != CLEAR && self.obj_prio[x] == p {
-                    if found == 0 {
-                        top = (self.obj[x], 4);
-                    } else {
-                        below = (self.obj[x], 4);
+            // An object is in front of the backgrounds of its priority.
+            let mut object = enable & 0x10 != 0 && obj[x] != CLEAR;
+            'layers: {
+                for &(b, p) in order {
+                    if object && obj_prio[x] <= p {
+                        object = false;
+                        if found == 0 {
+                            top = (obj[x], 4);
+                        } else {
+                            below = (obj[x], 4);
+                        }
+                        found += 1;
+                        if found == most {
+                            break 'layers;
+                        }
                     }
-                    found += 1;
-                    if found == 2 {
-                        break 'prio;
-                    }
-                }
-                for (bg, prio) in prios.iter().enumerate() {
-                    if *prio as u8 != p || enable & (1 << bg) == 0 || self.bg[bg][x] == CLEAR {
+                    let c = bg[b][x];
+                    if c == CLEAR || enable & (1 << b) == 0 {
                         continue;
                     }
                     if found == 0 {
-                        top = (self.bg[bg][x], bg);
+                        top = (c, b);
                     } else {
-                        below = (self.bg[bg][x], bg);
+                        below = (c, b);
                     }
                     found += 1;
-                    if found == 2 {
-                        break 'prio;
+                    if found == most {
+                        break 'layers;
+                    }
+                }
+                if object {
+                    if found == 0 {
+                        top = (obj[x], 4);
+                    } else {
+                        below = (obj[x], 4);
                     }
                 }
             }
-            let first = bldcnt & (1 << top.1) != 0;
-            let second = bldcnt & (1 << (8 + below.1)) != 0;
             let fx = enable & 0x20 != 0;
-            let semi = top.1 == 4 && self.obj_semi[x];
-            let c = if fx && semi && second {
-                blend(top.0, below.0, eva, evb)
-            } else if fx && first {
-                match effect {
-                    1 if second => blend(top.0, below.0, eva, evb),
-                    2 => fade(top.0, evy, true),
-                    3 => fade(top.0, evy, false),
-                    _ => top.0,
-                }
-            } else {
+            let c = if !fx {
                 top.0
+            } else {
+                let first = bldcnt & (1 << top.1) != 0;
+                let second = bldcnt & (1 << (8 + below.1)) != 0;
+                let semi = top.1 == 4 && obj_semi[x];
+                if semi && second {
+                    blend(top.0, below.0, eva, evb)
+                } else if first {
+                    match effect {
+                        1 if second => blend(top.0, below.0, eva, evb),
+                        2 => fade(top.0, evy, true),
+                        3 => fade(top.0, evy, false),
+                        _ => top.0,
+                    }
+                } else {
+                    top.0
+                }
             };
-            self.frame[out + x] = c;
+            frame[x] = c;
         }
     }
 
     pub fn snap(&mut self, s: &mut Snap) {
         s.bytes(&mut self.vram);
+        self.changed();
         s.bytes(&mut self.palette);
+        for (c, b) in self.pal.iter_mut().zip(self.palette.chunks_exact(2)) {
+            *c = u16::from_le_bytes([b[0], b[1]]) & 0x7FFF;
+        }
         s.bytes(&mut self.oam);
         for v in &mut self.ref_x {
             s.i32(v);

@@ -31,7 +31,7 @@ use crate::pixel;
 use rosie_app::rosie_ui::theme::{INK, PAPER};
 use crate::pad::{self, Hit, Led};
 use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, REWIND_FRAMES, TILE};
-use crate::shelf::{self, Game, Meta, Saves, Settings, SLOTS, SPEEDS};
+use crate::shelf::{self, Game, Meta, Own, Saves, Settings, SLOTS, SPEEDS};
 
 /// With no button touched for this long the game is paused, to spare the battery.
 const IDLE_US: u64 = 5 * 60 * 1_000_000;
@@ -165,6 +165,9 @@ pub struct Console {
     pub data: PathBuf,
     books: PathBuf,
     pub settings: Settings,
+    /// While a game is open: the options every other game has (see [`Own`]), `settings`
+    /// holding this game's.
+    shelf_options: Option<Own>,
     pub games: Vec<Game>,
     /// The game in the middle of the shelf.
     pub at: usize,
@@ -280,8 +283,11 @@ impl Console {
                 let s = Settings::load(&env.data);
                 crate::machine::set_recompile(s.recompile, s.recompile_check);
                 crate::machine::set_shade(s.shade);
+                crate::machine::set_greys(s.greys);
+                pad::set_sharp(s.sharp);
                 s
             },
+            shelf_options: None,
             games: Vec::new(),
             at: 0,
             mode: Mode::Boot,
@@ -345,13 +351,27 @@ impl Console {
         }
     }
 
+    /// The options written down: a game's own while it is open (see [`Own`]).
+    fn save_settings(&mut self) {
+        let game = self.session.as_ref().map(|s| s.game.key.as_str()).zip(self.shelf_options);
+        self.settings.save_for(&self.data, game);
+    }
+
+    /// The recompiler and the shades as the options have them now.
+    fn apply_options(&self) {
+        crate::machine::set_recompile(self.settings.recompile, self.settings.recompile_check);
+        crate::machine::set_shade(self.settings.shade);
+        crate::machine::set_greys(self.settings.greys);
+        pad::set_sharp(self.settings.sharp);
+    }
+
     /// The game in the middle of the shelf a favourite, or not.
     fn toggle_favourite(&mut self) {
         let Some(key) = self.games.get(self.at).map(|g| g.key.clone()) else { return };
         if !self.settings.favourites.remove(&key) {
             self.settings.favourites.insert(key);
         }
-        self.settings.save(&self.data);
+        self.save_settings();
         self.order();
         self.dirty = true;
     }
@@ -372,8 +392,14 @@ impl Console {
         match Session::open(&game, &self.data, self.unix) {
             Ok(s) => {
                 self.session = Some(s);
+                // Its own options, if it has any.
+                self.shelf_options = Some(Own::of(&self.settings));
+                if let Some(own) = self.settings.games.get(&game.key).copied() {
+                    own.put(&mut self.settings);
+                    self.apply_options();
+                }
                 self.settings.last = Some(game.key);
-                self.settings.save(&self.data);
+                self.save_settings();
                 self.go(Mode::Start);
                 self.boot_ms = now_ms;
                 Go::Stay
@@ -415,9 +441,15 @@ impl Console {
 
     /// Back to the shelf: the game was kept when it paused.
     fn leave(&mut self) {
+        self.save_settings();
         if let Some(mut s) = self.session.take() {
             s.keep(self.unix);
             self.metas.remove(&s.game.key);
+        }
+        // The options are every game's again.
+        if let Some(shelf) = self.shelf_options.take() {
+            shelf.put(&mut self.settings);
+            self.apply_options();
         }
         // Played now: the shelf's order may change ("recent").
         self.order();
@@ -435,6 +467,11 @@ impl Console {
         crate::machine::set_shade(self.settings.shade);
     }
 
+    /// The name of the option the cursor is on.
+    fn option(&self) -> &'static str {
+        self.options().get(self.cursor).map_or("", |o| o.0)
+    }
+
     fn options(&self) -> Vec<(&'static str, String)> {
         let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
         let mut out = vec![
@@ -448,8 +485,15 @@ impl Console {
             }),
             // A slider (see `list`).
             ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
+            ("GREYS", self.settings.greys.to_string()),
+            ("PICTURE", if self.settings.sharp { "SHARP" } else { "FULL" }.to_string()),
             ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
         ];
+        if let Some(shelf) = self.shelf_options {
+            // Whether this game's options are its own (choosing it gives them up).
+            let own = Own::of(&self.settings) != shelf;
+            out.push(("THIS GAME", if own { "OWN" } else { "AS ALL" }.to_string()));
+        }
         if self.session.is_none() {
             out.push(("SORT", self.settings.sort.label().to_string()));
             let fav = self.games.get(self.at).is_some_and(|g| self.settings.favourites.contains(&g.key));
@@ -549,7 +593,7 @@ impl Console {
                     }
                     Target::Shade(step) => {
                         self.set_shade(step);
-                        self.settings.save(&self.data);
+                        self.save_settings();
                         self.dirty = true;
                         return Go::Stay;
                     }
@@ -653,25 +697,25 @@ impl Console {
                 match act {
                     Act::Up | Act::Prev => self.cursor = (self.cursor + rows - 1) % rows,
                     Act::Down | Act::Next => self.cursor = (self.cursor + 1) % rows,
-                    Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 4 => {
+                    Act::Left | Act::Right if self.mode == Mode::Options && self.option() == "SHADES" => {
                         let s = self.settings.shade;
                         self.set_shade(if act == Act::Left { s.saturating_sub(1) } else { s + 1 });
-                        self.settings.save(&self.data);
+                        self.save_settings();
                     }
-                    Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 6 && self.session.is_none() => {
+                    Act::Left | Act::Right if self.mode == Mode::Options && self.option() == "SORT" => {
                         self.settings.sort = if act == Act::Right {
                             self.settings.sort.next()
                         } else {
                             self.settings.sort.next().next().next()
                         };
                         self.order();
-                        self.settings.save(&self.data);
+                        self.save_settings();
                     }
-                    Act::Left | Act::Right if self.mode == Mode::Options && self.cursor == 0 => {
+                    Act::Left | Act::Right if self.mode == Mode::Options && self.option() == "FAST SPEED" => {
                         let i = SPEEDS.iter().position(|s| *s == self.settings.speed).unwrap_or(1);
                         let j = if act == Act::Left { i.saturating_sub(1) } else { (i + 1).min(SPEEDS.len() - 1) };
                         self.settings.speed = SPEEDS[j];
-                        self.settings.save(&self.data);
+                        self.save_settings();
                     }
                     Act::A | Act::Start => return self.choose(),
                     Act::B | Act::Menu | Act::Select => return self.back(),
@@ -822,18 +866,18 @@ impl Console {
                 self.back()
             }
             Mode::Options => {
-                match at {
-                    0 => {
+                match self.options().get(at).map_or("", |o| o.0) {
+                    "FAST SPEED" => {
                         let i = SPEEDS.iter().position(|s| *s == self.settings.speed).unwrap_or(1);
                         self.settings.speed = SPEEDS[(i + 1) % SPEEDS.len()];
                     }
-                    1 => self.settings.page_keys = !self.settings.page_keys,
-                    2 => {
+                    "PAGE KEYS" => self.settings.page_keys = !self.settings.page_keys,
+                    "GAME ART" => {
                         self.settings.art = !self.settings.art;
                         self.boxes_rx = None;
                         self.boxes_asked = false;
                     }
-                    3 => {
+                    "RECOMPILER" => {
                         // ON, then CHECKED, then OFF.
                         let s = &mut self.settings;
                         (s.recompile, s.recompile_check) = match (s.recompile, s.recompile_check) {
@@ -843,8 +887,26 @@ impl Console {
                         };
                         crate::machine::set_recompile(s.recompile, s.recompile_check);
                     }
-                    4 => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
-                    5 if self.ra.is_some() => {
+                    "SHADES" => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
+                    "GREYS" => {
+                        self.settings.greys = if self.settings.greys == 4 { 8 } else { 4 };
+                        self.apply_options();
+                    }
+                    "PICTURE" => {
+                        self.settings.sharp = !self.settings.sharp;
+                        self.apply_options();
+                    }
+                    "THIS GAME" => {
+                        // Its own options given up: as every other game's again.
+                        if let Some(shelf) = self.shelf_options {
+                            if Own::of(&self.settings) != shelf {
+                                shelf.put(&mut self.settings);
+                                self.apply_options();
+                                self.note = Some("AS ALL GAMES".into());
+                            }
+                        }
+                    }
+                    "ACHIEVEMENTS" if self.ra.is_some() => {
                         retro::forget_login(&self.data);
                         self.ra = None;
                         self.ra_for = None;
@@ -855,19 +917,18 @@ impl Console {
                         }
                         self.note = Some("LOGGED OUT".into());
                     }
-                    5 => {
+                    "ACHIEVEMENTS" => {
                         self.open_login();
                         return Go::Stay;
                     }
-                    6 => {
+                    "SORT" => {
                         self.settings.sort = self.settings.sort.next();
                         self.order();
                     }
-                    7 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
-                    7 => self.toggle_favourite(),
-                    8 if self.games.is_empty() => self.note = Some("NO GAMES".into()),
-                    8 => self.go(Mode::Info),
-                    9 => {
+                    "FAVOURITE" | "GAME INFO" if self.games.is_empty() => self.note = Some("NO GAMES".into()),
+                    "FAVOURITE" => self.toggle_favourite(),
+                    "GAME INFO" => self.go(Mode::Info),
+                    "FIND GAMES" => {
                         self.rescan();
                         let n = self.games.len();
                         self.note = Some(match n {
@@ -878,7 +939,7 @@ impl Console {
                     }
                     _ => return Go::Exit,
                 }
-                self.settings.save(&self.data);
+                self.save_settings();
                 Go::Stay
             }
             _ => Go::Stay,
@@ -2347,7 +2408,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                         let on = if a { &mut con.settings.turbo_a } else { &mut con.settings.turbo_b };
                         *on = !*on;
                         let on = *on;
-                        con.settings.save(&con.data);
+                        con.save_settings();
                         let r = pad::draw_turbo(&mut show.canvas, a, on, con.front_look());
                         show.present(cx, r, KEYS, false);
                     }
@@ -2522,8 +2583,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     } else {
                         s.fast = false;
                     }
-                    con.settings.save(&con.data);
-                    let r = pad::draw_fast(&mut show.canvas, s.fast, look);
+                    let on = s.fast;
+                    con.save_settings();
+                    let r = pad::draw_fast(&mut show.canvas, on, look);
                     show.present(cx, r, KEYS, false);
                 }
             }

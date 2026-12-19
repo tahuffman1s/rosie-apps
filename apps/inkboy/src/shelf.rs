@@ -399,10 +399,55 @@ pub struct Settings {
     /// A held A, or B, presses again and again (turbo).
     pub turbo_a: bool,
     pub turbo_b: bool,
+    /// How many greys Game Boy Advance pictures have: 8, or the Game Boy's 4.
+    pub greys: u8,
+    /// A Game Boy Advance picture at three panel dots a game dot, every dot alike (smaller),
+    /// rather than as wide as the screen (its dots three or four).
+    pub sharp: bool,
     /// The order of the shelf.
     pub sort: Sort,
     /// The games marked as favourites (by key): first on the shelf.
     pub favourites: std::collections::BTreeSet<String>,
+    /// The games with options of their own (by key), where they are unlike the ones above.
+    pub games: std::collections::BTreeMap<String, Own>,
+}
+
+/// The options a game can have its own of: changed while it is open, they are kept for it
+/// alone; changed on the shelf, they are every other game's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Own {
+    pub recompile: bool,
+    pub recompile_check: bool,
+    pub shade: u8,
+    pub turbo_a: bool,
+    pub turbo_b: bool,
+    pub greys: u8,
+    pub sharp: bool,
+}
+
+impl Default for Own {
+    fn default() -> Own {
+        Own::of(&Settings::default())
+    }
+}
+
+impl Own {
+    /// These options as `s` has them.
+    pub fn of(s: &Settings) -> Own {
+        Own { recompile: s.recompile, recompile_check: s.recompile_check, shade: s.shade, turbo_a: s.turbo_a, turbo_b: s.turbo_b, greys: s.greys, sharp: s.sharp }
+    }
+
+    /// Put them into `s`.
+    pub fn put(&self, s: &mut Settings) {
+        s.recompile = self.recompile;
+        s.recompile_check = self.recompile_check;
+        s.shade = self.shade.min(crate::machine::SHADES - 1);
+        s.turbo_a = self.turbo_a;
+        s.turbo_b = self.turbo_b;
+        s.greys = if self.greys == 4 { 4 } else { 8 };
+        s.sharp = self.sharp;
+    }
 }
 
 impl Default for Settings {
@@ -417,8 +462,11 @@ impl Default for Settings {
             shade: crate::machine::DEFAULT_SHADE,
             turbo_a: false,
             turbo_b: false,
+            greys: 8,
+            sharp: false,
             sort: Sort::Name,
             favourites: Default::default(),
+            games: Default::default(),
         }
     }
 }
@@ -434,8 +482,27 @@ impl Settings {
         if !SPEEDS.contains(&s.speed) {
             s.speed = 3;
         }
+        if s.greys != 4 {
+            s.greys = 8;
+        }
         s
     }
+    /// Written down. While a game is open the options are its own: `shelf` has every
+    /// other game's (as they were when it opened), and `game` is its key. A game whose
+    /// options are the same as the others' keeps none, and follows them.
+    pub fn save_for(&mut self, data: &Path, game: Option<(&str, Own)>) {
+        let Some((key, shelf)) = game else { return self.save(data) };
+        let own = Own::of(self);
+        if own == shelf {
+            self.games.remove(key);
+        } else {
+            self.games.insert(key.to_string(), own);
+        }
+        let mut out = self.clone();
+        shelf.put(&mut out);
+        out.save(data);
+    }
+
     pub fn save(&self, data: &Path) {
         write_atomic(
             &data.join("settings.json"),
@@ -458,6 +525,26 @@ pub fn play_time(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_keeps_its_own_options() {
+        let dir = std::env::temp_dir().join(format!("inkboy-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Settings::default();
+        let shelf = Own::of(&s);
+        // Changed while the game is open: its own, the others' as they were.
+        s.recompile = false;
+        s.shade = 6;
+        s.save_for(&dir, Some(("moss", shelf)));
+        let kept = Settings::load(&dir);
+        assert!(kept.recompile && kept.shade == crate::machine::DEFAULT_SHADE);
+        assert_eq!(kept.games.get("moss"), Some(&Own { recompile: false, shade: 6, ..shelf }));
+        // Put back as the others': it keeps none, and follows them.
+        shelf.put(&mut s);
+        s.save_for(&dir, Some(("moss", shelf)));
+        assert!(Settings::load(&dir).games.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn names_lose_their_tags() {

@@ -42,9 +42,38 @@ pub struct View {
     pub ph: usize,
 }
 
+/// An Advance picture is shown sharp (the options' PICTURE): see [`View::sharp`].
+static SHARP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_sharp(on: bool) {
+    SHARP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl View {
-    /// A picture `w` by `h`, as large as fits.
+    /// A picture `w` by `h` as it is shown: as large as fits, or an Advance's sharp when
+    /// that is chosen.
     pub fn of(w: usize, h: usize) -> View {
+        if (w, h) == SIZES[1] && SHARP.load(std::sync::atomic::Ordering::Relaxed) {
+            return View::sharp(w, h);
+        }
+        View::full(w, h)
+    }
+
+    /// A picture `w` by `h` at three panel dots a game dot, every game dot alike, in the
+    /// middle of where it is when [`full`](Self::full) (black around it, as the glass is).
+    pub fn sharp(w: usize, h: usize) -> View {
+        let full = View::full(w, h);
+        let (pw, ph) = (w * 3, h * 3);
+        View { w, h, num: 3, den: 1, x0: full.x0 + (full.pw - pw) / 2, y0: full.y0 + (full.ph - ph) / 2, pw, ph }
+    }
+
+    /// Whether each game dot is three panel dots: [`sharp`](Self::sharp).
+    fn threes(&self) -> bool {
+        self.num == 3 && self.den == 1
+    }
+
+    /// A picture `w` by `h`, as large as fits.
+    pub fn full(w: usize, h: usize) -> View {
         let (aw, ah) = (PICTURE.w as usize, PICTURE.h as usize);
         let (num, den) = if aw * h <= ah * w { (aw, w) } else { (ah, h) };
         let g = gcd(num, den);
@@ -210,7 +239,7 @@ fn at_controls(c: &mut Canvas, look: Look, area: Rect, over: bool, f: impl FnOnc
 /// close glass around its own picture.
 pub fn game_area(look: Look) -> Rect {
     if look == Look::Advance {
-        let v = View::of(240, 160);
+        let v = View::full(240, 160);
         Rect::new(PICTURE.x + v.x0 as i32, PICTURE.y + v.y0 as i32, v.pw as u32, v.ph as u32)
     } else {
         PICTURE
@@ -996,6 +1025,17 @@ const PATTERNS: [[[u8; 5]; 5]; 26] = {
     out
 };
 
+/// The order in which the 9 panel dots of a sharp Advance game dot turn black: from the
+/// middle out, so a grey dot is a mark in its own square and its neighbours' marks stand
+/// in a grid with it.
+const DITHER3: [[u8; 3]; 3] = [[6, 2, 7], [3, 0, 4], [8, 5, 1]];
+
+/// How many of a sharp game dot's 9 panel dots are black for a grey (white 255).
+#[inline]
+fn blacks3(grey: u8) -> u8 {
+    (((255 - grey as usize) * 9 + 127) / 255) as u8
+}
+
 /// How many of a game dot's 25 panel dots are black for a grey (white 255).
 #[inline]
 pub fn blacks(grey: u8) -> usize {
@@ -1031,6 +1071,29 @@ pub fn paint_at(
             let o = (origin.1 + py) * width + origin.0 + ax;
             for (out, g) in pixels[o..o + aw].chunks_exact_mut(5).zip(dots) {
                 out.copy_from_slice(&PATTERNS[blacks(*g)][sub]);
+            }
+        }
+        return;
+    }
+    if v.threes() {
+        // Sharp: three panel dots a game dot, each game dot its own pattern for its grey,
+        // black around the picture.
+        for py in ay..ay + ah {
+            let o = (origin.1 + py) * width + origin.0;
+            let row = &mut pixels[o + ax..o + ax + aw];
+            if py < v.y0 || py >= v.y0 + v.ph {
+                row.fill(0);
+                continue;
+            }
+            let (y, dither) = ((py - v.y0) / 3, &DITHER3[(py - v.y0) % 3]);
+            let dots = &grey[y * v.w..(y + 1) * v.w];
+            for (out, px) in row.iter_mut().zip(ax..) {
+                *out = if px < v.x0 || px >= v.x0 + v.pw {
+                    0
+                } else {
+                    let at = px - v.x0;
+                    if dither[at % 3] < blacks3(dots[at / 3]) { 0 } else { 255 }
+                };
             }
         }
         return;
@@ -1090,6 +1153,20 @@ mod tests {
                 pixels[py * width + px] = if black { 0 } else { 255 };
             }
         }
+    }
+
+    #[test]
+    fn a_sharp_advance_picture_has_every_game_dot_alike() {
+        let v = View::sharp(240, 160);
+        assert_eq!((v.pw, v.ph, v.x0, v.y0), (720, 480, 40, 27));
+        // The dots a panel span touches, for the tiles that are sent.
+        assert_eq!(v.dots_across(0, 40), (0, 0));
+        assert_eq!(v.dots_across(40, 80), (0, 14));
+        assert_eq!(v.dots_down(480, 520), (151, 160));
+        // Eight greys make eight patterns, black to white.
+        let mut counts: Vec<u8> = (0..8).map(|g| blacks3((g * 255 / 7) as u8)).collect();
+        counts.dedup();
+        assert_eq!(counts, [9, 8, 6, 5, 4, 3, 1, 0]);
     }
 
     #[test]
