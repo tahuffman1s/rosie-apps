@@ -197,8 +197,10 @@ fn a_game_starts_after_its_intro_and_a_button_skips_it() {
 #[test]
 fn the_options_are_on_the_console_too() {
     let d = tempfile::tempdir().unwrap();
-    // SELECT on the shelf: the options; down to the page keys, and switch them.
-    assert_eq!(run(d.path(), &format!("{BOOT}{SELECT}{DOWN_TAP}{A}wait 200\nkey home\n")).0, 0);
+    // SELECT on the shelf: the options; down to CONTROLS and into it, down to the page
+    // keys, and switch them.
+    let script = format!("{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
+    assert_eq!(run(d.path(), &script).0, 0);
     assert!(!Settings::load(&d.path().join("data")).page_keys);
 }
 

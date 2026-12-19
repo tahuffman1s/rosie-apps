@@ -43,6 +43,41 @@ const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
 /// half in the next.
 /// Marks a row's value in `list` as a slider at a step (the number after it).
 const SLIDER: &str = "\u{1}";
+
+/// What a row that opens a page of the options shows for its value.
+const OPENS: &str = "\u{25b6}";
+
+/// The options are a short first page, each of its rows opening a page of a few options
+/// that belong together: nothing is more than two presses away, and no page is so long
+/// that the eye has to look for a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Top,
+    /// The games on the shelf: their order, the one in the middle.
+    Shelf,
+    /// How a game's picture looks.
+    Picture,
+    /// The buttons.
+    Controls,
+    /// How the console runs, and the player's name.
+    System,
+}
+
+impl Page {
+    fn name(self) -> &'static str {
+        match self {
+            Page::Top => "OPTIONS",
+            Page::Shelf => "SHELF",
+            Page::Picture => "PICTURE",
+            Page::Controls => "CONTROLS",
+            Page::System => "SYSTEM",
+        }
+    }
+
+    fn named(name: &str) -> Option<Page> {
+        [Page::Shelf, Page::Picture, Page::Controls, Page::System].into_iter().find(|p| p.name() == name)
+    }
+}
 /// How long the rewind's effect shows after a step back, and how often it changes (ms).
 const SCRUB_MS: u64 = 600;
 const SCRUB_STEP_MS: u64 = 120;
@@ -168,6 +203,8 @@ pub struct Console {
     /// While a game is open: the options every other game has (see [`Own`]), `settings`
     /// holding this game's.
     shelf_options: Option<Own>,
+    /// The page of the options shown.
+    pub page: Page,
     pub games: Vec<Game>,
     /// The game in the middle of the shelf.
     pub at: usize,
@@ -288,6 +325,7 @@ impl Console {
                 s
             },
             shelf_options: None,
+            page: Page::Top,
             games: Vec::new(),
             at: 0,
             mode: Mode::Boot,
@@ -474,35 +512,62 @@ impl Console {
 
     fn options(&self) -> Vec<(&'static str, String)> {
         let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
-        let mut out = vec![
-            ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
-            ("PAGE KEYS", on(self.settings.page_keys)),
-            ("GAME ART", on(self.settings.art)),
-            ("RECOMPILER", match (self.settings.recompile, self.settings.recompile_check) {
-                (false, _) => "OFF".to_string(),
-                (true, false) => "ON".to_string(),
-                (true, true) => "CHECKED".to_string(),
-            }),
-            // A slider (see `list`).
-            ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
-            ("GREYS", self.settings.greys.to_string()),
-            ("PICTURE", if self.settings.sharp { "SHARP" } else { "FULL" }.to_string()),
-            ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
-        ];
-        if let Some(shelf) = self.shelf_options {
-            // Whether this game's options are its own (choosing it gives them up).
-            let own = Own::of(&self.settings) != shelf;
-            out.push(("THIS GAME", if own { "OWN" } else { "AS ALL" }.to_string()));
+        let opens = |p: Page| (p.name(), OPENS.to_string());
+        match self.page {
+            Page::Top => {
+                let mut out = Vec::new();
+                if self.session.is_none() {
+                    out.push(opens(Page::Shelf));
+                }
+                out.extend([opens(Page::Picture), opens(Page::Controls), opens(Page::System)]);
+                if let Some(shelf) = self.shelf_options {
+                    // Whether this game's options are its own (choosing it gives them up).
+                    let own = Own::of(&self.settings) != shelf;
+                    out.push(("THIS GAME", if own { "OWN" } else { "AS ALL" }.to_string()));
+                }
+                if self.session.is_none() {
+                    out.push(("POWER OFF", String::new()));
+                }
+                out
+            }
+            Page::Shelf => {
+                let fav = self.games.get(self.at).is_some_and(|g| self.settings.favourites.contains(&g.key));
+                vec![
+                    ("SORT", self.settings.sort.label().to_string()),
+                    ("GAME ART", on(self.settings.art)),
+                    ("FAVOURITE", if fav { "\u{2605}" } else { "NO" }.to_string()),
+                    ("GAME INFO", String::new()),
+                    ("FIND GAMES", String::new()),
+                ]
+            }
+            Page::Picture => vec![
+                // A slider (see `list`).
+                ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
+                ("GREYS", self.settings.greys.to_string()),
+                ("SIZE", if self.settings.sharp { "SHARP" } else { "FULL" }.to_string()),
+            ],
+            Page::Controls => vec![
+                ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
+                ("TURBO A", on(self.settings.turbo_a)),
+                ("TURBO B", on(self.settings.turbo_b)),
+                ("PAGE KEYS", on(self.settings.page_keys)),
+            ],
+            Page::System => vec![
+                ("RECOMPILER", match (self.settings.recompile, self.settings.recompile_check) {
+                    (false, _) => "OFF".to_string(),
+                    (true, false) => "ON".to_string(),
+                    (true, true) => "CHECKED".to_string(),
+                }),
+                ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
+            ],
         }
-        if self.session.is_none() {
-            out.push(("SORT", self.settings.sort.label().to_string()));
-            let fav = self.games.get(self.at).is_some_and(|g| self.settings.favourites.contains(&g.key));
-            out.push(("FAVOURITE", if fav { "\u{2605}" } else { "NO" }.to_string()));
-            out.push(("GAME INFO", String::new()));
-            out.push(("FIND GAMES", String::new()));
-            out.push(("POWER OFF", String::new()));
-        }
-        out
+    }
+
+    /// The options at a page, the cursor on the row of a name.
+    fn open_options(&mut self, page: Page, row: &str) {
+        self.go(Mode::Options);
+        self.page = page;
+        self.cursor = self.options().iter().position(|o| o.0 == row).unwrap_or(0);
     }
 
     fn menu_items(&self) -> Vec<(&'static str, String)> {
@@ -633,7 +698,7 @@ impl Console {
                     Act::A | Act::Start => return self.open(now_ms),
                     Act::B if n > 0 => self.go(Mode::Info),
                     Act::Fav if n > 0 => self.toggle_favourite(),
-                    Act::Select | Act::Menu => self.go(Mode::Options),
+                    Act::Select | Act::Menu => self.open_options(Page::Top, ""),
                     _ => {}
                 }
                 Go::Stay
@@ -717,6 +782,10 @@ impl Console {
                         self.settings.speed = SPEEDS[j];
                         self.save_settings();
                     }
+                    Act::Right if self.mode == Mode::Options && Page::named(self.option()).is_some() => {
+                        return self.choose();
+                    }
+                    Act::Left if self.mode == Mode::Options && self.page != Page::Top => return self.back(),
                     Act::A | Act::Start => return self.choose(),
                     Act::B | Act::Menu | Act::Select => return self.back(),
                     Act::Rewind if self.mode == Mode::Menu => self.open_rewind(),
@@ -762,6 +831,12 @@ impl Console {
     fn back(&mut self) -> Go {
         match self.mode {
             Mode::Menu => Go::Play,
+            Mode::Options if self.page != Page::Top => {
+                // Back to the first page, on the row that opened this one.
+                let from = self.page.name();
+                self.open_options(Page::Top, from);
+                Go::Stay
+            }
             Mode::Options if self.session.is_none() => {
                 self.go(Mode::Shelf);
                 Go::Stay
@@ -826,7 +901,7 @@ impl Console {
                     Go::Stay
                 }
                 8 => {
-                    self.go(Mode::Options);
+                    self.open_options(Page::Top, "");
                     Go::Stay
                 }
                 _ => {
@@ -866,7 +941,14 @@ impl Console {
                 self.back()
             }
             Mode::Options => {
-                match self.options().get(at).map_or("", |o| o.0) {
+                let name = self.options().get(at).map_or("", |o| o.0);
+                if let Some(page) = Page::named(name) {
+                    self.open_options(page, "");
+                    return Go::Stay;
+                }
+                match name {
+                    "TURBO A" => self.settings.turbo_a = !self.settings.turbo_a,
+                    "TURBO B" => self.settings.turbo_b = !self.settings.turbo_b,
                     "FAST SPEED" => {
                         let i = SPEEDS.iter().position(|s| *s == self.settings.speed).unwrap_or(1);
                         self.settings.speed = SPEEDS[(i + 1) % SPEEDS.len()];
@@ -892,7 +974,7 @@ impl Console {
                         self.settings.greys = if self.settings.greys == 4 { 8 } else { 4 };
                         self.apply_options();
                     }
-                    "PICTURE" => {
+                    "SIZE" => {
                         self.settings.sharp = !self.settings.sharp;
                         self.apply_options();
                     }
@@ -1004,8 +1086,7 @@ impl Console {
         self.ra_for = None;
         self.login_rx = None;
         self.form = LoginForm::default();
-        self.go(Mode::Options);
-        self.cursor = 5;
+        self.open_options(Page::System, "ACHIEVEMENTS");
     }
 
     /// A button or a key on the login.
@@ -1014,8 +1095,7 @@ impl Console {
             match act {
                 Act::B | Act::Menu => {
                     self.form = LoginForm::default();
-                    self.go(Mode::Options);
-                    self.cursor = 5;
+                    self.open_options(Page::System, "ACHIEVEMENTS");
                 }
                 // Typing on the reader instead (the phone's page still works).
                 Act::A | Act::Start | Act::Select | Act::Char(_) => {
@@ -1070,8 +1150,7 @@ impl Console {
             }
             Act::B | Act::Menu => {
                 self.form = LoginForm::default();
-                self.go(Mode::Options);
-                self.cursor = 5;
+                self.open_options(Page::System, "ACHIEVEMENTS");
                 return;
             }
             _ => None,
@@ -1415,7 +1494,7 @@ impl Console {
                     self.targets.clear();
                 }
                 let items = self.options();
-                self.list(l, "OPTIONS", &items);
+                self.list(l, self.page.name(), &items);
             }
             Mode::Restart => {
                 self.behind(l);

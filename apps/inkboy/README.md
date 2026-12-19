@@ -76,19 +76,24 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   the one shown, B goes back to the menu and changes nothing. Going back, the picture runs
   as a tape run back would: bands of it torn sideways, streaks across it, a large ◀◀,
   until it stands still again.
-- **Options**: fast forward's speed, the page keys, the game art, the Advance's
-  recompiler, and SHADES (how dark Advance pictures are, a slider of nine steps: left and
-  right, or a finger on a step); on the shelf also "Game info", "Find games" and "Power off".
-  For the Advance's picture there are also GREYS (8, or the Game Boy's 4, which some
-  games of few colours and much text look cleaner in) and PICTURE: FULL, as wide as the
-  screen, a game dot three or four panel dots; or SHARP, three panel dots a game dot,
-  every dot alike and each grey a mark in its own square, a tenth smaller with the glass
-  black around it. Letters and thin lines are cleaner sharp.
-  The recompiler, SHADES, GREYS, PICTURE and the two turbo buttons changed while a game is
-  open are that game's own, and come back with it; changed on the shelf they are every
-  other game's. While a game is open the options end with THIS GAME: OWN when its options
-  are unlike the others' (choosing it gives them up), AS ALL when they are the same, and
-  then it follows them.
+- **Options**: a short first page whose rows each open a page of the options that belong
+  together (A or right opens one, B or left goes back to the row it was opened from):
+  - SHELF (on the shelf only): "Sort", "Game art", "Favourite", "Game info" and "Find games".
+  - PICTURE: SHADES (how dark Advance pictures are, a slider of nine steps: left and
+    right, or a finger on a step); and for the Advance's picture GREYS (8, or the Game
+    Boy's 4, which some games of few colours and much text look cleaner in) and SIZE:
+    FULL, as wide as the screen, a game dot three or four panel dots; or SHARP, three
+    panel dots a game dot, every dot alike and each grey a mark in its own square, a tenth
+    smaller with the glass black around it. Letters and thin lines are cleaner sharp.
+  - CONTROLS: fast forward's speed, the two turbo buttons (as the marks by A and B switch
+    them), and the page keys.
+  - SYSTEM: the Advance's recompiler, and the RetroAchievements name.
+
+  The first page of the shelf's options ends with "Power off". The recompiler, SHADES,
+  GREYS, SIZE and the two turbo buttons changed while a game is open are that game's own,
+  and come back with it; changed on the shelf they are every other game's. While a game
+  is open the first page ends with THIS GAME: OWN when its options are unlike the others'
+  (choosing it gives them up), AS ALL when they are the same, and then it follows them.
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
   for five minutes pauses itself.
@@ -351,9 +356,9 @@ picture is, which held back the tiles that changed at every step.
 | Part | State |
 |---|---|
 | Processor | the ARM7TDMI, ARM and Thumb, every mode's registers, interrupts, and the pipeline (a program that rewrites its next two instructions still runs the old ones); recompiled on the reader (see below), interpreted elsewhere |
-| Memory | every region with its wait states from WAITCNT, and the prefetch buffer as one halfword of code read ahead while the processor is busy elsewhere |
+| Memory | every region with its wait states from WAITCNT, and the prefetch buffer: up to eight halfwords of cartridge code read ahead while the processor is busy elsewhere, stopped by a read of the cartridge as data |
 | Picture | a line at a time: tile and affine backgrounds, the three bitmap modes, objects (affine too), windows and the object window, blending, fades and mosaic |
-| Timers, DMA, interrupts | the four timers (cascading too), the four DMA channels at once, at the blanks and for the sound FIFOs |
+| Timers, DMA, interrupts | the four timers (cascading too), the four DMA channels at once, at the blanks and for the sound FIFOs; each to the clock (a DMA starts two clocks after it is asked for, an interrupt reaches the processor three after, a timer starts a clock after its control is written) |
 | Saves | battery RAM, 64K and 128K flash, EEPROM of 512 bytes or 8K, found by the save library's name in the game |
 | BIOS | none is needed: its calls are done in Rust (division, square roots, arc tangents, copies, the decompressors, the affine helpers, waiting for interrupts), and reading it gives what the console's does |
 | Sound | nothing is played; the FIFOs are fed, so games that wait on them go on |
@@ -368,34 +373,37 @@ With `INKBOY_FUZZARM` pointing at a checkout of DenSinH's FuzzARM (github.com/De
 it runs its five ROMs of 10000 random instructions each: all pass, interpreted and
 recompiled.
 
-It also runs mGBA's test suite (github.com/mgba-emu/suite) when `INKBOY_MGBA_SUITE` points
-at a build of it that runs without a person at the keys (`cores/gba/tests/mgba-suite/
-build.sh` makes one, and gives `INKBOY_MGBA_LOG`), and fails if a suite does worse than
-it did:
+It also runs mGBA's test suite (github.com/mgba-emu/suite), two ways. `INKBOY_MGBA_OFFICIAL`
+points at mGBA's own build of it (s3.amazonaws.com/mgba/suite-latest.zip), whose numbers
+were measured with that build's code: `tests/mgba_official.rs` plays its menu (A on each
+suite in turn) and reads what failed from the save memory. `INKBOY_MGBA_SUITE` points at a
+build that runs without a person at the keys (`cores/gba/tests/mgba-suite/build.sh` makes
+one, and gives `INKBOY_MGBA_LOG`): built here with another compiler, its C loops take other
+clocks than the numbers expect in 20 of the timing checks. Both fail if a suite does worse
+than it did. mGBA's own build:
 
 | Suite | Interpreted | Recompiled |
 |---|---|---|
 | Memory | 1552 / 1552 | 1552 / 1552 |
 | I/O reads | 130 / 130 | 130 / 130 |
-| DMA | 1244 / 1244 | 1244 / 1244 |
-| BIOS math | 615 / 615 | 615 / 615 |
-| Shifter, carry | all | all |
+| Timing | 2020 / 2020 | 2020 / 2020 |
+| Timer count-up | 936 / 936 | 936 / 936 |
+| Timer interrupts | 90 / 90 | 90 / 90 |
+| Shifter | 140 / 140 | 140 / 140 |
+| Carry | 93 / 93 | 93 / 93 |
 | Multiply long | 52 / 72 (the carry flag a multiply leaves) | 52 / 72 |
-| Timing | 1213 / 2020 | 1201 / 2020 |
-| Timer count-up | 483 / 936 | 451 / 936 |
-| Timer interrupts | 65 / 90 | 34 / 90 |
-| Serial port, misc. | few (no link cable) | few |
+| BIOS math | 615 / 615 | 615 / 615 |
+| DMA | 1244 / 1244 | 1244 / 1244 |
+| Serial port registers | 25 / 90 (no link cable) | 25 / 90 |
+| Serial port timing | 0 / 4 | 0 / 4 |
+| Misc. edge cases | 3 / 12 | 3 / 12 |
 
-What the timing still gets wrong: the prefetch buffer is counted simply (code from the
-cartridge costs what a sequential read of it does, as on the console, where instructions
-of a clock each use the buffer up as fast as it fills; after a load, a store or a multiply
-the next fetch takes one clock, a halfword having been read ahead meanwhile; the console
-reads further ahead in a long access, so code that works in the slow work memory is counted
-a little slow, and a constant read from the cartridge a little quick), DMA starts at once (the console takes two clocks, the processor going on
-meanwhile), the BIOS's waits for an interrupt are not clock for clock the BIOS's, and the
-suite's C loop is built here with another compiler than its numbers were measured with.
-Recompiled code takes the time of a block at once, so a timer read in it, or an
-interrupt, may come a few clocks off.
+How the clocks are counted: code from the cartridge costs what a sequential read of it
+does, less what the prefetch buffer has read ahead (it reads while the processor works
+inside or on other memory, up to eight halfwords; a read of the cartridge as data stops it
+and empties it, and takes a clock more if it catches the buffer a clock before a halfword
+is in). A jump and the refill of the pipeline after it are one step. The BIOS's waits for
+an interrupt take the clocks the BIOS's code does.
 
 #### The picture's speed
 
@@ -465,16 +473,24 @@ cartridge is put in as the number itself.
 - **Blocks run on into each other** while no event (a line, a timer, a DMA) is due. An I/O
   write, or code being written over, sends them back to the dispatcher first.
 - **Waits**: a loop that only reads memory and compares what it reads, such as polling the
-  line counter, is skipped to the next event instead of being run round.
+  line counter, is skipped in whole rounds up to the next event instead of being run round;
+  the round the event comes in is the interpreter's.
 - **Code in work memory** that is written over is made again; a write next to code (data
   kept in the same page) leaves it alone.
-- **Clocks** are counted as the interpreter counts them, a multiply's too, so timing is the
-  same either way: `tests/busy.rs` runs a busy, game-like program (`tests/busy`, made for
-  it) both ways and checks that they end in the same place with the same picture.
+- **Clocks** are counted as the interpreter counts them, a multiply's and the prefetch
+  buffer's too (what it has read ahead is kept in a register while blocks run), so timing
+  is the same either way: `tests/busy.rs` runs a busy, game-like program (`tests/busy`,
+  made for it) both ways and checks that they end in the same place with the same picture.
+- **To the clock**: a block's time is counted at once, so it must not run across anything
+  the game sees to the clock: a timer going round that asks for an interrupt the game has
+  let in, a blank or a line that does, a DMA at a blank. A block only starts (or is run on
+  into) if the most clocks it can take end before that; otherwise the interpreter goes up
+  to it an instruction at a time. A game with an interrupt on every line has some forty
+  instructions a line interpreted for it.
 - **Left to the interpreter**: mode changes, the BIOS calls, swaps and the rarer block
   transfers, and code in video memory.
 
-Under qemu on a PC (not the reader), the busy program runs about eleven times as fast
+Under qemu on a PC (not the reader), the busy program runs about nine times as fast
 recompiled as interpreted. `INKBOY_GBA_INTERPRET=1` turns the recompiler off.
 
 ## Checks

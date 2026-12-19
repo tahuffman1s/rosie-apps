@@ -64,6 +64,16 @@ struct Dma {
     ctrl: u16,
 }
 
+/// The clocks from an interrupt being asked for to its reaching the processor, which
+/// takes it before its next instruction (mGBA's suite measures both).
+const IRQ_DELAY: u64 = 3;
+
+/// The clocks from the write that starts a DMA to its taking the bus.
+const DMA_DELAY: u64 = 2;
+
+/// The most the prefetch buffer gets ahead by, in clocks, whatever the cartridge's speed.
+const CREDIT_MOST: u32 = 72;
+
 // Laid out as written, with what recompiled code reaches by a small offset from the
 // bus's address first: an offset past 4095 does not fit in an instruction.
 #[repr(C)]
@@ -78,6 +88,25 @@ pub struct Bus {
     /// Something that the recompiled code must stop for happened: an I/O register written
     /// (it may raise an interrupt, halt, start a DMA), or code written over.
     pub stop: bool,
+    /// Clocks the prefetch buffer is ahead by: it reads the cartridge on while the
+    /// processor is busy elsewhere (an access to other memory, the multiplier), and the
+    /// fetches after take that much less, down to a clock each. At most eight halfwords.
+    pub credit: u32,
+    /// The same as recompiled code keeps it (less the most its block's code can use),
+    /// handed over around a slow access.
+    pub credit_x: i32,
+    /// When the next thing happens that the game can see to the clock (an interrupt it
+    /// has let in, a DMA at the blank): recompiled code, which is run a block at a time,
+    /// stops short of it and the interpreter goes up to it, one instruction at a time.
+    pub exact_at: u64,
+    /// `exact_at` kept near the clock (recompiled code compares the bottom halves): a
+    /// block only runs on into another that is over by then.
+    pub near_at: u64,
+    /// The longest block's clocks: the dispatcher need not look a block's own up while
+    /// nothing is nearer than that.
+    pub slack: u32,
+    /// An I/O register was written: `exact_at` is to be worked out again.
+    pub exact_stale: bool,
 
     pub bios: Vec<u8>,
     pub ewram: Vec<u8>,
@@ -126,6 +155,14 @@ pub struct Bus {
     pub refill: bool,
     /// WAITCNT's prefetch buffer is on.
     prefetch_on: bool,
+    /// The cartridge was read as data: the prefetch buffer began again, and the next
+    /// fetch is a nonsequential one whatever the buffer.
+    pub cut: bool,
+    /// Where a word read or written next would follow the last one (odd: nowhere).
+    pub run: u32,
+    /// The DMA channels a write started (a bit each), and when they take the bus.
+    dma_now: u8,
+    dma_at: u64,
     /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
     /// made from: a write to one marks it in `dirty`, and its code goes.
     pub code_pages: Vec<bool>,
@@ -180,6 +217,16 @@ impl Bus {
             nonseq: false,
             refill: false,
             prefetch_on: false,
+            credit: 0,
+            credit_x: 0,
+            exact_at: u64::MAX,
+            near_at: 1 << 30,
+            slack: 0,
+            exact_stale: true,
+            cut: false,
+            run: 1,
+            dma_now: 0,
+            dma_at: u64::MAX,
             pending: 0,
             code_pages: vec![false; CODE_PAGES],
             dirty: Vec::new(),
@@ -249,22 +296,47 @@ impl Bus {
 
     /// What a fetch at `addr` costs more (or less) after the bus carried data, or the
     /// multiplier ran: for the recompiler too.
-    pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> i32 {
-        let r = ((addr >> 24) & 15) as usize;
-        // With the prefetch buffer on, the cartridge's code is read ahead while the
-        // processor is busy elsewhere: the fetch after is not held up, and its first
-        // halfword is in the buffer already, taking the one clock. Code that keeps the
-        // processor on the cartridge (one instruction after another, a clock each) gets no
-        // further ahead than the cartridge reads, so every other fetch costs what a
-        // sequential read of it does.
-        if self.prefetch_on && (8..=0xD).contains(&r) {
-            return 1 - self.s16[r] as i32;
-        }
-        if thumb { (self.n16[r] - self.s16[r]) as i32 } else { (self.n32[r] - self.s32[r]) as i32 }
+    pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> u32 {
+        if self.buffer_most(addr) != 0 { 0 } else { self.nonseq_more(addr, thumb) }
     }
 
-    /// The clocks to refill the pipeline at `addr`: a nonsequential fetch, then a
-    /// sequential one (a jump empties the prefetch buffer).
+    /// The most clocks the prefetch buffer can be ahead by for code at `addr` (eight
+    /// halfwords' reading), or nothing if code there does not come through it.
+    pub fn buffer_most(&self, addr: u32) -> u32 {
+        let r = ((addr >> 24) & 15) as usize;
+        if self.prefetch_on && (8..=0xD).contains(&r) { 8 * self.s16[r] as u32 } else { 0 }
+    }
+
+    /// How many clocks more a nonsequential fetch at `addr` takes than a sequential one.
+    pub fn nonseq_more(&self, addr: u32, thumb: bool) -> u32 {
+        let r = ((addr >> 24) & 15) as usize;
+        if thumb { (self.n16[r] - self.s16[r]) as u32 } else { (self.n32[r] - self.s32[r]) as u32 }
+    }
+
+    /// Recompiled code counts each fetch as a sequential one through the prefetch buffer:
+    /// what the bus was last used for (the cartridge read as data, or anything where the
+    /// buffer is not) makes the next one, at `addr`, cost this much more.
+    pub fn fetch_more(&self, addr: u32, thumb: bool) -> u64 {
+        let late = if self.buffer_most(addr) != 0 { self.cut } else { self.nonseq || self.cut };
+        if late { self.nonseq_more(addr, thumb) as u64 } else { 0 }
+    }
+
+    /// [`fetch_more`](Self::fetch_more) counted, and forgotten.
+    pub fn settle_fetch(&mut self, addr: u32, thumb: bool) {
+        self.cycles += self.fetch_more(addr, thumb);
+        if self.cut && self.buffer_most(addr) != 0 {
+            self.credit = 0;
+        }
+        self.cut = false;
+        self.nonseq = false;
+        self.run = 1;
+    }
+
+    /// A DMA a write started has yet to take the bus.
+    pub fn dma_coming(&self) -> bool {
+        self.dma_at != u64::MAX
+    }
+
     pub fn refill_cost(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
         if thumb { (self.n16[r] + self.s16[r]) as u32 } else { (self.n32[r] + self.s32[r]) as u32 }
@@ -360,6 +432,10 @@ impl Bus {
     /// After a BIOS call: what the real BIOS's way out leaves to be read.
     pub fn after_swi(&mut self) {
         self.bios_latch = 0xE3A0_2004;
+        // Its way back refilled the pipeline, counted with the call.
+        self.credit = 0;
+        self.cut = false;
+        self.nonseq = false;
     }
 
     /// A write to work memory at `addr`: recompiled code made from there is old now.
@@ -377,6 +453,72 @@ impl Bus {
     #[inline]
     pub fn idle(&mut self, n: u64) {
         self.cycles += n;
+        self.credit = (self.credit + n as u32).min(CREDIT_MOST);
+    }
+
+    /// The bus carries data at `addr`, a word of it or less: its clocks.
+    #[inline]
+    fn data(&mut self, addr: u32, word: bool) {
+        let r = ((addr >> 24) & 15) as usize;
+        self.nonseq = true;
+        if self.dma_at <= self.cycles {
+            self.dma_due();
+        }
+        if (8..=0xD).contains(&r) {
+            self.stop_prefetch();
+            // A word after the last, with no fetch between (a block transfer's second
+            // and later): a sequential read.
+            self.cycles += match (word, self.run == addr) {
+                (true, true) => self.s32[r],
+                (true, false) => self.n32[r],
+                _ => self.n16[r],
+            } as u64;
+            self.run = if word { addr.wrapping_add(4) } else { 1 };
+        } else {
+            let n = if word { self.n32[r] } else { self.n16[r] };
+            self.cycles += n as u64;
+            self.credit = (self.credit + n as u32).min(CREDIT_MOST);
+        }
+    }
+
+    /// The cartridge is wanted for something else than the code read ahead: the prefetch
+    /// buffer is stopped and emptied. Stopped a clock before the end of a halfword, it
+    /// takes that clock first.
+    #[inline]
+    fn stop_prefetch(&mut self) {
+        if self.prefetch_on && (0x0800_0000..0x0E00_0000).contains(&self.prefetch) {
+            let s = self.s16[((self.prefetch >> 24) & 15) as usize] as u32;
+            if self.credit < 8 * s && self.credit % s == s - 1 {
+                self.cycles += 1;
+            }
+        }
+        self.credit = 0;
+        self.cut = true;
+    }
+
+    /// The clocks of a fetch after the last one, `s` clocks from the cartridge itself
+    /// (`n` when it must begin again).
+    #[inline]
+    fn fetch_cost(&mut self, r: usize, s: u8, n: u8) -> u64 {
+        self.run = 1;
+        if self.refill {
+            self.credit = 0;
+            self.cut = false;
+            return n as u64;
+        }
+        if self.prefetch_on && (8..=0xD).contains(&r) {
+            if self.cut {
+                self.cut = false;
+                self.credit = 0;
+                return n as u64;
+            }
+            let credit = self.credit.min(8 * self.s16[r] as u32);
+            let saved = credit.min(s as u32 - 1);
+            self.credit = credit - saved;
+            return (s as u32 - saved) as u64;
+        }
+        self.cut = false;
+        if self.nonseq { n as u64 } else { s as u64 }
     }
 
     // The processor's view.
@@ -384,11 +526,7 @@ impl Bus {
     #[inline]
     pub fn fetch32(&mut self, addr: u32) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        self.cycles += if self.refill {
-            self.n32[r] as u64
-        } else {
-            (self.s32[r] as i32 + if self.nonseq { self.nonseq_cost(addr, false) } else { 0 }) as u64
-        };
+        self.cycles += self.fetch_cost(r, self.s32[r], self.n32[r]);
         self.nonseq = false;
         self.refill = false;
         if r == 0 {
@@ -404,11 +542,7 @@ impl Bus {
     #[inline]
     pub fn fetch16(&mut self, addr: u32) -> u16 {
         let r = ((addr >> 24) & 15) as usize;
-        self.cycles += if self.refill {
-            self.n16[r] as u64
-        } else {
-            (self.s16[r] as i32 + if self.nonseq { self.nonseq_cost(addr, true) } else { 0 }) as u64
-        };
+        self.cycles += self.fetch_cost(r, self.s16[r], self.n16[r]);
         self.nonseq = false;
         self.refill = false;
         if r == 0 {
@@ -422,38 +556,32 @@ impl Bus {
     }
 
     pub fn read8(&mut self, addr: u32) -> u8 {
-        self.nonseq = true;
-        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.data(addr, false);
         self.load8(addr)
     }
 
     pub fn read16(&mut self, addr: u32) -> u16 {
-        self.nonseq = true;
-        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.data(addr, false);
         self.load16(addr)
     }
 
     pub fn read32(&mut self, addr: u32) -> u32 {
-        self.nonseq = true;
-        self.cycles += self.n32[((addr >> 24) & 15) as usize] as u64;
+        self.data(addr, true);
         self.load32(addr)
     }
 
     pub fn write8(&mut self, addr: u32, v: u8) {
-        self.nonseq = true;
-        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.data(addr, false);
         self.store8(addr, v);
     }
 
     pub fn write16(&mut self, addr: u32, v: u16) {
-        self.nonseq = true;
-        self.cycles += self.n16[((addr >> 24) & 15) as usize] as u64;
+        self.data(addr, false);
         self.store16(addr, v);
     }
 
     pub fn write32(&mut self, addr: u32, v: u32) {
-        self.nonseq = true;
-        self.cycles += self.n32[((addr >> 24) & 15) as usize] as u64;
+        self.data(addr, true);
         self.store32(addr, v);
     }
 
@@ -717,7 +845,7 @@ impl Bus {
         if !pending {
             self.irq_at = u64::MAX;
         } else if self.irq_at == u64::MAX {
-            self.irq_at = when + 7;
+            self.irq_at = when + IRQ_DELAY;
             self.next_event = self.next_event.min(self.irq_at);
         }
         if self.irq_at <= self.cycles {
@@ -791,6 +919,7 @@ impl Bus {
 
     fn io_write8(&mut self, addr: u32, v: u8) {
         self.stop = true;
+        self.exact_stale = true;
         // What is due happens first (a timer's overflow with the reload it had then).
         if self.cycles >= self.next_event {
             self.events();
@@ -829,6 +958,11 @@ impl Bus {
             }
             0x100..=0x10F => {
                 let t = (a - 0x100) / 4;
+                // A reload written as the timer overflows comes a clock too late for it.
+                if a & 2 == 0 && self.timers[t].at <= self.cycles + 1 {
+                    let at = self.timers[t].at;
+                    self.timer_overflow(t, at);
+                }
                 match a & 3 {
                     0 => self.timers[t].reload = (self.timers[t].reload & 0xFF00) | v as u16,
                     1 => self.timers[t].reload = (self.timers[t].reload & 0xFF) | (v as u16) << 8,
@@ -852,7 +986,12 @@ impl Bus {
             0x204 | 0x205 => {
                 self.io[a] = v;
                 let w = self.reg16(0x204);
+                let was = self.prefetch_on;
                 self.set_waits(w);
+                // The prefetch buffer switched on begins with nothing.
+                if self.prefetch_on && !was {
+                    self.credit = 0;
+                }
             }
             0x208 => {
                 self.io[a] = v & 1;
@@ -888,13 +1027,17 @@ impl Bus {
     // Timers.
 
     fn timer_count(&self, t: usize) -> u16 {
+        self.timer_count_at(t, self.cycles)
+    }
+
+    fn timer_count_at(&self, t: usize, now: u64) -> u16 {
         let tm = &self.timers[t];
         if tm.ctrl & 0x80 == 0 || (t > 0 && tm.ctrl & 4 != 0) {
             return tm.count;
         }
         let shift = PRESCALE[(tm.ctrl & 3) as usize];
         // A divided timer ticks when the clock passes a multiple of its divider.
-        let n = if self.cycles > tm.since { (self.cycles >> shift) - (tm.since >> shift) } else { 0 };
+        let n = if now > tm.since { (now >> shift) - (tm.since >> shift) } else { 0 };
         let c = tm.count as u64 + n;
         if c <= 0xFFFF {
             return c as u16;
@@ -906,8 +1049,13 @@ impl Bus {
     }
 
     fn timer_control(&mut self, t: usize, v: u16) {
-        let now = self.cycles;
-        let count = self.timer_count(t);
+        // A write reaches the timer a clock after it is made.
+        let now = self.cycles + 1;
+        if self.timers[t].at <= now {
+            let at = self.timers[t].at;
+            self.timer_overflow(t, at);
+        }
+        let count = self.timer_count_at(t, now);
         let tm = &mut self.timers[t];
         let was_on = tm.ctrl & 0x80 != 0;
         tm.count = count;
@@ -915,8 +1063,8 @@ impl Bus {
         tm.ctrl = v & 0xC7;
         if !was_on && v & 0x80 != 0 {
             tm.count = tm.reload;
-            // A timer switched on starts counting two clocks later.
-            tm.since = now + 2;
+            // And one switched on starts counting a clock after that.
+            tm.since = now + 1;
         }
         self.schedule_timer(t);
     }
@@ -1000,7 +1148,21 @@ impl Bus {
         d.dst = dst & if ch == 3 { 0x0FFF_FFFF } else { 0x07FF_FFFF };
         self.reload_count(ch);
         if (ctrl >> 12) & 3 == 0 {
-            self.run_dma(ch);
+            // It takes the bus two clocks on, the processor going on meanwhile.
+            self.dma_now |= 1 << ch;
+            self.dma_at = self.dma_at.min(self.cycles + DMA_DELAY);
+            self.next_event = self.next_event.min(self.dma_at);
+        }
+    }
+
+    /// The DMA channels started by a write take the bus.
+    fn dma_due(&mut self) {
+        self.dma_at = u64::MAX;
+        let due = std::mem::take(&mut self.dma_now);
+        for ch in 0..4 {
+            if due & (1 << ch) != 0 && self.dma[ch].ctrl & 0x8000 != 0 {
+                self.run_dma(ch);
+            }
         }
     }
 
@@ -1052,11 +1214,25 @@ impl Bus {
             self.save.eeprom_dma(count);
         }
         let (mut src, mut dst) = (d.src, d.dst);
-        self.cycles += 2;
+        // A clock before it and one after are the bus changing hands.
+        let began = self.cycles;
+        self.idle(1);
+        let rom = |a: u32| (0x0800_0000..0x0E00_0000).contains(&a);
+        if rom(src) {
+            self.stop_prefetch();
+        } else if rom(dst) {
+            self.credit += self.n16[((src >> 24) & 15) as usize] as u32;
+            self.stop_prefetch();
+        }
+        let touched = rom(src) || rom(dst);
+        self.cycles += 1;
         for i in 0..count {
-            // The first unit's accesses are nonsequential, the rest sequential.
+            // The first unit's accesses are nonsequential, the rest sequential (and the
+            // first write too, from the cartridge to the cartridge).
             let r = |a: u32| ((a >> 24) & 15) as usize;
             self.cycles += match (word, i == 0) {
+                (true, true) if rom(src) && rom(dst) => self.n32[r(src)] + self.s32[r(dst)],
+                (false, true) if rom(src) && rom(dst) => self.n16[r(src)] + self.s16[r(dst)],
                 (true, true) => self.n32[r(src)] + self.n32[r(dst)],
                 (true, false) => self.s32[r(src)] + self.s32[r(dst)],
                 (false, true) => self.n16[r(src)] + self.n16[r(dst)],
@@ -1081,8 +1257,15 @@ impl Bus {
             src = src.wrapping_add(src_step as u32);
             dst = dst.wrapping_add(dst_step as u32);
         }
-        // The bus was DMA's: the processor's next fetch is not sequential.
+        // The bus was DMA's: the processor's next fetch is not sequential. The prefetch
+        // buffer went on meanwhile, if the cartridge was left alone.
         self.nonseq = true;
+        if touched {
+            self.credit = 0;
+            self.cut = true;
+        } else {
+            self.credit = (self.credit as u64 + (self.cycles - began)).min(CREDIT_MOST as u64) as u32;
+        }
         if fifo {
             let f = ((d.dst - 0x0400_00A0) / 4) as usize;
             self.fifo[f] = (self.fifo[f] + 16).min(32);
@@ -1111,7 +1294,10 @@ impl Bus {
     /// Do what is due: the screen's lines, the timers.
     pub fn events(&mut self) {
         loop {
-            let mut next = u64::MAX;
+            if self.dma_at <= self.cycles {
+                self.dma_due();
+            }
+            let mut next = self.dma_at;
             for t in 0..4 {
                 let at = self.timers[t].at;
                 if at <= self.cycles {
@@ -1134,6 +1320,39 @@ impl Bus {
                 break;
             }
         }
+        self.set_exact();
+    }
+
+    /// Work out [`exact_at`](Self::exact_at): the next timer overflow that asks for an
+    /// interrupt the game has let in, or the next blank or line that does or starts a DMA.
+    pub fn set_exact(&mut self) {
+        let ie = self.ie();
+        let mut at = u64::MAX;
+        // A timer counting another's overflows asks at that one's.
+        let mut asks = false;
+        for t in (0..4).rev() {
+            let ctrl = self.timers[t].ctrl;
+            asks = (ctrl & 0x40 != 0 && ie & (8 << t) != 0) || (asks && t < 3 && self.timers[t + 1].ctrl & 4 != 0);
+            if asks {
+                at = at.min(self.timers[t].at);
+            }
+        }
+        let dma = |timing: u16| self.dma.iter().any(|d| d.ctrl & 0x8000 != 0 && (d.ctrl >> 12) & 3 == timing);
+        let stat = self.io[4];
+        let seen = if !self.in_hblank {
+            (stat & 0x10 != 0 && ie & 2 != 0) || (self.vcount < VISIBLE && dma(2))
+        } else {
+            let line = (self.vcount + 1) % LINES;
+            (line == VISIBLE && ((stat & 0x08 != 0 && ie & 1 != 0) || dma(1)))
+                || (line == self.io[5] as u32 && stat & 0x20 != 0 && ie & 4 != 0)
+        };
+        if seen {
+            at = at.min(self.line_start + if self.in_hblank { LINE } else { HDRAW });
+        }
+        self.exact_at = at;
+        // (Kept near the clock: recompiled code compares the bottom halves.)
+        self.near_at = at.min(self.cycles + (1 << 30));
+        self.exact_stale = false;
     }
 
     fn screen_event(&mut self, when: u64) {
@@ -1207,6 +1426,21 @@ impl Bus {
         self.rtc.snap(s);
         s.later_u32(&mut self.dma_latch);
         s.later_u64(&mut self.irq_at);
+        // What the bus was last used for, the prefetch buffer, and a DMA yet to take the
+        // bus: missing from an older moment, as after a jump with nothing waiting.
+        if s.reading() {
+            (self.nonseq, self.refill, self.cut, self.dma_now) = (false, false, false, 0);
+            (self.credit, self.run, self.dma_at) = (0, 1, u64::MAX);
+        }
+        let mut used =
+            self.nonseq as u32 | (self.refill as u32) << 1 | (self.cut as u32) << 2 | (self.dma_now as u32) << 8;
+        s.later_u32(&mut used);
+        (self.nonseq, self.refill, self.cut) = (used & 1 != 0, used & 2 != 0, used & 4 != 0);
+        self.dma_now = (used >> 8) as u8;
+        s.later_u32(&mut self.credit);
+        s.later_u32(&mut self.run);
+        s.later_u64(&mut self.dma_at);
+        self.exact_stale = true;
         let w = self.reg16(0x204);
         self.set_waits(w);
     }

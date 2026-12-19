@@ -179,16 +179,28 @@ impl Cpu {
         true
     }
 
-    /// Run one instruction.
+    /// Fill the pipeline at the place jumped to.
+    #[inline]
+    pub fn fill(&mut self, bus: &mut Bus) {
+        let pc = self.next;
+        bus.refill = true;
+        self.pipe = if self.thumb() {
+            [bus.fetch16(pc) as u32, bus.fetch16(pc.wrapping_add(2)) as u32]
+        } else {
+            [bus.fetch32(pc), bus.fetch32(pc.wrapping_add(4))]
+        };
+        self.flushed = false;
+    }
+
+    /// Run one instruction. One that jumps fills the pipeline again before it is over:
+    /// nothing (an interrupt) comes between the two.
     #[inline]
     pub fn step(&mut self, bus: &mut Bus) {
+        if self.flushed {
+            self.fill(bus);
+        }
         let pc = self.next;
         if self.thumb() {
-            if self.flushed {
-                bus.refill = true;
-                self.pipe = [bus.fetch16(pc) as u32, bus.fetch16(pc.wrapping_add(2)) as u32];
-                self.flushed = false;
-            }
             let op = self.pipe[0] as u16;
             self.pipe[0] = self.pipe[1];
             self.next = pc.wrapping_add(2);
@@ -198,11 +210,6 @@ impl Cpu {
             bus.prefetch_thumb = true;
             self.thumb_op(bus, op);
         } else {
-            if self.flushed {
-                bus.refill = true;
-                self.pipe = [bus.fetch32(pc), bus.fetch32(pc.wrapping_add(4))];
-                self.flushed = false;
-            }
             let op = self.pipe[0];
             self.pipe[0] = self.pipe[1];
             self.next = pc.wrapping_add(4);
@@ -213,6 +220,9 @@ impl Cpu {
             if self.cond(op >> 28) {
                 self.arm_op(bus, op);
             }
+        }
+        if self.flushed && self.swi.is_none() {
+            self.fill(bus);
         }
     }
 

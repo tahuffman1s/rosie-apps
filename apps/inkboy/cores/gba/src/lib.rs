@@ -52,6 +52,12 @@ pub struct Gba {
     jit: Option<jit::Jit>,
     /// Recompiled code ran last: the interpreter's pipeline is not what is in memory.
     jit_ran: bool,
+    /// Blocks checked, and those whose clocks came out unlike the interpreter's; the last
+    /// one's difference.
+    pub checked: (u64, u64),
+    /// Check every block each time it runs, not only the first (for tests: slow).
+    pub check_all: bool,
+    clock_slip: u64,
 }
 
 impl Gba {
@@ -69,7 +75,7 @@ impl Gba {
         let mut bus = Bus::new(rom, save);
         // Until the front end says the time of day: the world's (UTC).
         bus.rtc.now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        Ok(Gba { cpu: Cpu::new(), bus, jit, jit_ran: false })
+        Ok(Gba { cpu: Cpu::new(), bus, jit, jit_ran: false, checked: (0, 0), check_all: false, clock_slip: 0 })
     }
 
     /// Whether the game's code is recompiled (else interpreted).
@@ -119,6 +125,11 @@ impl Gba {
     }
 
     /// The buttons held now (bits of [`key`]).
+    /// Clocks since power on (for tests).
+    pub fn clocks(&self) -> u64 {
+        self.bus.cycles
+    }
+
     pub fn set_keys(&mut self, held: u16) {
         self.bus.set_keys(held & 0x3FF);
     }
@@ -138,8 +149,14 @@ impl Gba {
         let mut check = false;
         {
             let (cpu, bus) = (&mut self.cpu, &mut self.bus);
-            if bus.irq_due() && cpu.irq() {
-                bus.halted = false;
+            if bus.irq_due() {
+                // The instruction it comes before is fetched all the same, and thrown
+                // away.
+                let fetch = bus.code_cost(cpu.next, cpu.thumb()) as u64;
+                if cpu.irq() {
+                    bus.halted = false;
+                    bus.idle(fetch);
+                }
             }
             if bus.halted {
                 bus.skip();
@@ -147,21 +164,33 @@ impl Gba {
                 // An interrupt on its way (it reaches the processor a few clocks after it
                 // is asked for) comes between two instructions: one at a time till it does,
                 // as a block cannot be broken into.
-                let irq_coming = bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at;
+                // The same for a DMA a write started, which takes the bus two clocks on.
+                let irq_coming =
+                    bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at || bus.dma_coming();
                 let jit_ran = &mut self.jit_ran;
+                let check_all = self.check_all;
                 let interpret = |cpu: &mut Cpu, bus: &mut Bus, jit_ran: &mut bool| {
-                    if std::mem::take(jit_ran) {
-                        cpu.resync(bus);
+                    // (An interrupt taken since has jumped: the step refills, and counts it.)
+                    if std::mem::take(jit_ran) && !cpu.flushed {
+                        if cpu.next < 0x4000 {
+                            // The BIOS only shows itself to a fetch: the refill again, its
+                            // clocks (counted by the block that jumped there) taken off.
+                            let clocks = bus.cycles;
+                            cpu.fill(bus);
+                            bus.cycles = clocks;
+                        } else {
+                            cpu.resync(bus);
+                        }
                     }
                     cpu.step(bus);
                 };
                 match &mut self.jit {
-                    Some(jit) if jit::compiles(cpu.next) && !irq_coming => {
+                    Some(jit) if jit::compiles(cpu.next) && !irq_coming && !jit.near(bus, cpu) => {
                         jit.forget(bus);
                         let (unchecked, bad) = jit.status(bus, cpu);
                         if bad {
                             interpret(cpu, bus, jit_ran);
-                        } else if unchecked {
+                        } else if unchecked || check_all {
                             check = true;
                         } else {
                             bus.left_bios();
@@ -202,7 +231,9 @@ impl Gba {
         bus.left_bios();
         let (clocks, waited) = jit.run_once(cpu, bus);
         bus.cycles += clocks as u64;
-        let jit_end = bus.cycles;
+        // (With what its last use of the bus makes the next fetch cost, where it has not
+        // counted that itself.)
+        let jit_end = bus.cycles + bus.fetch_more(cpu.next, cpu.thumb());
         let (jit_next, jit_thumb) = (cpu.next, cpu.thumb());
         let jit_cpu = (cpu.r, cpu.cpsr, cpu.spsr, cpu.swi);
         let jit_mem = self.memories();
@@ -222,7 +253,10 @@ impl Gba {
                     continue;
                 }
                 if g.cpu.next == jit_next && g.cpu.thumb() == jit_thumb {
-                    let off = g.bus.cycles.abs_diff(jit_end);
+                    // (A block has counted already what its last use of the bus makes
+                    // the next fetch cost.)
+                    let more = g.bus.fetch_more(g.cpu.next, jit_thumb);
+                    let off = (g.bus.cycles + more).abs_diff(jit_end);
                     if best.is_none_or(|(b, _)| off < b) {
                         best = Some((off, steps));
                     }
@@ -234,11 +268,21 @@ impl Gba {
                     break;
                 }
             }
+            if most.is_none() {
+                g.clock_slip = best.map_or(0, |b| b.0);
+            }
             most.or(best.map(|b| b.1))
         };
         let found = run(self, None);
         if let Some(steps) = found {
             run(self, Some(steps));
+        }
+        self.checked.0 += 1;
+        if self.clock_slip != 0 {
+            self.checked.1 += 1;
+            if std::env::var_os("INKBOY_SLIPS").is_some() && self.checked.1 <= 40 {
+                eprintln!("slip {} at {:08X} thumb {} (now {}, recompiled {})", self.clock_slip, key & !1, key & 1, self.bus.cycles, jit_end);
+            }
         }
         // The interpreter's way is kept: its pipeline is right.
         self.jit_ran = false;
@@ -281,6 +325,12 @@ impl Gba {
             )
         });
         let _ = waited;
+        if self.check_all && why.is_none() {
+            return;
+        }
+        if let (Some(why), true) = (&why, std::env::var_os("INKBOY_SLIPS").is_some()) {
+            eprintln!("slip: {why}");
+        }
         if let Some(jit) = self.jit.as_mut() {
             jit.checked(key, why);
         }

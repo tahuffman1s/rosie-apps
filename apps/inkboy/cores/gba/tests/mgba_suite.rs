@@ -39,9 +39,9 @@ fn log() -> Option<String> {
 const PASSED: &[(&str, u32, u32)] = &[
     ("Memory tests", 1552, 1552),
     ("I/O read tests", 130, 130),
-    ("Timing tests", 1213, 1201),
-    ("Timer count-up tests", 483, 451),
-    ("Timer IRQ tests", 65, 34),
+    ("Timing tests", 2000, 2000),
+    ("Timer count-up tests", 936, 936),
+    ("Timer IRQ tests", 90, 90),
     ("Shifter tests", 140, 140),
     ("Carry tests", 93, 93),
     ("Multiply long tests", 52, 52),

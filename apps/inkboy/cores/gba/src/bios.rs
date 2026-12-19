@@ -223,6 +223,8 @@ fn intr_wait(cpu: &mut Cpu, bus: &mut Bus, discard: bool, want: u16) {
     } else if check & want != 0 {
         bus.store16(0x0300_7FF8, check & !want);
         bus.waiting = false;
+        // The BIOS's own way out of its wait, by mGBA's suite: its timers are set by it.
+        bus.idle(23);
         return;
     }
     bus.waiting = true;

@@ -18,6 +18,10 @@ impl Snap {
         Snap { data: data.to_vec(), pos: 0, reading: true, short: false }
     }
 
+    pub fn reading(&self) -> bool {
+        self.reading
+    }
+
     pub fn bytes(&mut self, b: &mut [u8]) {
         if self.reading {
             match self.data.get(self.pos..self.pos + b.len()) {
