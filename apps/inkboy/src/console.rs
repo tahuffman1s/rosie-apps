@@ -61,6 +61,8 @@ pub enum Page {
     Controls,
     /// How the console runs, and the player's name.
     System,
+    /// What has been played, added up: only to read.
+    Records,
 }
 
 impl Page {
@@ -71,11 +73,12 @@ impl Page {
             Page::Picture => "PICTURE",
             Page::Controls => "CONTROLS",
             Page::System => "SYSTEM",
+            Page::Records => "RECORDS",
         }
     }
 
     fn named(name: &str) -> Option<Page> {
-        [Page::Shelf, Page::Picture, Page::Controls, Page::System].into_iter().find(|p| p.name() == name)
+        [Page::Shelf, Page::Picture, Page::Controls, Page::System, Page::Records].into_iter().find(|p| p.name() == name)
     }
 }
 /// How long the rewind's effect shows after a step back, and how often it changes (ms).
@@ -133,6 +136,8 @@ pub enum Mode {
     Achievements,
     /// Logging in to RetroAchievements: the name and password typed on a grid of letters.
     Login,
+    /// The screenshots taken, one at a time: the one shown (the newest is the first).
+    Album(usize),
 }
 
 /// What the player asked for.
@@ -256,7 +261,25 @@ pub struct Console {
     targets: Vec<((i32, i32, i32, i32), Target)>,
     /// The time, as the reader's clock has it (s).
     pub unix: i64,
+    /// The screenshots in the books folder, the newest first.
+    album: Vec<PathBuf>,
+    /// The one of them last shown, read from its file.
+    album_img: Option<(usize, GreyImage)>,
+    /// The RECORDS page's rows, added up when it is opened.
+    records: Vec<(&'static str, String)>,
+    /// Whole hours the open game had been played when last looked at: a round number
+    /// reached while playing is told (see [`MILESTONES`]).
+    hours: u64,
+    /// How far into [`CODE`] the buttons pressed on the shelf are.
+    code: usize,
 }
+
+/// Hours played of a game that are told with a box over it as they are reached.
+const MILESTONES: [u64; 8] = [1, 2, 5, 10, 25, 50, 100, 200];
+
+/// Pressed on the shelf, the console switches on again with all its sparkles.
+const CODE: [Act; 10] =
+    [Act::Up, Act::Up, Act::Down, Act::Down, Act::Left, Act::Right, Act::Left, Act::Right, Act::B, Act::A];
 
 fn now_label(then: i64, now: i64) -> String {
     let ago = (now - then).max(0);
@@ -347,6 +370,11 @@ impl Console {
             ra_note: None,
             badges: HashMap::new(),
             popups: VecDeque::new(),
+            album: Vec::new(),
+            album_img: None,
+            records: Vec::new(),
+            hours: 0,
+            code: 0,
             form: LoginForm::default(),
             login_rx: None,
             sim: false,
@@ -429,6 +457,7 @@ impl Console {
         };
         match Session::open(&game, &self.data, self.unix) {
             Ok(s) => {
+                self.hours = s.played_seconds() / 3600;
                 self.session = Some(s);
                 // Its own options, if it has any.
                 self.shelf_options = Some(Own::of(&self.settings));
@@ -542,6 +571,8 @@ impl Console {
                     out.push(("THIS GAME", if own { "OWN" } else { "AS ALL" }.to_string()));
                 }
                 if self.session.is_none() {
+                    out.push(("ALBUM", self.album.len().to_string()));
+                    out.push(opens(Page::Records));
                     out.push(("POWER OFF", String::new()));
                 }
                 out
@@ -554,6 +585,7 @@ impl Console {
                     ("FAVOURITE", if fav { "\u{2605}" } else { "NO" }.to_string()),
                     ("GAME INFO", String::new()),
                     ("FIND GAMES", String::new()),
+                    ("SURPRISE ME", String::new()),
                 ]
             }
             Page::Picture => vec![
@@ -576,11 +608,56 @@ impl Console {
                 }),
                 ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
             ],
+            Page::Records => self.records.clone(),
         }
+    }
+
+    /// The screenshots in the books folder, looked for again: the newest first.
+    fn find_album(&mut self) {
+        let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(self.books.join("Screenshots"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")))
+            .map(|p| (p.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p))
+            .collect();
+        found.sort_by(|a, b| b.cmp(a));
+        self.album = found.into_iter().map(|f| f.1).collect();
+        self.album_img = None;
+    }
+
+    /// What has been played, added up from what is kept of every game.
+    fn add_records(&mut self) {
+        let keys: Vec<(String, String)> = self.games.iter().map(|g| (g.key.clone(), g.name.clone())).collect();
+        let (mut total, mut played, mut top) = (0u64, 0usize, (0u64, String::new()));
+        for (key, name) in &keys {
+            let seconds = self.meta(key).seconds;
+            total += seconds;
+            played += (seconds > 0) as usize;
+            if seconds > top.0 {
+                top = (seconds, name.clone());
+            }
+        }
+        let favourites = keys.iter().filter(|k| self.settings.favourites.contains(&k.0)).count();
+        self.records = vec![
+            ("PLAYED", if total == 0 { "NOT YET".into() } else { played_label(total) }),
+            ("GAMES", format!("{played} OF {}", keys.len())),
+            ("TOP GAME", if top.0 == 0 { "-".into() } else { lcd::cut(&top.1.to_uppercase(), 12) }),
+            ("ITS TIME", if top.0 == 0 { "-".into() } else { played_label(top.0) }),
+            ("FAVOURITES", favourites.to_string()),
+            ("SCREENSHOTS", self.album.len().to_string()),
+        ];
     }
 
     /// The options at a page, the cursor on the row of a name.
     fn open_options(&mut self, page: Page, row: &str) {
+        if self.mode != Mode::Options {
+            self.find_album();
+        }
+        if page == Page::Records {
+            self.add_records();
+        }
         self.go(Mode::Options);
         self.page = page;
         self.cursor = self.options().iter().position(|o| o.0 == row).unwrap_or(0);
@@ -690,7 +767,25 @@ impl Console {
         };
         let rows = self.rows();
         self.dirty = true;
+        if matches!(self.mode, Mode::Shelf | Mode::Info) {
+            self.code = if act == CODE[self.code] { self.code + 1 } else { (act == CODE[0]) as usize };
+            if self.code == CODE.len() {
+                self.code = 0;
+                self.go(Mode::Boot);
+                self.boot_ms = now_ms;
+                return Go::Stay;
+            }
+        }
         match self.mode {
+            Mode::Album(i) => {
+                let n = self.album.len().max(1);
+                match act {
+                    Act::Left | Act::Prev | Act::Up => self.mode = Mode::Album((i + n - 1) % n),
+                    Act::Right | Act::Next | Act::Down | Act::A => self.mode = Mode::Album((i + 1) % n),
+                    _ => self.open_options(Page::Top, "ALBUM"),
+                }
+                Go::Stay
+            }
             Mode::Boot => {
                 self.go(Mode::Shelf);
                 Go::Stay
@@ -962,7 +1057,30 @@ impl Console {
                     self.open_options(page, "");
                     return Go::Stay;
                 }
+                if self.page == Page::Records {
+                    // Only to read.
+                    return Go::Stay;
+                }
                 match name {
+                    "ALBUM" if self.album.is_empty() => {
+                        self.note = Some("NO SCREENSHOTS YET: THE CAMERA KEY TAKES ONE".into());
+                    }
+                    "ALBUM" => {
+                        self.go(Mode::Album(0));
+                        return Go::Stay;
+                    }
+                    "SURPRISE ME" if self.games.len() < 2 => self.note = Some("NO OTHER GAME".into()),
+                    "SURPRISE ME" => {
+                        // Any game but the one in the middle, by the clocks' last digits.
+                        let n = self.games.len();
+                        let mut r = (self.unix as u64 ^ self.boot_ms.wrapping_mul(0x9E37_79B9)) | 1;
+                        r ^= r << 13;
+                        r ^= r >> 7;
+                        r ^= r << 17;
+                        self.at = (self.at + 1 + (r % (n as u64 - 1)) as usize) % n;
+                        self.go(Mode::Shelf);
+                        return Go::Stay;
+                    }
                     "TURBO A" => self.settings.turbo_a = !self.settings.turbo_a,
                     "TURBO B" => self.settings.turbo_b = !self.settings.turbo_b,
                     "FAST SPEED" => {
@@ -1298,6 +1416,21 @@ impl Console {
         }
         // The boxes, one after the other, while the game plays.
         if self.mode == Mode::Play {
+            // A round number of hours played, reached now.
+            if let Some(s) = self.session.as_ref() {
+                let hours = s.played_seconds() / 3600;
+                if hours > self.hours {
+                    self.hours = hours;
+                    if MILESTONES.contains(&hours) {
+                        self.popups.push_back(Popup {
+                            head: "TIME PLAYED!".into(),
+                            title: s.game.name.clone(),
+                            foot: if hours == 1 { "1 HOUR".into() } else { format!("{hours} HOURS") },
+                            badge: None,
+                        });
+                    }
+                }
+            }
             if let Some(s) = self.session.as_mut() {
                 let done = s.popup.as_ref().is_none_or(|(_, t0)| !popup::showing(now_ms.saturating_sub(*t0)));
                 if done {
@@ -1529,6 +1662,7 @@ impl Console {
             Mode::Cheats => self.draw_cheats(l),
             Mode::Achievements => self.draw_cheevos(l),
             Mode::Login => self.draw_login(l),
+            Mode::Album(i) => self.draw_album(l, i),
         }
         if let Some(note) = self.note.clone() {
             let lines = lcd::wrap(&note, 22, 4);
@@ -2218,6 +2352,34 @@ impl Console {
             }
             self.targets.push(((x + 10, ry, w - 20, row), Target::Row(i)));
         }
+    }
+
+    /// A screenshot, as large as fits, its name and which one it is under it. A touch on
+    /// the left or right of it turns to the one before or after, in the middle goes back.
+    fn draw_album(&mut self, l: &mut Lcd, i: usize) {
+        l.rect(0, 0, SW, l.h, true);
+        if self.album_img.as_ref().is_none_or(|(at, _)| *at != i) {
+            let img = self.album.get(i).and_then(|p| std::fs::read(p).ok()).and_then(|b| crate::art::grey_png(&b));
+            self.album_img = img.map(|img| (i, img));
+        }
+        let (room_w, room_h) = (SW - 40, l.h - 120);
+        match self.album_img.as_ref() {
+            Some((_, img)) => {
+                let (w, h) = fit(img, room_w, room_h);
+                let (x, y) = ((SW - w) / 2, 20 + (room_h - h) / 2);
+                l.image(img, x, y, w, h);
+                l.frame(x - 6, y - 6, w + 12, h + 12, 4);
+            }
+            None => l.text_mid("THIS ONE CANNOT BE SHOWN", 0, SW, 20 + room_h / 2, 3, false),
+        }
+        let name = self.album.get(i).and_then(|p| p.file_stem()).map(|n| n.to_string_lossy().to_uppercase());
+        let count = format!("{}/{}", i + 1, self.album.len());
+        let room = ((SW - 80 - lcd::width(&count, 3)) / 21 - 1).max(4) as usize;
+        l.text(&lcd::cut(&name.unwrap_or_default(), room), 40, l.h - 62, 3, false);
+        l.text(&count, SW - 40 - lcd::width(&count, 3), l.h - 62, 3, false);
+        self.targets.push(((0, 0, SW / 3, l.h), Target::Act(Act::Left)));
+        self.targets.push(((SW / 3, 0, SW / 3, l.h), Target::Act(Act::B)));
+        self.targets.push(((SW - SW / 3, 0, SW / 3, l.h), Target::Act(Act::Right)));
     }
 
     fn draw_slots(&mut self, l: &mut Lcd, save: bool) {

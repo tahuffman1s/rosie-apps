@@ -78,7 +78,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   until it stands still again.
 - **Options**: a short first page whose rows each open a page of the options that belong
   together (A or right opens one, B or left goes back to the row it was opened from):
-  - SHELF (on the shelf only): "Sort", "Game art", "Favourite", "Game info" and "Find games".
+  - SHELF (on the shelf only): "Sort", "Game art", "Favourite", "Game info", "Find games"
+    and "Surprise me", which turns the shelf to a game picked by chance.
   - PICTURE: SHADES (how dark Advance pictures are, a slider of nine steps: left and
     right, or a finger on a step); and for the Advance's picture GREYS (8, or the Game
     Boy's 4, which some games of few colours and much text look cleaner in) and SIZE:
@@ -92,11 +93,19 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     them), and the page keys.
   - SYSTEM: the Advance's recompiler, and the RetroAchievements name.
 
-  The first page of the shelf's options ends with "Power off". The recompiler, SHADES,
+  The first page of the shelf's options goes on with ALBUM, the screenshots taken with
+  the camera key, the newest first, one at a time and as large as fits, its name and
+  which one it is under it (left and right, or a touch on that side of it, turn to the
+  next; B or a touch in the middle goes back); and RECORDS, what has been played added
+  up: the time in all, how many of the games were played, the one played most and for
+  how long, the favourites and the screenshots. It ends with "Power off". The recompiler, SHADES,
   GREYS, SIZE and the two turbo buttons changed while a game is open are that game's own,
   and come back with it; changed on the shelf they are every other game's. While a game
   is open the first page ends with THIS GAME: OWN when its options are unlike the others'
   (choosing it gives them up), AS ALL when they are the same, and then it follows them.
+- **Hours played**: a game reaching 1, 2, 5, 10, 25, 50, 100 or 200 hours played says so
+  in a box over it, as an achievement does. And Up, Up, Down, Down, Left, Right, Left,
+  Right, B, A on the shelf switches the console on again, sparkles and all.
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
   for five minutes pauses itself.

@@ -205,6 +205,37 @@ fn the_options_are_on_the_console_too() {
 }
 
 #[test]
+fn the_album_and_the_records_are_looked_at_and_left() {
+    let d = tempfile::tempdir().unwrap();
+    // A screenshot, as the camera key leaves them.
+    let shots = d.path().join("books/Screenshots");
+    std::fs::create_dir_all(&shots).unwrap();
+    let mut file = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut file, 6, 4);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&[90; 6 * 4 * 3]).unwrap();
+    }
+    std::fs::write(shots.join("Practice 001.png"), file).unwrap();
+    // (A keyboard's keys: X is A, Z is B, the arrows.)
+    let (a, b, up) = ("typed 45 -\n", "typed 44 -\n", "typed 103 -\n");
+    // The options' fifth row is the album: into it, on to the next picture (the same, of
+    // one), and back; the sixth the records: into them, where A does nothing, and back.
+    // The console is still on: up to CONTROLS, and the page keys switched.
+    let script = format!(
+        "{BOOT}{SELECT}{}{a}typed 106 -\n{b}{DOWN_TAP}{a}{a}{b}{}{a}{}{a}wait 200\nkey home\n",
+        DOWN_TAP.repeat(4),
+        up.repeat(3),
+        DOWN_TAP.repeat(3)
+    );
+    let (code, power) = run(d.path(), &script);
+    assert_eq!(code, 0);
+    assert!(power.is_empty(), "{power:?}");
+    assert!(!Settings::load(&d.path().join("data")).page_keys);
+}
+
+#[test]
 fn keys_and_a_keyboard_play_too() {
     let d = tempfile::tempdir().unwrap();
     // Enter starts the game; arrow right five times, the menu key and Enter to go on,

@@ -437,6 +437,15 @@ pub fn best<'a>(list: &'a [String], query: &str) -> Option<&'a str> {
         .map(|s| s.as_str())
 }
 
+/// A PNG as greys (a screenshot, for the album).
+pub fn grey_png(bytes: &[u8]) -> Option<GreyImage> {
+    match decode(Kind::Cover, bytes)? {
+        Art::Cover(img) | Art::Logo(img) => Some(img),
+        #[allow(unreachable_patterns)]
+        _ => None,
+    }
+}
+
 /// A picture of the collection as greys on white. A logo loses the transparent space
 /// around it, so it fills the room it is given.
 fn decode(kind: Kind, bytes: &[u8]) -> Option<Art> {

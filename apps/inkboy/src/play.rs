@@ -392,6 +392,11 @@ impl Session {
         crate::shelf::write_atomic(&self.log, text.as_bytes());
     }
 
+    /// How long the game has been played in all, up to now (s).
+    pub fn played_seconds(&self) -> u64 {
+        self.meta.seconds + self.played_us / 1_000_000
+    }
+
     /// Everything, to be written soon: the game goes on meanwhile.
     pub fn keep_soon(&mut self, now: i64) {
         self.write_log();
