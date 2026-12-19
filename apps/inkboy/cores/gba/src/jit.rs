@@ -39,6 +39,17 @@ const CTX: u32 = 10;
 
 const AL: u32 = 0xE;
 
+// The offsets below are written into load and store instructions, which hold twelve bits.
+const _: () = {
+    assert!(std::mem::offset_of!(Cpu, cpsr) < 4096);
+    assert!(std::mem::offset_of!(Cpu, next) < 4096);
+    assert!(std::mem::offset_of!(Cpu, flushed) < 4096);
+    assert!(std::mem::offset_of!(Bus, cycles) < 4096);
+    assert!(std::mem::offset_of!(Bus, next_event) < 4096);
+    assert!(std::mem::offset_of!(Bus, pending) < 4096);
+    assert!(std::mem::offset_of!(Bus, stop) < 4096);
+};
+
 fn off_cpsr() -> u32 {
     std::mem::offset_of!(Cpu, cpsr) as u32
 }

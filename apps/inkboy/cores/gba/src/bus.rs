@@ -64,7 +64,21 @@ struct Dma {
     ctrl: u16,
 }
 
+// Laid out as written, with what recompiled code reaches by a small offset from the
+// bus's address first: an offset past 4095 does not fit in an instruction.
+#[repr(C)]
 pub struct Bus {
+    /// Clocks since power on.
+    pub cycles: u64,
+    /// When something next happens: [`Bus::events`] is due.
+    pub next_event: u64,
+    /// Recompiled code's clocks not yet added to `cycles` (they are when its block ends):
+    /// handed to the bus around a slow access so that the access happens at its time.
+    pub pending: u32,
+    /// Something that the recompiled code must stop for happened: an I/O register written
+    /// (it may raise an interrupt, halt, start a DMA), or code written over.
+    pub stop: bool,
+
     pub bios: Vec<u8>,
     pub ewram: Vec<u8>,
     pub iwram: Vec<u8>,
@@ -75,10 +89,6 @@ pub struct Bus {
     /// The cartridge clock, on the cartridge's pins.
     pub rtc: Rtc,
 
-    /// Clocks since power on.
-    pub cycles: u64,
-    /// When something next happens: [`Bus::events`] is due.
-    pub next_event: u64,
     /// The start of the current line.
     line_start: u64,
     in_hblank: bool,
@@ -116,16 +126,10 @@ pub struct Bus {
     pub refill: bool,
     /// WAITCNT's prefetch buffer is on.
     prefetch_on: bool,
-    /// Recompiled code's clocks not yet added to `cycles` (they are when its block ends):
-    /// handed to the bus around a slow access so that the access happens at its time.
-    pub pending: u32,
     /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
     /// made from: a write to one marks it in `dirty`, and its code goes.
     pub code_pages: Vec<bool>,
     pub dirty: Vec<u16>,
-    /// Something that the recompiled code must stop for happened: an I/O register written
-    /// (it may raise an interrupt, halt, start a DMA), or code written over.
-    pub stop: bool,
     /// WAITCNT changed what memory costs: recompiled code counted the old clocks.
     pub waits_changed: bool,
     /// Clocks per access by region (address bits 24 to 27): 16-bit, 32-bit, sequential.
