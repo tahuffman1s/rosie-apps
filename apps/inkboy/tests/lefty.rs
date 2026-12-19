@@ -34,7 +34,7 @@ fn the_buttons_go_to_the_left_hand() {
         ("wait 10\nwait 100\nwait 1800\n", "tap 350 1148\n", "tap 190 1100\n", "tap 712 948\n", "typed 44 -\n");
     let script = format!(
         "{boot}{select}{down}{down}{a}{}{a}wait 200\n{b}{b}wait 200\ntap 113 948\nwait 2300\nwait 500\nkey home\n",
-        down.repeat(6)
+        down.repeat(7)
     );
     assert_eq!(run(d.path(), &script), 0);
     assert!(Settings::load(&d.path().join("data")).lefty);

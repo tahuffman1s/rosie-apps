@@ -154,6 +154,21 @@ fn the_rewind_goes_back_and_the_game_plays_on_from_there() {
 }
 
 #[test]
+fn the_rewind_key_held_goes_back_and_let_go_plays_on() {
+    // REWIND KEY: HOLD. Stand a while, walk right, then hold the key (bottom left).
+    let walk = |held: &str| {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("data")).unwrap();
+        std::fs::write(d.path().join("data/settings.json"), r#"{"rewind_hold":true}"#).unwrap();
+        let script = format!("{BOOT}{OPEN}wait 1500\n{RIGHT}{held}wait 100\nkey home\n");
+        assert_eq!(run(d.path(), &script).0, 0);
+        figure(&left_at(d.path(), PRACTICE_KEY))
+    };
+    let (walked, back) = (walk(""), walk("long 70 1165\n"));
+    assert!(back.0 + 10 < walked.0, "{back:?} is back from {walked:?}");
+}
+
+#[test]
 fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
     let d = tempfile::tempdir().unwrap();
     demo::plant_games(&d.path().join("books"));

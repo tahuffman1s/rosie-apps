@@ -97,6 +97,11 @@ const ADVANCE_MS: u64 = 2300;
 /// The intro moves in steps of this long (ms): what the panel's quick mode takes, so that
 /// every step is seen whole and none is lost on the way.
 const INTRO_STEP_MS: u64 = 120;
+/// The rewind key held (the options' REWIND KEY: HOLD) steps back after this long, this
+/// often (ms): a moment is half a second of the game, so it runs back at more than twice
+/// the game's speed.
+const REWIND_HOLD_AFTER_MS: u64 = 300;
+const REWIND_HOLD_EVERY_MS: u64 = 200;
 /// A direction held repeats after this long, this often (ms).
 const REPEAT_AFTER_MS: u64 = 400;
 const REPEAT_EVERY_MS: u64 = 140;
@@ -623,6 +628,7 @@ impl Console {
                 ("TURBO B", on(self.settings.turbo_b)),
                 ("PAGE KEYS", on(self.settings.page_keys)),
                 ("FAST KEY", if self.settings.fast_hold { "HOLD" } else { "TAP" }.to_string()),
+                ("REWIND KEY", if self.settings.rewind_hold { "HOLD" } else { "TAP" }.to_string()),
                 ("A AND B", if self.settings.swap_ab { "SWAPPED" } else { "AS MARKED" }.to_string()),
                 ("HAND", if self.settings.lefty { "LEFT" } else { "RIGHT" }.to_string()),
             ],
@@ -1125,6 +1131,7 @@ impl Console {
                         self.apply_options();
                     }
                     "FAST KEY" => self.settings.fast_hold = !self.settings.fast_hold,
+                    "REWIND KEY" => self.settings.rewind_hold = !self.settings.rewind_hold,
                     "A AND B" => self.settings.swap_ab = !self.settings.swap_ab,
                     "HAND" => {
                         self.settings.lefty = !self.settings.lefty;
@@ -2597,6 +2604,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     // The finger holding fast forward down (when it is on only while held), and what
     // fast forward is to be: on or off.
     let mut fast_finger: Option<u32> = None;
+    // The finger holding the rewind key down (when held it goes back, and plays on when
+    // let go), and when it next steps back (ms).
+    let mut rew_finger: Option<u32> = None;
+    let mut rew_next = 0u64;
     let mut last_clean = 0u64;
 
     let end = loop {
@@ -2613,6 +2624,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
             if tap_until > now_ms {
                 w = w.min(tap_until - now_ms);
+            }
+            if rew_finger.is_some() {
+                w = w.min(rew_next.saturating_sub(now_ms));
             }
             if !matches!(con.mode, Mode::Shelf | Mode::Play) {
                 w = w.min(BLINK_MS - now_ms % BLINK_MS);
@@ -2647,6 +2661,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let mut rewind = false;
         let mut fast = false;
         let mut fast_to: Option<bool> = None;
+        let mut rew_let_go = false;
         for ev in events {
             if sim {
                 let t = ev.time_ms() * 1000;
@@ -2743,6 +2758,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                         show.present(cx, r, KEYS, false);
                         tap_until = now_ms + TAP_MS;
                         rew_down = true;
+                        if playing && con.settings.rewind_hold {
+                            rew_finger = Some(id);
+                            rew_next = now_ms + REWIND_HOLD_AFTER_MS;
+                        }
                         if playing {
                             pause = true;
                             rewind = true;
@@ -2792,6 +2811,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     if fast_finger == Some(id) {
                         fast_finger = None;
                         fast_to = Some(false);
+                    }
+                    if rew_finger == Some(id) {
+                        rew_finger = None;
+                        rew_let_go = true;
                     }
                 }
                 Event::Key { key, down, .. } => match key {
@@ -2980,11 +3003,25 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             if con.mode == Mode::Start && now_ms >= con.boot_ms + start_ms && go == Go::Stay {
                 go = Go::Play;
             }
+            // The rewind key held: a moment further back each step (those of the time
+            // that passed, a few at most), and the game plays on from there when it is
+            // let go.
+            let mut steps = 0;
+            while (rew_finger.is_some() || rew_let_go) && now_ms >= rew_next && steps < 8 {
+                rew_next += REWIND_HOLD_EVERY_MS;
+                steps += 1;
+                if matches!(con.mode, Mode::Rewind(_)) {
+                    acts.push(Act::Rewind);
+                }
+            }
             for a in acts {
                 go = con.act(a, now_ms);
                 if go != Go::Stay {
                     break;
                 }
+            }
+            if rew_let_go && go == Go::Stay && matches!(con.mode, Mode::Rewind(_)) {
+                go = con.act(Act::A, now_ms);
             }
             if con.mode == Mode::Shelf {
                 con.ask_boxes(sim);
@@ -3058,7 +3095,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let fast_on = con.session.as_ref().is_some_and(|s| s.fast) && con.front_id().is_some();
         let look = con.front_look();
         show.buttons(cx, down, fast_on, con.turbo(), look);
-        if rew_down && tap_until <= now_ms {
+        if rew_down && tap_until <= now_ms && rew_finger.is_none() {
             rew_down = false;
             let r = pad::draw_rewind_key(&mut show.canvas, false, con.front_look());
             show.present(cx, r, KEYS, false);

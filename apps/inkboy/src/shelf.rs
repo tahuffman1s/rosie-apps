@@ -413,6 +413,9 @@ pub struct Settings {
     pub lefty: bool,
     /// Fast forward is on only while its key is held, rather than switched by a tap.
     pub fast_hold: bool,
+    /// The rewind key held goes back for as long as it is held, and the game plays on
+    /// from there when it is let go (else a tap opens the rewind).
+    pub rewind_hold: bool,
     /// How fast the game runs, as a percentage in a corner of its picture.
     pub show_speed: bool,
     /// The whole screen is driven clean this often while a game plays (minutes; 0: never).
@@ -491,6 +494,7 @@ impl Default for Settings {
             swap_ab: false,
             lefty: false,
             fast_hold: false,
+            rewind_hold: false,
             show_speed: false,
             refresh_min: 0,
             idle_min: 5,

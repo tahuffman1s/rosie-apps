@@ -95,7 +95,9 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     changed, so what a step does is seen at once.
   - CONTROLS: fast forward's speed, the two turbo buttons (as the marks by A and B switch
     them), and the page keys; FAST KEY, whether ▶▶ switches fast forward with a tap or
-    has it on only while held; A AND B, as marked or swapped (the A button presses the
+    has it on only while held; REWIND KEY, whether ◀◀ opens the rewind with a tap or,
+    held, goes back a moment every fifth of a second for as long as it is held (the
+    picture running back) and plays on from there when let go; A AND B, as marked or swapped (the A button presses the
     game's B); and HAND, which puts the direction pad on the right and A and B on the
     left, for the left hand.
   - SYSTEM: the Advance's recompiler, and the RetroAchievements name; SPEED SHOWN, how
