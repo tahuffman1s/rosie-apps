@@ -404,6 +404,25 @@ pub struct Settings {
     /// A Game Boy Advance picture at three panel dots a game dot, every dot alike (smaller),
     /// rather than as wide as the screen (its dots three or four).
     pub sharp: bool,
+    /// How much of an Advance picture's light and dark goes to plain white and black: 0
+    /// (soft) to 2 (strong).
+    pub contrast: u8,
+    /// The A button presses the game's B, and B its A.
+    pub swap_ab: bool,
+    /// The direction pad on the right and A and B on the left, for the left hand.
+    pub lefty: bool,
+    /// Fast forward is on only while its key is held, rather than switched by a tap.
+    pub fast_hold: bool,
+    /// How fast the game runs, as a percentage in a corner of its picture.
+    pub show_speed: bool,
+    /// The whole screen is driven clean this often while a game plays (minutes; 0: never).
+    pub refresh_min: u32,
+    /// A game left alone pauses itself after this long (minutes; 0: never).
+    pub idle_min: u32,
+    /// How far back the rewind goes (seconds; 0: no rewind is kept).
+    pub rewind_s: u32,
+    /// A round number of hours played is told in a box over the game.
+    pub milestones: bool,
     /// The order of the shelf.
     pub sort: Sort,
     /// The games marked as favourites (by key): first on the shelf.
@@ -424,6 +443,8 @@ pub struct Own {
     pub turbo_b: bool,
     pub greys: u8,
     pub sharp: bool,
+    pub contrast: u8,
+    pub swap_ab: bool,
 }
 
 impl Default for Own {
@@ -435,7 +456,7 @@ impl Default for Own {
 impl Own {
     /// These options as `s` has them.
     pub fn of(s: &Settings) -> Own {
-        Own { recompile: s.recompile, recompile_check: s.recompile_check, shade: s.shade, turbo_a: s.turbo_a, turbo_b: s.turbo_b, greys: s.greys, sharp: s.sharp }
+        Own { recompile: s.recompile, recompile_check: s.recompile_check, shade: s.shade, turbo_a: s.turbo_a, turbo_b: s.turbo_b, greys: s.greys, sharp: s.sharp, contrast: s.contrast, swap_ab: s.swap_ab }
     }
 
     /// Put them into `s`.
@@ -447,6 +468,8 @@ impl Own {
         s.turbo_b = self.turbo_b;
         s.greys = if self.greys == 4 { 4 } else { 8 };
         s.sharp = self.sharp;
+        s.contrast = self.contrast.min(2);
+        s.swap_ab = self.swap_ab;
     }
 }
 
@@ -464,6 +487,15 @@ impl Default for Settings {
             turbo_b: false,
             greys: 8,
             sharp: false,
+            contrast: 1,
+            swap_ab: false,
+            lefty: false,
+            fast_hold: false,
+            show_speed: false,
+            refresh_min: 0,
+            idle_min: 5,
+            rewind_s: 120,
+            milestones: true,
             sort: Sort::Name,
             favourites: Default::default(),
             games: Default::default(),
@@ -472,6 +504,11 @@ impl Default for Settings {
 }
 
 pub const SPEEDS: [u32; 3] = [2, 3, 5];
+/// What the options offer for the screen driven clean, the pause of a game left alone
+/// (minutes; 0: never) and the rewind's length (seconds; 0: none).
+pub const REFRESHES: [u32; 4] = [0, 1, 5, 15];
+pub const IDLES: [u32; 4] = [5, 15, 0, 2];
+pub const REWINDS: [u32; 3] = [120, 60, 0];
 
 impl Settings {
     pub fn load(data: &Path) -> Settings {
@@ -484,6 +521,16 @@ impl Settings {
         }
         if s.greys != 4 {
             s.greys = 8;
+        }
+        s.contrast = s.contrast.min(2);
+        if !REFRESHES.contains(&s.refresh_min) {
+            s.refresh_min = 0;
+        }
+        if !IDLES.contains(&s.idle_min) {
+            s.idle_min = 5;
+        }
+        if !REWINDS.contains(&s.rewind_s) {
+            s.rewind_s = 120;
         }
         s
     }

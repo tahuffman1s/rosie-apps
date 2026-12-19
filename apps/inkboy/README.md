@@ -86,12 +86,25 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     FULL, as wide as the screen, a game dot three or four panel dots; or SHARP, three
     panel dots a game dot, every dot alike and each grey a mark in its own square, a tenth
     smaller with the glass black around it. Letters and thin lines are cleaner sharp.
+    CONTRAST says how much of the light and the dark goes to plain white and black:
+    SOFT keeps more greys in a dark game, STRONG makes paper whiter and ink blacker.
+    REFRESH drives the whole screen clean every 1, 5 or 15 minutes while a game plays
+    (a flash, which takes the ghosts of old pictures with it), or never.
     With an Advance game open the page sits at the foot of the screen and the game's
-    picture stays clear above it, drawn again as each of the three is changed, so what
-    a step of SHADES or the other GREYS does is seen at once.
+    picture stays clear above it, drawn again as SHADES, GREYS, SIZE or CONTRAST is
+    changed, so what a step does is seen at once.
   - CONTROLS: fast forward's speed, the two turbo buttons (as the marks by A and B switch
-    them), and the page keys.
-  - SYSTEM: the Advance's recompiler, and the RetroAchievements name.
+    them), and the page keys; FAST KEY, whether ▶▶ switches fast forward with a tap or
+    has it on only while held; A AND B, as marked or swapped (the A button presses the
+    game's B); and HAND, which puts the direction pad on the right and A and B on the
+    left, for the left hand.
+  - SYSTEM: the Advance's recompiler, and the RetroAchievements name; SPEED SHOWN, how
+    fast the game runs as a percentage in the bottom right corner of its picture, worked
+    out each second (100% is the console's own speed; less, and the reader is not
+    keeping up); PAUSE AFTER, how long a game left alone goes on before it pauses itself
+    (2, 5 or 15 minutes, or never); REWIND, how far back it goes (2 minutes, 1, or off,
+    which also spares the reader keeping a moment every half second); and HOURS PLAYED,
+    whether a round number of hours is told.
 
   The first page of the shelf's options goes on with ALBUM, the screenshots taken with
   the camera key, the newest first, one at a time and as large as fits, its name and
@@ -99,7 +112,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   next; B or a touch in the middle goes back); and RECORDS, what has been played added
   up: the time in all, how many of the games were played, the one played most and for
   how long, the favourites and the screenshots. It ends with "Power off". The recompiler, SHADES,
-  GREYS, SIZE and the two turbo buttons changed while a game is open are that game's own,
+  GREYS, SIZE, CONTRAST, A AND B and the two turbo buttons changed while a game is open are that game's own,
   and come back with it; changed on the shelf they are every other game's. While a game
   is open the first page ends with THIS GAME: OWN when its options are unlike the others'
   (choosing it gives them up), AS ALL when they are the same, and then it follows them.
@@ -108,7 +121,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   Right, B, A on the shelf switches the console on again, sparkles and all.
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
   out). The power key puts the reader to sleep and wakes up where it was. A game left alone
-  for five minutes pauses itself.
+  for five minutes pauses itself (the options' PAUSE AFTER says how long).
 
 ## Saving
 

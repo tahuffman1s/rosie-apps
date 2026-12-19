@@ -38,6 +38,20 @@ pub const SHOW_EVERY_MS: u64 = 40;
 /// this many of them (two minutes).
 pub const REWIND_FRAMES: u32 = 30;
 pub const REWIND_KEEP: usize = 240;
+
+/// How many moments the rewind keeps (the options' REWIND): up to [`REWIND_KEEP`]; with
+/// none, no moment is kept as the game runs.
+static REWIND_MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(REWIND_KEEP);
+
+/// The rewind going back so many seconds (0: none).
+pub fn set_rewind(seconds: u32) {
+    let moments = seconds as u64 * 1_000_000 / (FRAME_US * REWIND_FRAMES as u64);
+    REWIND_MOST.store((moments as usize).min(REWIND_KEEP), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn rewind_most() -> usize {
+    REWIND_MOST.load(std::sync::atomic::Ordering::Relaxed)
+}
 /// The most memory the rewind takes (bytes): a game with a big memory keeps fewer moments.
 const REWIND_BYTES: usize = 32 << 20;
 
@@ -138,7 +152,7 @@ impl Worker {
                     for (i, held) in b.buttons.iter().enumerate() {
                         e.set_buttons(*held);
                         e.since += 1;
-                        let moment = e.since >= REWIND_FRAMES;
+                        let moment = e.since >= REWIND_FRAMES && rewind_most() > 0;
                         e.frame(*held, (b.draw && i == last) || moment);
                         if moment {
                             e.since = 0;
@@ -264,7 +278,7 @@ impl Session {
             let mut e = self.gb();
             e.set_buttons(buttons);
             e.since += 1;
-            let moment = e.since >= REWIND_FRAMES;
+            let moment = e.since >= REWIND_FRAMES && rewind_most() > 0;
             e.frame(buttons, draw || moment);
             moment
         };
@@ -327,7 +341,7 @@ impl Session {
     fn keep_moment(&mut self, m: Moment) {
         let Moment { state, grey } = m;
         let each = state.len() + grey.len();
-        let most = (REWIND_BYTES / each.max(1)).clamp(2, REWIND_KEEP);
+        let most = (REWIND_BYTES / each.max(1)).clamp(2, rewind_most().max(2));
         while self.rewind.len() > most {
             self.rewind.pop_front();
         }
@@ -1238,6 +1252,11 @@ pub struct Pace {
     pub clock_s: u64,
     /// Pictures run, for turbo's beat.
     pub turbo: u32,
+    /// Pictures run since `since` (us), and from them how fast the game runs, in
+    /// hundredths of its own speed: worked out once a second.
+    pub ran: u64,
+    pub since: u64,
+    pub speed: Option<u32>,
 }
 
 impl Pace {
@@ -1306,14 +1325,30 @@ impl Pace {
                 }
             }
             self.turbo = self.turbo.wrapping_add(1);
+            if set.swap_ab {
+                // The A button is the game's B, and B its A.
+                let (a, bb) = (b & button::A != 0, b & button::B != 0);
+                b &= !(button::A | button::B);
+                b |= if a { button::B } else { 0 } | if bb { button::A } else { 0 };
+            }
             buttons.push(b);
             self.latch.iter_mut().for_each(|l| *l = l.saturating_sub(1));
         }
         // The second core runs these pictures while this one shows the last it ran (one
         // look later than it was drawn: a sixtieth of a second or so). In the sim the
         // pictures are shown as they are run, so a script sees what it did.
+        // How fast it runs: the pictures run in the last second against the second.
+        self.ran += total;
+        if self.since == 0 || now < self.since {
+            (self.since, self.ran) = (now, 0);
+        } else if now - self.since >= 1_000_000 {
+            let took = now - self.since;
+            self.speed = Some(((self.ran * FRAME_US * 100 + took / 2) / took) as u32);
+            (self.since, self.ran) = (now, 0);
+        }
+        let told = self.speed.filter(|_| set.show_speed);
         s.settle();
-        show_drawn(s, show, cx, now_ms, set.speed);
+        show_drawn(s, show, cx, now_ms, set.speed, told);
         s.lend(buttons, look, clock);
         if look {
             show.poke = false;
@@ -1321,13 +1356,13 @@ impl Pace {
         }
         if sim {
             s.settle();
-            show_drawn(s, show, cx, now_ms, set.speed);
+            show_drawn(s, show, cx, now_ms, set.speed, told);
         }
     }
 }
 
 /// The picture the second core last drew, to the panel.
-fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32) {
+fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32, told: Option<u32>) {
     if let Some(mut grey) = s.drawn.take() {
         let size = s.gb().size();
         if s.fast {
@@ -1341,8 +1376,24 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
                 s.flash = None;
             }
         }
+        if let Some(pct) = told {
+            speed_mark(&mut grey, size, pct);
+        }
         show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }
+}
+
+/// How fast the game runs, in the bottom right corner of its picture: "100%".
+pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), pct: u32) {
+    let mut c = Canvas::new(w as u32, h as u32);
+    c.pixels.copy_from_slice(grey);
+    let text = format!("{pct}%");
+    let tw = crate::pixel::width_of(&text, 1, true);
+    let (x, y) = (w as i32 - tw - 9, h as i32 - 16);
+    c.fill_rect(Rect::new(x, y, tw as u32 + 6, 13), 0);
+    c.fill_rect(Rect::new(x + 1, y + 1, tw as u32 + 4, 11), 255);
+    crate::pixel::text_of(&mut c, &text, x + 3, y + 3, 1, 0, true);
+    grey.copy_from_slice(&c.pixels);
 }
 
 /// A screenshot taken, on the game's picture `t` ms after: a white flash, then "SAVED" in

@@ -31,10 +31,10 @@ use crate::pixel;
 use rosie_app::rosie_ui::theme::{INK, PAPER};
 use crate::pad::{self, Hit, Led};
 use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, REWIND_FRAMES, TILE};
-use crate::shelf::{self, Game, Meta, Own, Saves, Settings, SLOTS, SPEEDS};
+use crate::shelf::{self, Game, Meta, Own, Saves, Settings, IDLES, REFRESHES, REWINDS, SLOTS, SPEEDS};
 
-/// With no button touched for this long the game is paused, to spare the battery.
-const IDLE_US: u64 = 5 * 60 * 1_000_000;
+/// (With no button touched for the options' PAUSE AFTER the game is paused, to spare the
+/// battery.)
 const KEEP_EVERY_US: u64 = 60 * 1_000_000;
 /// How long the shelf takes to slide by one box (ms).
 const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
@@ -272,6 +272,8 @@ pub struct Console {
     hours: u64,
     /// How far into [`CODE`] the buttons pressed on the shelf are.
     code: usize,
+    /// The console's front is to be drawn again (the buttons moved to the other hand).
+    pub redraw_front: bool,
 }
 
 /// Hours played of a game that are told with a box over it as they are reached.
@@ -280,6 +282,11 @@ const MILESTONES: [u64; 8] = [1, 2, 5, 10, 25, 50, 100, 200];
 /// Pressed on the shelf, the console switches on again with all its sparkles.
 const CODE: [Act; 10] =
     [Act::Up, Act::Up, Act::Down, Act::Down, Act::Left, Act::Right, Act::Left, Act::Right, Act::B, Act::A];
+
+/// The choice after `now` in `all`, round to the first again.
+fn after(all: &[u32], now: u32) -> u32 {
+    all[(all.iter().position(|v| *v == now).map_or(0, |i| i + 1)) % all.len()]
+}
 
 fn now_label(then: i64, now: i64) -> String {
     let ago = (now - then).max(0);
@@ -344,7 +351,10 @@ impl Console {
                 crate::machine::set_recompile(s.recompile, s.recompile_check);
                 crate::machine::set_shade(s.shade);
                 crate::machine::set_greys(s.greys);
+                crate::machine::set_contrast(s.contrast);
+                crate::play::set_rewind(s.rewind_s);
                 pad::set_sharp(s.sharp);
+                pad::set_lefty(s.lefty);
                 s
             },
             shelf_options: None,
@@ -375,6 +385,7 @@ impl Console {
             records: Vec::new(),
             hours: 0,
             code: 0,
+            redraw_front: false,
             form: LoginForm::default(),
             login_rx: None,
             sim: false,
@@ -428,7 +439,10 @@ impl Console {
         crate::machine::set_recompile(self.settings.recompile, self.settings.recompile_check);
         crate::machine::set_shade(self.settings.shade);
         crate::machine::set_greys(self.settings.greys);
+        crate::machine::set_contrast(self.settings.contrast);
+        crate::play::set_rewind(self.settings.rewind_s);
         pad::set_sharp(self.settings.sharp);
+        pad::set_lefty(self.settings.lefty);
     }
 
     /// The game in the middle of the shelf a favourite, or not.
@@ -481,6 +495,10 @@ impl Console {
     /// The game pauses: its menu, over its picture.
     /// Into the rewind, at now.
     pub fn open_rewind(&mut self) {
+        if self.settings.rewind_s == 0 {
+            self.note = Some("THE REWIND IS OFF: SEE THE OPTIONS, SYSTEM".into());
+            return;
+        }
         let Some(s) = self.session.as_mut() else { return };
         s.remember();
         let last = s.rewind.len() - 1;
@@ -593,12 +611,20 @@ impl Console {
                 ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
                 ("GREYS", self.settings.greys.to_string()),
                 ("SIZE", if self.settings.sharp { "SHARP" } else { "FULL" }.to_string()),
+                ("CONTRAST", ["SOFT", "NORMAL", "STRONG"][self.settings.contrast.min(2) as usize].to_string()),
+                ("REFRESH", match self.settings.refresh_min {
+                    0 => "OFF".to_string(),
+                    m => format!("{m} MIN"),
+                }),
             ],
             Page::Controls => vec![
                 ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
                 ("TURBO A", on(self.settings.turbo_a)),
                 ("TURBO B", on(self.settings.turbo_b)),
                 ("PAGE KEYS", on(self.settings.page_keys)),
+                ("FAST KEY", if self.settings.fast_hold { "HOLD" } else { "TAP" }.to_string()),
+                ("A AND B", if self.settings.swap_ab { "SWAPPED" } else { "AS MARKED" }.to_string()),
+                ("HAND", if self.settings.lefty { "LEFT" } else { "RIGHT" }.to_string()),
             ],
             Page::System => vec![
                 ("RECOMPILER", match (self.settings.recompile, self.settings.recompile_check) {
@@ -607,6 +633,16 @@ impl Console {
                     (true, true) => "CHECKED".to_string(),
                 }),
                 ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
+                ("SPEED SHOWN", on(self.settings.show_speed)),
+                ("PAUSE AFTER", match self.settings.idle_min {
+                    0 => "NEVER".to_string(),
+                    m => format!("{m} MIN"),
+                }),
+                ("REWIND", match self.settings.rewind_s {
+                    0 => "OFF".to_string(),
+                    s => format!("{} MIN", s / 60),
+                }),
+                ("HOURS PLAYED", on(self.settings.milestones)),
             ],
             Page::Records => self.records.clone(),
         }
@@ -978,11 +1014,7 @@ impl Console {
             Mode::Menu => match at {
                 0 => Go::Play,
                 1 => {
-                    let Some(s) = self.session.as_mut() else { return Go::Stay };
-                    // Now is the last moment of the rewind.
-                    s.remember();
-                    let last = s.rewind.len() - 1;
-                    self.go(Mode::Rewind(last));
+                    self.open_rewind();
                     Go::Stay
                 }
                 2 => {
@@ -1081,6 +1113,26 @@ impl Console {
                         self.go(Mode::Shelf);
                         return Go::Stay;
                     }
+                    "CONTRAST" => {
+                        self.settings.contrast = (self.settings.contrast + 1) % 3;
+                        self.apply_options();
+                        self.repaint_paused();
+                    }
+                    "REFRESH" => self.settings.refresh_min = after(&REFRESHES, self.settings.refresh_min),
+                    "PAUSE AFTER" => self.settings.idle_min = after(&IDLES, self.settings.idle_min),
+                    "REWIND" => {
+                        self.settings.rewind_s = after(&REWINDS, self.settings.rewind_s);
+                        self.apply_options();
+                    }
+                    "FAST KEY" => self.settings.fast_hold = !self.settings.fast_hold,
+                    "A AND B" => self.settings.swap_ab = !self.settings.swap_ab,
+                    "HAND" => {
+                        self.settings.lefty = !self.settings.lefty;
+                        self.apply_options();
+                        self.redraw_front = true;
+                    }
+                    "SPEED SHOWN" => self.settings.show_speed = !self.settings.show_speed,
+                    "HOURS PLAYED" => self.settings.milestones = !self.settings.milestones,
                     "TURBO A" => self.settings.turbo_a = !self.settings.turbo_a,
                     "TURBO B" => self.settings.turbo_b = !self.settings.turbo_b,
                     "FAST SPEED" => {
@@ -1421,7 +1473,7 @@ impl Console {
                 let hours = s.played_seconds() / 3600;
                 if hours > self.hours {
                     self.hours = hours;
-                    if MILESTONES.contains(&hours) {
+                    if MILESTONES.contains(&hours) && self.settings.milestones {
                         self.popups.push_back(Popup {
                             head: "TIME PLAYED!".into(),
                             title: s.game.name.clone(),
@@ -2315,7 +2367,8 @@ impl Console {
     fn list(&mut self, l: &mut Lcd, title: &str, items: &[(&str, String)]) {
         // Rows as tall as fit, at most 58 dots.
         let n = items.len().max(1) as i32;
-        let row = ((l.h - 126) / n).min(58);
+        // (Lower over a picture being tried, to leave more of it to see.)
+        let row = ((l.h - 126) / n).min(if self.tries_picture() { 44 } else { 58 });
         let (x, w) = (70, SW - 140);
         let h = 110 + n * row;
         let y = if self.tries_picture() { l.h - h - 8 } else { (l.h - h) / 2 };
@@ -2541,6 +2594,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     let mut tap_until = 0u64;
     // The finger that went down on the screen.
     let mut screen_finger: Option<u32> = None;
+    // The finger holding fast forward down (when it is on only while held), and what
+    // fast forward is to be: on or off.
+    let mut fast_finger: Option<u32> = None;
+    let mut last_clean = 0u64;
 
     let end = loop {
         let now = clock(sim_us, sim_base);
@@ -2589,6 +2646,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         let mut pause = false;
         let mut rewind = false;
         let mut fast = false;
+        let mut fast_to: Option<bool> = None;
         for ev in events {
             if sim {
                 let t = ev.time_ms() * 1000;
@@ -2661,7 +2719,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                         }
                     }
                     Hit::Fast => {
-                        if playing {
+                        if playing && con.settings.fast_hold {
+                            fast_finger = Some(id);
+                            fast_to = Some(true);
+                        } else if playing {
                             fast = true;
                         } else {
                             acts.push(Act::Fast);
@@ -2728,6 +2789,10 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     if screen_finger == Some(id) {
                         screen_finger = None;
                     }
+                    if fast_finger == Some(id) {
+                        fast_finger = None;
+                        fast_to = Some(false);
+                    }
                 }
                 Event::Key { key, down, .. } => match key {
                     Key::PageForward | Key::PageBack | Key::Enter if playing => {
@@ -2783,6 +2848,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                         } else {
                             acts.push(Act::B);
                         }
+                    } else if code == 15 && playing && con.settings.fast_hold {
+                        fast_to = Some(down);
                     } else if down && code == 15 {
                         if playing {
                             fast = true;
@@ -2853,11 +2920,23 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     show.present(cx, r, KEYS, false);
                 }
             }
-            if !sim && now.saturating_sub(last_input) > IDLE_US {
+            if let (Some(on), Some(s)) = (fast_to, con.session.as_mut()) {
+                if s.fast != on {
+                    s.fast = on;
+                    let r = pad::draw_fast(&mut show.canvas, on, s.game.look());
+                    show.present(cx, r, KEYS, false);
+                }
+            }
+            let idle = con.settings.idle_min as u64 * 60_000_000;
+            if !sim && idle != 0 && now.saturating_sub(last_input) > idle {
                 pause = true;
             }
             if pause {
                 if let Some(s) = con.session.as_mut() {
+                    if con.settings.fast_hold {
+                        s.fast = false;
+                        fast_finger = None;
+                    }
                     s.hold();
                     s.played(now.saturating_sub(play_from));
                 }
@@ -2921,6 +3000,17 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             con.new_cheats();
         }
         con.cheevo_tick(now_ms);
+        // The whole screen driven clean now and then while a game plays, if asked for.
+        let clean = con.settings.refresh_min as u64 * 60_000_000;
+        if con.mode == Mode::Play && go == Go::Stay && clean != 0 && now.saturating_sub(last_clean) >= clean {
+            last_clean = now;
+            let shot = con.shot();
+            show.game_area = pad::game_area(con.front_look());
+            show.everything(cx, con.pic(&shot, &lcd), |c| {
+                con.draw_front(c);
+                pad::draw_led(c, led, con.front_look());
+            }, true);
+        }
         match go {
             Go::Stay => {}
             Go::Exit => break End::Exit,
@@ -2930,6 +3020,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 pace.release();
                 pace.next = now;
                 play_from = now;
+                last_clean = now;
                 last_input = now;
                 show.poke = true;
             }
@@ -2951,7 +3042,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
         }
         // The front: the game's or the console's own.
-        if con.front_id() != front {
+        if con.front_id() != front || std::mem::take(&mut con.redraw_front) {
             front = con.front_id();
             let shot = con.shot();
             led = con.led(now_ms, last_input / 1000);
@@ -3041,6 +3132,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             }
             if let Some((p, t0)) = &s.popup {
                 popup::draw(&mut grey, size, p, (now / 1000).saturating_sub(*t0));
+            }
+            if let Some(pct) = pace.speed.filter(|_| con.settings.show_speed) {
+                crate::play::speed_mark(&mut grey, size, pct);
             }
             show.look(cx, now / 1000, size, |b| b.copy_from_slice(&grey));
         }

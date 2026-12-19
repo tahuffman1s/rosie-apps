@@ -134,14 +134,43 @@ fn gcd(a: usize, b: usize) -> usize {
 /// The strip of the glass under the picture that holds the console's name.
 const NAME_H: i32 = 52;
 
-const DPAD: (i32, i32) = (190, 1023);
+const DPAD_AT: (i32, i32) = (190, 1023);
 /// How far from its middle the direction pad still answers, and the still spot in the middle.
 const DPAD_REACH: i32 = 180;
 const DPAD_REST: i32 = 24;
 const ARM: i32 = 132;
 const ARM_W: i32 = 88;
-const A: (i32, i32) = (680, 996);
-const B: (i32, i32) = (534, 1068);
+const A_AT: (i32, i32) = (680, 996);
+const B_AT: (i32, i32) = (534, 1068);
+
+/// The pad on the right and A and B on the left (the options' HAND), for the left hand.
+static LEFTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_lefty(on: bool) {
+    LEFTY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A place of the controls as the hand has them: mirrored for the left.
+fn handed(at: (i32, i32)) -> (i32, i32) {
+    if LEFTY.load(std::sync::atomic::Ordering::Relaxed) {
+        (825 - at.0, at.1)
+    } else {
+        at
+    }
+}
+
+/// Where the direction pad, A and B are.
+fn dpad() -> (i32, i32) {
+    handed(DPAD_AT)
+}
+
+fn a_at() -> (i32, i32) {
+    handed(A_AT)
+}
+
+fn b_at() -> (i32, i32) {
+    handed(B_AT)
+}
 const ROUND: i32 = 60;
 const ROUND_REACH: i32 = 112;
 /// How far a button stands off its shadow, and how far it goes down when pressed.
@@ -349,7 +378,7 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
     if (!below && bezel(look).contains(x, y)) || (look != Look::Advance && on_menu(x, y, look)) {
         return Hit::Menu;
     }
-    for (at, a) in [(A, true), (B, false)] {
+    for (at, a) in [(a_at(), true), (b_at(), false)] {
         if on_turbo(at, x, y) {
             return Hit::Turbo(a);
         }
@@ -359,13 +388,13 @@ pub fn hit(x: i32, y: i32, look: Look) -> Hit {
             return h;
         }
     }
-    let (da, db) = (dist2(A, x, y), dist2(B, x, y));
+    let (da, db) = (dist2(a_at(), x, y), dist2(b_at(), x, y));
     if da.min(db) <= ROUND_REACH * ROUND_REACH {
         return Hit::Buttons(if da <= db { button::A } else { button::B });
     }
-    let d = dist2(DPAD, x, y);
+    let d = dist2(dpad(), x, y);
     if (DPAD_REST * DPAD_REST..=DPAD_REACH * DPAD_REACH).contains(&d) {
-        let (dx, dy) = (x - DPAD.0, y - DPAD.1);
+        let (dx, dy) = (x - dpad().0, y - dpad().1);
         let mut bits = 0;
         // Within about 22 degrees of an axis it is that direction alone; between, both.
         if dx.abs() * 12 >= dy.abs() * 5 {
@@ -508,7 +537,7 @@ pub fn draw_fast(c: &mut Canvas, on: bool, look: Look) -> Rect {
 
 /// The turbo toggle under A (`a`) or B, on or off; returns its place.
 pub fn draw_turbo(c: &mut Canvas, a: bool, on: bool, look: Look) -> Rect {
-    let at = if a { A } else { B };
+    let at = if a { a_at() } else { b_at() };
     let r = turbo_area(at);
     at_controls(c, look, r, false, |c| {
         // Afresh on the body: only where a bean or its shadow can be, as the button
@@ -532,7 +561,10 @@ pub fn draw_turbo(c: &mut Canvas, a: bool, on: bool, look: Look) -> Rect {
 /// the right, down positive): A's up and to its right, B's up and to its left, as a
 /// GameCube pad's X and Y beside its A.
 fn turbo_side(at: (i32, i32)) -> f32 {
-    if at == A { -45.0 } else { -135.0 }
+    // (Away from the other button: mirrored with them for the left hand.)
+    let outer = if at.0 > 412 { -45.0 } else { -135.0 };
+    let inner = if at.0 > 412 { -135.0 } else { -45.0 };
+    if at == a_at() { outer } else { inner }
 }
 
 /// How far an angle is from another, either way round (degrees).
@@ -883,7 +915,7 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], gb: boo
     // The direction pad: a cross of square dots with a pointer on each arm, standing on
     // its shadow. Held, it tips towards the shadow, and the arms held turn grey.
     let dirs = down & 0x0F;
-    let (x, y) = DPAD;
+    let (x, y) = dpad();
     let across = |dx: i32, dy: i32| Rect::new(x - ARM + dx, y - ARM_W / 2 + dy, 2 * ARM as u32, ARM_W as u32);
     let along = |dx: i32, dy: i32| Rect::new(x - ARM_W / 2 + dx, y - ARM + dy, ARM_W as u32, 2 * ARM as u32);
     // The shadow, its stepped corners as the cross's own: under where the pad stands, and
@@ -929,7 +961,7 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], gb: boo
     }
     pixel::checker(c, Rect::new(x - 16, y - 16, 32, 32), 8, INK, PAPER);
 
-    for (at, name, bit) in [(A, "A", button::A), (B, "B", button::B)] {
+    for (at, name, bit) in [(a_at(), "A", button::A), (b_at(), "B", button::B)] {
         let pushed = down & bit != 0;
         for d in [0, PUSH / 2, PUSH, LIFT] {
             disc_shade(c, at.0 + d, at.1 + d, ROUND, 8);
@@ -947,8 +979,8 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], gb: boo
         );
     }
     // Over A's and B's shadows.
-    turbo_key(c, A, turbo[0]);
-    turbo_key(c, B, turbo[1]);
+    turbo_key(c, a_at(), turbo[0]);
+    turbo_key(c, b_at(), turbo[1]);
 }
 
 /// [`pixel::disc`] in the shadow's pattern.
@@ -969,9 +1001,9 @@ pub fn pressed_areas(was: u16, now: u16, look: Look) -> Vec<Rect> {
     let mut out = Vec::new();
     if changed & 0x0F != 0 {
         let reach = ARM + LIFT;
-        out.push(Rect::new(DPAD.0 - ARM, DPAD.1 - ARM, (ARM + reach) as u32, (ARM + reach) as u32));
+        out.push(Rect::new(dpad().0 - ARM, dpad().1 - ARM, (ARM + reach) as u32, (ARM + reach) as u32));
     }
-    for (bit, at) in [(button::A, A), (button::B, B)] {
+    for (bit, at) in [(button::A, a_at()), (button::B, b_at())] {
         if changed & bit != 0 {
             let side = (2 * ROUND + LIFT.max(PUSH)) as u32;
             out.push(Rect::new(at.0 - ROUND, at.1 - ROUND, side, side));

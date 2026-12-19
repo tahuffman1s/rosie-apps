@@ -383,13 +383,15 @@ impl Gba {
     /// sky's shading, where four left bands. The same for every picture, so the greys hold
     /// still as the picture changes, and the game's own fades show.
     pub fn grey_shaded(&self, out: &mut [u8], gamma: f32) {
-        self.grey_in(out, gamma, GREYS);
+        self.grey_in(out, gamma, GREYS, 1);
     }
 
     /// [`grey_shaded`](Self::grey_shaded) in `greys` greys rather than [`GREYS`] (2 at
     /// least): 4 are the Game Boy's own.
-    pub fn grey_in(&self, out: &mut [u8], gamma: f32, greys: usize) {
-        let table = table(gamma, greys.clamp(2, 16));
+    /// `contrast` says how much of the light and the dark goes to plain white and black:
+    /// little (0), as written at [`BLACK`] (1), or much (2).
+    pub fn grey_in(&self, out: &mut [u8], gamma: f32, greys: usize, contrast: u8) {
+        let table = table(gamma, greys.clamp(2, 16), contrast.min(2));
         for (o, c) in out.iter_mut().zip(&self.bus.ppu.frame) {
             *o = table[(*c & 0x7FFF) as usize];
         }
@@ -507,27 +509,32 @@ const BLACK: f32 = 0.05;
 const WHITE: f32 = 0.85;
 
 /// [`Gba::grey_shaded`]'s grey of each brightness.
-fn ramp(gamma: f32, greys: usize) -> [u8; 256] {
+fn ramp(gamma: f32, greys: usize, contrast: u8) -> [u8; 256] {
     let mut out = [0u8; 256];
     let top = (greys - 1) as f32;
+    let (black, white) = match contrast {
+        0 => (0.02, 0.95),
+        1 => (BLACK, WHITE),
+        _ => (0.12, 0.72),
+    };
     for (l, o) in out.iter_mut().enumerate() {
         let v = (l as f32 / 255.0).powf(gamma);
-        let step = (((v - BLACK) / (WHITE - BLACK)).clamp(0.0, 1.0) * top).round();
+        let step = (((v - black) / (white - black)).clamp(0.0, 1.0) * top).round();
         *o = (step * 255.0 / top).round() as u8;
     }
     out
 }
 
 /// The grey of every colour at `gamma` in `greys` greys, worked out once for each asked for.
-fn table(gamma: f32, greys: usize) -> std::sync::Arc<[u8]> {
-    type Made = Option<((u32, usize), std::sync::Arc<[u8]>)>;
+fn table(gamma: f32, greys: usize, contrast: u8) -> std::sync::Arc<[u8]> {
+    type Made = Option<((u32, usize, u8), std::sync::Arc<[u8]>)>;
     static MADE: std::sync::Mutex<Made> = std::sync::Mutex::new(None);
-    let key = (gamma.to_bits(), greys);
+    let key = (gamma.to_bits(), greys, contrast);
     let mut made = MADE.lock().unwrap_or_else(|p| p.into_inner());
     match &*made {
         Some((k, table)) if *k == key => table.clone(),
         _ => {
-            let ramp = ramp(gamma, greys);
+            let ramp = ramp(gamma, greys, contrast);
             let table: std::sync::Arc<[u8]> = (0..0x8000u16).map(|c| ramp[luma(c) as usize]).collect();
             *made = Some((key, table.clone()));
             table
@@ -569,15 +576,15 @@ mod grey_tests {
         // Outlines, trees, grass, path, white.
         let at = [40, 106, 181, 220, 250];
         let step = |g: u8| (g as usize * (GREYS - 1) + 127) / 255;
-        let light = ramp(1.6, GREYS);
+        let light = ramp(1.6, GREYS, 1);
         assert_eq!(at.map(|l| step(light[l])), [0, 2, 5, 6, 7]);
-        let dark = ramp(2.2, GREYS);
+        let dark = ramp(2.2, GREYS, 1);
         assert_eq!(at.map(|l| step(dark[l])), [0, 1, 4, 6, 7]);
     }
 
     #[test]
     fn there_are_eight_greys_from_black_to_white() {
-        let ramp = ramp(1.6, GREYS);
+        let ramp = ramp(1.6, GREYS, 1);
         let mut seen: Vec<u8> = ramp.to_vec();
         seen.dedup();
         assert_eq!(seen.len(), GREYS);
@@ -586,7 +593,7 @@ mod grey_tests {
         // Paper that is not quite white is white, ink that is not quite black is black.
         assert_eq!((ramp[245], ramp[30]), (255, 0));
         // Four are the Game Boy's.
-        let mut four = super::ramp(1.6, 4).to_vec();
+        let mut four = super::ramp(1.6, 4, 1).to_vec();
         four.dedup();
         assert_eq!(four, [0, 85, 170, 255]);
     }

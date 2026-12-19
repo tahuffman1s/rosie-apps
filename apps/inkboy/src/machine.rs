@@ -59,6 +59,14 @@ pub fn set_greys(greys: u8) {
     GREYS.store(if greys == 4 { 4 } else { 8 }, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How much of the light and the dark of Game Boy Advance pictures goes to plain white
+/// and black (the options' CONTRAST): 0 to 2.
+static CONTRAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+pub fn set_contrast(step: u8) {
+    CONTRAST.store(step.min(2), std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn set_recompile(on: bool, checked: bool) {
     RECOMPILE.store(if !on { 0 } else if checked { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
@@ -249,7 +257,7 @@ impl Machine for Gba {
     }
     fn grey(&self, out: &mut [u8]) {
         use std::sync::atomic::Ordering::Relaxed;
-        Gba::grey_in(self, out, gamma(SHADE.load(Relaxed)), GREYS.load(Relaxed) as usize)
+        Gba::grey_in(self, out, gamma(SHADE.load(Relaxed)), GREYS.load(Relaxed) as usize, CONTRAST.load(Relaxed))
     }
     fn changed_save(&mut self) -> Option<Vec<u8>> {
         Gba::changed_save(self)
