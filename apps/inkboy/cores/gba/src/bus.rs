@@ -8,7 +8,9 @@ use crate::snap::Snap;
 
 /// Clocks in a line of the screen, and before its horizontal blank.
 pub const LINE: u64 = 1232;
-pub const HDRAW: u64 = 960;
+/// (The H-blank flag, its interrupt and its DMA come 1006 clocks into a line, 46 after
+/// the last dot is drawn.)
+pub const HDRAW: u64 = 1006;
 pub const LINES: u32 = 228;
 pub const VISIBLE: u32 = 160;
 
@@ -16,6 +18,7 @@ pub const IRQ_VBLANK: u16 = 1 << 0;
 pub const IRQ_HBLANK: u16 = 1 << 1;
 pub const IRQ_VCOUNT: u16 = 1 << 2;
 pub const IRQ_TIMER0: u16 = 1 << 3;
+pub const IRQ_SERIAL: u16 = 1 << 7;
 pub const IRQ_DMA0: u16 = 1 << 8;
 pub const IRQ_KEYPAD: u16 = 1 << 12;
 
@@ -67,6 +70,8 @@ struct Dma {
 /// The clocks from an interrupt being asked for to its reaching the processor, which
 /// takes it before its next instruction (mGBA's suite measures both).
 const IRQ_DELAY: u64 = 3;
+/// (A transfer of the serial port starts a little after it is asked for: by mGBA's suite.)
+const SIO_DELAY: u64 = 11;
 
 /// The clocks from the write that starts a DMA to its taking the bus.
 const DMA_DELAY: u64 = 2;
@@ -95,6 +100,14 @@ pub struct Bus {
     /// The same as recompiled code keeps it (less the most its block's code can use),
     /// handed over around a slow access.
     pub credit_x: i32,
+    /// A slow load ran past what its block allowed for: where its stub goes back to, to
+    /// leave the block after its instruction (see `jit::at_site`). Nothing otherwise.
+    pub alt: u32,
+    /// The clocks the rest of a block may take after the instruction the interpreter is
+    /// called for (`jit::NO_REST`: no matter).
+    pub rest: u32,
+    /// An access that is not its instruction's last ran past what its block allowed for.
+    pub over: bool,
     /// When the next thing happens that the game can see to the clock (an interrupt it
     /// has let in, a DMA at the blank): recompiled code, which is run a block at a time,
     /// stops short of it and the interpreter goes up to it, one instruction at a time.
@@ -130,6 +143,8 @@ pub struct Bus {
     pub halted: bool,
     /// In the BIOS's wait for an interrupt: it has forgotten the old ones already.
     pub waiting: bool,
+    /// A Halt call is under way: made again once woken, it is over (see `bios::halt`).
+    pub halt_back: bool,
     /// An interrupt is asked for and enabled: the processor takes it.
     pub irq_line: bool,
     /// When an interrupt asked for reaches the processor (and wakes it): seven clocks
@@ -139,6 +154,10 @@ pub struct Bus {
     dma: [Dma; 4],
     /// The last value DMA carried: what it writes when it reads from where it cannot.
     dma_latch: u32,
+    /// Where the processor was (its r15) when a DMA last ran: see `open_bus`.
+    dma_r15: u32,
+    /// When the serial port's transfer is over (it is sending by its own clock).
+    sio_at: u64,
     fifo: [u8; 2],
     /// Buttons held (bits of KEYINPUT, set when held).
     pub keys: u16,
@@ -203,11 +222,14 @@ impl Bus {
             draw: true,
             halted: false,
             waiting: false,
+            halt_back: false,
             irq_line: false,
             irq_at: u64::MAX,
             timers: [Timer::default(); 4],
             dma: [Dma::default(); 4],
             dma_latch: 0,
+            dma_r15: 0,
+            sio_at: u64::MAX,
             fifo: [0; 2],
             keys: 0,
             bios_latch: 0xE129_F000,
@@ -219,6 +241,9 @@ impl Bus {
             prefetch_on: false,
             credit: 0,
             credit_x: 0,
+            alt: 0,
+            rest: 0xFFFF,
+            over: false,
             exact_at: u64::MAX,
             near_at: 1 << 30,
             slack: 0,
@@ -401,6 +426,10 @@ impl Bus {
     /// BIOS, OAM and internal work memory, which are 32 bits wide, with its neighbour.
     pub fn open_bus(&self) -> u32 {
         let p = self.prefetch;
+        // The instruction right after a DMA finds what the DMA last carried still there.
+        if p.wrapping_sub(self.dma_r15) == if self.prefetch_thumb { 2 } else { 4 } {
+            return self.dma_latch;
+        }
         if !self.prefetch_thumb {
             return self.code16(p & !3) as u32 | (self.code16((p & !3) + 2) as u32) << 16;
         }
@@ -884,6 +913,77 @@ impl Bus {
         }
     }
 
+    /// The serial port's mode: 0 and 1 send 8 and 32 bits, 2 is for several consoles, 3 the
+    /// UART; 4 the pins by hand, 5 the JOY bus. (No cable is ever plugged in.)
+    fn sio_mode(&self) -> u32 {
+        match (self.io[0x135] >> 6, (self.io[0x129] >> 4) & 3) {
+            (2, _) => 4,
+            (3, _) => 5,
+            (_, m) => m as u32,
+        }
+    }
+
+    /// One of the serial port's registers as read, with nothing at the cable's other end:
+    /// its lines are pulled high. By mGBA's suite.
+    fn sio_value(&self, a: usize) -> u16 {
+        let reg = |a: usize| self.io[a] as u16 | (self.io[a + 1] as u16) << 8;
+        let mode = self.sio_mode();
+        match a {
+            // The 32 bits sent and received; the others' data only comes down the cable.
+            0x120 | 0x122 if mode == 1 => reg(a),
+            0x128 => match (self.io[0x129] >> 4) & 3 {
+                // Several consoles: this one is not the first, and all are ready.
+                2 => (reg(a) & 0x7F83) | 0x000C,
+                // The UART: nothing received, room to send.
+                3 => (reg(a) & 0x7F8F) | 0x0020,
+                _ => (reg(a) & 0x7F8B) | 0x0004,
+            },
+            0x12A if mode != 3 => reg(a),
+            0x134 => {
+                let v = reg(a);
+                let lines = match mode {
+                    // By hand: what is put out on the lines set to output, high on the rest.
+                    4 => (v & (v >> 4) | !(v >> 4)) & 0xF,
+                    5 => 0xC,
+                    // Its clock rests high, and its output where the game leaves it.
+                    0 | 1 => 0x5 | (self.io[0x128] as u16 & 8),
+                    _ => 0xF,
+                };
+                (v & 0xC1F0) | lines
+            }
+            0x140 => reg(a) & 0x0040,
+            0x158 => reg(a) & 0x0030,
+            _ => 0,
+        }
+    }
+
+    /// The serial port's control was written: a transfer of 8 or 32 bits by the console's
+    /// own clock (a quarter or two megahertz) goes ahead with nothing plugged in.
+    fn sio_control(&mut self) {
+        let c = self.io[0x128];
+        if c & 0x80 == 0 || self.sio_mode() > 1 || c & 1 == 0 {
+            self.sio_at = u64::MAX;
+        } else if self.sio_at == u64::MAX {
+            let bits = if self.sio_mode() == 1 { 32 } else { 8 };
+            self.sio_at = self.cycles + bits * if c & 2 != 0 { 8 } else { 64 } + SIO_DELAY;
+            self.next_event = self.next_event.min(self.sio_at);
+        }
+    }
+
+    /// The transfer is over: ones came in on the empty line.
+    fn sio_done(&mut self, when: u64) {
+        self.sio_at = u64::MAX;
+        self.io[0x128] &= 0x7F;
+        if self.sio_mode() == 1 {
+            self.io[0x120..0x124].fill(0xFF);
+        } else {
+            self.io[0x12A] = 0xFF;
+        }
+        if self.io[0x129] & 0x40 != 0 {
+            self.request_at(IRQ_SERIAL, when);
+        }
+    }
+
     /// An I/O register's byte as kept (before its mask).
     fn io_value(&mut self, a: usize) -> u8 {
         match a {
@@ -913,6 +1013,8 @@ impl Bus {
             }
             0x130 => !(self.keys as u8),
             0x131 => !((self.keys >> 8) as u8) & 3,
+            0x132 | 0x133 => self.io[a],
+            0x120..=0x15B => (self.sio_value(a & !1) >> ((a & 1) * 8)) as u8,
             _ => self.io[a],
         }
     }
@@ -975,6 +1077,12 @@ impl Bus {
                 self.io[a] = v;
                 self.check_keypad();
             }
+            0x128 | 0x129 | 0x134 | 0x135 => {
+                self.io[a] = v;
+                self.sio_control();
+            }
+            // (The JOY bus's flags are cleared by writing them: none is ever set.)
+            0x124..=0x127 | 0x150..=0x157 => {}
             0x200 | 0x201 => {
                 self.io[a] = v;
                 self.update_irq();
@@ -1178,11 +1286,12 @@ impl Bus {
     }
 
     /// The DMA channels waiting for `timing` (1 vertical blank, 2 horizontal) go.
-    fn dma_on(&mut self, timing: u16) {
+    fn dma_on(&mut self, timing: u16, when: u64) {
         for ch in 0..4 {
             let c = self.dma[ch].ctrl;
             if c & 0x8000 != 0 && (c >> 12) & 3 == timing {
-                self.run_dma(ch);
+                self.dma_now |= 1 << ch;
+                self.dma_at = self.dma_at.min(when + DMA_DELAY);
             }
         }
     }
@@ -1260,6 +1369,7 @@ impl Bus {
         // The bus was DMA's: the processor's next fetch is not sequential. The prefetch
         // buffer went on meanwhile, if the cartridge was left alone.
         self.nonseq = true;
+        self.dma_r15 = self.prefetch;
         if touched {
             self.credit = 0;
             self.cut = true;
@@ -1297,7 +1407,10 @@ impl Bus {
             if self.dma_at <= self.cycles {
                 self.dma_due();
             }
-            let mut next = self.dma_at;
+            if self.sio_at <= self.cycles {
+                self.sio_done(self.sio_at);
+            }
+            let mut next = self.dma_at.min(self.sio_at);
             for t in 0..4 {
                 let at = self.timers[t].at;
                 if at <= self.cycles {
@@ -1349,7 +1462,7 @@ impl Bus {
         if seen {
             at = at.min(self.line_start + if self.in_hblank { LINE } else { HDRAW });
         }
-        self.exact_at = at;
+        self.exact_at = at.min(self.sio_at);
         // (Kept near the clock: recompiled code compares the bottom halves.)
         self.near_at = at.min(self.cycles + (1 << 30));
         self.exact_stale = false;
@@ -1363,10 +1476,13 @@ impl Bus {
                     self.ppu.render_line(&self.io, self.vcount);
                 }
                 self.ppu.next_line(&self.io);
-                self.dma_on(2);
+                // (Its DMA takes the bus six clocks after the flag, as its interrupt is asked
+                // for: by mGBA's suite.)
+                self.dma_on(2, when + 6 - DMA_DELAY);
             }
             if self.io[4] & 0x10 != 0 {
-                self.request(IRQ_HBLANK);
+                // (Its interrupt comes six clocks after the flag.)
+                self.request_at(IRQ_HBLANK, when + 6);
             }
             return;
         }
@@ -1379,7 +1495,7 @@ impl Bus {
             if self.io[4] & 0x08 != 0 {
                 self.request(IRQ_VBLANK);
             }
-            self.dma_on(1);
+            self.dma_on(1, when);
         }
         if self.vcount == self.io[5] as u32 && self.io[4] & 0x20 != 0 {
             self.request(IRQ_VCOUNT);
@@ -1389,6 +1505,9 @@ impl Bus {
     /// Halted: wait to the next event.
     pub fn skip(&mut self) {
         if self.next_event > self.cycles {
+            // (The prefetch buffer reads on while the processor stands still.)
+            let more = (self.next_event - self.cycles).min(CREDIT_MOST as u64) as u32;
+            self.credit = (self.credit + more).min(CREDIT_MOST);
             self.cycles = self.next_event;
         }
     }
@@ -1430,16 +1549,23 @@ impl Bus {
         // bus: missing from an older moment, as after a jump with nothing waiting.
         if s.reading() {
             (self.nonseq, self.refill, self.cut, self.dma_now) = (false, false, false, 0);
+            self.halt_back = false;
             (self.credit, self.run, self.dma_at) = (0, 1, u64::MAX);
         }
         let mut used =
-            self.nonseq as u32 | (self.refill as u32) << 1 | (self.cut as u32) << 2 | (self.dma_now as u32) << 8;
+            self.nonseq as u32 | (self.refill as u32) << 1 | (self.cut as u32) << 2 | (self.halt_back as u32) << 3
+                | (self.dma_now as u32) << 8;
         s.later_u32(&mut used);
         (self.nonseq, self.refill, self.cut) = (used & 1 != 0, used & 2 != 0, used & 4 != 0);
+        self.halt_back = used & 8 != 0;
         self.dma_now = (used >> 8) as u8;
         s.later_u32(&mut self.credit);
         s.later_u32(&mut self.run);
         s.later_u64(&mut self.dma_at);
+        if s.reading() {
+            self.sio_at = u64::MAX;
+        }
+        s.later_u64(&mut self.sio_at);
         self.exact_stale = true;
         let w = self.reg16(0x204);
         self.set_waits(w);
@@ -1524,3 +1650,4 @@ fn io_mask(a: usize) -> Option<u16> {
         _ => 0xFFFF,
     })
 }
+

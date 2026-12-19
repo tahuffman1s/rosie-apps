@@ -390,7 +390,7 @@ picture is, which held back the tiles that changed at every step.
 | BIOS | none is needed: its calls are done in Rust (division, square roots, arc tangents, copies, the decompressors, the affine helpers, waiting for interrupts), and reading it gives what the console's does |
 | Sound | nothing is played; the FIFOs are fed, so games that wait on them go on |
 | Cartridge clock | the S-3511 on the cartridge's pins (Pokémon Ruby, Sapphire and Emerald, Boktai), showing the reader's date and time of day (the hour without a PM flag, as mGBA: Emerald takes one for a broken clock) |
-| Not there | the tilt sensor, the link cable |
+| Not there | the tilt sensor, another console on the link cable |
 
 `cargo test -p inkboy-gba` runs Julian Smolka's test programs (github.com/jsmolka/gba-tests)
 when `INKBOY_GBA_TEST_ROMS` points at them: every test of the ARM, Thumb, memory, BIOS, NES
@@ -406,7 +406,7 @@ were measured with that build's code: `tests/mgba_official.rs` plays its menu (A
 suite in turn) and reads what failed from the save memory. `INKBOY_MGBA_SUITE` points at a
 build that runs without a person at the keys (`cores/gba/tests/mgba-suite/build.sh` makes
 one, and gives `INKBOY_MGBA_LOG`): built here with another compiler, its C loops take other
-clocks than the numbers expect in 20 of the timing checks. Both fail if a suite does worse
+clocks than the numbers expect in 20 of the timing checks and one of the edge cases. Both fail if a suite does worse
 than it did. mGBA's own build:
 
 | Suite | Interpreted | Recompiled |
@@ -418,19 +418,27 @@ than it did. mGBA's own build:
 | Timer interrupts | 90 / 90 | 90 / 90 |
 | Shifter | 140 / 140 | 140 / 140 |
 | Carry | 93 / 93 | 93 / 93 |
-| Multiply long | 52 / 72 (the carry flag a multiply leaves) | 52 / 72 |
+| Multiply long | 72 / 72 | 72 / 72 |
 | BIOS math | 615 / 615 | 615 / 615 |
 | DMA | 1244 / 1244 | 1244 / 1244 |
-| Serial port registers | 25 / 90 (no link cable) | 25 / 90 |
-| Serial port timing | 0 / 4 | 0 / 4 |
-| Misc. edge cases | 3 / 12 | 3 / 12 |
+| Serial port registers | 90 / 90 | 90 / 90 |
+| Serial port timing | 4 / 4 | 4 / 4 |
+| Misc. edge cases | 8 / 12 (four counts at the H-blank are one to three clocks off) | 8 / 12 |
 
 How the clocks are counted: code from the cartridge costs what a sequential read of it
 does, less what the prefetch buffer has read ahead (it reads while the processor works
 inside or on other memory, up to eight halfwords; a read of the cartridge as data stops it
 and empties it, and takes a clock more if it catches the buffer a clock before a halfword
 is in). A jump and the refill of the pipeline after it are one step. The BIOS's waits for
-an interrupt take the clocks the BIOS's code does.
+an interrupt take the clocks the BIOS's code does. The H-blank flag goes up 1006 clocks
+into a line, and its interrupt and its DMA are asked for six clocks after that.
+
+The carry flag a multiply leaves is the one the processor's multiplier leaves, worked out
+as zaydlang and calc84maniac found it to be (github.com/zaydlang/multiplication-algorithm),
+in the short form NanoBoyAdvance has it in; the recompiler only works it out where a later
+instruction of the block may read it. The serial port has its registers, as they read in
+each of its modes, and a transfer on its own clock with nobody at the other end: it takes
+its time, reads all ones and asks for its interrupt.
 
 #### The picture's speed
 
@@ -512,8 +520,11 @@ cartridge is put in as the number itself.
   the game sees to the clock: a timer going round that asks for an interrupt the game has
   let in, a blank or a line that does, a DMA at a blank. A block only starts (or is run on
   into) if the most clocks it can take end before that; otherwise the interpreter goes up
-  to it an instruction at a time. A game with an interrupt on every line has some forty
-  instructions a line interpreted for it.
+  to it an instruction at a time. The most a block can take is counted closely: a load or
+  a store that turns out slow (the cartridge as data, an I/O register) is not counted
+  beforehand, and leaves the block there if what is left of it would then run across the
+  event. A game with an interrupt on every line has some twenty-five instructions a line
+  interpreted for it.
 - **Left to the interpreter**: mode changes, the BIOS calls, swaps and the rarer block
   transfers, and code in video memory.
 

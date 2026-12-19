@@ -81,6 +81,15 @@ fn off_near_at() -> u32 {
 fn off_credit_x() -> u32 {
     std::mem::offset_of!(Bus, credit_x) as u32
 }
+fn off_alt() -> u32 {
+    std::mem::offset_of!(Bus, alt) as u32
+}
+fn off_rest() -> u32 {
+    std::mem::offset_of!(Bus, rest) as u32
+}
+
+/// In `Bus::rest` and a site's `rest`: the block's clocks do not matter after it.
+pub const NO_REST: u32 = 0xFFFF;
 
 /// What a way out of a block does with the prefetch buffer's head start.
 #[derive(Clone, Copy, PartialEq)]
@@ -323,6 +332,13 @@ struct Site {
     fetch: u32,
     /// [`LAST`], [`SEQ`], and from bit 8 the clocks the processor works inside for after it.
     how: u32,
+    /// The most clocks the rest of its block takes after its instruction, with what a
+    /// quick access takes allowed for each access to come ([`NO_REST`]: no matter). A
+    /// slow one that takes longer may bring the block past something the game sees to the
+    /// clock: the block is left after the instruction then, a store's by the bus's `stop`
+    /// (see `Block::stop_after_store`), a load's by its stub going back to `alt` instead.
+    rest: u32,
+    alt: u32,
 }
 
 /// The access is its instruction's last.
@@ -372,6 +388,19 @@ fn at_site<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R)
     }
     if site.most != 0 {
         bus.credit_x = bus.credit as i32 - site.most as i32 - after;
+    }
+    if site.rest != NO_REST {
+        if bus.exact_stale {
+            bus.set_exact();
+        }
+        let over = bus.cycles + site.rest as u64 > bus.exact_at;
+        if site.alt == 0 {
+            bus.stop |= over;
+        } else if site.how & LAST == 0 {
+            bus.over |= over;
+        } else if std::mem::take(&mut bus.over) || over {
+            bus.alt = site.alt;
+        }
     }
     bus.cycles -= pending;
     v
@@ -430,6 +459,7 @@ extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     bus.nonseq = false;
     bus.cut = false;
     bus.run = 1;
+    let rest = bus.rest;
     // At its time, as a slow access is (see `at_site`), its own code on the bus.
     let pending = bus.pending as u64;
     bus.cycles += pending;
@@ -448,6 +478,14 @@ extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     } else {
         bus.settle_fetch(cpu.next, thumb);
     }
+    // It took what it took: the rest of the block may now run past something the game sees
+    // to the clock, and the block ends here then (as after a call of the BIOS).
+    let over = rest != NO_REST && {
+        if bus.exact_stale {
+            bus.set_exact();
+        }
+        bus.cycles + rest as u64 > bus.exact_at
+    };
     bus.cycles -= pending;
     // A new mode, or interrupts let in: back to the dispatcher before going on to another
     // block.
@@ -457,8 +495,45 @@ extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     if cpu.flushed {
         1
     } else {
-        2 * cpu.swi.is_some() as u32
+        2 * (cpu.swi.is_some() || over) as u32
     }
+}
+
+/// A slow access's return place in a block being made: the word after its call, its r15,
+/// the clocks and `tight` counted up to it ([`NO_REST`]: it need not leave), its [`Site`]'s
+/// `how`, and where its way out for a load that ran over is (a word; 0: none).
+pub struct MadeSite {
+    word: usize,
+    r15: u32,
+    cycles: u32,
+    how: u32,
+    tight: u32,
+    cold: usize,
+}
+
+/// The end of a load's instruction once more, for when it ran over: then out of the block.
+struct Cold {
+    site: usize,
+    /// The register a load's value goes to.
+    rd: u32,
+    /// The base register written back from r4.
+    wb: Option<u32>,
+    /// The clock the processor works inside for, when it is not counted already.
+    counted: bool,
+    after: u32,
+    next: u32,
+    cycles: u32,
+}
+
+/// How a slow access that takes longer than its block allowed for is dealt with.
+#[derive(Clone, Copy, PartialEq)]
+enum Over {
+    /// The block ends with its instruction anyway.
+    Ends,
+    /// A store: the block is left after it by the bus's `stop`.
+    Store,
+    /// A load: its stub goes back to the way out put after the block.
+    Load,
 }
 
 /// Turning one block of guest code into the reader's.
@@ -475,6 +550,8 @@ struct Block<'a> {
     more: u32,
     /// The block has ended (a jump that is always taken).
     done: bool,
+    /// How many instructions more the block may hold after this one.
+    left: usize,
     /// The stubs' table (see [`Stubs`]).
     table: u32,
     /// Where it starts, and whether it is a wait (see [`Wait`]).
@@ -483,8 +560,16 @@ struct Block<'a> {
     /// Branches to put in once their target's block is made: where, and the target (with
     /// bit 0 set in Thumb state).
     links: Vec<(usize, u32)>,
-    /// The slow accesses' return places (words into the block), and their r15 and clocks.
-    sites: Vec<(usize, u32, u32, u32)>,
+    /// The slow accesses' return places.
+    sites: Vec<MadeSite>,
+    /// As `more`, with each access allowed what a quick one takes where a slow one that
+    /// takes longer can leave the block after its instruction (see [`Site`]).
+    tight: u32,
+    /// The ways out after a load that ran over, put after the block's code.
+    cold: Vec<Cold>,
+    /// Where the rest of the block's clocks are told to the interpreter (the word to put
+    /// them in), with the clocks and `tight` there.
+    rests: Vec<(usize, u32, u32)>,
 }
 
 impl Block<'_> {
@@ -619,6 +704,11 @@ impl Block<'_> {
         self.a.put(0xE08C_C000 | CHAIN); // add r12, r12, r6
         self.a.put(0xE08C_C000 | EXTRA); // add r12, r12, r8
         self.a.put(0xE580_C000 | BUS << 16 | off_pending()); // str r12, [bus, #pending]
+        // The clocks the rest of the block may take after it (put in once the block is
+        // made): it may take long enough for that to matter.
+        self.rests.push((self.a.here(), self.cycles, self.tight));
+        self.a.put(0xE300_C000 | NO_REST >> 12 << 16 | NO_REST & 0xFFF); // movw r12, #rest
+        self.a.put(0xE580_C000 | BUS << 16 | off_rest()); // str r12, [bus, #rest]
         self.a.mov(0, CTX);
         self.a.mov(1, BUS);
         self.a.mov_imm(2, op);
@@ -778,6 +868,16 @@ impl Block<'_> {
         }
         let cond = op >> 28;
         let skip = (cond != AL).then(|| self.a.branch_hole(cond ^ 1));
+        if op & (1 << 20) != 0 && self.carry_read(self.next_of(pc)) {
+            self.a.load_reg(0, rm, pc);
+            self.a.load_reg(1, rs, pc);
+            if op & (1 << 21) != 0 {
+                self.a.load_reg(2, rn, pc);
+            } else {
+                self.a.mov_imm(2, 0);
+            }
+            self.mul_carry(carry_short as *const () as usize);
+        }
         self.a.load_reg(0, rn, pc);
         self.a.load_reg(2, rs, pc);
         self.a.load_reg(1, rm, pc);
@@ -799,6 +899,19 @@ impl Block<'_> {
         }
         let cond = op >> 28;
         let skip = (cond != AL).then(|| self.a.branch_hole(cond ^ 1));
+        if op & (1 << 20) != 0 && self.carry_read(self.next_of(pc)) {
+            self.a.load_reg(0, rm, 0);
+            self.a.load_reg(1, rs, 0);
+            if op & (1 << 21) != 0 {
+                self.a.load_reg(2, lo, 0);
+                self.a.load_reg(3, hi, 0);
+            } else {
+                self.a.mov_imm(2, 0);
+                self.a.mov_imm(3, 0);
+            }
+            let signed = op & (1 << 22) != 0;
+            self.mul_carry(if signed { carry_signed as *const () as usize } else { carry_unsigned as *const () as usize });
+        }
         self.a.load_reg(3, hi, 0);
         self.a.load_reg(4, lo, 0);
         self.a.load_reg(2, rs, 0);
@@ -811,6 +924,42 @@ impl Block<'_> {
         if let Some(s) = skip {
             self.a.land(s);
         }
+    }
+
+    /// The carry flag a multiply leaves (see `cpu::mul_carry`), worked out by `f` from r0 to
+    /// r3 and put in the reader's flags ahead of the multiply, which keeps it.
+    fn mul_carry(&mut self, f: usize) {
+        self.a.put(0xE10F_4000); // mrs r4, cpsr
+        self.a.call(f);
+        self.a.put(0xE3C4_4202); // bic r4, r4, #0x20000000
+        self.a.put(0xE184_4E80); // orr r4, r4, r0, lsl #29
+        self.a.put(0xE128_F004); // msr cpsr_f, r4
+    }
+
+    /// Whether the carry flag a multiply leaves may be read: by an instruction of this
+    /// block from `at` on before another sets the flag, or after the block. It nearly never
+    /// is (the flag means nothing), and is not worked out then.
+    fn carry_read(&self, mut at: u32) -> bool {
+        for _ in 0..self.left {
+            let op = if self.thumb {
+                match thumb_as_arm(self.bus.peek16(at), self.bus.peek16(at.wrapping_add(2)), at, self.bus) {
+                    Thumb::Arm(op, _) => op,
+                    Thumb::Const(..) => {
+                        at = at.wrapping_add(2);
+                        continue;
+                    }
+                    _ => return true,
+                }
+            } else {
+                self.bus.peek32(at)
+            };
+            match carry_use(op) {
+                Some(true) => return true,
+                Some(false) => return false,
+                None => at = at.wrapping_add(if self.thumb { 2 } else { 4 }),
+            }
+        }
+        true
     }
 
     /// The clocks a multiply by r2 takes, and `more` (an accumulate's, a long one's): the
@@ -871,15 +1020,41 @@ impl Block<'_> {
     }
 
     /// Call the stub for a `kind` of access at the address in r0 (see [`Stubs`]).
-    fn stub(&mut self, kind: usize, pc: u32, how: u32) {
+    fn stub(&mut self, kind: usize, pc: u32, how: u32, over: Over) -> usize {
         self.a.put(0xE1A0_3C20); // mov r3, r0, lsr #24
         self.a.mov_imm(12, self.table + kind as u32 * 1024);
         self.a.put(0xE79C_C103); // ldr r12, [r12, r3, lsl #2]
         self.a.put(0xE12F_FF3C); // blx r12
-        // Where it comes back to: a slow access looks itself up by it.
-        self.sites.push((self.a.here(), pc, self.cycles, how));
         // A word from the slowest cartridge, and the fetch after it.
         self.more += 24;
+        // Or a word of the work memories (the slowest a quick access is), the clock the
+        // processor works inside for after a load, and the fetch after it.
+        let quick = self.bus.read_cost32(0x0200_0000).max(6) + 1 + self.bus.nonseq_cost(self.next_of(pc), self.thumb);
+        self.tight += quick.min(24);
+        let tight = if over == Over::Ends { NO_REST } else { self.tight };
+        // Where it comes back to: a slow access looks itself up by it.
+        self.sites.push(MadeSite { word: self.a.here(), r15: pc, cycles: self.cycles, how, tight, cold: 0 });
+        self.sites.len() - 1
+    }
+
+    /// The end of a load's instruction for when it ran over (see [`Cold`]).
+    fn cold(&mut self, c: &Cold) {
+        if let Some(rn) = c.wb {
+            self.a.store_reg(AL, 4, rn);
+        }
+        if !c.counted {
+            self.a.put(0xE288_8001); // add r8, r8, #1
+        }
+        if self.a.most != 0 {
+            self.a.put(0xE287_7001); // add r7, r7, #1
+        }
+        if c.rd != 15 {
+            self.a.store_reg(AL, 0, c.rd);
+        }
+        if c.after > 0 {
+            self.a.put(0xE280_0000 | EXTRA << 16 | EXTRA << 12 | c.after); // add r8, r8, #after
+        }
+        self.a.exit_to(c.next, c.cycles, Credit::Keep);
     }
 
     /// A block transfer (LDM, STM; Thumb's PUSH and POP), when it is a plain one.
@@ -914,24 +1089,29 @@ impl Block<'_> {
             a.store_reg(AL, 0, rn);
         }
         let to_pc = load && list & (1 << 15) != 0;
+        let mut last_site = None;
         for i in 0..16 {
             if list & (1 << i) == 0 {
                 continue;
             }
-            let how = match (list >> i == 1, to_pc) {
+            let last = list >> i == 1;
+            let how = match (last, to_pc) {
                 (false, _) => 0,
                 (true, true) => LAST,
                 (true, false) => LAST | SEQ | (load as u32) << 8,
             };
             self.a.mov(0, 5);
             if load {
-                self.stub(LD32, pc, how);
+                let site = self.stub(LD32, pc, how, if to_pc { Over::Ends } else { Over::Load });
                 if i != 15 {
                     self.a.store_reg(AL, 0, i);
                 }
+                if last && !to_pc {
+                    last_site = Some((site, i));
+                }
             } else {
                 self.a.load_reg(1, i, pc);
-                self.stub(ST32, pc, how);
+                self.stub(ST32, pc, how, Over::Store);
             }
             self.a.put(0xE285_5004); // add r5, r5, #4
         }
@@ -945,9 +1125,14 @@ impl Block<'_> {
             if load {
                 self.idle(cond == AL, 1);
             }
-            self.after_data(self.next_of(pc));
+            let next = self.next_of(pc);
+            self.after_data(next);
             if !load {
                 self.stop_after_store(pc);
+            }
+            if let Some((site, rd)) = last_site {
+                let after = self.bus.nonseq_cost(next, self.thumb);
+                self.cold.push(Cold { site, rd, wb: None, counted: cond == AL, after, next, cycles: self.cycles });
             }
         }
         if let Some(s) = skip {
@@ -991,7 +1176,12 @@ impl Block<'_> {
             (true, true) => LAST,
             (load, _) => LAST | SEQ | (load as u32) << 8,
         };
-        self.stub(m.f, pc, how);
+        let over = match (m.load, m.rd == 15) {
+            (true, true) => Over::Ends,
+            (true, false) => Over::Load,
+            (false, _) => Over::Store,
+        };
+        let site = self.stub(m.f, pc, how, over);
         if m.wb {
             self.a.store_reg(AL, 4, m.rn);
         }
@@ -1007,7 +1197,11 @@ impl Block<'_> {
             } else {
                 self.idle(cond == AL, 1);
                 self.a.store_reg(AL, 0, m.rd);
-                self.after_data(self.next_of(pc));
+                let next = self.next_of(pc);
+                self.after_data(next);
+                let after = self.bus.nonseq_cost(next, self.thumb);
+                let wb = m.wb.then_some(m.rn);
+                self.cold.push(Cold { site, rd: m.rd, wb, counted: cond == AL, after, next, cycles: self.cycles });
             }
         } else {
             self.after_data(self.next_of(pc));
@@ -1192,9 +1386,15 @@ impl Stubs {
                 0xE1A0_2001, // mov r2, r1
                 0xE1A0_1000, // mov r1, r0
                 0xE1A0_0000 | BUS, // mov r0, r9
-                0xE59F_C00C, // ldr r12, [pc, #12]
+                0xE59F_C020, // ldr r12, [pc, #32]
                 0xE12F_FF3C, // blx r12
                 0xE590_7000 | BUS << 16 | off_credit_x(), // ldr r7, [bus, #credit_x]
+                // A load that ran over goes back to its way out of the block instead.
+                0xE590_C000 | BUS << 16 | off_alt(), // ldr r12, [bus, #alt]
+                0xE35C_0000, // cmp r12, #0
+                0x158D_C004, // strne r12, [sp, #4]
+                0x13A0_C000, // movne r12, #0
+                0x1580_C000 | BUS << 16 | off_alt(), // strne r12, [bus, #alt]
                 0xE128_F004, // msr cpsr_f, r4
                 0xE8BD_8010, // pop {r4, pc}
                 helper(k) as u32,
@@ -1274,6 +1474,8 @@ impl Stubs {
             }
         }
         assert!(w.len() * 4 <= STUB_ROOM);
+        // (The stubs and the blocks reach these by an offset of twelve bits.)
+        assert!(off_alt() < 4096 && off_rest() < 4096);
         exec.write(0, &w);
         let start = exec.at(0) as u32;
         for k in 0..KINDS {
@@ -1521,7 +1723,7 @@ pub struct Made {
     /// The most clocks it can take, with [`WAIT`] if it is a wait.
     bound: u32,
     links: Vec<(usize, u32)>,
-    sites: Vec<(usize, u32, u32, u32)>,
+    sites: Vec<MadeSite>,
 }
 
 /// Set in a block's bound: it is a wait, going round until an event changes what it reads.
@@ -1542,16 +1744,63 @@ fn plain(op: u32) -> bool {
     compare || (op >> 12) & 15 != 15
 }
 
+/// What an instruction does with the carry flag it finds: reads it or may leave the block
+/// with it (`Some(true)`), sets it whatever it was (`Some(false)`), or passes it on.
+fn carry_use(op: u32) -> Option<bool> {
+    // Only what works on registers alone passes it on: a memory access can end the block.
+    if op >> 28 != AL || (op >> 26) & 3 != 0 {
+        return Some(true);
+    }
+    let imm = op & (1 << 25) != 0;
+    let sets = op & (1 << 20) != 0;
+    if !imm && op & 0x90 == 0x90 {
+        // A multiply that sets the flags sets this one too.
+        let mul = op & 0x0F00_0060 == 0 && (op >> 22) & 3 != 1 && (op >> 12) & 15 != 15 && (op >> 16) & 15 != 15;
+        return if !mul { Some(true) } else if sets { Some(false) } else { None };
+    }
+    let code = (op >> 21) & 15;
+    let compare = (8..=11).contains(&code);
+    if (compare && !sets) || (!compare && (op >> 12) & 15 == 15) {
+        return Some(true);
+    }
+    // Adding or taking away with the carry, and the turn through it.
+    if matches!(code, 5..=7) || (!imm && op & 0xFF0 == 0x060) {
+        return Some(true);
+    }
+    if !sets {
+        return None;
+    }
+    if matches!(code, 2..=4 | 10 | 11) {
+        return Some(false);
+    }
+    // The others take the carry of the shift, where there is one.
+    let shifted = if imm { op & 0xF00 != 0 } else { op & 0x10 == 0 && op & 0xFE0 != 0 };
+    if shifted { Some(false) } else { None }
+}
+
+extern "C" fn carry_short(rm: u32, rs: u32, acc: u32, _: u32) -> u32 {
+    crate::cpu::mul_carry(crate::cpu::MulKind::Short, rm, rs, acc as u64) as u32
+}
+
+extern "C" fn carry_signed(rm: u32, rs: u32, lo: u32, hi: u32) -> u32 {
+    crate::cpu::mul_carry(crate::cpu::MulKind::Signed, rm, rs, (hi as u64) << 32 | lo as u64) as u32
+}
+
+extern "C" fn carry_unsigned(rm: u32, rs: u32, lo: u32, hi: u32) -> u32 {
+    crate::cpu::mul_carry(crate::cpu::MulKind::Unsigned, rm, rs, (hi as u64) << 32 | lo as u64) as u32
+}
+
 /// Make the block of guest code at `pc` (in Thumb state if `thumb`).
 pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32) -> Made {
     let a = Asm { w: Vec::new(), most: bus.buffer_most(pc) };
-    let mut b = Block { a, bus, table, thumb, cycles: 0, fetches: 0, more: 0, done: false, start: pc, wait: false, links: Vec::new(), sites: Vec::new() };
+    let mut b = Block { a, bus, table, thumb, cycles: 0, fetches: 0, more: 0, done: false, left: 0, start: pc, wait: false, links: Vec::new(), sites: Vec::new(), tight: 0, cold: Vec::new(), rests: Vec::new() };
     let mut w = Wait { ok: true, written: 0, read_first: 0, flags: 0 };
     b.a.prologue();
     let mut at = pc;
     let mut n = 0;
     let mut waits = false;
     while n < MOST && !b.done {
+        b.left = MOST - n - 1;
         b.cycles += bus.code_cost(at, thumb);
         b.fetches += 1;
         if thumb {
@@ -1603,8 +1852,23 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32) -> Made {
         let cycles = b.cycles;
         b.leave(at, cycles, false);
     }
-    // (With the refill of the pipeline where it jumps to.)
-    let bound = (b.cycles + b.more + 32) | if waits { WAIT } else { 0 };
+    for c in std::mem::take(&mut b.cold) {
+        b.sites[c.site].cold = b.a.here();
+        b.cold(&c);
+    }
+    // (With the refill of the pipeline where it jumps to.) A wait keeps to the most any
+    // access can take, and none of its accesses leaves it.
+    let bound = if waits { (b.cycles + b.more + 32) | WAIT } else { b.cycles + b.tight + 32 };
+    let rest = |cycles: u32, tight: u32| {
+        if waits || tight == NO_REST { NO_REST } else { (b.cycles - cycles + b.tight - tight + 32).min(NO_REST - 1) }
+    };
+    for &(word, cycles, tight) in &b.rests {
+        let r = rest(cycles, tight);
+        b.a.w[word] = 0xE300_C000 | r >> 12 << 16 | r & 0xFFF; // movw r12, #rest
+    }
+    for i in 0..b.sites.len() {
+        b.sites[i].tight = rest(b.sites[i].cycles, b.sites[i].tight);
+    }
     Made { asm: b.a, end: at, bound, links: b.links, sites: b.sites }
 }
 
@@ -1914,10 +2178,11 @@ impl Jit {
         let at = self.used;
         self.exec.write(at, &made.asm.w);
         let thumb_bit = thumb;
-        for &(word, r15, cycles, how) in &made.sites {
+        for &MadeSite { word, r15, cycles, how, tight: rest, cold } in &made.sites {
             let ret = self.exec.at(at + word * 4) as u32;
             let fetch = bus.code_cost(r15, thumb_bit);
-            self.sites.insert(ret, Site { r15, cycles, thumb: thumb_bit, most: made.asm.most, fetch, how });
+            let alt = if cold == 0 { 0 } else { self.exec.at(at + cold * 4) as u32 };
+            self.sites.insert(ret, Site { r15, cycles, thumb: thumb_bit, most: made.asm.most, fetch, how, rest, alt });
         }
         self.used += bytes.next_multiple_of(16);
         self.blocks.insert(key, at);

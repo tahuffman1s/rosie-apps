@@ -40,7 +40,7 @@ fn a_games_screen() {
 
 #[test]
 fn every_register_at_random() {
-    assert_eq!(run(include_bytes!("picture/random.gba"), 1200), 4081244662695809967);
+    assert_eq!(run(include_bytes!("picture/random.gba"), 1200), 730039901605448238);
 }
 
 /// The pictures of `rom`, every `nth` drawn, the rest only run.

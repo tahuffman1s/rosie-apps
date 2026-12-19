@@ -553,10 +553,12 @@ impl Cpu {
             r = r.wrapping_add(self.r[rn]);
             bus.idle(1);
         }
-        self.r[rd] = r;
         if op & (1 << 20) != 0 {
+            let acc = if op & (1 << 21) != 0 { self.r[rn] } else { 0 };
+            self.set_c(mul_carry(MulKind::Short, rm, rs, acc as u64));
             self.set_nz(r);
         }
+        self.r[rd] = r;
     }
 
     fn mul_long(&mut self, bus: &mut Bus, op: u32) {
@@ -572,13 +574,17 @@ impl Cpu {
         };
         bus.idle(mul_clocks(rs, signed) + 1);
         bus.nonseq = true;
+        let mut acc = 0;
         if op & (1 << 21) != 0 {
-            r = r.wrapping_add(((self.r[hi] as u64) << 32) | self.r[lo] as u64);
+            acc = ((self.r[hi] as u64) << 32) | self.r[lo] as u64;
+            r = r.wrapping_add(acc);
             bus.idle(1);
         }
         self.r[lo] = r as u32;
         self.r[hi] = (r >> 32) as u32;
         if op & (1 << 20) != 0 {
+            let kind = if signed { MulKind::Signed } else { MulKind::Unsigned };
+            self.set_c(mul_carry(kind, rm, rs, acc));
             self.cpsr = (self.cpsr & !(N | Z)) | ((r >> 32) as u32 & N) | if r == 0 { Z } else { 0 };
         }
     }
@@ -959,6 +965,7 @@ impl Cpu {
                 bus.idle(mul_clocks(d, true));
                 bus.nonseq = true;
                 self.r[rd] = v;
+                self.set_c(mul_carry(MulKind::Short, rs, d, 0));
                 self.set_nz(v);
             }
             0xE => {
@@ -1095,6 +1102,183 @@ impl Cpu {
     }
 }
 
+/// Which multiply: a 32-bit one, or a long one of signed or unsigned numbers.
+#[derive(Clone, Copy, PartialEq)]
+pub enum MulKind {
+    Short,
+    Signed,
+    Unsigned,
+}
+
+/// The carry flag a multiply that sets the flags leaves. The manual calls it meaningless;
+/// it is what the processor's multiplier happens to end with. The multiplier takes its
+/// number (`rs`) eight bits a clock, two at a time (Booth's way), adding `rm` or twice it
+/// or their negatives through carry-save adders, the number to add to (`acc`) fed in from
+/// the start; the flag is the top bit of the carries it is left holding.
+///
+/// The multiplication carry flag algorithm is zaydlang's and calc84maniac's, found from the
+/// processor itself, altered from its original form (made Rust, from NanoBoyAdvance's
+/// copy) according to its licence, which follows.
+///
+/// Copyright (C) 2024 zaydlang, calc84maniac
+///
+/// This software is provided 'as-is', without any express or implied warranty. In no event
+/// will the authors be held liable for any damages arising from the use of this software.
+///
+/// Permission is granted to anyone to use this software for any purpose, including
+/// commercial applications, and to alter it and redistribute it freely, subject to the
+/// following restrictions:
+///
+///   1. The origin of this software must not be misrepresented; you must not claim that you
+///      wrote the original software. If you use this software in a product, an
+///      acknowledgment in the product documentation would be appreciated but is not
+///      required.
+///   2. Altered source versions must be plainly marked as such, and must not be
+///      misrepresented as being the original software.
+///   3. This notice may not be removed or altered from any source distribution.
+pub fn mul_carry(kind: MulKind, rm: u32, rs: u32, acc: u64) -> bool {
+    let signed = kind != MulKind::Unsigned;
+    // Whether the multiplier went all four rounds.
+    let full = mul_clocks(rs, signed) == 4;
+    match (kind, full) {
+        // The carry is the last one Booth's way put in: for an addend taken away, which
+        // the last is only when the top two bits are 10.
+        (MulKind::Short, true) => rs >> 30 == 2,
+        (_, false) => mul_carry_low(rm, rs, acc as u32),
+        (_, true) => mul_carry_high(signed, rm, rs, (acc >> 32) as u32),
+    }
+}
+
+/// The carry of a multiply that ended early: bit 31 of the carries, followed round by round.
+fn mul_carry_low(rm: u32, rs: u32, mut acc: u32) -> bool {
+    // (The bottom bit set makes taking away turn the upper bits over; it cannot reach the
+    // carry.)
+    let rm = rm | 1;
+    let part = |shift: u32| (((rs << shift) as i32) >> shift) as u32;
+    let mut booth = part(31);
+    let mut carry = rm.wrapping_mul(booth);
+    let mut sum = carry.wrapping_add(acc);
+    let mut shift = 29;
+    loop {
+        // Eight bits of the multiplier, two at a time.
+        for _ in 0..4 {
+            // The multiplier so far, less what it was: -2 to 2, moved up.
+            let next = part(shift);
+            let add = rm.wrapping_mul(next.wrapping_sub(booth));
+            booth = next;
+            acc ^= carry ^ add;
+            sum = sum.wrapping_add(add);
+            carry = sum.wrapping_sub(acc);
+            shift = shift.saturating_sub(2);
+        }
+        if booth == rs || shift == 0 {
+            break;
+        }
+    }
+    carry >> 31 != 0
+}
+
+/// The carry of a long multiply that went all four rounds: bit 63 of the carries, which only
+/// the last three additions reach.
+fn mul_carry_high(signed: bool, rm: u32, rs: u32, acc_hi: u32) -> bool {
+    // Both numbers moved down, to have the top of the 64-bit addends in 32 bits.
+    let (rm, rs) = if signed {
+        (((rm as i32) >> 6) as u32, ((rs as i32) >> 26) as u32)
+    } else {
+        (rm >> 6, rs >> 26)
+    };
+    let rm = rm | 1;
+    // The multiplier's own sign bits, as its adders are wired (bit 61 of the carries, bits
+    // 63 to 60 of the sums, the carries' share added already).
+    let carry = !acc_hi & 0x2000_0000;
+    let mut acc = acc_hi.wrapping_sub(0x0800_0000);
+    let part = |shift: u32| (((rs << shift) as i32) >> shift) as u32;
+    let (b0, b1, b2) = (part(27), part(29), part(31));
+    // The third addition from the last, then the second: each settles two of those bits.
+    let add = rm.wrapping_mul(b1.wrapping_sub(b2));
+    acc = acc.wrapping_sub(add & 0x1000_0000);
+    let add = rm.wrapping_mul(b0.wrapping_sub(b1));
+    acc = acc.wrapping_sub(add & 0x4000_0000);
+    // The carry out of bit 61, on into bit 62.
+    let mut sum = acc.wrapping_add(add & 0x2000_0000);
+    acc = acc.wrapping_sub(carry);
+    // The last addition, into bit 62.
+    let add = rm.wrapping_mul(rs.wrapping_sub(b0));
+    sum = sum.wrapping_add(add & 0x4000_0000);
+    (sum ^ acc) >> 31 != 0
+}
+
+/// The multiplier adder by adder, as zaydlang's model of it has it (altered from
+/// github.com/zaydlang/multiplication-algorithm, Copyright (C) 2024 zaydlang, under the
+/// same licence as [`mul_carry`]'s): only the carries are followed, the product being known
+/// already. Slow; what [`mul_carry`] is checked against.
+#[cfg(test)]
+fn mul_carry_model(kind: MulKind, rm: u32, rs: u32, acc: u64) -> bool {
+    const M33: u64 = 0x1_FFFF_FFFF;
+    let signed = kind != MulKind::Unsigned;
+    let wide = |v: u32| if signed { (v as i32 as i64 as u64) & 0x3_FFFF_FFFF } else { v as u64 };
+    let (mut by, rm) = (wide(rs), wide(rm));
+    let mut carry = if by & 1 != 0 { !rm } else { 0 };
+    let mut sum = acc;
+    let mut acc_top = acc >> 34;
+    // The carries kept so far, turned right as the low bits are settled.
+    let mut kept = ((carry & 1) as u128).rotate_right(1);
+    sum >>= 1;
+    carry >>= 1;
+    let mut rounds = 0;
+    loop {
+        let (mut low_sum, mut low_carry) = (0, 0);
+        for i in 0..4 {
+            sum &= M33;
+            carry &= M33;
+            // Two bits of the multiplier and the one below: add nothing, rm, twice rm, or
+            // take one of them away (its complement added, with a carry in).
+            let (add, one) = match (by >> (2 * i)) & 7 {
+                1 | 2 => (rm, 0),
+                3 => (rm.wrapping_mul(2), 0),
+                4 => (!rm.wrapping_mul(2), 1),
+                5 | 6 => (!rm, 1),
+                _ => (0, 0),
+            };
+            let add = add & 0x3_FFFF_FFFF;
+            let b = add & M33;
+            let mut s = sum ^ b ^ carry;
+            let mut c = ((sum & b) | (b & carry) | (carry & sum)) << 1 | one;
+            // The two lowest bits are settled: nothing later reaches them.
+            low_sum |= (s & 3) << (2 * i);
+            low_carry |= (c & 3) << (2 * i);
+            s >>= 2;
+            c >>= 2;
+            // The sign's bits, and the top of the number to add to, two bits a time.
+            let top = (acc_top & 1) + (!(carry >> 32) & 1) + (!(add >> 33) & 1);
+            s |= top << 31;
+            c |= (!(acc_top >> 1) & 1) << 32;
+            acc_top >>= 2;
+            (sum, carry) = (s, c);
+        }
+        sum = low_sum | sum << 8;
+        carry = low_carry | carry << 8;
+        kept |= (carry & 0xFF) as u128;
+        sum >>= 8;
+        carry >>= 8;
+        kept = kept.rotate_right(8);
+        // (The multiplier is 33 bits wide where it shifts.)
+        by = ((((by | if by >> 32 & 1 != 0 { !M33 } else { 0 }) as i64) >> 8) as u64) & M33;
+        rounds += 1;
+        if by == 0 || (signed && by == M33) {
+            break;
+        }
+    }
+    kept |= carry as u128;
+    let kept = kept.rotate_right([23, 15, 7, 31][rounds - 1]);
+    let top = (kept >> 64) as u64;
+    if kind == MulKind::Short && rounds == 4 {
+        top >> 31 & 1 != 0
+    } else {
+        top >> 63 != 0
+    }
+}
+
 /// The extra clocks a multiply takes for its multiplier `rs`: fewer for a small one.
 fn mul_clocks(rs: u32, signed: bool) -> u64 {
     let m = if signed && rs >> 31 != 0 { !rs } else { rs };
@@ -1106,5 +1290,45 @@ fn mul_clocks(rs: u32, signed: bool) -> u64 {
         3
     } else {
         4
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The quick way to the multiplier's carry and the model of the multiplier agree.
+    #[test]
+    fn the_multiply_carry_is_the_models() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        // Numbers of every length, both signs.
+        let pick = |r: u64| {
+            let v = (r >> 32) as u32;
+            match r & 7 {
+                0 => v & 0xFF,
+                1 => v & 0xFFFF,
+                2 => v & 0xFF_FFFF,
+                3 => v | 0xFFFF_FF00,
+                4 => v | 0xFFFF_0000,
+                5 => v | 0xFF00_0000,
+                _ => v,
+            }
+        };
+        for i in 0..300_000 {
+            let kind = [MulKind::Short, MulKind::Signed, MulKind::Unsigned][i % 3];
+            let (rm, rs) = (pick(next()), pick(next()));
+            let mut acc = if next() & 1 == 0 { 0 } else { (pick(next()) as u64) << 32 | pick(next()) as u64 };
+            if kind == MulKind::Short {
+                acc &= 0xFFFF_FFFF;
+            }
+            let (quick, model) = (mul_carry(kind, rm, rs, acc), mul_carry_model(kind, rm, rs, acc));
+            assert_eq!(quick, model, "{:?} {rm:08x} * {rs:08x} + {acc:016x}", i % 3);
+        }
     }
 }

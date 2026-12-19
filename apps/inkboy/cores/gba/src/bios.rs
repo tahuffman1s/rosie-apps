@@ -10,7 +10,10 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, n: u8) {
     // clocks, reading the call's number, and the refill on the way back; the waits for
     // an interrupt are counted as they go.
     let (back, thumb) = (cpu.next, cpu.thumb());
-    if (0x02..=0x05).contains(&n) {
+    if (0x02..=0x03).contains(&n) && bus.halt_back {
+        // The BIOS's way out of a halt, once woken (see `halt`), by mGBA's suite.
+        bus.idle(15);
+    } else if (0x02..=0x05).contains(&n) {
         bus.idle(20);
     } else {
         // (mGBA's figure counts the three accesses' waits only: their own clocks less.)
@@ -20,9 +23,7 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, n: u8) {
     match n {
         0x00 => soft_reset(cpu, bus),
         0x01 => ram_reset(bus, r[0]),
-        0x02 | 0x03 => {
-            bus.halted = true;
-        }
+        0x02 | 0x03 => halt(cpu, bus),
         0x04 => {
             let (discard, want) = (r[0] != 0, r[1] as u16);
             intr_wait(cpu, bus, discard, want);
@@ -230,6 +231,19 @@ fn intr_wait(cpu: &mut Cpu, bus: &mut Bus, discard: bool, want: u16) {
     bus.waiting = true;
     // Interrupts on, halt, and come back to this same call once woken.
     bus.store8(0x0400_0208, 1);
+    bus.halted = true;
+    let back = if cpu.thumb() { 2 } else { 4 };
+    cpu.jump(cpu.next.wrapping_sub(back));
+}
+
+/// Halt: the processor stands still until an interrupt is asked for. The interrupt is
+/// handled inside the call, and the BIOS's way out of it comes after: the call is made
+/// again once woken, and takes that time then.
+fn halt(cpu: &mut Cpu, bus: &mut Bus) {
+    if std::mem::take(&mut bus.halt_back) {
+        return;
+    }
+    bus.halt_back = true;
     bus.halted = true;
     let back = if cpu.thumb() { 2 } else { 4 };
     cpu.jump(cpu.next.wrapping_sub(back));

@@ -44,7 +44,7 @@ const PASSED: &[(&str, u32, u32)] = &[
     ("Timer IRQ tests", 90, 90),
     ("Shifter tests", 140, 140),
     ("Carry tests", 93, 93),
-    ("Multiply long tests", 52, 52),
+    ("Multiply long tests", 72, 72),
     ("BIOS math tests", 615, 615),
     ("DMA tests", 1244, 1244),
 ];
