@@ -503,6 +503,22 @@ impl Console {
     fn set_shade(&mut self, step: u8) {
         self.settings.shade = step.min(crate::machine::SHADES - 1);
         crate::machine::set_shade(self.settings.shade);
+        self.repaint_paused();
+    }
+
+    /// Whether the options show the game's picture as it is, to try the picture's options
+    /// on: an Advance game's PICTURE page.
+    fn tries_picture(&self) -> bool {
+        self.mode == Mode::Options
+            && self.page == Page::Picture
+            && self.session.as_ref().is_some_and(|s| s.game.advance)
+    }
+
+    /// The paused game's picture made again, as the picture's options have it now.
+    fn repaint_paused(&mut self) {
+        if let Some(s) = self.session.as_ref() {
+            self.paused = s.shot();
+        }
     }
 
     /// The name of the option the cursor is on.
@@ -973,10 +989,12 @@ impl Console {
                     "GREYS" => {
                         self.settings.greys = if self.settings.greys == 4 { 8 } else { 4 };
                         self.apply_options();
+                        self.repaint_paused();
                     }
                     "SIZE" => {
                         self.settings.sharp = !self.settings.sharp;
                         self.apply_options();
+                        self.repaint_paused();
                     }
                     "THIS GAME" => {
                         // Its own options given up: as every other game's again.
@@ -984,6 +1002,7 @@ impl Console {
                             if Own::of(&self.settings) != shelf {
                                 shelf.put(&mut self.settings);
                                 self.apply_options();
+                                self.repaint_paused();
                                 self.note = Some("AS ALL GAMES".into());
                             }
                         }
@@ -1486,7 +1505,11 @@ impl Console {
                 self.list(l, &title, &items);
             }
             Mode::Options => {
-                if self.session.is_some() {
+                if self.tries_picture() {
+                    // The picture as it is, the options under it: what they do is seen
+                    // as they are changed.
+                    l.game(&self.paused, 0, 0, SW, l.h);
+                } else if self.session.is_some() {
                     self.behind(l);
                 } else {
                     self.draw_shelf(l, now_ms);
@@ -2161,7 +2184,7 @@ impl Console {
         let row = ((l.h - 126) / n).min(58);
         let (x, w) = (70, SW - 140);
         let h = 110 + n * row;
-        let y = (l.h - h) / 2;
+        let y = if self.tries_picture() { l.h - h - 8 } else { (l.h - h) / 2 };
         l.window(x, y, w, h);
         l.text_mid(&lcd::cut(title, 22), x, w, y + 30, 4, true);
         l.rect(x + 24, y + 76, w - 48, 3, true);

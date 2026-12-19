@@ -85,6 +85,9 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     FULL, as wide as the screen, a game dot three or four panel dots; or SHARP, three
     panel dots a game dot, every dot alike and each grey a mark in its own square, a tenth
     smaller with the glass black around it. Letters and thin lines are cleaner sharp.
+    With an Advance game open the page sits at the foot of the screen and the game's
+    picture stays clear above it, drawn again as each of the three is changed, so what
+    a step of SHADES or the other GREYS does is seen at once.
   - CONTROLS: fast forward's speed, the two turbo buttons (as the marks by A and B switch
     them), and the page keys.
   - SYSTEM: the Advance's recompiler, and the RetroAchievements name.
