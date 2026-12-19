@@ -168,6 +168,7 @@ impl Gba {
                 let irq_coming =
                     bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at || bus.dma_coming();
                 let jit_ran = &mut self.jit_ran;
+                let recompiles = self.jit.is_some();
                 let check_all = self.check_all;
                 let interpret = |cpu: &mut Cpu, bus: &mut Bus, jit_ran: &mut bool| {
                     // (An interrupt taken since has jumped: the step refills, and counts it.)
@@ -184,8 +185,20 @@ impl Gba {
                     }
                     cpu.step(bus);
                 };
+                let near = match &self.jit {
+                    Some(jit) if jit::compiles(cpu.next) && !irq_coming => jit.near(bus, cpu),
+                    _ => jit::Near::Yes,
+                };
+                // Too near for the block there: a short one, if that ends in time.
+                let near = match &mut self.jit {
+                    Some(jit) if near == jit::Near::Short => {
+                        jit.forget(bus);
+                        if jit.short(bus, cpu) { near } else { jit::Near::Yes }
+                    }
+                    _ => near,
+                };
                 match &mut self.jit {
-                    Some(jit) if jit::compiles(cpu.next) && !irq_coming && !jit.near(bus, cpu) => {
+                    Some(jit) if near == jit::Near::No => {
                         jit.forget(bus);
                         let (unchecked, bad) = jit.status(bus, cpu);
                         if bad {
@@ -194,12 +207,31 @@ impl Gba {
                             check = true;
                         } else {
                             bus.left_bios();
-                            let clocks = jit.run(cpu, bus);
+                            let clocks = jit.run(cpu, bus, false);
                             bus.cycles += clocks as u64;
                             *jit_ran = true;
                         }
                     }
-                    _ => interpret(cpu, bus, jit_ran),
+                    Some(jit) if near == jit::Near::Short => {
+                        bus.left_bios();
+                        let clocks = jit.run(cpu, bus, true);
+                        bus.cycles += clocks as u64;
+                        *jit_ran = true;
+                    }
+                    _ => {
+                        interpret(cpu, bus, jit_ran);
+                        // And on, while the next turn would come here again: in the BIOS
+                        // (never recompiled), or with no recompiler at all. Whatever else
+                        // a turn looks at ends it.
+                        while cpu.swi.is_none()
+                            && !bus.halted
+                            && bus.cycles < bus.next_event
+                            && !bus.irq_due()
+                            && (!recompiles || cpu.next < 0x4000)
+                        {
+                            cpu.step(bus);
+                        }
+                    }
                 }
             }
         }
@@ -229,7 +261,7 @@ impl Gba {
         let Some(jit) = self.jit.as_mut() else { return };
         let (cpu, bus) = (&mut self.cpu, &mut self.bus);
         bus.left_bios();
-        let (clocks, waited) = jit.run_once(cpu, bus);
+        let (clocks, waited) = jit.run_once(cpu, bus, false);
         bus.cycles += clocks as u64;
         // (With what its last use of the bus makes the next fetch cost, where it has not
         // counted that itself.)

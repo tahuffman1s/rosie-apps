@@ -27,6 +27,26 @@ use crate::cpu::Cpu;
 /// The most guest instructions in a block.
 const MOST: usize = 40;
 
+/// The most in a short block: one made for where something the game sees to the clock is
+/// too near for the block there to end before it. It is over sooner, so most of the way up
+/// to the event is still recompiled code, and only the last of it the interpreter's. It
+/// runs on into short blocks alone, is never a wait, and its bound is to the clock.
+const SHORT_MOST: usize = 2;
+
+/// A short block's key: the block's, with this (no code is this high).
+const SHORT: u32 = 1 << 31;
+
+/// How near something the game sees to the clock is to the code at hand.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Near {
+    /// The block there ends before it.
+    No,
+    /// The block does not; a short one may.
+    Short,
+    /// The interpreter's.
+    Yes,
+}
+
 // The reader's registers in a block: r0 to r3 and r12 are for working (and for calls); r4 and
 // r5 keep values across a call; r6 counts the clocks of the blocks run before this one (they
 // run on into each other, see [`Block::leave`]); r8 counts the clocks only known as the block runs (a
@@ -557,6 +577,8 @@ struct Block<'a> {
     /// Where it starts, and whether it is a wait (see [`Wait`]).
     start: u32,
     wait: bool,
+    /// A short block (see `SHORT_MOST`).
+    short: bool,
     /// Branches to put in once their target's block is made: where, and the target (with
     /// bit 0 set in Thumb state).
     links: Vec<(usize, u32)>,
@@ -677,7 +699,8 @@ impl Block<'_> {
         a.put(0xE373_0000); // cmn r3, #bound
         let near = a.branch_hole(0xC); // bgt
         let site = a.branch_hole(AL);
-        self.links.push((site, target | self.thumb as u32));
+        // (A short block runs on into short ones: up to the event, and no further.)
+        self.links.push((site, target | self.thumb as u32 | if self.short { SHORT } else { 0 }));
         let a = &mut self.a;
         a.land(stop);
         a.land(due);
@@ -1791,16 +1814,20 @@ extern "C" fn carry_unsigned(rm: u32, rs: u32, lo: u32, hi: u32) -> u32 {
 }
 
 /// Make the block of guest code at `pc` (in Thumb state if `thumb`).
-pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32) -> Made {
+pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made {
     let a = Asm { w: Vec::new(), most: bus.buffer_most(pc) };
-    let mut b = Block { a, bus, table, thumb, cycles: 0, fetches: 0, more: 0, done: false, left: 0, start: pc, wait: false, links: Vec::new(), sites: Vec::new(), tight: 0, cold: Vec::new(), rests: Vec::new() };
-    let mut w = Wait { ok: true, written: 0, read_first: 0, flags: 0 };
+    let mut b = Block { a, bus, table, thumb, cycles: 0, fetches: 0, more: 0, done: false, left: 0, start: pc, wait: false, short, links: Vec::new(), sites: Vec::new(), tight: 0, cold: Vec::new(), rests: Vec::new() };
+    let most = if short { SHORT_MOST } else { MOST };
+    // A short block is counted to the clock: it ends at the event at the latest, and every
+    // instruction but its last before it, which is all the game can tell.
+    let least = if short { 0 } else { LEAST };
+    let mut w = Wait { ok: !short, written: 0, read_first: 0, flags: 0 };
     b.a.prologue();
     let mut at = pc;
     let mut n = 0;
     let mut waits = false;
-    while n < MOST && !b.done {
-        b.left = MOST - n - 1;
+    while n < most && !b.done {
+        b.left = most - n - 1;
         b.cycles += bus.code_cost(at, thumb);
         b.fetches += 1;
         if thumb {
@@ -1858,9 +1885,9 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32) -> Made {
     }
     // (With the refill of the pipeline where it jumps to.) A wait keeps to the most any
     // access can take, and none of its accesses leaves it.
-    let bound = if waits { (b.cycles + b.more + 32) | WAIT } else { b.cycles + b.tight + 32 };
+    let bound = if waits { (b.cycles + b.more + LEAST) | WAIT } else { b.cycles + b.tight + least };
     let rest = |cycles: u32, tight: u32| {
-        if waits || tight == NO_REST { NO_REST } else { (b.cycles - cycles + b.tight - tight + 32).min(NO_REST - 1) }
+        if waits || tight == NO_REST { NO_REST } else { (b.cycles - cycles + b.tight - tight + least).min(NO_REST - 1) }
     };
     for &(word, cycles, tight) in &b.rests {
         let r = rest(cycles, tight);
@@ -1956,6 +1983,9 @@ impl std::hash::Hasher for FxHasher {
 /// Room for code: 16 MB.
 const ROOM: usize = 16 << 20;
 
+/// What a block's bound is over the most it is counted to take.
+const LEAST: u32 = 32;
+
 /// Whether code at `pc` is made into blocks: in the cartridge or work memory.
 pub fn compiles(pc: u32) -> bool {
     matches!(pc >> 24, 2 | 3 | 8..=0xD)
@@ -2014,7 +2044,7 @@ impl Jit {
             let mut kept = Vec::new();
             for key in std::mem::take(&mut self.pages[p]) {
                 let Some(code) = self.sources.get(&key) else { continue };
-                let start = key & !1;
+                let start = key & !(1 | SHORT);
                 // Data written next to code is common: the code itself stays.
                 if *code == source(bus, start, start + code.len() as u32 * 2) {
                     kept.push(key);
@@ -2039,8 +2069,8 @@ impl Jit {
 
     /// Run the block at the processor's place, made first if need be; gives the clocks it
     /// took.
-    pub fn run(&mut self, cpu: &mut Cpu, bus: &mut Bus) -> u32 {
-        let (cycles, waited) = self.run_once(cpu, bus);
+    pub fn run(&mut self, cpu: &mut Cpu, bus: &mut Bus, short: bool) -> u32 {
+        let (cycles, waited) = self.run_once(cpu, bus, short);
         // A wait going round again: nothing changes before the next event. Whole rounds
         // go by, as many as end before it (when this run was one round and no more: it
         // came here from no other block); the round the event comes in is the
@@ -2060,9 +2090,9 @@ impl Jit {
 
     /// Whether something the game sees to the clock (see `Bus::exact_at`) may come before
     /// the block at the processor's place is over: the interpreter goes up to it then.
-    pub fn near(&self, bus: &mut Bus, cpu: &Cpu) -> bool {
+    pub fn near(&self, bus: &mut Bus, cpu: &Cpu) -> Near {
         if bus.cycles < self.until {
-            return true;
+            return Near::Yes;
         }
         if bus.exact_stale {
             bus.set_exact();
@@ -2070,14 +2100,32 @@ impl Jit {
         // (Any event is what a wait waits for: it stops short of them all.)
         let most = bus.cycles + bus.slack as u64;
         if most <= bus.exact_at && most < bus.next_event {
-            return false;
+            return Near::No;
         }
-        match self.bounds.get(&(cpu.next | cpu.thumb() as u32)) {
-            Some(&bound) if bound & WAIT != 0 => bus.cycles + (bound & !WAIT) as u64 > bus.next_event,
+        let near = match self.bounds.get(&(cpu.next | cpu.thumb() as u32)) {
+            Some(&bound) if bound & WAIT != 0 => {
+                return if bus.cycles + (bound & !WAIT) as u64 > bus.next_event { Near::Yes } else { Near::No };
+            }
             Some(&bound) => bus.cycles + bound as u64 > bus.exact_at,
             // In the middle of a block already: no new one from here.
             None => most > bus.exact_at,
+        };
+        match near {
+            false => Near::No,
+            // (Checking a block against the interpreter is for the blocks themselves.)
+            true if self.verify => Near::Yes,
+            true => Near::Short,
         }
+    }
+
+    /// Whether the short block at the processor's place (made first if need be) ends
+    /// before whatever the game sees to the clock next.
+    pub fn short(&mut self, bus: &mut Bus, cpu: &Cpu) -> bool {
+        let key = cpu.next | cpu.thumb() as u32 | SHORT;
+        if !self.blocks.contains_key(&key) {
+            self.make(bus, cpu.next, cpu.thumb(), key);
+        }
+        bus.cycles + self.bounds[&key] as u64 <= bus.exact_at
     }
 
     /// Whether the block at the processor's place is yet to be checked (made first if
@@ -2130,7 +2178,7 @@ impl Jit {
     /// Run the block at the processor's place once (with what it goes on to, if trusted);
     /// gives the clocks it took, and whether it was a wait going round again (the caller
     /// skips to the next event).
-    pub fn run_once(&mut self, cpu: &mut Cpu, bus: &mut Bus) -> (u32, bool) {
+    pub fn run_once(&mut self, cpu: &mut Cpu, bus: &mut Bus, short: bool) -> (u32, bool) {
         // A jump the interpreter (or an interrupt) made: the pipeline's refill is counted
         // by whoever jumps. Then what the bus was last used for, on the first fetch.
         if cpu.flushed {
@@ -2138,7 +2186,7 @@ impl Jit {
         }
         let pc = cpu.next;
         bus.settle_fetch(pc, cpu.thumb());
-        let key = pc | cpu.thumb() as u32;
+        let key = pc | cpu.thumb() as u32 | if short { SHORT } else { 0 };
         let at = match self.blocks.get(&key) {
             Some(at) => *at,
             None => self.make(bus, pc, cpu.thumb(), key),
@@ -2170,7 +2218,7 @@ impl Jit {
     }
 
     fn make(&mut self, bus: &mut Bus, pc: u32, thumb: bool, key: u32) -> usize {
-        let made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32);
+        let made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
         let bytes = made.asm.w.len() * 4;
         if self.used + bytes > ROOM {
             self.clear();
@@ -2293,7 +2341,7 @@ mod tests {
     fn a_conditional_instruction_that_sets_the_flags_stores_by_the_flags_before_it() {
         // adceqs r5, r0, r0; subnes r1, r0, #100; b .
         let bus = bus_with(&[0x00B0_5000, 0x1250_1064, 0xEAFF_FFFE]);
-        let made = compile(&bus, 0x0800_0000, false, 0);
+        let made = compile(&bus, 0x0800_0000, false, 0, false);
         let w = &made.asm.w;
         // Each runs whole or not at all: jumped over on the opposite condition, then the
         // instruction and the store of its result, neither asking the condition again.

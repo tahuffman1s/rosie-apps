@@ -423,7 +423,14 @@ than it did. mGBA's own build:
 | DMA | 1244 / 1244 | 1244 / 1244 |
 | Serial port registers | 90 / 90 | 90 / 90 |
 | Serial port timing | 4 / 4 | 4 / 4 |
-| Misc. edge cases | 8 / 12 (four counts at the H-blank are one to three clocks off) | 8 / 12 |
+| Misc. edge cases | 8 / 12 (see below) | 8 / 12 |
+
+The four edge cases left are counts of a timer between two halts and around the H-blank
+flag, one to three clocks off. The numbers the suite wants there are not ones a console
+whose instructions always take the same clocks can give: the same eight-clock loop run
+from the same place in a line is wanted 229 clocks long once and 227 the next time, and
+two halts woken by the same interrupt, read three instructions apart, are wanted exactly
+a line apart. They are left as they are.
 
 How the clocks are counted: code from the cartridge costs what a sequential read of it
 does, less what the prefetch buffer has read ahead (it reads while the processor works
@@ -523,8 +530,9 @@ cartridge is put in as the number itself.
   to it an instruction at a time. The most a block can take is counted closely: a load or
   a store that turns out slow (the cartridge as data, an I/O register) is not counted
   beforehand, and leaves the block there if what is left of it would then run across the
-  event. A game with an interrupt on every line has some twenty-five instructions a line
-  interpreted for it.
+  event. Where the block does not end in time, short blocks of two instructions do,
+  counted to the clock and running on into each other up to the event: the interpreter
+  has the last few instructions before it, and the BIOS's seven around an interrupt.
 - **Left to the interpreter**: mode changes, the BIOS calls, swaps and the rarer block
   transfers, and code in video memory.
 
