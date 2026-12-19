@@ -260,7 +260,9 @@ fn at_site<R>(bus: &mut Bus, ret: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
         Some((r15, cycles, thumb)) => {
             bus.prefetch = r15;
             bus.prefetch_thumb = thumb;
-            cycles as u64 + bus.pending as u64
+            // (The clocks counted as the block ran can be below nothing for a moment: a
+            // fetch from the prefetch buffer gives some back.)
+            cycles.wrapping_add(bus.pending) as u64
         }
         None => 0,
     };
@@ -333,7 +335,7 @@ extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     }
     // The bus carried data: the next fetch is not sequential (a jump's refill counts it).
     if bus.nonseq && !cpu.flushed {
-        bus.cycles += bus.nonseq_cost(cpu.next, thumb) as u64;
+        bus.cycles = bus.cycles.wrapping_add_signed(bus.nonseq_cost(cpu.next, thumb) as i64);
     }
     bus.nonseq = false;
     bus.cycles -= pending;
@@ -381,7 +383,10 @@ impl Block<'_> {
     fn after_data(&mut self, next: u32) {
         let n = self.bus.nonseq_cost(next, self.thumb);
         if n > 0 {
-            self.a.put(0xE280_0000 | EXTRA << 16 | EXTRA << 12 | n); // add r8, r8, #n
+            self.a.put(0xE280_0000 | EXTRA << 16 | EXTRA << 12 | n as u32); // add r8, r8, #n
+        } else if n < 0 {
+            // From the prefetch buffer: clocks back.
+            self.a.put(0xE240_0000 | EXTRA << 16 | EXTRA << 12 | n.unsigned_abs()); // sub r8, r8, #n
         }
     }
 
@@ -831,6 +836,10 @@ impl Block<'_> {
                 self.cycles += cycles;
                 self.a.mov_imm(0, v);
                 self.a.store_reg(AL, 0, rd);
+                // A constant read from the cartridge: the bus carried data.
+                if cycles > 0 {
+                    self.after_data(at.wrapping_add(2));
+                }
             }
             Thumb::Branch(cond, target) => self.cond_exit(cond, |b| {
                 let cycles = b.cycles + b.refill(target);

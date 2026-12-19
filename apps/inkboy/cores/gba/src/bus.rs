@@ -221,8 +221,6 @@ impl Bus {
                         (_, 0) => 9,
                         _ => 2,
                     };
-                    // The prefetch buffer reads ahead: code runs from it at a clock a halfword.
-                    let s = if w & (1 << 14) != 0 { 1 } else { s };
                     (n, s, n + s, s * 2)
                 }
                 14 | 15 => {
@@ -245,16 +243,20 @@ impl Bus {
         if thumb { self.s16[r] as u32 } else { self.s32[r] as u32 }
     }
 
-    /// What a fetch at `addr` costs more when it is not sequential (after the bus carried
-    /// data): for the recompiler.
-    pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> u32 {
+    /// What a fetch at `addr` costs more (or less) after the bus carried data, or the
+    /// multiplier ran: for the recompiler too.
+    pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> i32 {
         let r = ((addr >> 24) & 15) as usize;
-        // With the prefetch buffer on, the cartridge's code is read ahead while the bus
-        // carries data: the fetch after it is not held up (mGBA turns it sequential).
+        // With the prefetch buffer on, the cartridge's code is read ahead while the
+        // processor is busy elsewhere: the fetch after is not held up, and its first
+        // halfword is in the buffer already, taking the one clock. Code that keeps the
+        // processor on the cartridge (one instruction after another, a clock each) gets no
+        // further ahead than the cartridge reads, so every other fetch costs what a
+        // sequential read of it does.
         if self.prefetch_on && (8..=0xD).contains(&r) {
-            return 0;
+            return 1 - self.s16[r] as i32;
         }
-        if thumb { (self.n16[r] - self.s16[r]) as u32 } else { (self.n32[r] - self.s32[r]) as u32 }
+        if thumb { (self.n16[r] - self.s16[r]) as i32 } else { (self.n32[r] - self.s32[r]) as i32 }
     }
 
     /// The clocks to refill the pipeline at `addr`: a nonsequential fetch, then a
@@ -381,7 +383,7 @@ impl Bus {
         self.cycles += if self.refill {
             self.n32[r] as u64
         } else {
-            (self.s32[r] as u32 + if self.nonseq { self.nonseq_cost(addr, false) } else { 0 }) as u64
+            (self.s32[r] as i32 + if self.nonseq { self.nonseq_cost(addr, false) } else { 0 }) as u64
         };
         self.nonseq = false;
         self.refill = false;
@@ -401,7 +403,7 @@ impl Bus {
         self.cycles += if self.refill {
             self.n16[r] as u64
         } else {
-            (self.s16[r] as u32 + if self.nonseq { self.nonseq_cost(addr, true) } else { 0 }) as u64
+            (self.s16[r] as i32 + if self.nonseq { self.nonseq_cost(addr, true) } else { 0 }) as u64
         };
         self.nonseq = false;
         self.refill = false;

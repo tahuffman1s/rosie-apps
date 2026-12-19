@@ -337,7 +337,7 @@ picture is, which held back the tiles that changed at every step.
 | Part | State |
 |---|---|
 | Processor | the ARM7TDMI, ARM and Thumb, every mode's registers, interrupts, and the pipeline (a program that rewrites its next two instructions still runs the old ones); recompiled on the reader (see below), interpreted elsewhere |
-| Memory | every region with its wait states from WAITCNT, and the prefetch buffer as code a clock a halfword |
+| Memory | every region with its wait states from WAITCNT, and the prefetch buffer as one halfword of code read ahead while the processor is busy elsewhere |
 | Picture | a line at a time: tile and affine backgrounds, the three bitmap modes, objects (affine too), windows and the object window, blending, fades and mosaic |
 | Timers, DMA, interrupts | the four timers (cascading too), the four DMA channels at once, at the blanks and for the sound FIFOs |
 | Saves | battery RAM, 64K and 128K flash, EEPROM of 512 bytes or 8K, found by the save library's name in the game |
@@ -372,10 +372,12 @@ it did:
 | Timer interrupts | 65 / 90 | 34 / 90 |
 | Serial port, misc. | few (no link cable) | few |
 
-What the timing still gets wrong: the prefetch buffer is counted on the quick side (code
-from the cartridge with it on costs a clock a halfword; the console is that quick only in
-long runs, and a game counted slower than the console runs would miss frames it makes
-there), DMA starts at once (the console takes two clocks, the processor going on
+What the timing still gets wrong: the prefetch buffer is counted simply (code from the
+cartridge costs what a sequential read of it does, as on the console, where instructions
+of a clock each use the buffer up as fast as it fills; after a load, a store or a multiply
+the next fetch takes one clock, a halfword having been read ahead meanwhile; the console
+reads further ahead in a long access, so code that works in the slow work memory is counted
+a little slow, and a constant read from the cartridge a little quick), DMA starts at once (the console takes two clocks, the processor going on
 meanwhile), the BIOS's waits for an interrupt are not clock for clock the BIOS's, and the
 suite's C loop is built here with another compiler than its numbers were measured with.
 Recompiled code takes the time of a block at once, so a timer read in it, or an
