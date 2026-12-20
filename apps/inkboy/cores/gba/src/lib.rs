@@ -157,6 +157,9 @@ impl Gba {
 
     pub fn run_frame(&mut self, draw: bool) {
         self.bus.draw = draw;
+        if draw {
+            self.bus.harden();
+        }
         self.bus.frame_done = false;
         let limit = self.bus.cycles + FRAME_CLOCKS * 2;
         let t = std::time::Instant::now();

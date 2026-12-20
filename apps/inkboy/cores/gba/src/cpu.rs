@@ -196,6 +196,7 @@ impl Cpu {
     /// nothing (an interrupt) comes between the two.
     #[inline]
     pub fn step(&mut self, bus: &mut Bus) {
+        bus.step_at = bus.cycles;
         if self.flushed {
             self.fill(bus);
         }

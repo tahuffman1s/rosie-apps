@@ -536,6 +536,12 @@ cartridge is put in as the number itself.
   game's flags stay in a register over the hand-over, and are only stored on the way out. An I/O
   write, or code being written over, sends them back to the dispatcher first: that and an
   event being due are one compare, against a clock every slow way through the bus sets.
+- **Lines nobody watches are not events.** In a picture not drawn, with no interrupt or
+  DMA on H-blank or a line asked for, a line going by changes only what DISPSTAT and VCOUNT
+  read and where the affine backgrounds are. Those lines go by unstopped, up to the
+  picture's end; reading those two registers, or writing any of the display's, catches them
+  up first, to the clock they would have been at. The game sees the same as before, to the
+  clock.
 - **Waits**: a loop that only reads memory and compares what it reads, such as polling the
   line counter, is skipped in whole rounds up to the next event instead of being run round;
   the round the event comes in is the interpreter's.

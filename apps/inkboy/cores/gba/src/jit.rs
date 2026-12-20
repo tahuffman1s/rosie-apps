@@ -579,7 +579,7 @@ fn at_site_untimed<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnc
         bus.credit = (bus.credit_x + site.most as i32).max(0) as u32;
     }
     bus.cycles += pending;
-    if addr >> 24 == 4 && bus.cycles >= bus.next_event + site.fetch as u64 {
+    if addr >> 24 == 4 && bus.cycles >= bus.due_at() + site.fetch as u64 {
         // An I/O register: what was due before this instruction began has happened by
         // now on the console (a new line, a timer gone round), and it reads so. Nothing
         // the game sees to the clock is among it: blocks stop short of that.
@@ -2576,8 +2576,10 @@ impl Jit {
             bus.cycles += cycles as u64;
             if bus.before == 0 {
                 let round = (bus.cycles - self.began).max(1);
-                bus.cycles += bus.next_event.saturating_sub(bus.cycles) / round * round;
-                self.until = bus.next_event;
+                // (A line going by is an event to a wait: it may be what it waits for.)
+                let due = bus.due_at();
+                bus.cycles += due.saturating_sub(bus.cycles) / round * round;
+                self.until = due;
             }
             return 0;
         }
@@ -2595,12 +2597,12 @@ impl Jit {
         }
         // (Any event is what a wait waits for: it stops short of them all.)
         let most = bus.cycles + bus.slack as u64;
-        if most <= bus.exact_at && most < bus.next_event {
+        if most <= bus.exact_at && most < bus.due_at() {
             return Near::No;
         }
         let near = match self.bounds.get(&(cpu.next | cpu.thumb() as u32)) {
             Some(&bound) if bound & WAIT != 0 => {
-                return if bus.cycles + (bound & !WAIT) as u64 > bus.next_event { Near::Yes } else { Near::No };
+                return if bus.cycles + (bound & !WAIT) as u64 > bus.due_at() { Near::Yes } else { Near::No };
             }
             Some(&bound) => bus.cycles + bound as u64 > bus.exact_at,
             // In the middle of a block already: no new one from here.

@@ -173,6 +173,9 @@ pub struct Bus {
     pub frame_done: bool,
     /// Draw the lines of the picture (else only run).
     pub draw: bool,
+    /// Where the instruction being interpreted began (what it reads of the line has
+    /// happened by then).
+    pub step_at: u64,
 
     pub halted: bool,
     /// In the BIOS's wait for an interrupt: it has forgotten the old ones already.
@@ -244,6 +247,7 @@ impl Bus {
             vcount: 0,
             frame_done: false,
             draw: true,
+            step_at: 0,
             halted: false,
             waiting: false,
             halt_back: false,
@@ -976,6 +980,9 @@ impl Bus {
         }
         // Registers that cannot be read give what is on the bus; some bits of the others
         // are not kept, and read as 0.
+        if (4..8).contains(&a) && self.step_at >= self.screen_at() {
+            self.catch_up(self.step_at);
+        }
         match io_mask(a & !1) {
             Some(m) => {
                 let v = self.io_value(a);
@@ -1092,10 +1099,19 @@ impl Bus {
     }
 
     fn io_write8(&mut self, addr: u32, v: u8) {
+        self.io_write8_now(addr, v);
+        // (A line some register now watches is an event again.)
+        if !self.soft() {
+            self.next_event = self.next_event.min(self.screen_at());
+        }
+    }
+
+    fn io_write8_now(&mut self, addr: u32, v: u8) {
         self.stop = true;
         self.exact_stale = true;
-        // What is due happens first (a timer's overflow with the reload it had then).
-        if self.cycles >= self.next_event {
+        // What is due happens first (a timer's overflow with the reload it had then, the
+        // lines gone by unwatched).
+        if self.cycles >= self.due_at() {
             self.events();
         }
         let a = (addr & 0x00FF_FFFF) as usize;
@@ -1490,11 +1506,14 @@ impl Bus {
                 }
                 next = next.min(self.timers[t].at);
             }
-            let screen = self.line_start + if self.in_hblank { LINE } else { HDRAW };
+            let screen = self.screen_at();
             if screen <= self.cycles {
                 self.screen_event(screen);
                 continue;
             }
+            // Lines nobody watches go by unstopped, up to the picture's end; whatever looks
+            // at the line catches them up first (see `soft`).
+            let screen = if self.soft() { self.picture_end() } else { screen };
             if self.irq_at <= self.cycles {
                 self.halted = false;
             } else {
@@ -1533,7 +1552,13 @@ impl Bus {
         }
         let dma = |timing: u16| self.dma.iter().any(|d| d.ctrl & 0x8000 != 0 && (d.ctrl >> 12) & 3 == timing);
         let stat = self.io[4];
-        let seen = if !self.in_hblank {
+        let seen = if self.soft() {
+            // (Only the picture's end is an event then.)
+            if (stat & 0x08 != 0 && ie & 1 != 0) || dma(1) {
+                at = at.min(self.picture_end());
+            }
+            false
+        } else if !self.in_hblank {
             (stat & 0x10 != 0 && ie & 2 != 0) || (self.vcount < VISIBLE && dma(2))
         } else {
             let line = (self.vcount + 1) % LINES;
@@ -1547,6 +1572,52 @@ impl Bus {
         // (Kept near the clock: recompiled code compares the bottom halves.)
         self.near_at = at.min(self.cycles + (1 << 30));
         self.exact_stale = false;
+    }
+
+    /// When the line next changes (H-blank begins or a new line).
+    pub fn screen_at(&self) -> u64 {
+        self.line_start + if self.in_hblank { LINE } else { HDRAW }
+    }
+
+    /// When the next picture's lines are over (V-blank begins).
+    fn picture_end(&self) -> u64 {
+        let lines = (VISIBLE + LINES - 1 - self.vcount) % LINES + 1;
+        self.line_start + lines as u64 * LINE
+    }
+
+    /// The next event, or a line change nobody watches if that is sooner.
+    pub fn due_at(&self) -> u64 {
+        self.next_event.min(self.screen_at())
+    }
+
+    /// Whether the line's changes may go by unwatched: in a picture not drawn, with no
+    /// interrupt or DMA on H-blank or a line, the line is only seen by reading DISPSTAT or
+    /// VCOUNT, and moves on only the affine backgrounds' reference points (from registers
+    /// any write to catches the lines up first). The picture's end stays an event.
+    pub fn soft(&self) -> bool {
+        !self.draw
+            && self.io[4] & 0x30 == 0
+            && !self.dma.iter().enumerate().any(|(ch, d)| {
+                let timing = (d.ctrl >> 12) & 3;
+                d.ctrl & 0x8000 != 0 && (timing == 2 || (timing == 3 && ch == 3))
+            })
+    }
+
+    /// The lines that went by unwatched up to `to`, caught up.
+    pub fn catch_up(&mut self, to: u64) {
+        loop {
+            let at = self.screen_at();
+            if at > to {
+                break;
+            }
+            self.screen_event(at);
+        }
+    }
+
+    /// Lines watched again (a picture to draw): they are events.
+    pub fn harden(&mut self) {
+        self.next_event = self.next_event.min(self.screen_at());
+        self.exact_stale = true;
     }
 
     fn screen_event(&mut self, when: u64) {
@@ -1601,6 +1672,7 @@ impl Bus {
     }
 
     pub fn snap(&mut self, s: &mut Snap) {
+        self.catch_up(self.cycles);
         s.bytes(&mut self.ewram);
         s.bytes(&mut self.iwram);
         s.bytes(&mut self.io);
