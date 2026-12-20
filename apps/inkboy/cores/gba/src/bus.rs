@@ -127,15 +127,16 @@ pub struct Bus {
     /// Counted for the speed shown, since last asked: instructions the interpreter ran
     /// between blocks, blocks the dispatcher called, the slow ways through the bus from
     /// blocks, instructions blocks gave the interpreter, blocks made; then the slow ways
-    /// again by kind: the cartridge, the registers, video memory, the rest.
-    pub tally: [u32; 9],
+    /// again by kind: the cartridge, the registers, video memory, the rest; and the
+    /// blocks made inside another block.
+    pub tally: [u32; 10],
     /// And the pages of code written to; then where the time went (ns): in blocks (one
     /// call in sixteen timed, and counted sixteen times), in the slow ways through the
     /// bus from them (the same; part of the first), drawing lines, in a picture's whole
     /// run, in the events (one in eight timed) and in the interpreter between blocks
     /// (one turn in eight).
     pub dirtied: u32,
-    pub spent: [u64; 6],
+    pub spent: [u64; 8],
     pub sample: u32,
 
     pub bios: Vec<u8>,
@@ -268,9 +269,9 @@ impl Bus {
             near_at: 1 << 30,
             link_at: 0,
             slack: 0,
-            tally: [0; 9],
+            tally: [0; 10],
             dirtied: 0,
-            spent: [0; 6],
+            spent: [0; 8],
             sample: 0,
             exact_stale: true,
             cut: false,

@@ -450,20 +450,27 @@ thread_local! {
 /// has not yet) are added around it, and what open bus shows is the code at its place.
 fn at_site<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
     bus.sample = bus.sample.wrapping_add(1);
-    if bus.sample & 15 != 0 {
-        return at_site_untimed(bus, ret, addr, f);
+    // One in sixteen is timed whole; one in sixty-four, only its finding where it was
+    // called from; another, only the bus's own part. (Reading the clock is dear.)
+    let part = bus.sample & 63;
+    if part & 15 != 0 {
+        return at_site_untimed(bus, ret, addr, f, part);
     }
     let t = std::time::Instant::now();
-    let v = at_site_untimed(bus, ret, addr, f);
+    let v = at_site_untimed(bus, ret, addr, f, part);
     bus.spent[1] += t.elapsed().as_nanos() as u64 * 16;
     v
 }
 
-fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
+fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R, part: u32) -> R {
+    let t = (part == 21).then(std::time::Instant::now);
     let site = SITES.with(|s| {
         let p = s.get();
         if p.is_null() { None } else { unsafe { (*p).get(ret) } }
     });
+    if let Some(t) = t {
+        bus.spent[6] += t.elapsed().as_nanos() as u64 * 64;
+    }
     let Some(site) = site else { return f(bus) };
     bus.tally[2] = bus.tally[2].wrapping_add(1);
     // Which kind it was: the cartridge, a register, video memory, or anything else.
@@ -489,7 +496,11 @@ fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bu
         bus.events();
         bus.cycles += site.fetch as u64;
     }
+    let t = (part == 42).then(std::time::Instant::now);
     let v = f(bus);
+    if let Some(t) = t {
+        bus.spent[7] += t.elapsed().as_nanos() as u64 * 64;
+    }
     let mut after = 0;
     if std::mem::take(&mut bus.cut) && site.most != 0 && site.how & (LAST | SEQ) == LAST | SEQ {
         // The cartridge read as data: the fetch after is a nonsequential one (the block
@@ -2119,7 +2130,15 @@ pub struct Jit {
     /// game that keeps changing its code would fill all the room there is otherwise, and
     /// every block be thrown away to begin again.
     free: Vec<(usize, usize)>,
+    /// The cartridge's blocks, where each begins and ends.
+    spans: std::collections::BTreeMap<u32, u32>,
+    /// How often the processor came to a place inside one of those with no block of its
+    /// own (see [`Jit::cold`]).
+    came: HashMap<u32, u8, Fx>,
 }
+
+/// How often the processor comes to a place inside a block before a block is made there.
+const HOT: u8 = 16;
 
 /// The pieces of room kept for new blocks at the most.
 const FREE_MOST: usize = 512;
@@ -2206,6 +2225,8 @@ impl Jit {
             stash: Default::default(),
             lens: Default::default(),
             free: Vec::new(),
+            spans: Default::default(),
+            came: Default::default(),
         })
     }
 
@@ -2226,6 +2247,8 @@ impl Jit {
         self.stash.clear();
         self.lens.clear();
         self.free.clear();
+        self.spans.clear();
+        self.came.clear();
         self.used = STUB_ROOM;
         self.pages.iter_mut().for_each(|p| p.clear());
     }
@@ -2361,12 +2384,43 @@ impl Jit {
 
     /// Whether the block at the processor's place is yet to be checked (made first if
     /// need be), or was found wrong.
+    /// The processor is inside a block of the cartridge's, at a place with no block of its
+    /// own, and has seldom been: the interpreter's, an instruction. An event leaves the
+    /// processor anywhere, and a block made for each such place (the rest of the block it
+    /// is in, made again) fills the room with copies seldom run again; a place come to
+    /// often, as a loop's head is, gets its block.
+    fn cold(&mut self, cpu: &Cpu) -> bool {
+        let pc = cpu.next;
+        if pc < 0x0800_0000 || self.verify {
+            return false;
+        }
+        let key = pc | cpu.thumb() as u32;
+        let inside = self.spans.range(..pc).next_back().is_some_and(|(_, end)| pc < *end);
+        if !inside {
+            return false;
+        }
+        if self.came.len() > 1 << 16 {
+            self.came.clear();
+        }
+        let n = self.came.entry(key).or_insert(0);
+        *n += 1;
+        if *n >= HOT {
+            self.came.remove(&key);
+            return false;
+        }
+        true
+    }
+
     pub fn status(&mut self, bus: &mut Bus, cpu: &Cpu) -> (bool, bool) {
         let key = cpu.next | cpu.thumb() as u32;
         if self.bad.contains(&key) {
             return (false, true);
         }
         if !self.blocks.contains_key(&key) {
+            // (Left to the interpreter as a wrong block is.)
+            if self.cold(cpu) {
+                return (false, true);
+            }
             self.make(bus, cpu.next, cpu.thumb(), key);
         }
         (!self.trusted.contains(&key), false)
@@ -2520,6 +2574,12 @@ impl Jit {
             }
         };
         self.lens.insert(key, len);
+        if key & SHORT == 0 && pc >= 0x0800_0000 {
+            if self.spans.range(..pc).next_back().is_some_and(|(_, end)| pc < *end) {
+                bus.tally[9] = bus.tally[9].wrapping_add(1);
+            }
+            self.spans.insert(pc, made.end);
+        }
         self.exec.write(at, &made.asm.w);
         let thumb_bit = thumb;
         for &MadeSite { word, r15, cycles, how, tight: rest, cold } in &made.sites {
