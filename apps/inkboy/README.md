@@ -514,6 +514,11 @@ cartridge is put in as the number itself.
 - **Memory**: reads and writes of the two work memories are done in the block itself, their
   clocks counted; everything else (I/O, video memory, the cartridge, the saves) goes through
   the bus as the interpreter's does.
+- **The game's r0 to r3 are kept in registers of the reader's** in every block, and stay
+  there when one block runs on into the next: an instruction that works on them is one
+  instruction of the reader's, with nothing read from or written to memory. They are read
+  from the processor's when the dispatcher calls a block and written back when one
+  returns to it. (The other registers are read and written where they are used.)
 - **Blocks run on into each other** while no event (a line, a timer, a DMA) is due. The
   game's flags stay in a register over the hand-over, and are only stored on the way out. An I/O
   write, or code being written over, sends them back to the dispatcher first.

@@ -47,16 +47,31 @@ pub enum Near {
     Yes,
 }
 
-// The reader's registers in a block: r0 to r3 and r12 are for working (and for calls); r4 and
-// r5 keep values across a call; r6 counts the clocks of the blocks run before this one (they
+// The reader's registers in a block: r0 to r3, r12 and lr are for working (r0 to r3 and r12
+// for calls too, which lose lr); r4, r5, r9 and r11 keep the game's r0 to r3, in every block
+// (see [`KEPT`]); r6 counts the clocks of the blocks run before this one (they
 // run on into each other, see [`Block::leave`]); r8 counts the clocks only known as the block runs (a
-// multiply's, a quick memory access's); r9 points at the bus, r10 at the processor's
-// registers. r7 keeps how far ahead the prefetch buffer is (the bus's `credit`), less the
+// multiply's, a quick memory access's); r10 points at the processor's registers,
+// and the bus beside them (see [`bus_at`]). r7 keeps how far ahead the prefetch buffer is (the bus's `credit`), less the
 // most the block's code can use ([`Asm::most`]): nothing or below, once the most is kept to
-// (see [`Block::settle`]). r11 is for working where r0 to r3 are taken.
+// (see [`Block::settle`]).
+/// The reader's registers that keep the game's r0 to r3 while recompiled code runs: read
+/// from the processor's when the dispatcher calls a block and written back when a block
+/// returns to it, and around the one call that works on the processor's registers itself
+/// (the interpreter's, see [`Block::interp`]). A block that runs on into another leaves
+/// them where they are. They are registers a call keeps.
+const KEPT: [u32; 4] = [4, 5, 9, 11];
+/// `ldmia r10, {r4, r5, r9, r11}` and `stmia r10, {r4, r5, r9, r11}`: the four at once.
+const LOAD_KEPT: u32 = 0xE89A_0A30;
+const STORE_KEPT: u32 = 0xE88A_0A30;
+
+/// The reader's register that keeps the game's `guest`, if one does.
+fn kept(guest: u32) -> Option<u32> {
+    KEPT.get(guest as usize).copied()
+}
+
 const CHAIN: u32 = 6;
 const EXTRA: u32 = 8;
-const BUS: u32 = 9;
 const CTX: u32 = 10;
 
 const AL: u32 = 0xE;
@@ -65,13 +80,13 @@ const AL: u32 = 0xE;
 const _: () = {
     assert!(std::mem::offset_of!(Cpu, cpsr) < 4096);
     assert!(std::mem::offset_of!(Cpu, next) < 4096);
-    assert!(std::mem::offset_of!(Bus, cycles) < 4096);
-    assert!(std::mem::offset_of!(Bus, credit) < 4096);
-    assert!(std::mem::offset_of!(Bus, credit_x) < 4096);
-    assert!(std::mem::offset_of!(Bus, near_at) < 4096);
-    assert!(std::mem::offset_of!(Bus, next_event) < 4096);
-    assert!(std::mem::offset_of!(Bus, pending) < 4096);
-    assert!(std::mem::offset_of!(Bus, stop) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, cycles) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, credit) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, credit_x) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, near_at) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, next_event) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, pending) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, stop) < 4096);
 };
 
 fn off_cpsr() -> u32 {
@@ -80,32 +95,37 @@ fn off_cpsr() -> u32 {
 fn off_next() -> u32 {
     std::mem::offset_of!(Cpu, next) as u32
 }
+/// Where the bus is from the processor's registers: the two are side by side in the
+/// console ([`crate::Gba`]), so one pointer reaches both.
+const fn bus_at() -> u32 {
+    (std::mem::offset_of!(crate::Gba, bus) - std::mem::offset_of!(crate::Gba, cpu)) as u32
+}
 fn off_cycles() -> u32 {
-    std::mem::offset_of!(Bus, cycles) as u32
+    bus_at() + std::mem::offset_of!(Bus, cycles) as u32
 }
 fn off_next_event() -> u32 {
-    std::mem::offset_of!(Bus, next_event) as u32
+    bus_at() + std::mem::offset_of!(Bus, next_event) as u32
 }
 fn off_pending() -> u32 {
-    std::mem::offset_of!(Bus, pending) as u32
+    bus_at() + std::mem::offset_of!(Bus, pending) as u32
 }
 fn off_stop() -> u32 {
-    std::mem::offset_of!(Bus, stop) as u32
+    bus_at() + std::mem::offset_of!(Bus, stop) as u32
 }
 fn off_credit() -> u32 {
-    std::mem::offset_of!(Bus, credit) as u32
+    bus_at() + std::mem::offset_of!(Bus, credit) as u32
 }
 fn off_near_at() -> u32 {
-    std::mem::offset_of!(Bus, near_at) as u32
+    bus_at() + std::mem::offset_of!(Bus, near_at) as u32
 }
 fn off_credit_x() -> u32 {
-    std::mem::offset_of!(Bus, credit_x) as u32
+    bus_at() + std::mem::offset_of!(Bus, credit_x) as u32
 }
 fn off_alt() -> u32 {
-    std::mem::offset_of!(Bus, alt) as u32
+    bus_at() + std::mem::offset_of!(Bus, alt) as u32
 }
 fn off_rest() -> u32 {
-    std::mem::offset_of!(Bus, rest) as u32
+    bus_at() + std::mem::offset_of!(Bus, rest) as u32
 }
 
 /// In `Bus::rest` and a site's `rest`: the block's clocks do not matter after it.
@@ -196,13 +216,18 @@ impl Asm {
     fn load_reg(&mut self, host: u32, guest: u32, pc: u32) {
         if guest == 15 {
             self.mov_imm(host, pc);
+        } else if let Some(k) = kept(guest) {
+            self.mov(host, k);
         } else {
             self.put(0xE590_0000 | CTX << 16 | host << 12 | (guest * 4));
         }
     }
 
     fn store_reg(&mut self, cond: u32, host: u32, guest: u32) {
-        self.put(cond << 28 | 0x0580_0000 | CTX << 16 | host << 12 | (guest * 4));
+        match kept(guest) {
+            Some(k) => self.put(cond << 28 | 0x01A0_0000 | k << 12 | host), // mov<cond> k, host
+            None => self.put(cond << 28 | 0x0580_0000 | CTX << 16 | host << 12 | (guest * 4)),
+        }
     }
 
     /// Call `f`, its arguments already in r0 to r3.
@@ -231,10 +256,10 @@ impl Asm {
         // Ten registers, so the stack stays on 8 bytes for the calls.
         self.put(0xE92D_5FF0); // push {r4-r12, lr}
         self.mov(CTX, 0);
-        self.mov(BUS, 1);
         self.put(0xE3A0_0000 | CHAIN << 12); // mov r6, #0
-        self.put(0xE591_7000 | off_credit()); // ldr r7, [r1, #credit]
+        self.put(0xE590_7000 | CTX << 16 | off_credit()); // ldr r7, [bus, #credit]
         self.put(0xE247_7000 | self.most); // sub r7, r7, #most
+        self.put(LOAD_KEPT);
         self.put(0xE590_C000 | CTX << 16 | off_cpsr()); // ldr r12, [ctx, #cpsr]
         // ENTRY: another block goes on into this one here, the game's flags in r12.
         self.put(0xE3A0_0000 | EXTRA << 12); // mov r8, #0
@@ -247,15 +272,16 @@ impl Asm {
     fn ret(&mut self, cycles: u32, credit: Credit) {
         match credit {
             Credit::Keep if self.most != 0 => {
-                self.put(0xE287_B000 | self.most); // add r11, r7, #most
-                self.put(0xE580_B000 | BUS << 16 | off_credit()); // str r11, [bus, #credit]
+                self.put(0xE287_E000 | self.most); // add lr, r7, #most
+                self.put(0xE580_E000 | CTX << 16 | off_credit()); // str lr, [bus, #credit]
             }
             Credit::Zero => {
-                self.put(0xE3A0_B000); // mov r11, #0
-                self.put(0xE580_B000 | BUS << 16 | off_credit()); // str r11, [bus, #credit]
+                self.put(0xE3A0_E000); // mov lr, #0
+                self.put(0xE580_E000 | CTX << 16 | off_credit()); // str lr, [bus, #credit]
             }
             _ => {}
         }
+        self.put(STORE_KEPT);
         self.mov_imm(0, cycles);
         self.put(0xE080_0000 | EXTRA); // add r0, r0, r8
         self.put(0xE080_0000 | CHAIN); // add r0, r0, r6
@@ -277,24 +303,24 @@ impl Asm {
 
     /// Leave for the place in `reg`, made a halfword or word as the state is.
     fn exit_dynamic(&mut self, reg: u32, thumb: bool, cycles: u32) {
-        if reg != 4 {
-            self.mov(4, reg);
+        if reg != 2 {
+            self.mov(2, reg);
         }
         self.store_flags();
         let mask = if thumb { 1 } else { 3 };
-        self.put(0xE3C4_0000 | mask); // bic r0, r4, #mask
+        self.put(0xE3C2_0000 | mask); // bic r0, r2, #mask
         self.exit_with_r0(cycles | REFILL, Credit::Raw);
     }
 
-    /// BX: leave for the place in r4, in the state its bottom bit says.
+    /// BX: leave for the place in r2, in the state its bottom bit says.
     fn exit_bx(&mut self, cycles: u32) {
         self.store_flags();
         self.put(0xE590_1000 | CTX << 16 | off_cpsr()); // ldr r1, [ctx, #cpsr]
-        self.put(0xE314_0001); // tst r4, #1
+        self.put(0xE312_0001); // tst r2, #1
         self.put(0x1381_1020); // orrne r1, r1, #0x20
         self.put(0x03C1_1020); // biceq r1, r1, #0x20
-        self.put(0x13C4_0001); // bicne r0, r4, #1
-        self.put(0x03C4_0003); // biceq r0, r4, #3
+        self.put(0x13C2_0001); // bicne r0, r2, #1
+        self.put(0x03C2_0003); // biceq r0, r2, #3
         self.put(0xE580_1000 | CTX << 16 | off_cpsr()); // str r1, [ctx, #cpsr]
         self.exit_with_r0(cycles | REFILL, Credit::Raw);
     }
@@ -537,8 +563,6 @@ struct Cold {
     site: usize,
     /// The register a load's value goes to.
     rd: u32,
-    /// The base register written back from r4.
-    wb: Option<u32>,
     /// The clock the processor works inside for, when it is not counted already.
     counted: bool,
     after: u32,
@@ -611,15 +635,15 @@ impl Block<'_> {
         // No more than eight halfwords ahead.
         a.put(0xE007_7FC7); // and r7, r7, r7, asr #31
         if could >= most {
-            a.put(0xE287_B000 | most); // add r11, r7, #most: all of it
-            a.put(0xE048_800B); // sub r8, r8, r11
+            a.put(0xE287_E000 | most); // add lr, r7, #most: all of it
+            a.put(0xE048_800E); // sub r8, r8, lr
             a.put(0xE3E0_7000 | (most - 1)); // mvn r7, #(most - 1): none left
         } else {
-            a.put(0xE287_B000 | (most - could)); // add r11, r7, #(most - could)
-            a.put(0xE00B_BFCB); // and r11, r11, r11, asr #31
-            a.put(0xE28B_B000 | could); // add r11, r11, #could: the least of the two
-            a.put(0xE048_800B); // sub r8, r8, r11
-            a.put(0xE047_700B); // sub r7, r7, r11
+            a.put(0xE287_E000 | (most - could)); // add lr, r7, #(most - could)
+            a.put(0xE00E_EFCE); // and lr, lr, lr, asr #31
+            a.put(0xE28E_E000 | could); // add lr, lr, #could: the least of the two
+            a.put(0xE048_800E); // sub r8, r8, lr
+            a.put(0xE047_700E); // sub r7, r7, lr
         }
     }
 
@@ -663,7 +687,7 @@ impl Block<'_> {
             // The clocks of the blocks run before it, for the dispatcher (in the bus's
             // `pending`, which nothing else needs between blocks): none, and it knows
             // what one round took.
-            self.a.put(0xE580_0000 | CHAIN << 12 | BUS << 16 | off_pending()); // str r6, [bus, #pending]
+            self.a.put(0xE580_0000 | CHAIN << 12 | CTX << 16 | off_pending()); // str r6, [bus, #pending]
             self.a.exit_to(target, cycles | WAITED, credit);
             return;
         }
@@ -683,10 +707,10 @@ impl Block<'_> {
         }
         // (The block gone on into starts its own count in r8.)
         a.put(0xE080_0000 | CHAIN << 16 | CHAIN << 12 | EXTRA); // add r6, r6, r8
-        a.put(0xE590_0000 | BUS << 16 | off_cycles()); // ldr r0, [bus, #cycles]
-        a.put(0xE590_1000 | BUS << 16 | off_next_event()); // ldr r1, [bus, #next_event]
-        a.put(0xE5D0_2000 | BUS << 16 | off_stop()); // ldrb r2, [bus, #stop]
-        a.put(0xE590_3000 | BUS << 16 | off_near_at()); // ldr r3, [bus, #near_at]
+        a.put(0xE590_0000 | CTX << 16 | off_cycles()); // ldr r0, [bus, #cycles]
+        a.put(0xE590_1000 | CTX << 16 | off_next_event()); // ldr r1, [bus, #next_event]
+        a.put(0xE5D0_2000 | CTX << 16 | off_stop()); // ldrb r2, [bus, #stop]
+        a.put(0xE590_3000 | CTX << 16 | off_near_at()); // ldr r3, [bus, #near_at]
         a.put(0xE080_0000 | CHAIN); // add r0, r0, r6
         a.put(0xE040_3003); // sub r3, r0, r3
         a.put(0xE040_0001); // sub r0, r0, r1
@@ -731,24 +755,27 @@ impl Block<'_> {
         self.a.store_flags();
         let most = self.a.most;
         if most != 0 {
-            self.a.put(0xE287_B000 | most); // add r11, r7, #most
-            self.a.put(0xE580_B000 | BUS << 16 | off_credit()); // str r11, [bus, #credit]
+            self.a.put(0xE287_E000 | most); // add lr, r7, #most
+            self.a.put(0xE580_E000 | CTX << 16 | off_credit()); // str lr, [bus, #credit]
         }
         // The clocks counted so far, for the interpreter to run it at its time.
         self.a.mov_imm(12, self.cycles);
         self.a.put(0xE08C_C000 | CHAIN); // add r12, r12, r6
         self.a.put(0xE08C_C000 | EXTRA); // add r12, r12, r8
-        self.a.put(0xE580_C000 | BUS << 16 | off_pending()); // str r12, [bus, #pending]
+        self.a.put(0xE580_C000 | CTX << 16 | off_pending()); // str r12, [bus, #pending]
         // The clocks the rest of the block may take after it (put in once the block is
         // made): it may take long enough for that to matter.
         self.rests.push((self.a.here(), self.cycles, self.tight));
         self.a.put(0xE300_C000 | NO_REST >> 12 << 16 | NO_REST & 0xFFF); // movw r12, #rest
-        self.a.put(0xE580_C000 | BUS << 16 | off_rest()); // str r12, [bus, #rest]
+        self.a.put(0xE580_C000 | CTX << 16 | off_rest()); // str r12, [bus, #rest]
+        // It works on the processor's registers: the four kept here go there, and come back.
+        self.a.put(STORE_KEPT);
         self.a.mov(0, CTX);
-        self.a.mov(1, BUS);
+        self.a.put(0xE280_1000 | CTX << 16 | imm12(bus_at()).unwrap()); // add r1, ctx, #bus
         self.a.mov_imm(2, op);
         self.a.mov_imm(3, at | self.thumb as u32);
         self.a.call(interp as *const () as usize);
+        self.a.put(LOAD_KEPT);
         self.a.put(0xE350_0000); // cmp r0, #0
         let stay = self.a.branch_hole(0x0); // beq
         self.a.put(0xE350_0001); // cmp r0, #1
@@ -758,7 +785,7 @@ impl Block<'_> {
         self.a.ret(self.cycles | REFILL, Credit::Raw);
         self.a.land(stay);
         if most != 0 {
-            self.a.put(0xE590_7000 | BUS << 16 | off_credit()); // ldr r7, [bus, #credit]
+            self.a.put(0xE590_7000 | CTX << 16 | off_credit()); // ldr r7, [bus, #credit]
             self.a.put(0xE247_7000 | most); // sub r7, r7, #most
         }
         self.a.load_flags();
@@ -778,7 +805,7 @@ impl Block<'_> {
                 if !imm && op & 0x0FFF_FFF0 == 0x012F_FF10 {
                     // BX
                     self.cond_exit(cond, |b| {
-                        b.a.load_reg(4, op & 15, pc);
+                        b.a.load_reg(2, op & 15, pc);
                         b.a.exit_bx(b.cycles);
                     });
                 } else if !imm && op & 0x0FC0_00F0 == 0x0000_0090 {
@@ -845,15 +872,14 @@ impl Block<'_> {
         }
         // r15 reads one instruction further on when shifting by a register.
         let read_pc = if by_reg { pc.wrapping_add(4) } else { pc };
-        if !matches!(code, 0xD | 0xF) {
-            self.a.load_reg(0, rn, read_pc);
-        }
-        let mut host = op & 0xFFF0_0000;
+        // Each register read where it is kept, or else brought into one for working.
+        let hn = if matches!(code, 0xD | 0xF) { 0 } else { self.read(rn, 0, read_pc) };
+        let mut host = op & 0xFFF0_0000 | hn << 16;
         if !imm {
-            self.a.load_reg(1, op & 15, read_pc);
+            let hm = self.read(op & 15, 1, read_pc);
             if by_reg {
-                self.a.load_reg(2, (op >> 8) & 15, read_pc);
-                host |= (op & 0xF0) | 2 << 8 | 1;
+                let hs = self.read((op >> 8) & 15, 2, read_pc);
+                host |= (op & 0xF0) | hs << 8 | hm;
                 // The shift's clock, when it runs.
                 if cond == AL {
                     self.cycles += 1;
@@ -864,14 +890,16 @@ impl Block<'_> {
                     self.a.put(cond << 28 | 0x0287_7001); // add r7, r7, #1
                 }
             } else {
-                host |= (op & 0xFF0) | 1;
+                host |= (op & 0xFF0) | hm;
             }
         } else {
             host |= op & 0xFFF;
         }
         let compare = (8..=11).contains(&code);
+        // The result straight into the register kept for it, or r3 and stored from there.
+        let hd = kept(rd).unwrap_or(3);
         if !compare {
-            host |= 3 << 12;
+            host |= hd << 12;
         }
         if s && !compare && cond != AL {
             // It sets the flags its own condition is of: the result is stored by the flags
@@ -879,7 +907,9 @@ impl Block<'_> {
             // it), so the two are jumped over together rather than each asked the condition.
             let skip = self.a.branch_hole(cond ^ 1);
             self.a.put(host & 0x0FFF_FFFF | AL << 28);
-            self.a.store_reg(AL, 3, rd);
+            if hd == 3 {
+                self.a.store_reg(AL, 3, rd);
+            }
             self.a.land(skip);
             return;
         }
@@ -890,9 +920,18 @@ impl Block<'_> {
         if rd == 15 {
             let thumb = self.thumb;
             self.cond_exit(cond, |b| b.a.exit_dynamic(3, thumb, b.cycles));
-        } else {
+        } else if hd == 3 {
             self.a.store_reg(cond, 3, rd);
         }
+    }
+
+    /// The reader's register the game's `guest` is read from: the one it is kept in, or
+    /// `temp` with it brought there (r15 reads as `pc`).
+    fn read(&mut self, guest: u32, temp: u32, pc: u32) -> u32 {
+        kept(guest).unwrap_or_else(|| {
+            self.a.load_reg(temp, guest, pc);
+            temp
+        })
     }
 
     fn mul(&mut self, op: u32, pc: u32, fallback: (u32, u32)) {
@@ -948,12 +987,13 @@ impl Block<'_> {
             self.mul_carry(if signed { carry_signed as *const () as usize } else { carry_unsigned as *const () as usize });
         }
         self.a.load_reg(3, hi, 0);
-        self.a.load_reg(4, lo, 0);
         self.a.load_reg(2, rs, 0);
         self.a.load_reg(1, rm, 0);
         self.mul_clocks(op & (1 << 22) != 0, 1 + ((op >> 21) & 1));
-        self.a.put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 4 << 12 | 2 << 8 | 1);
-        self.a.store_reg(AL, 4, lo);
+        // (The low half in lr: nothing is called before it is stored.)
+        self.a.load_reg(14, lo, 0);
+        self.a.put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 14 << 12 | 2 << 8 | 1);
+        self.a.store_reg(AL, 14, lo);
         self.a.store_reg(AL, 3, hi);
         self.after_data(self.next_of(pc));
         if let Some(s) = skip {
@@ -964,11 +1004,14 @@ impl Block<'_> {
     /// The carry flag a multiply leaves (see `cpu::mul_carry`), worked out by `f` from r0 to
     /// r3 and put in the reader's flags ahead of the multiply, which keeps it.
     fn mul_carry(&mut self, f: usize) {
+        // (r4 keeps the flags over the call; what it keeps of the game's waits on the stack.)
+        self.a.put(0xE92D_4010); // push {r4, lr}
         self.a.put(0xE10F_4000); // mrs r4, cpsr
         self.a.call(f);
         self.a.put(0xE3C4_4202); // bic r4, r4, #0x20000000
         self.a.put(0xE184_4E80); // orr r4, r4, r0, lsl #29
         self.a.put(0xE128_F004); // msr cpsr_f, r4
+        self.a.put(0xE8BD_4010); // pop {r4, lr}
     }
 
     /// Whether the carry flag a multiply leaves may be read: by an instruction of this
@@ -1074,9 +1117,6 @@ impl Block<'_> {
 
     /// The end of a load's instruction for when it ran over (see [`Cold`]).
     fn cold(&mut self, c: &Cold) {
-        if let Some(rn) = c.wb {
-            self.a.store_reg(AL, 4, rn);
-        }
         if !c.counted {
             self.a.put(0xE288_8001); // add r8, r8, #1
         }
@@ -1105,26 +1145,28 @@ impl Block<'_> {
         let n = list.count_ones();
         let skip = (cond != AL).then(|| self.a.branch_hole(cond ^ 1));
         let a = &mut self.a;
-        a.load_reg(4, rn, pc);
-        // r5: the first address, made a word's.
+        // Where the first word is from the base register, and then from it as it stands
+        // while the words go (written back already; it is not one of them).
         let first = match (up, pre) {
-            (true, true) => Some((0xE284_5000, 4)), // add r5, r4, #4
-            (true, false) => None,
-            (false, true) => Some((0xE244_5000, n * 4)), // sub r5, r4, #4n
-            (false, false) => Some((0xE244_5000, n * 4 - 4)),
+            (true, true) => 4,
+            (true, false) => 0,
+            (false, true) => -(n as i32 * 4),
+            (false, false) => 4 - n as i32 * 4,
         };
-        match first {
-            Some((op, by)) => a.put(op | imm12(by).unwrap()),
-            None => a.mov(5, 4),
-        }
-        a.put(0xE3C5_5003); // bic r5, r5, #3
+        let moved = match (wb, up) {
+            (false, _) => 0,
+            (true, true) => n as i32 * 4,
+            (true, false) => -(n as i32 * 4),
+        };
         if wb {
-            let move_by = if up { 0xE284_0000 } else { 0xE244_0000 }; // add/sub r0, r4, #4n
+            a.load_reg(0, rn, pc);
+            let move_by = if up { 0xE280_0000 } else { 0xE240_0000 }; // add/sub r0, r0, #4n
             a.put(move_by | imm12(n * 4).unwrap());
             a.store_reg(AL, 0, rn);
         }
         let to_pc = load && list & (1 << 15) != 0;
         let mut last_site = None;
+        let mut word = 0i32;
         for i in 0..16 {
             if list & (1 << i) == 0 {
                 continue;
@@ -1135,7 +1177,16 @@ impl Block<'_> {
                 (true, true) => LAST,
                 (true, false) => LAST | SEQ | (load as u32) << 8,
             };
-            self.a.mov(0, 5);
+            // The word's address, made a word's.
+            self.a.load_reg(0, rn, pc);
+            let by = first + word * 4 - moved;
+            word += 1;
+            match by {
+                0 => {}
+                1.. => self.a.put(0xE280_0000 | imm12(by as u32).unwrap()), // add r0, r0, #by
+                _ => self.a.put(0xE240_0000 | imm12(-by as u32).unwrap()), // sub r0, r0, #-by
+            }
+            self.a.put(0xE3C0_0003); // bic r0, r0, #3
             if load {
                 let site = self.stub(LD32, pc, how, if to_pc { Over::Ends } else { Over::Load });
                 if i != 15 {
@@ -1148,7 +1199,6 @@ impl Block<'_> {
                 self.a.load_reg(1, i, pc);
                 self.stub(ST32, pc, how, Over::Store);
             }
-            self.a.put(0xE285_5004); // add r5, r5, #4
         }
         if to_pc {
             let (thumb, cycles) = (self.thumb, self.cycles + 1);
@@ -1167,7 +1217,7 @@ impl Block<'_> {
             }
             if let Some((site, rd)) = last_site {
                 let after = self.bus.nonseq_cost(next, self.thumb);
-                self.cold.push(Cold { site, rd, wb: None, counted: cond == AL, after, next, cycles: self.cycles });
+                self.cold.push(Cold { site, rd, counted: cond == AL, after, next, cycles: self.cycles });
             }
         }
         if let Some(s) = skip {
@@ -1177,35 +1227,39 @@ impl Block<'_> {
 
     fn access(&mut self, cond: u32, m: Access, pc: u32) {
         let skip = (cond != AL).then(|| self.a.branch_hole(cond ^ 1));
-        self.a.load_reg(0, m.rn, pc);
-        // The address moved by the offset, into r4.
+        let base = self.read(m.rn, 0, pc);
+        // The address moved by the offset: into r0 when that is all it is for, else into
+        // r12 (it is written back, or the access is at the address before it moved).
+        let to = if m.pre && !m.wb { 0 } else { 12 };
         let (add, sub) = (0xE080_0000u32, 0xE040_0000u32);
-        let op = if m.up { add } else { sub };
+        let op = if m.up { add } else { sub } | base << 16 | to << 12;
         match m.offset {
             Offset::Imm(n) => match imm12(n) {
-                Some(imm) => self.a.put(op | 1 << 25 | 4 << 12 | imm),
+                Some(imm) => self.a.put(op | 1 << 25 | imm),
                 None => {
                     self.a.mov_imm(1, n);
-                    self.a.put(op | 4 << 12 | 1);
+                    self.a.put(op | 1);
                 }
             },
             Offset::Shifted(rm, shift) => {
-                self.a.load_reg(1, rm, pc);
-                self.a.put(op | 4 << 12 | shift | 1);
+                let rm = self.read(rm, 1, pc);
+                self.a.put(op | shift | rm);
             }
         }
-        let addr = if m.pre { 4 } else { 0 };
-        if !m.load {
-            // r15 stored is one instruction further on.
-            self.a.load_reg(2, m.rd, pc.wrapping_add(4));
-        }
         // To the stub for this kind of access and this region (see [`Stubs`]): the address
-        // in r0, a value stored in r1.
+        // in r0, a value stored in r1 (r15 stored is one instruction further on).
         if !m.load {
-            self.a.mov(1, 2);
+            self.a.load_reg(1, m.rd, pc.wrapping_add(4));
         }
-        if addr != 0 {
-            self.a.mov(0, addr);
+        if m.pre && to != 0 {
+            self.a.mov(0, 12);
+        } else if !m.pre && base != 0 {
+            self.a.mov(0, base);
+        }
+        // The base register is written back before the access: what is loaded into it
+        // comes after, and nothing in between reads it.
+        if m.wb {
+            self.a.store_reg(AL, 12, m.rn);
         }
         let how = match (m.load, m.rd == 15) {
             (true, true) => LAST,
@@ -1217,9 +1271,6 @@ impl Block<'_> {
             (false, _) => Over::Store,
         };
         let site = self.stub(m.f, pc, how, over);
-        if m.wb {
-            self.a.store_reg(AL, 4, m.rn);
-        }
         if m.load {
             if m.rd == 15 {
                 let thumb = self.thumb;
@@ -1235,8 +1286,7 @@ impl Block<'_> {
                 let next = self.next_of(pc);
                 self.after_data(next);
                 let after = self.bus.nonseq_cost(next, self.thumb);
-                let wb = m.wb.then_some(m.rn);
-                self.cold.push(Cold { site, rd: m.rd, wb, counted: cond == AL, after, next, cycles: self.cycles });
+                self.cold.push(Cold { site, rd: m.rd, counted: cond == AL, after, next, cycles: self.cycles });
             }
         } else {
             self.after_data(self.next_of(pc));
@@ -1259,7 +1309,7 @@ impl Block<'_> {
         // that fetch has begun) may come first.
         let late = self.bus.nonseq_cost(next, self.thumb);
         let a = &mut self.a;
-        a.put(0xE5D0_C000 | BUS << 16 | off_stop()); // ldrb r12, [bus, #stop]
+        a.put(0xE5D0_C000 | CTX << 16 | off_stop()); // ldrb r12, [bus, #stop]
         a.put(0xE08F_F10C); // add pc, pc, r12, lsl #2: on to the jump, or past it
         a.put(0xE1A0_0000); // nop (not run)
         let go_on = a.branch_hole(AL);
@@ -1286,8 +1336,13 @@ impl Block<'_> {
             Thumb::Arm(arm, pc) => self.arm(arm, at, pc, fallback),
             Thumb::Const(rd, v, cycles) => {
                 self.cycles += cycles;
-                self.a.mov_imm(0, v);
-                self.a.store_reg(AL, 0, rd);
+                match kept(rd) {
+                    Some(k) => self.a.mov_imm(k, v),
+                    None => {
+                        self.a.mov_imm(0, v);
+                        self.a.store_reg(AL, 0, rd);
+                    }
+                }
                 // A constant read from the cartridge: the bus carried data.
                 let most = self.a.most;
                 if cycles > 0 && most != 0 {
@@ -1296,13 +1351,13 @@ impl Block<'_> {
                     // fetch is a nonsequential one.
                     let s = self.bus.code_cost(at, true);
                     if s == 2 {
-                        self.a.put(0xE207_B001); // and r11, r7, #1
+                        self.a.put(0xE207_E001); // and lr, r7, #1
                     } else {
                         self.a.mov_imm(12, LAST_CLOCK[s as usize].as_ptr() as u32);
-                        self.a.put(0xE287_B000 | most); // add r11, r7, #most
-                        self.a.put(0xE7DC_B00B); // ldrb r11, [r12, r11]
+                        self.a.put(0xE287_E000 | most); // add lr, r7, #most
+                        self.a.put(0xE7DC_E00E); // ldrb lr, [r12, lr]
                     }
-                    self.a.put(0xE088_800B); // add r8, r8, r11
+                    self.a.put(0xE088_800E); // add r8, r8, lr
                     self.a.put(0xE3E0_7000 | (most - 1)); // mvn r7, #(most - 1)
                     self.cycles += self.bus.nonseq_more(at, true);
                 } else if cycles > 0 {
@@ -1323,7 +1378,7 @@ impl Block<'_> {
                 return 2;
             }
             Thumb::Bx(rm) => {
-                self.a.load_reg(4, rm, pc);
+                self.a.load_reg(2, rm, pc);
                 self.a.exit_bx(self.cycles);
                 self.done = true;
             }
@@ -1414,22 +1469,22 @@ impl Stubs {
                 0xE10F_4000, // mrs r4, cpsr
                 // The clocks of the blocks run so far, and where this access returns to.
                 0xE086_C000 | EXTRA, // add r12, r6, r8
-                0xE580_C000 | BUS << 16 | off_pending(), // str r12, [bus, #pending]
+                0xE580_C000 | CTX << 16 | off_pending(), // str r12, [bus, #pending]
                 // The prefetch buffer's head start, which the access changes.
-                0xE580_7000 | BUS << 16 | off_credit_x(), // str r7, [bus, #credit_x]
+                0xE580_7000 | CTX << 16 | off_credit_x(), // str r7, [bus, #credit_x]
                 0xE1A0_300E, // mov r3, lr
                 0xE1A0_2001, // mov r2, r1
                 0xE1A0_1000, // mov r1, r0
-                0xE1A0_0000 | BUS, // mov r0, r9
+                0xE280_0000 | CTX << 16 | imm12(bus_at()).unwrap(), // add r0, ctx, #bus
                 0xE59F_C020, // ldr r12, [pc, #32]
                 0xE12F_FF3C, // blx r12
-                0xE590_7000 | BUS << 16 | off_credit_x(), // ldr r7, [bus, #credit_x]
+                0xE590_7000 | CTX << 16 | off_credit_x(), // ldr r7, [bus, #credit_x]
                 // A load that ran over goes back to its way out of the block instead.
-                0xE590_C000 | BUS << 16 | off_alt(), // ldr r12, [bus, #alt]
+                0xE590_C000 | CTX << 16 | off_alt(), // ldr r12, [bus, #alt]
                 0xE35C_0000, // cmp r12, #0
                 0x158D_C004, // strne r12, [sp, #4]
                 0x13A0_C000, // movne r12, #0
-                0x1580_C000 | BUS << 16 | off_alt(), // strne r12, [bus, #alt]
+                0x1580_C000 | CTX << 16 | off_alt(), // strne r12, [bus, #alt]
                 0xE128_F004, // msr cpsr_f, r4
                 0xE8BD_8010, // pop {r4, pc}
                 helper(k) as u32,
@@ -2196,6 +2251,8 @@ impl Jit {
         if cpu.flushed {
             cpu.fill(bus);
         }
+        // (Blocks reach the bus from the processor's registers.)
+        assert_eq!(bus as *const Bus as usize - cpu as *const Cpu as usize, bus_at() as usize);
         let pc = cpu.next;
         bus.settle_fetch(pc, cpu.thumb());
         let key = pc | cpu.thumb() as u32 | if short { SHORT } else { 0 };
@@ -2356,16 +2413,20 @@ mod tests {
         let made = compile(&bus, 0x0800_0000, false, 0, false);
         let w = &made.asm.w;
         // Each runs whole or not at all: jumped over on the opposite condition, then the
-        // instruction and the store of its result, neither asking the condition again.
+        // instruction and the store of its result (when it is not straight into a register
+        // kept for the game's), neither asking the condition again. (The game's r0 is in
+        // r4 and its r1 in r5.)
         for (skip, op, store) in [
-            (0x1A00_0000, 0xE0B0_3001, 0xE580_3000 | CTX << 16 | 5 * 4),
-            (0x0A00_0000, 0xE250_3064, 0xE580_3000 | CTX << 16 | 4),
+            (0x1A00_0000, 0xE0B4_3004, Some(0xE580_3000 | CTX << 16 | 5 * 4)),
+            (0x0A00_0000, 0xE254_5064, None),
         ] {
             let at = w.iter().position(|x| *x == op).expect("the instruction, always run");
             assert_eq!(w[at - 1] & 0xFF00_0000, skip, "jumped over on the opposite condition");
-            assert_eq!(w[at + 1], store, "its result stored whatever the flags are now");
-            // The jump lands right after the store.
-            assert_eq!(w[at - 1] & 0x00FF_FFFF, 1);
+            if let Some(store) = store {
+                assert_eq!(w[at + 1], store, "its result stored whatever the flags are now");
+            }
+            // The jump lands right after the instruction and its store.
+            assert_eq!(w[at - 1] & 0x00FF_FFFF, store.is_some() as u32);
         }
     }
 }

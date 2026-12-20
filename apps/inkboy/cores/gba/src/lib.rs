@@ -45,6 +45,9 @@ pub mod key {
 const MAGIC: &[u8; 4] = b"IBGA";
 const VERSION: u8 = 1;
 
+// (In this order, the processor and the bus side by side: recompiled code reaches both by
+// one pointer, see `jit::bus_at`.)
+#[repr(C)]
 pub struct Gba {
     cpu: Cpu,
     bus: Bus,
