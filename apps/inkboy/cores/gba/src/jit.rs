@@ -369,51 +369,28 @@ enum Thumb {
     Interp,
 }
 
-/// Where each slow access of the blocks returns to (in the reader's code): the r15 of the
-/// guest instruction there, the clocks its block had counted up to it, and its state.
-///
-/// A big game has a great many, more than the reader's processor keeps close to hand, and
-/// looking one up in them all is most of what a slow access costs: the ones last asked
-/// for are kept in a small table of their own, by the bottom of their address.
+/// The slow accesses of the blocks, each one's [`Site`] at a place that stays put: its
+/// call gives the stub where (in r2), so a slow access has nothing to look up.
+#[derive(Default)]
 struct Sites {
-    all: HashMap<u32, Site, Fx>,
-    near: Vec<std::cell::Cell<(u32, Site)>>,
+    rows: Vec<Vec<Site>>,
 }
 
-/// How many [`Sites`] are kept near.
-const NEAR_SITES: usize = 1024;
-
-impl Default for Sites {
-    fn default() -> Sites {
-        let none = Site { r15: 0, cycles: 0, thumb: false, most: 0, fetch: 0, how: 0, rest: 0, alt: 0 };
-        Sites { all: Default::default(), near: vec![std::cell::Cell::new((0, none)); NEAR_SITES] }
-    }
-}
+/// How many [`Site`]s to a row of [`Sites`].
+const SITE_ROW: usize = 4096;
 
 impl Sites {
-    #[inline]
-    fn get(&self, ret: u32) -> Option<Site> {
-        let slot = &self.near[(ret as usize >> 2) & (NEAR_SITES - 1)];
-        let (at, site) = slot.get();
-        if at == ret {
-            return Some(site);
+    fn put(&mut self, site: Site) -> *const Site {
+        if self.rows.last().is_none_or(|r| r.len() == SITE_ROW) {
+            self.rows.push(Vec::with_capacity(SITE_ROW));
         }
-        let site = *self.all.get(&ret)?;
-        slot.set((ret, site));
-        Some(site)
-    }
-
-    fn insert(&mut self, ret: u32, site: Site) {
-        self.near[(ret as usize >> 2) & (NEAR_SITES - 1)].set((0, site));
-        self.all.insert(ret, site);
+        let row = self.rows.last_mut().unwrap();
+        row.push(site);
+        row.last().unwrap()
     }
 
     fn clear(&mut self) {
-        self.all.clear();
-        for slot in &self.near {
-            let (_, site) = slot.get();
-            slot.set((0, site));
-        }
+        self.rows.clear();
     }
 }
 
@@ -442,36 +419,25 @@ const LAST: u32 = 1;
 /// The fetch after it is of the instruction that follows (no jump).
 const SEQ: u32 = 2;
 
-thread_local! {
-    static SITES: std::cell::Cell<*const Sites> = const { std::cell::Cell::new(std::ptr::null()) };
-}
-
 /// A slow access, made at its time: the clocks counted so far in the blocks (that the bus
 /// has not yet) are added around it, and what open bus shows is the code at its place.
-fn at_site<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
+fn at_site<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
     bus.sample = bus.sample.wrapping_add(1);
     // One in sixteen is timed whole; one in sixty-four, only its finding where it was
     // called from; another, only the bus's own part. (Reading the clock is dear.)
     let part = bus.sample & 63;
     if part & 15 != 0 {
-        return at_site_untimed(bus, ret, addr, f, part);
+        return at_site_untimed(bus, site, addr, f, part);
     }
     let t = std::time::Instant::now();
-    let v = at_site_untimed(bus, ret, addr, f, part);
+    let v = at_site_untimed(bus, site, addr, f, part);
     bus.spent[1] += t.elapsed().as_nanos() as u64 * 16;
     v
 }
 
-fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R, part: u32) -> R {
-    let t = (part == 21).then(std::time::Instant::now);
-    let site = SITES.with(|s| {
-        let p = s.get();
-        if p.is_null() { None } else { unsafe { (*p).get(ret) } }
-    });
-    if let Some(t) = t {
-        bus.spent[6] += t.elapsed().as_nanos() as u64 * 64;
-    }
-    let Some(site) = site else { return f(bus) };
+fn at_site_untimed<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnce(&mut Bus) -> R, part: u32) -> R {
+    // (Its block's own, there as long as the block is.)
+    let site = unsafe { &*site };
     bus.tally[2] = bus.tally[2].wrapping_add(1);
     // Which kind it was: the cartridge, a register, video memory, or anything else.
     let kind = match addr >> 24 {
@@ -534,24 +500,24 @@ fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bu
     v
 }
 
-extern "C" fn ld32(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| bus.read32(addr).rotate_right((addr & 3) * 8))
+extern "C" fn ld32(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.read32(addr).rotate_right((addr & 3) * 8))
 }
 
-extern "C" fn ld16(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| (bus.read16(addr) as u32).rotate_right((addr & 1) * 8))
+extern "C" fn ld16(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| (bus.read16(addr) as u32).rotate_right((addr & 1) * 8))
 }
 
-extern "C" fn ld8(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| bus.read8(addr) as u32)
+extern "C" fn ld8(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.read8(addr) as u32)
 }
 
-extern "C" fn lds8(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| bus.read8(addr) as i8 as u32)
+extern "C" fn lds8(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.read8(addr) as i8 as u32)
 }
 
-extern "C" fn lds16(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| {
+extern "C" fn lds16(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
         if addr & 1 != 0 {
             bus.read8(addr) as i8 as u32
         } else {
@@ -560,16 +526,16 @@ extern "C" fn lds16(bus: *mut Bus, addr: u32, _: u32, ret: u32) -> u32 {
     })
 }
 
-extern "C" fn st32(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| bus.write32(addr, v));
+extern "C" fn st32(bus: *mut Bus, addr: u32, v: u32, site: *const Site) {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.write32(addr, v));
 }
 
-extern "C" fn st16(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| bus.write16(addr, v as u16));
+extern "C" fn st16(bus: *mut Bus, addr: u32, v: u32, site: *const Site) {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.write16(addr, v as u16));
 }
 
-extern "C" fn st8(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
-    at_site(unsafe { &mut *bus }, ret, addr, |bus| bus.write8(addr, v as u8));
+extern "C" fn st8(bus: *mut Bus, addr: u32, v: u32, site: *const Site) {
+    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.write8(addr, v as u8));
 }
 
 /// One instruction by the interpreter: `at` its address, with bit 0 set in Thumb state.
@@ -629,11 +595,12 @@ extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     }
 }
 
-/// A slow access's return place in a block being made: the word after its call, its r15,
+/// A slow access in a block being made: its r15,
 /// the clocks and `tight` counted up to it ([`NO_REST`]: it need not leave), its [`Site`]'s
 /// `how`, and where its way out for a load that ran over is (a word; 0: none).
 pub struct MadeSite {
-    word: usize,
+    /// The two words that put its [`Site`]'s place in r2.
+    ptr: usize,
     r15: u32,
     cycles: u32,
     how: u32,
@@ -1188,6 +1155,10 @@ impl Block<'_> {
 
     /// Call the stub for a `kind` of access at the address in r0 (see [`Stubs`]).
     fn stub(&mut self, kind: usize, pc: u32, how: u32, over: Over) -> usize {
+        // Where its `Site` is, for the slow way (put in when the block has its place).
+        let ptr = self.a.here();
+        self.a.put(0xE300_2000); // movw r2, #0
+        self.a.put(0xE340_2000); // movt r2, #0
         self.a.put(0xE1A0_3C20); // mov r3, r0, lsr #24
         self.a.mov_imm(12, self.table + kind as u32 * 1024);
         self.a.put(0xE79C_C103); // ldr r12, [r12, r3, lsl #2]
@@ -1200,7 +1171,7 @@ impl Block<'_> {
         self.tight += quick.min(24);
         let tight = if over == Over::Ends { NO_REST } else { self.tight };
         // Where it comes back to: a slow access looks itself up by it.
-        self.sites.push(MadeSite { word: self.a.here(), r15: pc, cycles: self.cycles, how, tight, cold: 0 });
+        self.sites.push(MadeSite { ptr, r15: pc, cycles: self.cycles, how, tight, cold: 0 });
         self.sites.len() - 1
     }
 
@@ -1562,7 +1533,7 @@ impl Stubs {
                 0xE580_C000 | CTX << 16 | off_pending(), // str r12, [bus, #pending]
                 // The prefetch buffer's head start, which the access changes.
                 0xE580_7000 | CTX << 16 | off_credit_x(), // str r7, [bus, #credit_x]
-                0xE1A0_300E, // mov r3, lr
+                0xE1A0_3002, // mov r3, r2: its `Site`
                 0xE1A0_2001, // mov r2, r1
                 0xE1A0_1000, // mov r1, r0
                 0xE280_0000 | CTX << 16 | imm12(bus_at()).unwrap(), // add r0, ctx, #bus
@@ -1599,15 +1570,17 @@ impl Stubs {
                     LD16 | LDS16 | ST16 => 1,
                     _ => 0,
                 };
-                // r2: the offset in the memory, made aligned; for a word, which word.
+                // The offset in the memory, made aligned (for a word, which word): in r2
+                // for a load, in r3 for a store (whose slow way wants r2 as it came).
                 let word = k == LD32 || k == ST32;
+                let o = if matches!(k, ST32 | ST16 | ST8) { 3 } else { 2 };
                 if word || align == 0 {
-                    w.push(0xE1A0_2000 | sh << 7); // mov r2, r0, lsl #sh
-                    w.push(0xE1A0_2022 | (sh + 2 * word as u32) << 7); // mov r2, r2, lsr #sh (+ 2)
+                    w.push(0xE1A0_0000 | o << 12 | sh << 7); // mov o, r0, lsl #sh
+                    w.push(0xE1A0_0020 | o << 12 | o | (sh + 2 * word as u32) << 7); // mov o, o, lsr #sh (+ 2)
                 } else {
-                    w.push(0xE3C0_2000 | align); // bic r2, r0, #align
-                    w.push(0xE1A0_2002 | sh << 7); // mov r2, r2, lsl #sh
-                    w.push(0xE1A0_2022 | sh << 7); // mov r2, r2, lsr #sh
+                    w.push(0xE3C0_0000 | o << 12 | align); // bic o, r0, #align
+                    w.push(0xE1A0_0000 | o << 12 | o | sh << 7); // mov o, o, lsl #sh
+                    w.push(0xE1A0_0020 | o << 12 | o | sh << 7); // mov o, o, lsr #sh
                 }
                 let lit_at = |w: &Vec<u32>, lit: usize| (lit - (w.len() + 2)) as u32 * 4;
                 match k {
@@ -1648,16 +1621,16 @@ impl Stubs {
                         // nothing or one): on to the store, or back a word to the slow way.
                         let lit = w.len() + 9;
                         w.push(0xE59F_C000 | lit_at(&w, lit)); // ldr r12, [pc, #pages]
-                        // ldrb r3, [r12, r2, lsr #8] (a word's number: lsr #6)
-                        w.push(if word { 0xE7DC_3322 } else { 0xE7DC_3422 });
-                        w.push(0xE04F_F103); // sub pc, pc, r3, lsl #2
+                        // ldrb r12, [r12, r3, lsr #8] (a word's number: lsr #6)
+                        w.push(if word { 0xE7DC_C323 } else { 0xE7DC_C423 });
+                        w.push(0xE04F_F10C); // sub pc, pc, r12, lsl #2
                         let to_slow = w.len();
                         w.push(0); // b slow
                         w.push(0xE59F_C000 | lit_at(&w, lit + 1)); // ldr r12, [pc, #base]
                         w.push(match k {
-                            ST32 => 0xE78C_1102, // str r1, [r12, r2, lsl #2]
-                            ST16 => 0xE18C_10B2, // strh r1, [r12, r2]
-                            _ => 0xE7CC_1002,    // strb r1, [r12, r2]
+                            ST32 => 0xE78C_1103, // str r1, [r12, r3, lsl #2]
+                            ST16 => 0xE18C_10B3, // strh r1, [r12, r3]
+                            _ => 0xE7CC_1003,    // strb r1, [r12, r3]
                         });
                         w.push(0xE288_8000 | clocks); // add r8, r8, #clocks
                         w.push(0xE287_7000 | clocks); // add r7, r7, #clocks: the buffer reads on
@@ -2493,7 +2466,6 @@ impl Jit {
         bus.prefetch_thumb = cpu.thumb();
         self.began = bus.cycles;
         let f: Entry = unsafe { std::mem::transmute(self.exec.at(at)) };
-        SITES.with(|s| s.set(&self.sites));
         let back = if bus.tally[1] & 15 == 0 {
             let t = std::time::Instant::now();
             let back = f(cpu, bus);
@@ -2502,7 +2474,6 @@ impl Jit {
         } else {
             f(cpu, bus)
         };
-        SITES.with(|s| s.set(std::ptr::null()));
         // Its jumps' refills are counted: nothing is left for the interpreter to refill.
         cpu.flushed = false;
         // What the stubs' slow ways noted is counted already, in the blocks.
@@ -2550,7 +2521,7 @@ impl Jit {
         if let Some(at) = self.revive(bus, pc, key) {
             return at;
         }
-        let made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
+        let mut made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
         bus.tally[4] = bus.tally[4].wrapping_add(1);
         let bytes = (made.asm.w.len() * 4).next_multiple_of(16);
         // Where a block thrown away was, if one had the room; else after the last.
@@ -2580,14 +2551,15 @@ impl Jit {
             }
             self.spans.insert(pc, made.end);
         }
-        self.exec.write(at, &made.asm.w);
         let thumb_bit = thumb;
-        for &MadeSite { word, r15, cycles, how, tight: rest, cold } in &made.sites {
-            let ret = self.exec.at(at + word * 4) as u32;
+        for &MadeSite { ptr, r15, cycles, how, tight: rest, cold } in &made.sites {
             let fetch = bus.code_cost(r15, thumb_bit);
             let alt = if cold == 0 { 0 } else { self.exec.at(at + cold * 4) as u32 };
-            self.sites.insert(ret, Site { r15, cycles, thumb: thumb_bit, most: made.asm.most, fetch, how, rest, alt });
+            let site = self.sites.put(Site { r15, cycles, thumb: thumb_bit, most: made.asm.most, fetch, how, rest, alt }) as u32;
+            made.asm.w[ptr] |= (site >> 12 & 0xF) << 16 | (site & 0xFFF);
+            made.asm.w[ptr + 1] |= (site >> 28) << 16 | (site >> 16 & 0xFFF);
         }
+        self.exec.write(at, &made.asm.w);
         self.blocks.insert(key, at);
         self.bounds.insert(key, made.bound);
         if made.bound & !WAIT > bus.slack {

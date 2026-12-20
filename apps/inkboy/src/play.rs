@@ -1452,7 +1452,7 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
 /// rest (cheats, achievements), and the code made (KB);
 /// "R15.9 W900": those of the core's whole run (what J, E, N and P leave of it is the
 /// dispatcher's), and what reading the clock costs here (ns); then, of the slow ways'
-/// milliseconds, those finding where each was called from and those in the bus itself;
+/// milliseconds, those in the bus itself;
 /// "G20 H8 V3 O0 F5": the slow ways through the bus by kind, in hundreds: the cartridge,
 /// the registers, video memory and the rest; then, of the blocks made in the second,
 /// those made inside another block.
@@ -1465,7 +1465,7 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
         let t = ns / pictures / 100_000;
         format!("{}.{}", t / 10, t % 10)
     };
-    let [j, sl, p, run, ev, int, find, read] = load.spent_ns;
+    let [j, sl, p, run, ev, int, _, read] = load.spent_ns;
     // What reading the clock costs here (ns), which the timed parts each carry a little of.
     let t = std::time::Instant::now();
     for _ in 0..32 {
@@ -1475,7 +1475,7 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
     // The rest of the second core's time: cheats, achievements, the buttons.
     let rest = (load.us * 1000).saturating_sub(run + load.kept_us * 1000);
     Some(format!(
-        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{} E{} N{}\nP{} Z{} A{} K{}\nR{} W{} U{} Q{}\nG{} H{} V{} O{} F{}",
+        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{} E{} N{}\nP{} Z{} A{} K{}\nR{} W{} Q{}\nG{} H{} V{} O{} F{}",
         ms10 / 10,
         ms10 % 10,
         c,
@@ -1495,7 +1495,6 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
         load.code_kb,
         ms(run),
         clock,
-        ms(find),
         ms(read),
         h(rom),
         h(io),

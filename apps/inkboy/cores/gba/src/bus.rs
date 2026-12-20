@@ -566,8 +566,16 @@ impl Bus {
     fn stop_prefetch(&mut self) {
         if self.prefetch_on && (0x0800_0000..0x0E00_0000).contains(&self.prefetch) {
             let s = self.s16[((self.prefetch >> 24) & 15) as usize] as u32;
-            if self.credit < 8 * s && self.credit % s == s - 1 {
-                self.cycles += 1;
+            if self.credit < 8 * s {
+                // (What is left of the credit over whole halfwords: no division, which
+                // the reader's processor has none for.)
+                let mut left = self.credit;
+                while left >= s {
+                    left -= s;
+                }
+                if left == s - 1 {
+                    self.cycles += 1;
+                }
             }
         }
         self.credit = 0;

@@ -106,7 +106,7 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     keeping up; for the Advance, where the time went comes after it in six short lines,
     as `detail` in `src/play.rs` tells them apart: the second core's milliseconds a
     picture, of which 16.7 is all there are, what the core counted, and the milliseconds
-    in blocks, in the slow ways through the bus, drawing and keeping moments, the slow ways' time finding their place and in the bus itself, and last the slow ways by kind (cartridge, registers, video memory, the rest) and the blocks made inside another); PAUSE AFTER, how long a game left alone goes on before it pauses itself
+    in blocks, in the slow ways through the bus, drawing and keeping moments, the slow ways' time in the bus itself, and last the slow ways by kind (cartridge, registers, video memory, the rest) and the blocks made inside another); PAUSE AFTER, how long a game left alone goes on before it pauses itself
     (2, 5 or 15 minutes, or never); REWIND, how far back it goes (2 minutes, 1, or off,
     which also spares the reader keeping a moment every half second); and HOURS PLAYED,
     whether a round number of hours is told.
@@ -543,9 +543,10 @@ cartridge is put in as the number itself.
   it to the block's end. Before, each such place had the rest of its block made again,
   and a game busy all picture long went on filling the room with copies seldom run again
   (Bustin' Out: some 100 blocks a second, 12 MB in a few minutes).
-- **A slow access** (I/O, video memory, the cartridge) finds where it was called from in a
-  small table of the places last asked for, before the table of them all: a big game has
-  more of those than the reader's processor keeps close to hand.
+- **A slow access** (I/O, video memory, the cartridge) is told where its own record is
+  (what its block had counted up to it, and how it ends) by its call, in a register: it
+  looks nothing up. Before, each looked itself up by where it returned to, in a table of
+  them all. The test programs that lean on slow accesses run about 9% quicker for it.
 - **A block's bound**, the most clocks it can take, counts all that is only known as it
   runs: a multiply's clocks, the fetch after one, a shift by a register that may not
   happen, a literal's read. (A multiply that always happens has its first four clocks
