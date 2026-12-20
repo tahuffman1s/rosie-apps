@@ -115,6 +115,10 @@ pub struct Bus {
     /// `exact_at` kept near the clock (recompiled code compares the bottom halves): a
     /// block only runs on into another that is over by then.
     pub near_at: u64,
+    /// The clock (its bottom half) past which recompiled blocks do not run on into one
+    /// another: the one before the next event, or long past once `stop` is asked for.
+    /// One compare for the two, set by [`Bus::relink`].
+    pub link_at: u32,
     /// The longest block's clocks: the dispatcher need not look a block's own up while
     /// nothing is nearer than that.
     pub slack: u32,
@@ -246,6 +250,7 @@ impl Bus {
             over: false,
             exact_at: u64::MAX,
             near_at: 1 << 30,
+            link_at: 0,
             slack: 0,
             exact_stale: true,
             cut: false,
@@ -1434,6 +1439,15 @@ impl Bus {
             }
         }
         self.set_exact();
+    }
+
+    /// Sets `link_at` by the events and `stop` as they are now.
+    pub fn relink(&mut self) {
+        self.link_at = if self.stop {
+            (self.cycles as u32).wrapping_sub(1 << 30)
+        } else {
+            (self.next_event.min(self.cycles + (1 << 30)) as u32).wrapping_sub(1)
+        };
     }
 
     /// Work out [`exact_at`](Self::exact_at): the next timer overflow that asks for an

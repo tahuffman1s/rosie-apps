@@ -458,7 +458,7 @@ and video memory set at random each picture, through all six modes) must draw wh
 drew before. `INKBOY_PICTURE_TIME=1` prints how long their pictures take: the game's
 screen, a hard one, in two thirds of the time it took. An affine background or a bitmap
 that is neither turned nor scaled on a line (most are) goes straight across, a tile or a
-row of the bitmap at a time: such a line in a half to a quarter of the time. A picture's greys are looked up in
+row of the bitmap at a time: such a line in a half to a quarter of the time. A turned or scaled line passes by the dots before the map and is done at the first dot after it (the same dots, a little sooner; a test holds both ways to a dot at a time). A picture's greys are looked up in
 a table made once for each step of SHADES.
 
 A line is only drawn again when something it is drawn from changed since it was drawn:
@@ -521,12 +521,17 @@ cartridge is put in as the number itself.
   returns to it. (The other registers are read and written where they are used.)
 - **Blocks run on into each other** while no event (a line, a timer, a DMA) is due. The
   game's flags stay in a register over the hand-over, and are only stored on the way out. An I/O
-  write, or code being written over, sends them back to the dispatcher first.
+  write, or code being written over, sends them back to the dispatcher first: that and an
+  event being due are one compare, against a clock every slow way through the bus sets.
 - **Waits**: a loop that only reads memory and compares what it reads, such as polling the
   line counter, is skipped in whole rounds up to the next event instead of being run round;
   the round the event comes in is the interpreter's.
 - **Code in work memory** that is written over is made again; a write next to code (data
   kept in the same page) leaves it alone.
+- **A block's bound**, the most clocks it can take, counts all that is only known as it
+  runs: a multiply's clocks, the fetch after one, a shift by a register that may not
+  happen, a literal's read. (A multiply that always happens has its first four clocks
+  counted when the block is made.)
 - **Clocks** are counted as the interpreter counts them, a multiply's and the prefetch
   buffer's too (what it has read ahead is kept in a register while blocks run), so timing
   is the same either way: `tests/busy.rs` runs a busy, game-like program (`tests/busy`,

@@ -390,6 +390,91 @@ impl Ppu {
         let pc = r16(io, base + 4) as i16 as i32;
         let chars = ((cnt >> 2) & 3) as usize * 0x4000;
         let screen = ((cnt >> 8) & 31) as usize * 0x800;
+        let bits = 7 + (cnt >> 14) as u32;
+        let size = 1u32 << bits;
+        let wrap = cnt & 0x2000 != 0;
+        let (mut x, mut y) = (self.ref_x[i], self.ref_y[i]);
+        let Ppu { vram, pal, bg: lines, .. } = self;
+        let map = &vram[screen..screen + (1 << (2 * (bits - 3)))];
+        let tiles = &vram[chars..chars + 0x4000];
+        let out = &mut lines[bg];
+        let mut px = 0;
+        if !wrap {
+            // A line crosses the map once: the dots before it are passed by, and
+            // the line is done at the first dot after it.
+            while px < W && ((x >> 8) as u32 >= size || (y >> 8) as u32 >= size) {
+                x += pa;
+                y += pc;
+                px += 1;
+            }
+        }
+        let mask = size - 1;
+        while px < W {
+            let (tx, ty) = ((x >> 8) as u32, (y >> 8) as u32);
+            if !wrap && (tx >= size || ty >= size) {
+                break;
+            }
+            let (tx, ty) = ((tx & mask) as usize, (ty & mask) as usize);
+            x += pa;
+            y += pc;
+            let tile = map[((ty >> 3) << (bits - 3)) + (tx >> 3)] as usize;
+            let idx = tiles[tile * 64 + (ty & 7) * 8 + (tx & 7)] as usize;
+            if idx != 0 {
+                out[px] = pal[idx];
+            }
+            px += 1;
+        }
+    }
+
+    /// A bitmap's line, turned or scaled any way.
+    fn bitmap_any(&mut self, io: &[u8], mode: u16, dispcnt: u16) {
+        let pa = r16(io, 0x20) as i16 as i32;
+        let pc = r16(io, 0x24) as i16 as i32;
+        let page = if dispcnt & 0x10 != 0 { 0xA000 } else { 0 };
+        let (w, h) = if mode == 5 { (160u32, 128u32) } else { (240, 160) };
+        let (mut x, mut y) = (self.ref_x[0], self.ref_y[0]);
+        let Ppu { vram, pal, bg: lines, .. } = self;
+        let out = &mut lines[2];
+        let mut px = 0;
+        // As an affine line: the dots before the picture passed by, done after it.
+        while px < W && ((x >> 8) as u32 >= w || (y >> 8) as u32 >= h) {
+            x += pa;
+            y += pc;
+            px += 1;
+        }
+        let (w, h) = (w as usize, h as usize);
+        while px < W {
+            let (tx, ty) = ((x >> 8) as u32 as usize, (y >> 8) as u32 as usize);
+            if tx >= w || ty >= h {
+                break;
+            }
+            x += pa;
+            y += pc;
+            let at = ty * w + tx;
+            match mode {
+                3 => out[px] = r16(vram, at * 2) & 0x7FFF,
+                4 => {
+                    let idx = vram[page + at] as usize;
+                    if idx != 0 {
+                        out[px] = pal[idx];
+                    }
+                }
+                _ => out[px] = r16(vram, page + at * 2) & 0x7FFF,
+            }
+            px += 1;
+        }
+    }
+
+    /// An affine line a dot at a time, for the tests to hold the quick way to.
+    #[cfg(test)]
+    fn affine_plain(&mut self, io: &[u8], bg: usize) {
+        let cnt = r16(io, 0x08 + bg * 2);
+        let i = bg - 2;
+        let base = 0x20 + i * 0x10;
+        let pa = r16(io, base) as i16 as i32;
+        let pc = r16(io, base + 4) as i16 as i32;
+        let chars = ((cnt >> 2) & 3) as usize * 0x4000;
+        let screen = ((cnt >> 8) & 31) as usize * 0x800;
         let size = 128usize << (cnt >> 14);
         let wrap = cnt & 0x2000 != 0;
         let (mut x, mut y) = (self.ref_x[i], self.ref_y[i]);
@@ -413,8 +498,9 @@ impl Ppu {
         }
     }
 
-    /// A bitmap's line, turned or scaled any way.
-    fn bitmap_any(&mut self, io: &[u8], mode: u16, dispcnt: u16) {
+    /// A bitmap's line a dot at a time, for the tests to hold the quick way to.
+    #[cfg(test)]
+    fn bitmap_plain(&mut self, io: &[u8], mode: u16, dispcnt: u16) {
         let pa = r16(io, 0x20) as i16 as i32;
         let pc = r16(io, 0x24) as i16 as i32;
         let page = if dispcnt & 0x10 != 0 { 0xA000 } else { 0 };
@@ -785,7 +871,7 @@ mod tests {
             let dispcnt = rnd() as u16;
             for bg in 2..4 {
                 p.bg[bg].fill(CLEAR);
-                p.affine_any(&io, bg);
+                p.affine_plain(&io, bg);
                 let any = p.bg[bg];
                 p.bg[bg].fill(CLEAR);
                 p.affine_bg(&io, bg);
@@ -793,12 +879,73 @@ mod tests {
             }
             for mode in 3..6 {
                 p.bg[2].fill(CLEAR);
-                p.bitmap_any(&io, mode, dispcnt);
+                p.bitmap_plain(&io, mode, dispcnt);
                 let any = p.bg[2];
                 p.bg[2].fill(CLEAR);
                 p.bitmap_bg(&io, mode, dispcnt);
                 assert!(any == p.bg[2], "bitmap {mode} round {round}");
             }
+        }
+    }
+    /// The quick way for a turned or scaled line draws what a dot at a time does.
+    #[test]
+    fn a_turned_line_is_the_same_line() {
+        let mut seed = 777u64;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let mut p = Ppu::new();
+        for b in p.vram.iter_mut() {
+            *b = if rnd() % 4 == 0 { 0 } else { rnd() as u8 };
+        }
+        for c in p.pal.iter_mut() {
+            *c = rnd() as u16 & 0x7FFF;
+        }
+        let mut io = vec![0u8; 0x400];
+        let (mut quick, mut plain) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+        for round in 0..20000 {
+            for bg in 2..4 {
+                io[0x08 + bg * 2..0x0A + bg * 2].copy_from_slice(&(rnd() as u16).to_le_bytes());
+                let base = 0x20 + (bg - 2) * 0x10;
+                // Mostly gentle slopes, as games turn floors; now and then anything.
+                let slope = |r: u32| if r % 8 == 0 { (r >> 8) as u16 } else { ((r >> 8) % 0x400) as u16 ^ if r & 16 != 0 { 0xFFFF } else { 0 } };
+                io[base..base + 2].copy_from_slice(&slope(rnd()).to_le_bytes());
+                io[base + 4..base + 6].copy_from_slice(&slope(rnd()).to_le_bytes());
+            }
+            for i in 0..2 {
+                let near = |r: u32| (r % 0x60000) as i32 - 0x10000 + (r >> 20) as i32 % 256;
+                p.ref_x[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
+                p.ref_y[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
+            }
+            let dispcnt = rnd() as u16;
+            for bg in 2..4 {
+                p.bg[bg].fill(CLEAR);
+                let t = std::time::Instant::now();
+                p.affine_plain(&io, bg);
+                plain += t.elapsed();
+                let any = p.bg[bg];
+                p.bg[bg].fill(CLEAR);
+                let t = std::time::Instant::now();
+                p.affine_any(&io, bg);
+                quick += t.elapsed();
+                assert!(any == p.bg[bg], "affine {bg} round {round}");
+            }
+            for mode in 3..6 {
+                p.bg[2].fill(CLEAR);
+                let t = std::time::Instant::now();
+                p.bitmap_plain(&io, mode, dispcnt);
+                plain += t.elapsed();
+                let any = p.bg[2];
+                p.bg[2].fill(CLEAR);
+                let t = std::time::Instant::now();
+                p.bitmap_any(&io, mode, dispcnt);
+                quick += t.elapsed();
+                assert!(any == p.bg[2], "bitmap {mode} round {round}");
+            }
+        }
+        if std::env::var_os("INKBOY_PICTURE_TIME").is_some() {
+            eprintln!("turned lines: a dot at a time {plain:?}, the quick way {quick:?}");
         }
     }
 }
