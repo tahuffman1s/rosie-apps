@@ -52,7 +52,7 @@ const VERSION: u8 = 1;
 pub struct Tally {
     pub counts: [u32; 5],
     pub dirtied: u32,
-    pub spent_ns: [u64; 3],
+    pub spent_ns: [u64; 6],
     pub code_kb: u32,
     pub recompiles: bool,
 }
@@ -153,9 +153,11 @@ impl Gba {
         self.bus.draw = draw;
         self.bus.frame_done = false;
         let limit = self.bus.cycles + FRAME_CLOCKS * 2;
+        let t = std::time::Instant::now();
         while !self.bus.frame_done && self.bus.cycles < limit {
             self.step();
         }
+        self.bus.spent[3] += t.elapsed().as_nanos() as u64;
     }
 
     #[inline]
@@ -234,6 +236,8 @@ impl Gba {
                         *jit_ran = true;
                     }
                     _ => {
+                        bus.sample = bus.sample.wrapping_add(1);
+                        let t = (bus.sample & 7 == 0).then(std::time::Instant::now);
                         interpret(cpu, bus, jit_ran);
                         // And on, while the next turn would come here again: in the BIOS
                         // (never recompiled), or with no recompiler at all. Whatever else
@@ -245,6 +249,9 @@ impl Gba {
                             && (!recompiles || cpu.next < 0x4000)
                         {
                             cpu.step(bus);
+                        }
+                        if let Some(t) = t {
+                            bus.spent[5] += t.elapsed().as_nanos() as u64 * 8;
                         }
                     }
                 }
@@ -258,7 +265,14 @@ impl Gba {
             bios::call(cpu, bus, n);
         }
         if bus.cycles >= bus.next_event {
-            bus.events();
+            bus.sample = bus.sample.wrapping_add(1);
+            if bus.sample & 7 == 0 {
+                let t = std::time::Instant::now();
+                bus.events();
+                bus.spent[4] += t.elapsed().as_nanos() as u64 * 8;
+            } else {
+                bus.events();
+            }
         }
     }
 

@@ -130,9 +130,11 @@ pub struct Bus {
     pub tally: [u32; 5],
     /// And the pages of code written to; then where the time went (ns): in blocks (one
     /// call in sixteen timed, and counted sixteen times), in the slow ways through the
-    /// bus from them (the same; part of the first), drawing lines.
+    /// bus from them (the same; part of the first), drawing lines, in a picture's whole
+    /// run, in the events (one in eight timed) and in the interpreter between blocks
+    /// (one turn in eight).
     pub dirtied: u32,
-    pub spent: [u64; 3],
+    pub spent: [u64; 6],
     pub sample: u32,
 
     pub bios: Vec<u8>,
@@ -267,7 +269,7 @@ impl Bus {
             slack: 0,
             tally: [0; 5],
             dirtied: 0,
-            spent: [0; 3],
+            spent: [0; 6],
             sample: 0,
             exact_stale: true,
             cut: false,

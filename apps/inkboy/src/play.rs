@@ -140,7 +140,7 @@ pub struct Load {
     pub tally: [u64; 5],
     pub recompiles: Option<bool>,
     pub dirtied: u64,
-    pub spent_ns: [u64; 3],
+    pub spent_ns: [u64; 6],
     pub kept_us: u64,
     pub code_kb: u32,
 }
@@ -1435,10 +1435,12 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
 /// "I3 D12 M40 X2 T5": in hundreds, the instructions the interpreter ran between blocks,
 /// the blocks the dispatcher called, the slow ways through the bus and the instructions
 /// blocks gave the interpreter; then the pages of code written to (not in hundreds);
-/// "J12.1 S3.0": of the milliseconds, those in blocks, and of those the ones in the slow
-/// ways through the bus;
-/// "P2.2 Z0.4 K1400": those drawing, those keeping moments and greys, and the code made
-/// (KB).
+/// "J12.1 S3.0 E1.0 N0.5": of the milliseconds, those in blocks, of those the ones in the
+/// slow ways through the bus, those in the events and those interpreting between blocks;
+/// "P2.2 Z0.4 A0.1 K1400": those drawing, those keeping moments and greys, those in the
+/// rest (cheats, achievements), and the code made (KB);
+/// "R15.9 W900": those of the core's whole run (what J, E, N and P leave of it is the
+/// dispatcher's), and what reading the clock costs here (ns).
 pub fn detail(load: &Load, pictures: u64) -> Option<String> {
     let on = load.recompiles?;
     let ms10 = load.us / pictures / 100;
@@ -1448,9 +1450,17 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
         let t = ns / pictures / 100_000;
         format!("{}.{}", t / 10, t % 10)
     };
-    let [j, sl, p] = load.spent_ns;
+    let [j, sl, p, run, ev, int] = load.spent_ns;
+    // What reading the clock costs here (ns), which the timed parts each carry a little of.
+    let t = std::time::Instant::now();
+    for _ in 0..32 {
+        std::hint::black_box(std::time::Instant::now());
+    }
+    let clock = t.elapsed().as_nanos() as u64 / 32;
+    // The rest of the second core's time: cheats, achievements, the buttons.
+    let rest = (load.us * 1000).saturating_sub(run + load.kept_us * 1000);
     Some(format!(
-        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{}\nP{} Z{} K{}",
+        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{} E{} N{}\nP{} Z{} A{} K{}\nR{} W{}",
         ms10 / 10,
         ms10 % 10,
         c,
@@ -1462,9 +1472,14 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
         load.dirtied / pictures,
         ms(j),
         ms(sl),
+        ms(ev),
+        ms(int),
         ms(p),
         ms(load.kept_us * 1000),
-        load.code_kb
+        ms(rest),
+        load.code_kb,
+        ms(run),
+        clock
     ))
 }
 
