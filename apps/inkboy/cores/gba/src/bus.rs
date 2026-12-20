@@ -199,6 +199,9 @@ pub struct Bus {
     /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
     /// made from: a write to one marks it in `dirty`, and its code goes.
     pub code_pages: Vec<bool>,
+    /// Of each page, which of its 64 words code was made from: a write to another (data
+    /// kept next to code) is nothing to the code.
+    pub code_units: Vec<u64>,
     pub dirty: Vec<u16>,
     /// WAITCNT changed what memory costs: recompiled code counted the old clocks.
     pub waits_changed: bool,
@@ -273,6 +276,7 @@ impl Bus {
             dma_at: u64::MAX,
             pending: 0,
             code_pages: vec![false; CODE_PAGES],
+            code_units: vec![0; CODE_PAGES],
             dirty: Vec::new(),
             waits_changed: false,
             stop: false,
@@ -486,15 +490,37 @@ impl Bus {
         self.nonseq = false;
     }
 
-    /// A write to work memory at `addr`: recompiled code made from there is old now.
+    /// A write to work memory at `addr` that changes what is there (`changes` says, asked
+    /// only when code was made from that word): recompiled code made from there is old
+    /// now. Writing what is there already, as a game that copies its code into work
+    /// memory again and again does, is nothing.
     #[inline]
-    fn touch(&mut self, addr: u32) {
+    fn touch(&mut self, addr: u32, changes: impl FnOnce(&Bus) -> bool) {
         if let Some(p) = code_page(addr) {
-            if self.code_pages[p] {
+            if self.code_pages[p] && self.code_units[p] >> ((addr & 0xFF) >> 2) & 1 != 0 && changes(self) {
                 self.code_pages[p] = false;
                 self.stop = true;
                 self.dirty.push(p as u16);
             }
+        }
+    }
+
+    /// No code is made from work memory any more.
+    pub fn no_code(&mut self) {
+        self.code_pages.fill(false);
+        self.code_units.fill(0);
+        self.dirty.clear();
+    }
+
+    /// Code was made from `start` up to `end`, in work memory.
+    pub fn code_from(&mut self, start: u32, end: u32) {
+        let mut a = start & !3;
+        while a < end {
+            if let Some(p) = code_page(a) {
+                self.code_pages[p] = true;
+                self.code_units[p] |= 1 << ((a & 0xFF) >> 2);
+            }
+            a = a.wrapping_add(4);
         }
     }
 
@@ -760,7 +786,7 @@ impl Bus {
     }
 
     pub fn store8(&mut self, addr: u32, v: u8) {
-        self.touch(addr);
+        self.touch(addr, |b| (b.peek16(addr & !1) >> ((addr & 1) * 8)) as u8 != v);
         match addr >> 24 {
             2 => self.ewram[(addr & 0x3FFFF) as usize] = v,
             3 => self.iwram[(addr & 0x7FFF) as usize] = v,
@@ -785,7 +811,7 @@ impl Bus {
 
     pub fn store16(&mut self, raw: u32, v: u16) {
         let addr = raw & !1;
-        self.touch(addr);
+        self.touch(addr, |b| b.peek16(addr) != v);
         let [lo, hi] = v.to_le_bytes();
         match addr >> 24 {
             2 => {
@@ -835,7 +861,7 @@ impl Bus {
 
     pub fn store32(&mut self, raw: u32, v: u32) {
         let addr = raw & !3;
-        self.touch(addr);
+        self.touch(addr, |b| b.peek32(addr) != v);
         match addr >> 24 {
             2 => {
                 let a = (addr & 0x3FFFC) as usize;

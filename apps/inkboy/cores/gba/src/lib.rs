@@ -124,8 +124,7 @@ impl Gba {
     pub fn recompile(&mut self) {
         if self.jit.is_none() {
             self.jit = jit::Jit::new();
-            self.bus.code_pages.fill(false);
-            self.bus.dirty.clear();
+            self.bus.no_code();
         }
     }
 
@@ -484,8 +483,7 @@ impl Gba {
         if let Some(jit) = &mut self.jit {
             jit.clear();
         }
-        self.bus.code_pages.fill(false);
-        self.bus.dirty.clear();
+        self.bus.no_code();
         if self.apply(&data[5..]) {
             self.bus.save.dirty = true;
             // The pipeline is not kept in a state: what is in memory there now.

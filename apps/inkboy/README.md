@@ -529,8 +529,12 @@ cartridge is put in as the number itself.
 - **Waits**: a loop that only reads memory and compares what it reads, such as polling the
   line counter, is skipped in whole rounds up to the next event instead of being run round;
   the round the event comes in is the interpreter's.
-- **Code in work memory** that is written over is made again; a write next to code (data
-  kept in the same page) leaves it alone.
+- **Code in work memory** that is written over is made again, and only then: a write to
+  a word no block was made from (data kept next to code), or of what is there already (a
+  routine copied in again), is nothing to the code. A block whose code was changed is
+  put by, four versions of it at the most, and comes back unmade when the game changes
+  its code back: a loop a game patches back and forth costs nothing made again. (Before,
+  a program doing this ran slower recompiled than interpreted; now four times quicker.)
 - **A block's bound**, the most clocks it can take, counts all that is only known as it
   runs: a multiply's clocks, the fetch after one, a shift by a register that may not
   happen, a literal's read. (A multiply that always happens has its first four clocks

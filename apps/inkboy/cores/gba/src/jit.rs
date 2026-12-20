@@ -2057,7 +2057,23 @@ pub struct Jit {
     sources: HashMap<u32, Vec<u16>, Fx>,
     /// The slow accesses' places in the blocks (see `at_site`).
     sites: Sites,
+    /// Blocks whose code in work memory was written over, kept by their start: a game
+    /// that changes its code back and forth (a few words of a loop, a routine loaded over
+    /// another) gets the block it had before, with nothing made again.
+    stash: HashMap<u32, Vec<Stashed>, Fx>,
 }
+
+/// A block put by (see `Jit::stash`): where its code is, the most clocks it takes, the
+/// guest code it was made from and its branches to others.
+struct Stashed {
+    at: usize,
+    bound: u32,
+    source: Vec<u16>,
+    outgoing: Vec<(usize, u32)>,
+}
+
+/// The versions of a block kept at the most.
+const STASHED: usize = 4;
 
 /// The guest code from `start` to `end`, as halfwords.
 fn source(bus: &Bus, start: u32, end: u32) -> Vec<u16> {
@@ -2125,6 +2141,7 @@ impl Jit {
             log: Vec::new(),
             sources: Default::default(),
             sites: Default::default(),
+            stash: Default::default(),
         })
     }
 
@@ -2142,6 +2159,7 @@ impl Jit {
         self.trusted.clear();
         self.sources.clear();
         self.sites.clear();
+        self.stash.clear();
         self.used = STUB_ROOM;
         self.pages.iter_mut().for_each(|p| p.clear());
     }
@@ -2151,8 +2169,7 @@ impl Jit {
         if bus.waits_changed {
             bus.waits_changed = false;
             self.clear();
-            bus.code_pages.fill(false);
-            bus.dirty.clear();
+            bus.no_code();
             return;
         }
         while let Some(p) = bus.dirty.pop() {
@@ -2166,14 +2183,34 @@ impl Jit {
                 if *code == source(bus, start, start + code.len() as u32 * 2) {
                     kept.push(key);
                 } else {
-                    self.blocks.remove(&key);
-                    self.sources.remove(&key);
+                    let at = self.blocks.remove(&key);
+                    let source = self.sources.remove(&key);
                     self.trusted.remove(&key);
+                    if let (Some(at), Some(source), false) = (at, source, self.verify) {
+                        let bound = self.bounds.get(&key).copied().unwrap_or(0);
+                        let outgoing = self.outgoing.remove(&key).unwrap_or_default();
+                        let kept = self.stash.entry(key).or_default();
+                        if kept.len() >= STASHED {
+                            kept.remove(0);
+                        }
+                        kept.push(Stashed { at, bound, source, outgoing });
+                    }
                     // New code there may be right where the old was not.
                     self.bad.remove(&key);
                     // Branches to it go back to the dispatcher, as when they were made.
                     for &(site, _) in self.incoming.get(&key).into_iter().flatten() {
                         self.exec.write(site, &[branch(site, site + 4)]);
+                    }
+                }
+            }
+            // The words of the page code is still made from.
+            bus.code_units[p] = 0;
+            for key in &kept {
+                let start = key & !(1 | SHORT);
+                let end = start + self.sources.get(key).map_or(0, |c| c.len() as u32 * 2);
+                for a in (start & !3..end).step_by(4) {
+                    if code_page(a) == Some(p) {
+                        bus.code_units[p] |= 1 << ((a & 0xFF) >> 2);
                     }
                 }
             }
@@ -2348,7 +2385,39 @@ impl Jit {
         (cycles, back & WAITED != 0)
     }
 
+    /// The block put by for `key` that was made from what is in memory now, back in its
+    /// place: where its code is.
+    fn revive(&mut self, bus: &mut Bus, pc: u32, key: u32) -> Option<usize> {
+        let kept = self.stash.get_mut(&key)?;
+        let i = kept.iter().position(|k| k.source.iter().zip((pc..).step_by(2)).all(|(h, a)| *h == bus.peek16(a)))?;
+        let Stashed { at, bound, source, outgoing } = kept.remove(i);
+        let end = pc + source.len() as u32 * 2;
+        self.blocks.insert(key, at);
+        self.bounds.insert(key, bound);
+        self.outgoing.insert(key, outgoing);
+        self.sources.insert(key, source);
+        self.checked(key, None);
+        self.from_pages(bus, key, pc, end);
+        Some(at)
+    }
+
+    /// The block `key` was made from work memory, `pc` up to `end`: a write there throws
+    /// it away.
+    fn from_pages(&mut self, bus: &mut Bus, key: u32, pc: u32, end: u32) {
+        let mut a = pc & !0xFF;
+        while a < end {
+            if let Some(p) = code_page(a) {
+                self.pages[p].push(key);
+            }
+            a = a.wrapping_add(0x100);
+        }
+        bus.code_from(pc, end);
+    }
+
     fn make(&mut self, bus: &mut Bus, pc: u32, thumb: bool, key: u32) -> usize {
+        if let Some(at) = self.revive(bus, pc, key) {
+            return at;
+        }
         let made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
         bus.tally[4] = bus.tally[4].wrapping_add(1);
         let bytes = made.asm.w.len() * 4;
@@ -2386,14 +2455,7 @@ impl Jit {
         if code_page(pc).is_some() {
             self.sources.insert(key, source(bus, pc, made.end));
         }
-        let mut a = pc & !0xFF;
-        while a < made.end {
-            if let Some(p) = code_page(a) {
-                self.pages[p].push(key);
-                bus.code_pages[p] = true;
-            }
-            a = a.wrapping_add(0x100);
-        }
+        self.from_pages(bus, key, pc, made.end);
         at
     }
 }
