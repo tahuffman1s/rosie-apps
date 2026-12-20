@@ -139,7 +139,7 @@ struct Done {
 #[derive(Default)]
 pub struct Load {
     pub us: u64,
-    pub tally: [u64; 5],
+    pub tally: [u64; 9],
     pub recompiles: Option<bool>,
     pub dirtied: u64,
     pub spent_ns: [u64; 6],
@@ -1440,7 +1440,7 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
 }
 
 /// Where the second core's time went, for the Advance, a picture of the game on average,
-/// in four short lines after the speed:
+/// in six short lines after the speed:
 /// "21.4 C0 R": its milliseconds (16.7 is all there are), the blocks made in the second,
 /// and R when it recompiles;
 /// "I3 D12 M40 X2 T5": in hundreds, the instructions the interpreter ran between blocks,
@@ -1451,11 +1451,13 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
 /// "P2.2 Z0.4 A0.1 K1400": those drawing, those keeping moments and greys, those in the
 /// rest (cheats, achievements), and the code made (KB);
 /// "R15.9 W900": those of the core's whole run (what J, E, N and P leave of it is the
-/// dispatcher's), and what reading the clock costs here (ns).
+/// dispatcher's), and what reading the clock costs here (ns);
+/// "G20 H8 V3 O0": the slow ways through the bus by kind, in hundreds: the cartridge, the
+/// registers, video memory and the rest.
 pub fn detail(load: &Load, pictures: u64) -> Option<String> {
     let on = load.recompiles?;
     let ms10 = load.us / pictures / 100;
-    let [i, d, m, x, c] = load.tally;
+    let [i, d, m, x, c, rom, io, video, other] = load.tally;
     let h = |n: u64| (n / pictures + 50) / 100;
     let ms = |ns: u64| {
         let t = ns / pictures / 100_000;
@@ -1471,7 +1473,7 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
     // The rest of the second core's time: cheats, achievements, the buttons.
     let rest = (load.us * 1000).saturating_sub(run + load.kept_us * 1000);
     Some(format!(
-        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{} E{} N{}\nP{} Z{} A{} K{}\nR{} W{}",
+        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{} E{} N{}\nP{} Z{} A{} K{}\nR{} W{}\nG{} H{} V{} O{}",
         ms10 / 10,
         ms10 % 10,
         c,
@@ -1490,7 +1492,11 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
         ms(rest),
         load.code_kb,
         ms(run),
-        clock
+        clock,
+        h(rom),
+        h(io),
+        h(video),
+        h(other)
     ))
 }
 

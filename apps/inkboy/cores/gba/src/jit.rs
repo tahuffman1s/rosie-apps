@@ -466,6 +466,14 @@ fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bu
     });
     let Some(site) = site else { return f(bus) };
     bus.tally[2] = bus.tally[2].wrapping_add(1);
+    // Which kind it was: the cartridge, a register, video memory, or anything else.
+    let kind = match addr >> 24 {
+        0x08..=0x0D => 5,
+        0x04 => 6,
+        0x05..=0x07 => 7,
+        _ => 8,
+    };
+    bus.tally[kind] = bus.tally[kind].wrapping_add(1);
     bus.prefetch = site.r15;
     bus.prefetch_thumb = site.thumb;
     let pending = site.cycles.wrapping_add(bus.pending) as u64;
@@ -2105,12 +2113,22 @@ pub struct Jit {
     /// that changes its code back and forth (a few words of a loop, a routine loaded over
     /// another) gets the block it had before, with nothing made again.
     stash: HashMap<u32, Vec<Stashed>, Fx>,
+    /// How much room each block's code takes (bytes).
+    lens: HashMap<u32, usize, Fx>,
+    /// The room of blocks thrown away for good (where, and how much), for new ones: a
+    /// game that keeps changing its code would fill all the room there is otherwise, and
+    /// every block be thrown away to begin again.
+    free: Vec<(usize, usize)>,
 }
+
+/// The pieces of room kept for new blocks at the most.
+const FREE_MOST: usize = 512;
 
 /// A block put by (see `Jit::stash`): where its code is, the most clocks it takes, the
 /// guest code it was made from and its branches to others.
 struct Stashed {
     at: usize,
+    len: usize,
     bound: u32,
     source: Vec<u16>,
     outgoing: Vec<(usize, u32)>,
@@ -2186,6 +2204,8 @@ impl Jit {
             sources: Default::default(),
             sites: Default::default(),
             stash: Default::default(),
+            lens: Default::default(),
+            free: Vec::new(),
         })
     }
 
@@ -2204,6 +2224,8 @@ impl Jit {
         self.sources.clear();
         self.sites.clear();
         self.stash.clear();
+        self.lens.clear();
+        self.free.clear();
         self.used = STUB_ROOM;
         self.pages.iter_mut().for_each(|p| p.clear());
     }
@@ -2233,11 +2255,22 @@ impl Jit {
                     if let (Some(at), Some(source), false) = (at, source, self.verify) {
                         let bound = self.bounds.get(&key).copied().unwrap_or(0);
                         let outgoing = self.outgoing.remove(&key).unwrap_or_default();
+                        let len = self.lens.remove(&key).unwrap_or(0);
                         let kept = self.stash.entry(key).or_default();
-                        if kept.len() >= STASHED {
-                            kept.remove(0);
+                        let gone = (kept.len() >= STASHED).then(|| kept.remove(0));
+                        kept.push(Stashed { at, len, bound, source, outgoing });
+                        if let Some(gone) = gone {
+                            // Its branches to others are no more: nothing is to be put
+                            // in where they were, which a new block may be made over.
+                            for (site, target) in &gone.outgoing {
+                                if let Some(from) = self.incoming.get_mut(target) {
+                                    from.retain(|(s, _)| s != site);
+                                }
+                            }
+                            if gone.len != 0 && self.free.len() < FREE_MOST {
+                                self.free.push((gone.at, gone.len));
+                            }
                         }
-                        kept.push(Stashed { at, bound, source, outgoing });
                     }
                     // New code there may be right where the old was not.
                     self.bad.remove(&key);
@@ -2434,7 +2467,8 @@ impl Jit {
     fn revive(&mut self, bus: &mut Bus, pc: u32, key: u32) -> Option<usize> {
         let kept = self.stash.get_mut(&key)?;
         let i = kept.iter().position(|k| k.source.iter().zip((pc..).step_by(2)).all(|(h, a)| *h == bus.peek16(a)))?;
-        let Stashed { at, bound, source, outgoing } = kept.remove(i);
+        let Stashed { at, len, bound, source, outgoing } = kept.remove(i);
+        self.lens.insert(key, len);
         let end = pc + source.len() as u32 * 2;
         self.blocks.insert(key, at);
         self.bounds.insert(key, bound);
@@ -2464,11 +2498,28 @@ impl Jit {
         }
         let made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
         bus.tally[4] = bus.tally[4].wrapping_add(1);
-        let bytes = made.asm.w.len() * 4;
-        if self.used + bytes > ROOM {
-            self.clear();
-        }
-        let at = self.used;
+        let bytes = (made.asm.w.len() * 4).next_multiple_of(16);
+        // Where a block thrown away was, if one had the room; else after the last.
+        let (at, len) = match self.free.iter().position(|&(_, room)| room >= bytes) {
+            Some(i) => {
+                let (at, room) = self.free[i];
+                if room - bytes >= 64 {
+                    self.free[i] = (at + bytes, room - bytes);
+                    (at, bytes)
+                } else {
+                    self.free.swap_remove(i);
+                    (at, room)
+                }
+            }
+            None => {
+                if self.used + bytes > ROOM {
+                    self.clear();
+                }
+                self.used += bytes;
+                (self.used - bytes, bytes)
+            }
+        };
+        self.lens.insert(key, len);
         self.exec.write(at, &made.asm.w);
         let thumb_bit = thumb;
         for &MadeSite { word, r15, cycles, how, tight: rest, cold } in &made.sites {
@@ -2477,7 +2528,6 @@ impl Jit {
             let alt = if cold == 0 { 0 } else { self.exec.at(at + cold * 4) as u32 };
             self.sites.insert(ret, Site { r15, cycles, thumb: thumb_bit, most: made.asm.most, fetch, how, rest, alt });
         }
-        self.used += bytes.next_multiple_of(16);
         self.blocks.insert(key, at);
         self.bounds.insert(key, made.bound);
         if made.bound & !WAIT > bus.slack {

@@ -126,8 +126,9 @@ pub struct Bus {
     pub exact_stale: bool,
     /// Counted for the speed shown, since last asked: instructions the interpreter ran
     /// between blocks, blocks the dispatcher called, the slow ways through the bus from
-    /// blocks, instructions blocks gave the interpreter, blocks made.
-    pub tally: [u32; 5],
+    /// blocks, instructions blocks gave the interpreter, blocks made; then the slow ways
+    /// again by kind: the cartridge, the registers, video memory, the rest.
+    pub tally: [u32; 9],
     /// And the pages of code written to; then where the time went (ns): in blocks (one
     /// call in sixteen timed, and counted sixteen times), in the slow ways through the
     /// bus from them (the same; part of the first), drawing lines, in a picture's whole
@@ -267,7 +268,7 @@ impl Bus {
             near_at: 1 << 30,
             link_at: 0,
             slack: 0,
-            tally: [0; 5],
+            tally: [0; 9],
             dirtied: 0,
             spent: [0; 6],
             sample: 0,

@@ -50,7 +50,7 @@ const VERSION: u8 = 1;
 /// is one.
 #[derive(Clone, Copy, Default)]
 pub struct Tally {
-    pub counts: [u32; 5],
+    pub counts: [u32; 9],
     pub dirtied: u32,
     pub spent_ns: [u64; 6],
     pub code_kb: u32,

@@ -103,10 +103,10 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   - SYSTEM: the Advance's recompiler, and the RetroAchievements name; SPEED SHOWN, how
     fast the game runs as a percentage in the bottom right corner of its picture, worked
     out each second (100% is the console's own speed; less, and the reader is not
-    keeping up; for the Advance, where the time went comes after it in four short lines,
+    keeping up; for the Advance, where the time went comes after it in six short lines,
     as `detail` in `src/play.rs` tells them apart: the second core's milliseconds a
     picture, of which 16.7 is all there are, what the core counted, and the milliseconds
-    in blocks, in the slow ways through the bus, drawing and keeping moments); PAUSE AFTER, how long a game left alone goes on before it pauses itself
+    in blocks, in the slow ways through the bus, drawing and keeping moments, and last the slow ways by kind: cartridge, registers, video memory, the rest); PAUSE AFTER, how long a game left alone goes on before it pauses itself
     (2, 5 or 15 minutes, or never); REWIND, how far back it goes (2 minutes, 1, or off,
     which also spares the reader keeping a moment every half second); and HOURS PLAYED,
     whether a round number of hours is told.
@@ -535,6 +535,9 @@ cartridge is put in as the number itself.
   put by, eight versions of it at the most, and comes back unmade when the game changes
   its code back: a loop a game patches back and forth costs nothing made again. (Before,
   a program doing this ran slower recompiled than interpreted; now four times quicker.)
+  The room of a version dropped for good is used again by the blocks made next, so a
+  game that goes on patching does not fill the 16 MB of code and have it all thrown
+  away: a test program that filled it in 3000 pictures now keeps under 140 KB.
 - **A slow access** (I/O, video memory, the cartridge) finds where it was called from in a
   small table of the places last asked for, before the table of them all: a big game has
   more of those than the reader's processor keeps close to hand.
