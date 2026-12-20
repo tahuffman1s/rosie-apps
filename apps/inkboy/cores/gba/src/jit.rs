@@ -371,7 +371,51 @@ enum Thumb {
 
 /// Where each slow access of the blocks returns to (in the reader's code): the r15 of the
 /// guest instruction there, the clocks its block had counted up to it, and its state.
-type Sites = HashMap<u32, Site, Fx>;
+///
+/// A big game has a great many, more than the reader's processor keeps close to hand, and
+/// looking one up in them all is most of what a slow access costs: the ones last asked
+/// for are kept in a small table of their own, by the bottom of their address.
+struct Sites {
+    all: HashMap<u32, Site, Fx>,
+    near: Vec<std::cell::Cell<(u32, Site)>>,
+}
+
+/// How many [`Sites`] are kept near.
+const NEAR_SITES: usize = 1024;
+
+impl Default for Sites {
+    fn default() -> Sites {
+        let none = Site { r15: 0, cycles: 0, thumb: false, most: 0, fetch: 0, how: 0, rest: 0, alt: 0 };
+        Sites { all: Default::default(), near: vec![std::cell::Cell::new((0, none)); NEAR_SITES] }
+    }
+}
+
+impl Sites {
+    #[inline]
+    fn get(&self, ret: u32) -> Option<Site> {
+        let slot = &self.near[(ret as usize >> 2) & (NEAR_SITES - 1)];
+        let (at, site) = slot.get();
+        if at == ret {
+            return Some(site);
+        }
+        let site = *self.all.get(&ret)?;
+        slot.set((ret, site));
+        Some(site)
+    }
+
+    fn insert(&mut self, ret: u32, site: Site) {
+        self.near[(ret as usize >> 2) & (NEAR_SITES - 1)].set((0, site));
+        self.all.insert(ret, site);
+    }
+
+    fn clear(&mut self) {
+        self.all.clear();
+        for slot in &self.near {
+            let (_, site) = slot.get();
+            slot.set((0, site));
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Site {
@@ -418,7 +462,7 @@ fn at_site<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R)
 fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
     let site = SITES.with(|s| {
         let p = s.get();
-        if p.is_null() { None } else { unsafe { (*p).get(&ret).copied() } }
+        if p.is_null() { None } else { unsafe { (*p).get(ret) } }
     });
     let Some(site) = site else { return f(bus) };
     bus.tally[2] = bus.tally[2].wrapping_add(1);
@@ -2073,7 +2117,7 @@ struct Stashed {
 }
 
 /// The versions of a block kept at the most.
-const STASHED: usize = 4;
+const STASHED: usize = 8;
 
 /// The guest code from `start` to `end`, as halfwords.
 fn source(bus: &Bus, start: u32, end: u32) -> Vec<u16> {

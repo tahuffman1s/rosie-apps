@@ -532,9 +532,12 @@ cartridge is put in as the number itself.
 - **Code in work memory** that is written over is made again, and only then: a write to
   a word no block was made from (data kept next to code), or of what is there already (a
   routine copied in again), is nothing to the code. A block whose code was changed is
-  put by, four versions of it at the most, and comes back unmade when the game changes
+  put by, eight versions of it at the most, and comes back unmade when the game changes
   its code back: a loop a game patches back and forth costs nothing made again. (Before,
   a program doing this ran slower recompiled than interpreted; now four times quicker.)
+- **A slow access** (I/O, video memory, the cartridge) finds where it was called from in a
+  small table of the places last asked for, before the table of them all: a big game has
+  more of those than the reader's processor keeps close to hand.
 - **A block's bound**, the most clocks it can take, counts all that is only known as it
   runs: a multiply's clocks, the fetch after one, a shift by a register that may not
   happen, a literal's read. (A multiply that always happens has its first four clocks

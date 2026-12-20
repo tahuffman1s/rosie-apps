@@ -34,6 +34,8 @@ pub const HOLD_FRAMES: u8 = 3;
 /// as the panel's quick mode can start a new picture of a part of the screen, and seldom
 /// enough that its updates in flight never run out.
 pub const SHOW_EVERY_MS: u64 = 40;
+/// And of a game the reader only just keeps up with.
+pub const SHOW_PRESSED_MS: u64 = 66;
 /// The rewind keeps a moment every this many pictures of the game (half a second), and
 /// this many of them (two minutes).
 pub const REWIND_FRAMES: u32 = 30;
@@ -1301,6 +1303,9 @@ pub struct Pace {
     pub speed: Option<u32>,
     /// With the speed, where the time went (see [`detail`]).
     pub detail: Option<String>,
+    /// The game takes the second core nearly all its time: its picture is looked at less
+    /// often (see [`SHOW_PRESSED_MS`]).
+    pub pressed: bool,
 }
 
 impl Pace {
@@ -1388,6 +1393,10 @@ impl Pace {
         } else if now - self.since >= 1_000_000 {
             let took = now - self.since;
             self.speed = Some(((self.ran * FRAME_US * 100 + took / 2) / took) as u32);
+            // Hard pressed: the second core's time a picture near all there is (and until
+            // well under it again, as being looked at less often is what brings it under).
+            let each = s.load.us / self.ran.max(1);
+            self.pressed = each > 15_000 || (self.pressed && each > 12_000);
             self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
             (self.since, self.ran) = (now, 0);
         }
@@ -1397,7 +1406,9 @@ impl Pace {
         s.lend(buttons, look, clock);
         if look {
             show.poke = false;
-            show.due_ms = now_ms + SHOW_EVERY_MS;
+            // A game that takes the second core all its time is looked at less often: a
+            // picture drawn costs it several run undrawn, and the panel shows no more.
+            show.due_ms = now_ms + if self.pressed { SHOW_PRESSED_MS } else { SHOW_EVERY_MS };
         }
         if sim {
             s.settle();
