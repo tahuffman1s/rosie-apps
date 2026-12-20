@@ -98,6 +98,11 @@ pub trait Machine: Send {
     fn take_log(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// What the core counted for the speed shown since last asked, and whether it
+    /// recompiles (see `inkboy_gba::Gba::take_tally`).
+    fn take_tally(&mut self) -> Option<([u32; 5], bool)> {
+        None
+    }
     /// The last picture in colour: red, green, blue for each dot.
     fn rgb(&self) -> Vec<u8>;
     /// A byte at an address of RetroAchievements' map of the console.
@@ -279,6 +284,9 @@ impl Machine for Gba {
     }
     fn take_log(&mut self) -> Vec<String> {
         Gba::take_log(self)
+    }
+    fn take_tally(&mut self) -> Option<([u32; 5], bool)> {
+        Some(Gba::take_tally(self))
     }
     fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {
         self.cheat_write(addr, bytes, v)

@@ -125,6 +125,18 @@ struct Batch {
 struct Done {
     moments: Vec<Moment>,
     grey: Option<Vec<u8>>,
+    /// How long the batch took the second core (us), and what the core counted in it.
+    took_us: u64,
+    tally: Option<([u32; 5], bool)>,
+}
+
+/// What the second core did since the speed was last worked out: its time (us), and what
+/// the core counted (see `Machine::take_tally`).
+#[derive(Default)]
+pub struct Load {
+    pub us: u64,
+    pub tally: [u64; 5],
+    pub recompiles: Option<bool>,
 }
 
 /// The second core: runs batches of pictures while the first draws the last ones on the
@@ -147,6 +159,7 @@ impl Worker {
                     if let Some(t) = b.clock {
                         e.set_clock(t);
                     }
+                    let began = std::time::Instant::now();
                     let mut moments = Vec::new();
                     let last = b.buttons.len().saturating_sub(1);
                     for (i, held) in b.buttons.iter().enumerate() {
@@ -160,8 +173,10 @@ impl Worker {
                         }
                     }
                     let grey = b.draw.then(|| grey_of(&**e));
+                    let tally = e.m.take_tally();
                     drop(e);
-                    if done.send(Done { moments, grey }).is_err() {
+                    let took_us = began.elapsed().as_micros() as u64;
+                    if done.send(Done { moments, grey, took_us, tally }).is_err() {
                         break;
                     }
                 }
@@ -209,6 +224,8 @@ pub struct Session {
     pub flash: Option<u64>,
     /// Where what the recompiler's self-check finds is written down.
     log: PathBuf,
+    /// The second core's work since the speed was last worked out.
+    pub load: Load,
 }
 
 fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
@@ -263,6 +280,7 @@ impl Session {
             popup: None,
             flash: None,
             log: data.join("recompiler.log"),
+            load: Load::default(),
         };
         // Cheats kept from before are on again at once.
         if let Some(list) = cheats::kept(data, game) {
@@ -317,6 +335,13 @@ impl Session {
                 break;
             };
             w.in_flight -= 1;
+            self.load.us += done.took_us;
+            if let Some((t, on)) = done.tally {
+                for (sum, n) in self.load.tally.iter_mut().zip(t) {
+                    *sum += n as u64;
+                }
+                self.load.recompiles = Some(on);
+            }
             for m in done.moments {
                 self.keep_moment(m);
             }
@@ -1257,6 +1282,8 @@ pub struct Pace {
     pub ran: u64,
     pub since: u64,
     pub speed: Option<u32>,
+    /// With the speed, where the time went (see [`detail`]).
+    pub detail: Option<String>,
 }
 
 impl Pace {
@@ -1344,11 +1371,12 @@ impl Pace {
         } else if now - self.since >= 1_000_000 {
             let took = now - self.since;
             self.speed = Some(((self.ran * FRAME_US * 100 + took / 2) / took) as u32);
+            self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
             (self.since, self.ran) = (now, 0);
         }
-        let told = self.speed.filter(|_| set.show_speed);
+        let told = self.speed.filter(|_| set.show_speed).map(|p| (p, self.detail.clone()));
         s.settle();
-        show_drawn(s, show, cx, now_ms, set.speed, told);
+        show_drawn(s, show, cx, now_ms, set.speed, told.clone());
         s.lend(buttons, look, clock);
         if look {
             show.poke = false;
@@ -1362,7 +1390,7 @@ impl Pace {
 }
 
 /// The picture the second core last drew, to the panel.
-fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32, told: Option<u32>) {
+fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32, told: Option<(u32, Option<String>)>) {
     if let Some(mut grey) = s.drawn.take() {
         let size = s.gb().size();
         if s.fast {
@@ -1376,18 +1404,35 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
                 s.flash = None;
             }
         }
-        if let Some(pct) = told {
-            speed_mark(&mut grey, size, pct);
+        if let Some((pct, detail)) = &told {
+            speed_mark(&mut grey, size, *pct, detail.as_deref());
         }
         show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }
 }
 
-/// How fast the game runs, in the bottom right corner of its picture: "100%".
-pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), pct: u32) {
+/// Where the second core's time went, for the Advance, a picture of the game on average:
+/// its milliseconds (16.7 is all there are), then in hundreds the instructions the
+/// interpreter ran between blocks (I), the blocks the dispatcher called (D), the slow ways
+/// through the bus (M) and the instructions blocks gave the interpreter (X), then the
+/// blocks made in the second (C), and R when it recompiles. "21.4 I3 D12 M40 X2 C0 R".
+pub fn detail(load: &Load, pictures: u64) -> Option<String> {
+    let on = load.recompiles?;
+    let ms10 = load.us / pictures / 100;
+    let [i, d, m, x, c] = load.tally;
+    let h = |n: u64| (n / pictures + 50) / 100;
+    Some(format!("{}.{} I{} D{} M{} X{} C{}{}", ms10 / 10, ms10 % 10, h(i), h(d), h(m), h(x), c, if on { " R" } else { "" }))
+}
+
+/// How fast the game runs, in the bottom right corner of its picture: "100%", and after
+/// it where the time went when the core says (see [`detail`]).
+pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), pct: u32, detail: Option<&str>) {
     let mut c = Canvas::new(w as u32, h as u32);
     c.pixels.copy_from_slice(grey);
-    let text = format!("{pct}%");
+    let text = match detail {
+        Some(d) => format!("{pct}% {d}"),
+        None => format!("{pct}%"),
+    };
     let tw = crate::pixel::width_of(&text, 1, true);
     let (x, y) = (w as i32 - tw - 9, h as i32 - 16);
     c.fill_rect(Rect::new(x, y, tw as u32 + 6, 13), 0);

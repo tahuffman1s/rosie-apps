@@ -410,6 +410,7 @@ fn at_site<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R)
         if p.is_null() { None } else { unsafe { (*p).get(&ret).copied() } }
     });
     let Some(site) = site else { return f(bus) };
+    bus.tally[2] = bus.tally[2].wrapping_add(1);
     bus.prefetch = site.r15;
     bus.prefetch_thumb = site.thumb;
     let pending = site.cycles.wrapping_add(bus.pending) as u64;
@@ -502,6 +503,7 @@ extern "C" fn st8(bus: *mut Bus, addr: u32, v: u32, ret: u32) {
 /// (which counts its own way back), when the block must end; else 0.
 extern "C" fn interp(cpu: *mut Cpu, bus: *mut Bus, op: u32, at: u32) -> u32 {
     let (cpu, bus) = unsafe { (&mut *cpu, &mut *bus) };
+    bus.tally[3] = bus.tally[3].wrapping_add(1);
     let thumb = at & 1 != 0;
     let pc = at & !1;
     let size = if thumb { 2 } else { 4 };
@@ -2296,6 +2298,7 @@ impl Jit {
             self.stubs.make(&mut self.exec, bus);
         }
         bus.stop = false;
+        bus.tally[1] = bus.tally[1].wrapping_add(1);
         if bus.exact_stale {
             bus.set_exact();
         }
@@ -2323,6 +2326,7 @@ impl Jit {
 
     fn make(&mut self, bus: &mut Bus, pc: u32, thumb: bool, key: u32) -> usize {
         let made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
+        bus.tally[4] = bus.tally[4].wrapping_add(1);
         let bytes = made.asm.w.len() * 4;
         if self.used + bytes > ROOM {
             self.clear();

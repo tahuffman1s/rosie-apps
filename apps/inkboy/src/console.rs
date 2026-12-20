@@ -3171,7 +3171,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 popup::draw(&mut grey, size, p, (now / 1000).saturating_sub(*t0));
             }
             if let Some(pct) = pace.speed.filter(|_| con.settings.show_speed) {
-                crate::play::speed_mark(&mut grey, size, pct);
+                crate::play::speed_mark(&mut grey, size, pct, pace.detail.as_deref());
             }
             show.look(cx, now / 1000, size, |b| b.copy_from_slice(&grey));
         }

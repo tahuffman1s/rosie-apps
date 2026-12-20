@@ -124,6 +124,10 @@ pub struct Bus {
     pub slack: u32,
     /// An I/O register was written: `exact_at` is to be worked out again.
     pub exact_stale: bool,
+    /// Counted for the speed shown, since last asked: instructions the interpreter ran
+    /// between blocks, blocks the dispatcher called, the slow ways through the bus from
+    /// blocks, instructions blocks gave the interpreter, blocks made.
+    pub tally: [u32; 5],
 
     pub bios: Vec<u8>,
     pub ewram: Vec<u8>,
@@ -252,6 +256,7 @@ impl Bus {
             near_at: 1 << 30,
             link_at: 0,
             slack: 0,
+            tally: [0; 5],
             exact_stale: true,
             cut: false,
             run: 1,

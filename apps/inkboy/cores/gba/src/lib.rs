@@ -186,6 +186,7 @@ impl Gba {
                             cpu.resync(bus);
                         }
                     }
+                    bus.tally[0] = bus.tally[0].wrapping_add(1);
                     cpu.step(bus);
                 };
                 let near = match &self.jit {
@@ -395,6 +396,12 @@ impl Gba {
     }
 
     /// What the recompiler's self-check found, since last asked.
+    /// What was counted for the speed shown since last asked (see `Bus::tally`), and
+    /// whether the recompiler is on.
+    pub fn take_tally(&mut self) -> ([u32; 5], bool) {
+        (std::mem::take(&mut self.bus.tally), self.jit.is_some())
+    }
+
     pub fn take_log(&mut self) -> Vec<String> {
         self.jit.as_mut().map(|j| std::mem::take(&mut j.log)).unwrap_or_default()
     }
