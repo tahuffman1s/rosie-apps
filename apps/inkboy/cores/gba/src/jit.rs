@@ -87,6 +87,14 @@ const _: () = {
     assert!(bus_at() as usize + std::mem::offset_of!(Bus, next_event) < 4096);
     assert!(bus_at() as usize + std::mem::offset_of!(Bus, pending) < 4096);
     assert!(bus_at() as usize + std::mem::offset_of!(Bus, before) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, exact_stale) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, over) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, prefetch) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, prefetch_thumb) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, nonseq) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, cut) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, run) < 4096);
+    assert!(bus_at() as usize + std::mem::offset_of!(Bus, dma_at) + 4 < 4096);
     assert!(bus_at() as usize + std::mem::offset_of!(Bus, stop) < 4096);
 };
 
@@ -118,6 +126,20 @@ fn off_credit() -> u32 {
 }
 fn off_link_at() -> u32 {
     bus_at() + std::mem::offset_of!(Bus, link_at) as u32
+}
+
+/// Where a field of the bus is from the processor's registers (see [`bus_at`]).
+macro_rules! off_bus {
+    ($f:ident) => {
+        bus_at() + std::mem::offset_of!(Bus, $f) as u32
+    };
+}
+
+/// Where a field of a [`Site`] is in it.
+macro_rules! off_site {
+    ($f:ident) => {
+        std::mem::offset_of!(Site, $f) as u32
+    };
 }
 
 fn off_near_at() -> u32 {
@@ -489,7 +511,9 @@ impl Sites {
     }
 }
 
+// (Laid out as written: the cartridge's quick ways read it, see `Stubs::make`.)
 #[derive(Clone, Copy)]
+#[repr(C)]
 struct Site {
     r15: u32,
     cycles: u32,
@@ -507,6 +531,12 @@ struct Site {
     /// (see `Block::stop_after_store`), a load's by its stub going back to `alt` instead.
     rest: u32,
     alt: u32,
+    /// For the cartridge's quick ways: the row of [`LAST_CLOCK`] for its code's halfword
+    /// (nothing: the slow way, as the rules are not the plain ones), the clocks more of
+    /// the fetch after, and the prefetch buffer's head start after it (r7).
+    last_clock: u32,
+    more: u32,
+    r7_after: u32,
 }
 
 /// The access is its instruction's last.
@@ -1591,7 +1621,7 @@ fn helper(kind: usize) -> usize {
 }
 
 /// Room at the start of the code memory for the stubs.
-const STUB_ROOM: usize = 4096;
+const STUB_ROOM: usize = 16384;
 
 /// The code a block calls for a memory access, by the kind of access and the address's top
 /// byte: the address in r0, a value to store in r1, a value loaded back in r0; the reader's
@@ -1602,7 +1632,7 @@ struct Stubs {
     /// Where the stubs are for, by kind then top byte: the table blocks read.
     table: Box<[u32; KINDS * 256]>,
     /// The memories they were made for: the work memories and the code-page marks.
-    made_for: Option<(usize, usize, usize)>,
+    made_for: Option<(usize, usize, usize, usize)>,
 }
 
 impl Stubs {
@@ -1733,6 +1763,150 @@ impl Stubs {
                 }
             }
         }
+        // The cartridge read as data, its quick ways, for each of its regions (but the last,
+        // where an EEPROM may be) and each kind of load. They do what the slow way does
+        // (see `at_site` and `Bus::data`) where that is plain: a read inside the cartridge
+        // (not its first 256 bytes, where the clock may answer), with no DMA waiting, not
+        // following a word read before it, with what the block's bound allows for still
+        // ahead of it; and the site's own rules the plain ones (`Site::last_clock`). Else,
+        // the slow way. The site's numbers are read from its `Site` (r2).
+        let mut rom_quick = [[0usize; 5]; KINDS];
+        let rom_len = (bus.rom.len() as u32).saturating_sub(4);
+        let rom_base = bus.rom.as_ptr() as u32;
+        for (k, row) in rom_quick.iter_mut().enumerate() {
+            if !matches!(k, LD32 | LD16 | LD8 | LDS8) || bus.rom.len() < 0x200 {
+                row.fill(slow[k]);
+                continue;
+            }
+            for (i, q) in row.iter_mut().enumerate() {
+                *q = w.len() * 4;
+                let region = 0x0800_0000 + ((i as u32) << 24);
+                let clocks = bus.data_cost(region, k == LD32);
+                // Branches to the way out to the slow one, put in at the end.
+                let mut to_slow = Vec::new();
+                let mut hole = |w: &mut Vec<u32>, cond: u32| {
+                    to_slow.push(w.len());
+                    w.push(cond << 28 | 0x0A00_0000);
+                };
+                let lit_len = w.len(); // (patched below)
+                w.extend([
+                    0xE92D_4010, // push {r4, lr}
+                    0xE10F_4000, // mrs r4, cpsr: the flags, kept
+                    0xE3C0_C4FE, // bic r12, r0, #0xFE000000: where in the cartridge
+                    0,           // ldr r1, [pc, #len]
+                    0xE15C_0001, // cmp r12, r1
+                ]);
+                hole(&mut w, 0x8); // bhi: past its end
+                w.push(0xE35C_0C01); // cmp r12, #0x100
+                hole(&mut w, 0x3); // blo: where the clock may answer
+                w.extend([
+                    0xE592_1000 | off_site!(last_clock), // ldr r1, [r2, #last_clock]
+                    0xE351_0000,                         // cmp r1, #0
+                ]);
+                hole(&mut w, 0x0); // beq: not the plain rules
+                w.extend([
+                    0xE5DA_3000 | off_bus!(exact_stale), // ldrb r3, [bus, #exact_stale]
+                    0xE5DA_E000 | off_bus!(over),        // ldrb lr, [bus, #over]
+                    0xE193_300E,                         // orrs r3, r3, lr
+                ]);
+                hole(&mut w, 0x1); // bne
+                w.extend([
+                    0xE59A_3000 | (off_bus!(dma_at) + 4), // ldr r3, [bus, #dma_at + 4]
+                    0xE373_0001,                          // cmn r3, #1: none waiting
+                ]);
+                hole(&mut w, 0x1); // bne
+                w.extend([
+                    0xE59A_3000 | off_bus!(run), // ldr r3, [bus, #run]
+                    0xE153_0000,                 // cmp r3, r0: a word after the last
+                ]);
+                hole(&mut w, 0x0); // beq
+                w.extend([
+                    // Reading the cartridge stops the prefetch buffer: a clock more if it
+                    // is stopped a clock before the end of a halfword.
+                    0xE592_3000 | off_site!(most), // ldr r3, [r2, #most]
+                    0xE097_E003,                   // adds lr, r7, r3: how far ahead it is
+                    0x43A0_E000,                   // movmi lr, #0
+                    0xE35E_0048,                   // cmp lr, #72
+                    0xC3A0_E048,                   // movgt lr, #72
+                    0xE7D1_E00E,                   // ldrb lr, [r1, lr]
+                    0xE28E_E000 | clocks,          // add lr, lr, #clocks: the read
+                    0xE592_3000 | off_site!(more), // ldr r3, [r2, #more]
+                    0xE08E_E003,                   // add lr, lr, r3: the fetch after
+                    // Past what the block's bound allows for: the slow way sees to it.
+                    0xE592_3000 | off_site!(rest), // ldr r3, [r2, #rest]
+                    0xE300_1000 | (NO_REST >> 12) << 16 | (NO_REST & 0xFFF), // movw r1, #NO_REST
+                    0xE153_0001,                   // cmp r3, r1
+                ]);
+                let no_check = w.len();
+                w.push(0x0A00_0000); // beq on
+                w.extend([
+                    0xE592_1000 | off_site!(cycles), // ldr r1, [r2, #cycles]
+                    0xE083_3001,                     // add r3, r3, r1
+                    0xE083_3006,                     // add r3, r3, r6
+                    0xE083_300E,                     // add r3, r3, lr
+                    0xE59A_1000 | off_cycles(),      // ldr r1, [bus, #cycles]
+                    0xE083_3001,                     // add r3, r3, r1
+                    0xE59A_1000 | off_near_at(),     // ldr r1, [bus, #near_at]
+                    0xE053_3001,                     // subs r3, r3, r1
+                ]);
+                hole(&mut w, 0xC); // bgt
+                let on = w.len();
+                w[no_check] |= (on - no_check - 2) as u32;
+                w.extend([
+                    0xE086_600E,                       // add r6, r6, lr: its clocks
+                    0xE592_7000 | off_site!(r7_after), // ldr r7, [r2, #r7_after]
+                    0xE3A0_3000,                       // mov r3, #0
+                    0xE5CA_3000 | off_bus!(cut),       // strb r3, [bus, #cut]
+                    0xE3A0_3001,                       // mov r3, #1
+                    0xE5CA_3000 | off_bus!(nonseq),    // strb r3, [bus, #nonseq]
+                    0xE58A_3000 | off_bus!(run),       // str r3, [bus, #run]
+                    0xE592_3000 | off_site!(r15),      // ldr r3, [r2, #r15]
+                    0xE58A_3000 | off_bus!(prefetch),  // str r3, [bus, #prefetch]
+                    0xE5D2_3000 | off_site!(thumb),    // ldrb r3, [r2, #thumb]
+                    0xE5CA_3000 | off_bus!(prefetch_thumb), // strb r3, [bus, #prefetch_thumb]
+                ]);
+                let lit_rom = w.len();
+                w.push(0); // ldr r1, [pc, #rom]
+                match k {
+                    LD32 => w.extend([
+                        0xE3CC_C003, // bic r12, r12, #3
+                        0xE791_100C, // ldr r1, [r1, r12]
+                        0xE1A0_3180, // mov r3, r0, lsl #3
+                        0xE1A0_0371, // mov r0, r1, ror r3
+                    ]),
+                    LD16 => w.extend([
+                        0xE3CC_C001, // bic r12, r12, #1
+                        0xE191_10BC, // ldrh r1, [r1, r12]
+                        0xE200_3001, // and r3, r0, #1
+                        0xE1A0_3183, // mov r3, r3, lsl #3
+                        0xE1A0_0371, // mov r0, r1, ror r3
+                    ]),
+                    LD8 => w.push(0xE7D1_000C),  // ldrb r0, [r1, r12]
+                    _ => w.push(0xE191_00DC),    // ldrsb r0, [r1, r12]
+                }
+                w.extend([
+                    0xE128_F004, // msr cpsr_f, r4
+                    0xE8BD_8010, // pop {r4, pc}
+                ]);
+                let out = w.len();
+                w.extend([
+                    0xE128_F004, // msr cpsr_f, r4
+                    0xE8BD_4010, // pop {r4, lr}
+                ]);
+                let b = w.len();
+                w.push(branch(b * 4, slow[k]));
+                let len_at = w.len();
+                w.push(rom_len);
+                let base_at = w.len();
+                w.push(rom_base);
+                let lit = |from: usize, to: usize| ((to - (from + 2)) as u32) * 4;
+                w[lit_len + 3] = 0xE59F_1000 | lit(lit_len + 3, len_at);
+                w[lit_rom] = 0xE59F_1000 | lit(lit_rom, base_at);
+                for h in to_slow {
+                    w[h] |= ((out - h - 2) as u32) & 0x00FF_FFFF;
+                }
+            }
+        }
         assert!(w.len() * 4 <= STUB_ROOM);
         // (The stubs and the blocks reach these by an offset of twelve bits.)
         assert!(off_alt() < 4096 && off_rest() < 4096);
@@ -1743,12 +1917,13 @@ impl Stubs {
                 let at = match top {
                     2 => quick[0][k],
                     3 => quick[1][k],
+                    8..=0xC => rom_quick[k][top - 8],
                     _ => slow[k],
                 };
                 self.table[k * 256 + top] = start + at as u32;
             }
         }
-        self.made_for = Some((ewram as usize, iwram as usize, pages as usize));
+        self.made_for = Some((ewram as usize, iwram as usize, pages as usize, bus.rom.as_ptr() as usize));
     }
 }
 
@@ -2316,6 +2491,8 @@ impl Jit {
         self.came.clear();
         self.used = STUB_ROOM;
         self.pages.iter_mut().for_each(|p| p.clear());
+        // (They count what memory costs, which may be why all goes.)
+        self.stubs.made_for = None;
     }
 
     /// Throw away the blocks made from pages that were written to.
@@ -2543,7 +2720,7 @@ impl Jit {
             Some(at) => *at,
             None => self.make(bus, pc, cpu.thumb(), key),
         };
-        let now = (bus.ewram_ptr() as usize, bus.iwram_ptr() as usize, bus.code_pages.as_ptr() as usize);
+        let now = (bus.ewram_ptr() as usize, bus.iwram_ptr() as usize, bus.code_pages.as_ptr() as usize, bus.rom.as_ptr() as usize);
         if self.stubs.made_for != Some(now) {
             self.stubs.make(&mut self.exec, bus);
         }
@@ -2647,7 +2824,15 @@ impl Jit {
         for &MadeSite { ptr, r15, cycles, how, tight: rest, cold } in &made.sites {
             let fetch = bus.code_cost(r15, thumb_bit);
             let alt = if cold == 0 { 0 } else { self.exec.at(at + cold * 4) as u32 };
-            let site = self.sites.put(Site { r15, cycles, thumb: thumb_bit, most: made.asm.most, fetch, how, rest, alt }) as u32;
+            let most = made.asm.most;
+            // The cartridge read as data, the plain way: from code through the prefetch
+            // buffer, the access its instruction's last, with the fetch after it next.
+            let plain = most != 0 && how & (LAST | SEQ) == LAST | SEQ;
+            let s = bus.seq16(r15) as usize;
+            let last_clock = if plain && s < LAST_CLOCK.len() { LAST_CLOCK[s].as_ptr() as u32 } else { 0 };
+            let more = bus.nonseq_more(r15, thumb_bit);
+            let r7_after = (-(most as i32) - (how >> 8) as i32) as u32;
+            let site = self.sites.put(Site { r15, cycles, thumb: thumb_bit, most, fetch, how, rest, alt, last_clock, more, r7_after }) as u32;
             made.asm.w[ptr] |= (site >> 12 & 0xF) << 16 | (site & 0xFFF);
             made.asm.w[ptr + 1] |= (site >> 28) << 16 | (site >> 16 & 0xFFF);
         }

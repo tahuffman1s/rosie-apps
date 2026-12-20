@@ -4,7 +4,8 @@
 //! the pictures they drew when this was written. Lines that would come out the same are not
 //! drawn again: a picture drawn after others that were only run must be the one drawn when
 //! every picture is, and a screen standing still is drawn once. With `INKBOY_PICTURE_TIME`, how long the
-//! pictures take is printed too.
+//! pictures take is printed too. Each is drawn twice, in the game's time and aside on a
+//! thread of its own, and both must be the same.
 
 use inkboy_gba::Gba;
 
@@ -14,9 +15,17 @@ fn fnv(h: &mut u64, frame: &[u16]) {
     }
 }
 
+/// The pictures' hash, drawn as the game runs and drawn aside (which must be the same).
 fn run(rom: &[u8], frames: u32) -> u64 {
+    let here = run_drawn(rom, frames, false);
+    assert_eq!(here, run_drawn(rom, frames, true), "drawn aside");
+    here
+}
+
+fn run_drawn(rom: &[u8], frames: u32, aside: bool) -> u64 {
     let mut gba = Gba::new(rom.to_vec(), None).unwrap();
     gba.interpret();
+    gba.draw_aside(aside);
     // Filling video memory takes the program a while.
     for _ in 0..40 {
         gba.run_frame(false);
@@ -45,8 +54,15 @@ fn every_register_at_random() {
 
 /// The pictures of `rom`, every `nth` drawn, the rest only run.
 fn drawn(rom: &[u8], frames: u32, nth: u32) -> Vec<Vec<u16>> {
+    let here = drawn_by(rom, frames, nth, false);
+    assert!(here == drawn_by(rom, frames, nth, true), "drawn aside");
+    here
+}
+
+fn drawn_by(rom: &[u8], frames: u32, nth: u32, aside: bool) -> Vec<Vec<u16>> {
     let mut gba = Gba::new(rom.to_vec(), None).unwrap();
     gba.interpret();
+    gba.draw_aside(aside);
     let mut out = Vec::new();
     for f in 0..40 + frames {
         gba.run_frame(f % nth == 0);

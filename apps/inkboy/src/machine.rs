@@ -137,7 +137,11 @@ pub fn is_advance(path_hint: &str, rom: &[u8]) -> bool {
 /// The console for a game file, with its save file if it has one.
 pub fn open(path_hint: &str, rom: Vec<u8>, sav: Option<&[u8]>) -> Result<Box<dyn Machine>, String> {
     if is_advance(path_hint, &rom) {
-        return Ok(Box::new(Gba::new(rom, sav)?));
+        let mut gba = Gba::new(rom, sav)?;
+        // Its picture is drawn on a thread of its own, on the core that waits for the
+        // panel, while the game runs on (when the reader has two).
+        gba.draw_aside(std::thread::available_parallelism().is_ok_and(|n| n.get() > 1));
+        return Ok(Box::new(gba));
     }
     let gb = GameBoy::new(rom, sav).map_err(|e| e.text())?;
     Ok(Box::new(gb))

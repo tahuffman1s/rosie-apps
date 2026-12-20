@@ -149,6 +149,12 @@ impl Gba {
     }
 
     /// Run until the next picture is finished; `draw`: draw it (else only run, quicker).
+    /// Draw the picture on a thread of its own while the game runs on (see `ppu::Aside`),
+    /// or line by line in the game's own time. The pictures are the same.
+    pub fn draw_aside(&mut self, on: bool) {
+        self.bus.ppu.set_aside(on);
+    }
+
     pub fn run_frame(&mut self, draw: bool) {
         self.bus.draw = draw;
         self.bus.frame_done = false;

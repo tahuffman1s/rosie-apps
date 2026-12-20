@@ -126,6 +126,20 @@ pub struct Bus {
     pub slack: u32,
     /// An I/O register was written: `exact_at` is to be worked out again.
     pub exact_stale: bool,
+    /// Where the processor's next fetch is (the instruction after next: r15), and whether
+    /// it runs Thumb code: what a read of nothing gives ("open bus") is the code there.
+    pub prefetch: u32,
+    pub prefetch_thumb: bool,
+    /// The bus was used for data (or the pipeline is refilled): the processor's next
+    /// fetch is not sequential, and costs a nonsequential access.
+    pub nonseq: bool,
+    /// The cartridge was read as data: the prefetch buffer began again, and the next
+    /// fetch is a nonsequential one whatever the buffer.
+    pub cut: bool,
+    /// Where a word read or written next would follow the last one (odd: nowhere).
+    pub run: u32,
+    /// When the DMA channels a write started take the bus (see `dma_now`).
+    pub dma_at: u64,
     /// Counted for the speed shown, since last asked: instructions the interpreter ran
     /// between blocks, blocks the dispatcher called, the slow ways through the bus from
     /// blocks, instructions blocks gave the interpreter, blocks made; then the slow ways
@@ -183,25 +197,12 @@ pub struct Bus {
     pub keys: u16,
     bios_latch: u32,
     in_bios: bool,
-    /// Where the processor's next fetch is (the instruction after next: r15), and whether
-    /// it runs Thumb code: what a read of nothing gives ("open bus") is the code there.
-    pub prefetch: u32,
-    pub prefetch_thumb: bool,
-    /// The bus was used for data (or the pipeline is refilled): the processor's next
-    /// fetch is not sequential, and costs a nonsequential access.
-    pub nonseq: bool,
     /// The pipeline is refilled (after a jump): the next fetch is nonsequential.
     pub refill: bool,
     /// WAITCNT's prefetch buffer is on.
     prefetch_on: bool,
-    /// The cartridge was read as data: the prefetch buffer began again, and the next
-    /// fetch is a nonsequential one whatever the buffer.
-    pub cut: bool,
-    /// Where a word read or written next would follow the last one (odd: nowhere).
-    pub run: u32,
-    /// The DMA channels a write started (a bit each), and when they take the bus.
+    /// The DMA channels a write started (a bit each).
     dma_now: u8,
-    dma_at: u64,
     /// Pages of 256 bytes of work memory (external then internal) that recompiled code was
     /// made from: a write to one marks it in `dirty`, and its code goes.
     pub code_pages: Vec<bool>,
@@ -363,6 +364,17 @@ impl Bus {
     }
 
     /// How many clocks more a nonsequential fetch at `addr` takes than a sequential one.
+    /// The clocks of a sequential halfword at `addr`.
+    pub fn seq16(&self, addr: u32) -> u32 {
+        self.s16[((addr >> 24) & 15) as usize] as u32
+    }
+
+    /// The clocks of a nonsequential read of data at `addr` (a word, or less).
+    pub fn data_cost(&self, addr: u32, word: bool) -> u32 {
+        let r = ((addr >> 24) & 15) as usize;
+        (if word { self.n32[r] } else { self.n16[r] }) as u32
+    }
+
     pub fn nonseq_more(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
         if thumb { (self.n16[r] - self.s16[r]) as u32 } else { (self.n32[r] - self.s32[r]) as u32 }
@@ -815,7 +827,7 @@ impl Bus {
                     if self.ppu.vram[a & !1] != v || self.ppu.vram[a | 1] != v {
                         self.ppu.vram[a & !1] = v;
                         self.ppu.vram[a | 1] = v;
-                        self.ppu.changed();
+                        self.ppu.vram_changed(a);
                     }
                 }
             }
@@ -851,7 +863,7 @@ impl Bus {
                 if self.ppu.vram[a] != lo || self.ppu.vram[a + 1] != hi {
                     self.ppu.vram[a] = lo;
                     self.ppu.vram[a + 1] = hi;
-                    self.ppu.changed();
+                    self.ppu.vram_changed(a);
                 }
             }
             7 => {
@@ -859,7 +871,7 @@ impl Bus {
                 if self.ppu.oam[a] != lo || self.ppu.oam[a + 1] != hi {
                     self.ppu.oam[a] = lo;
                     self.ppu.oam[a + 1] = hi;
-                    self.ppu.changed();
+                    self.ppu.oam_changed();
                 }
             }
             8..=0xD => {
@@ -1562,6 +1574,11 @@ impl Bus {
         self.vcount = (self.vcount + 1) % LINES;
         if self.vcount == VISIBLE {
             self.frame_done = true;
+            if self.draw {
+                let t = std::time::Instant::now();
+                self.ppu.picture_done();
+                self.spent[2] += t.elapsed().as_nanos() as u64;
+            }
             self.ppu.vblank(&self.io);
             if self.io[4] & 0x08 != 0 {
                 self.request(IRQ_VBLANK);

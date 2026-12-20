@@ -270,8 +270,12 @@ tiles that change, and nothing flashes.
 ## The picture on e-ink
 
 The game runs at its real speed, 59.7 pictures a second. The panel cannot show that many, so
-Inkboy looks at the picture 25 times a second (at once after a button) and runs the
-pictures between without drawing them.
+Inkboy looks at the picture 25 times a second (at once after a button), or 10 times a
+second when the game needs nearly all the second core's time, and runs the pictures
+between without drawing them. An Advance picture that is drawn is drawn on a thread of
+its own, line by line as the game runs on: the core waiting for the panel draws it, and
+the game's core only hands each line over, with the blocks of video memory written since
+the line before.
 
 - Each game dot is five panel dots, so the picture is 800 by 720. It is cut into tiles of
   eight game dots (the games' own tiles), and `play::Sender` decides what goes to the panel
@@ -549,6 +553,15 @@ cartridge is put in as the number itself.
   it to the block's end. Before, each such place had the rest of its block made again,
   and a game busy all picture long went on filling the room with copies seldom run again
   (Bustin' Out: some 100 blocks a second, 12 MB in a few minutes).
+- **The cartridge read as data** has quick ways of its own, one for each of its regions
+  and kind of load, that stay in the reader's code: they read the cartridge and count its
+  clocks as the slow way would (the prefetch buffer stopped, a clock more if stopped a
+  clock before the end of a halfword, the fetch after it a nonsequential one), from the
+  numbers in the access's own record. They are for the plain case: code read through the
+  prefetch buffer, a read inside the cartridge past its first 256 bytes (where the clock
+  may answer), no DMA waiting, and the block's bound not run past; anything else goes the
+  slow way. In a test program reading the cartridge, about three reads in four go the
+  quick way, and it runs 13% quicker.
 - **A slow access** (I/O, video memory, the cartridge) is told where its own record is
   (what its block had counted up to it, and how it ends) by its call, in a register: it
   looks nothing up. Before, each looked itself up by where it returned to, in a table of

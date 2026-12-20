@@ -34,8 +34,9 @@ pub const HOLD_FRAMES: u8 = 3;
 /// as the panel's quick mode can start a new picture of a part of the screen, and seldom
 /// enough that its updates in flight never run out.
 pub const SHOW_EVERY_MS: u64 = 40;
-/// And of a game the reader only just keeps up with.
-pub const SHOW_PRESSED_MS: u64 = 66;
+/// And of a game the reader only just keeps up with: ten times a second, a little more
+/// than the panel shows a tile that keeps changing.
+pub const SHOW_PRESSED_MS: u64 = 100;
 /// The rewind keeps a moment every this many pictures of the game (half a second), and
 /// this many of them (two minutes).
 pub const REWIND_FRAMES: u32 = 30;
