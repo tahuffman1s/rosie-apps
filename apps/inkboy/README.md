@@ -517,7 +517,13 @@ cartridge is put in as the number itself.
 - **Memory**: reads and writes of the two work memories are done in the block itself, their
   clocks counted; everything else (I/O, video memory, the cartridge, the saves) goes through
   the bus as the interpreter's does.
-- **The game's r0 to r3 are kept in registers of the reader's** in every block, and stay
+- **The other registers of the game's**, read from memory into the reader's working
+  registers, are not read again while a copy is still there: the code maker follows
+  what each of r0 to r3 holds as it puts each instruction down, and forgets it wherever
+  code is come to two ways or something not made here has run. Stores are never put off,
+  so memory is always right. (The reader has no more registers to keep them in: sixteen
+  of its own for the game's sixteen and all the recompiler's bookkeeping.)
+- **The game's r0 to r4 are kept in registers of the reader's** in every block, and stay
   there when one block runs on into the next: an instruction that works on them is one
   instruction of the reader's, with nothing read from or written to memory. They are read
   from the processor's when the dispatcher calls a block and written back when one

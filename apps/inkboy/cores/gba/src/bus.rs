@@ -90,6 +90,8 @@ pub struct Bus {
     /// Recompiled code's clocks not yet added to `cycles` (they are when its block ends):
     /// handed to the bus around a slow access so that the access happens at its time.
     pub pending: u32,
+    /// The clocks recompiled code had counted when it came to the block it is in.
+    pub before: u32,
     /// Something that the recompiled code must stop for happened: an I/O register written
     /// (it may raise an interrupt, halt, start a DMA), or code written over.
     pub stop: bool,
@@ -279,6 +281,7 @@ impl Bus {
             dma_now: 0,
             dma_at: u64::MAX,
             pending: 0,
+            before: 0,
             code_pages: vec![false; CODE_PAGES],
             code_units: vec![0; CODE_PAGES],
             dirty: Vec::new(),

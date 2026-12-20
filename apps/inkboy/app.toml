@@ -1,6 +1,6 @@
 id          = "eros.inkboy"
 name        = "Inkboy"
-version     = "0.10.41"
+version     = "0.10.42"
 exec        = "bin/inkboy"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"
