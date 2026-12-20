@@ -308,7 +308,81 @@ impl Ppu {
         }
     }
 
+    /// An affine background's line. Most are neither turned nor scaled on the line (the
+    /// step across is one dot, and none down): those go a tile at a time.
     fn affine_bg(&mut self, io: &[u8], bg: usize) {
+        let i = bg - 2;
+        let base = 0x20 + i * 0x10;
+        if r16(io, base) != 0x100 || r16(io, base + 4) != 0 {
+            return self.affine_any(io, bg);
+        }
+        let cnt = r16(io, 0x08 + bg * 2);
+        let chars = ((cnt >> 2) & 3) as usize * 0x4000;
+        let screen = ((cnt >> 8) & 31) as usize * 0x800;
+        let size = 128i32 << (cnt >> 14);
+        let (tx0, ty) = (self.ref_x[i] >> 8, self.ref_y[i] >> 8);
+        let (from, to) = if cnt & 0x2000 != 0 {
+            (0, W)
+        } else if ty < 0 || ty >= size {
+            return;
+        } else {
+            ((-tx0).clamp(0, W as i32) as usize, (size - tx0).clamp(0, W as i32) as usize)
+        };
+        let ty = (ty & (size - 1)) as usize;
+        let row = screen + (ty / 8) * (size as usize / 8);
+        let fine = (ty % 8) * 8;
+        let (mut tile, mut cell) = (usize::MAX, 0);
+        for px in from..to {
+            let tx = ((tx0 + px as i32) & (size - 1)) as usize;
+            if tx / 8 != tile {
+                tile = tx / 8;
+                cell = chars + self.vram[row + tile] as usize * 64 + fine;
+            }
+            let a = cell + tx % 8;
+            let idx = if a < 0x10000 { self.vram[a] as usize } else { 0 };
+            if idx != 0 {
+                self.bg[bg][px] = self.pal[idx];
+            }
+        }
+    }
+
+    /// A bitmap's line: most are neither turned nor scaled, and go straight across.
+    fn bitmap_bg(&mut self, io: &[u8], mode: u16, dispcnt: u16) {
+        if r16(io, 0x20) != 0x100 || r16(io, 0x24) != 0 {
+            return self.bitmap_any(io, mode, dispcnt);
+        }
+        let page = if dispcnt & 0x10 != 0 { 0xA000 } else { 0 };
+        let (w, h) = if mode == 5 { (160, 128) } else { (240, 160) };
+        let (tx0, ty) = (self.ref_x[0] >> 8, self.ref_y[0] >> 8);
+        if ty < 0 || ty >= h {
+            return;
+        }
+        let (from, to) = ((-tx0).clamp(0, W as i32) as usize, (w - tx0).clamp(0, W as i32) as usize);
+        if from >= to {
+            return;
+        }
+        // Where the line's first dot drawn is in the bitmap.
+        let at = (ty * w + tx0 + from as i32) as usize;
+        let out = &mut self.bg[2][from..to];
+        match mode {
+            4 => {
+                for (o, &idx) in out.iter_mut().zip(&self.vram[page + at..]) {
+                    if idx != 0 {
+                        *o = self.pal[idx as usize];
+                    }
+                }
+            }
+            _ => {
+                let from = if mode == 3 { 0 } else { page } + at * 2;
+                for (o, c) in out.iter_mut().zip(self.vram[from..].chunks_exact(2)) {
+                    *o = u16::from_le_bytes([c[0], c[1]]) & 0x7FFF;
+                }
+            }
+        }
+    }
+
+    /// An affine background's line, turned or scaled any way.
+    fn affine_any(&mut self, io: &[u8], bg: usize) {
         let cnt = r16(io, 0x08 + bg * 2);
         let i = bg - 2;
         let base = 0x20 + i * 0x10;
@@ -339,7 +413,8 @@ impl Ppu {
         }
     }
 
-    fn bitmap_bg(&mut self, io: &[u8], mode: u16, dispcnt: u16) {
+    /// A bitmap's line, turned or scaled any way.
+    fn bitmap_any(&mut self, io: &[u8], mode: u16, dispcnt: u16) {
         let pa = r16(io, 0x20) as i16 as i32;
         let pc = r16(io, 0x24) as i16 as i32;
         let page = if dispcnt & 0x10 != 0 { 0xA000 } else { 0 };
@@ -666,4 +741,64 @@ fn blend(a: u16, b: u16, eva: u32, evb: u32) -> u16 {
 fn fade(a: u16, evy: u32, up: bool) -> u16 {
     let a = channels(a);
     join(std::array::from_fn(|i| if up { a[i] + (((31 - a[i]) * evy) >> 4) } else { a[i] - ((a[i] * evy) >> 4) }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lines that go straight across are the ones the way for any line draws.
+    #[test]
+    fn a_line_straight_across_is_the_same_line() {
+        let mut seed = 12345u64;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let mut p = Ppu::new();
+        for b in p.vram.iter_mut() {
+            *b = rnd() as u8;
+        }
+        for c in p.pal.iter_mut() {
+            *c = rnd() as u16 & 0x7FFF;
+        }
+        let mut io = vec![0u8; 0x400];
+        for round in 0..20000 {
+            // Sparse tiles now and then, so some dots are see-through.
+            if round % 500 == 0 {
+                for b in p.vram.iter_mut() {
+                    *b = if rnd() % 3 == 0 { 0 } else { rnd() as u8 };
+                }
+            }
+            for bg in 2..4 {
+                io[0x08 + bg * 2..0x0A + bg * 2].copy_from_slice(&(rnd() as u16).to_le_bytes());
+                let base = 0x20 + (bg - 2) * 0x10;
+                io[base..base + 2].copy_from_slice(&0x100u16.to_le_bytes());
+                io[base + 4..base + 6].copy_from_slice(&0u16.to_le_bytes());
+            }
+            for i in 0..2 {
+                // Around the edges of the biggest map, and well outside.
+                let near = |r: u32| (r % 0x60000) as i32 - 0x10000 + (r >> 20) as i32 % 256;
+                p.ref_x[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
+                p.ref_y[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
+            }
+            let dispcnt = rnd() as u16;
+            for bg in 2..4 {
+                p.bg[bg].fill(CLEAR);
+                p.affine_any(&io, bg);
+                let any = p.bg[bg];
+                p.bg[bg].fill(CLEAR);
+                p.affine_bg(&io, bg);
+                assert!(any == p.bg[bg], "affine {bg} round {round}");
+            }
+            for mode in 3..6 {
+                p.bg[2].fill(CLEAR);
+                p.bitmap_any(&io, mode, dispcnt);
+                let any = p.bg[2];
+                p.bg[2].fill(CLEAR);
+                p.bitmap_bg(&io, mode, dispcnt);
+                assert!(any == p.bg[2], "bitmap {mode} round {round}");
+            }
+        }
+    }
 }

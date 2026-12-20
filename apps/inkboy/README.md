@@ -456,7 +456,9 @@ holds the picture still: two programs made for it (`tests/picture`: a game's usu
 of four tile backgrounds, 128 objects and a blend; and every display register, the objects
 and video memory set at random each picture, through all six modes) must draw what they
 drew before. `INKBOY_PICTURE_TIME=1` prints how long their pictures take: the game's
-screen, a hard one, in two thirds of the time it took. A picture's greys are looked up in
+screen, a hard one, in two thirds of the time it took. An affine background or a bitmap
+that is neither turned nor scaled on a line (most are) goes straight across, a tile or a
+row of the bitmap at a time: such a line in a half to a quarter of the time. A picture's greys are looked up in
 a table made once for each step of SHADES.
 
 A line is only drawn again when something it is drawn from changed since it was drawn:
@@ -512,7 +514,8 @@ cartridge is put in as the number itself.
 - **Memory**: reads and writes of the two work memories are done in the block itself, their
   clocks counted; everything else (I/O, video memory, the cartridge, the saves) goes through
   the bus as the interpreter's does.
-- **Blocks run on into each other** while no event (a line, a timer, a DMA) is due. An I/O
+- **Blocks run on into each other** while no event (a line, a timer, a DMA) is due. The
+  game's flags stay in a register over the hand-over, and are only stored on the way out. An I/O
   write, or code being written over, sends them back to the dispatcher first.
 - **Waits**: a loop that only reads memory and compares what it reads, such as polling the
   line counter, is skipped in whole rounds up to the next event instead of being run round;

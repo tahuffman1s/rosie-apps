@@ -30,7 +30,7 @@ const MOST: usize = 40;
 /// The most in a short block: one made for where something the game sees to the clock is
 /// too near for the block there to end before it. It is over sooner, so most of the way up
 /// to the event is still recompiled code, and only the last of it the interpreter's. It
-/// runs on into short blocks alone, is never a wait, and its bound is to the clock.
+/// runs on into short blocks alone, and is never a wait.
 const SHORT_MOST: usize = 2;
 
 /// A short block's key: the block's, with this (no code is this high).
@@ -139,9 +139,9 @@ static LAST_CLOCK: [[u8; 73]; 10] = {
     t
 };
 
-/// Where a block's code is entered from another block: after the prologue's first four
+/// Where a block's code is entered from another block: after the prologue's first seven
 /// words, which only the dispatcher's call needs.
-const ENTRY: usize = 24;
+const ENTRY: usize = 28;
 
 /// An ARM branch at `from` to `to` (byte places in the code memory).
 fn branch(from: usize, to: usize) -> u32 {
@@ -235,9 +235,10 @@ impl Asm {
         self.put(0xE3A0_0000 | CHAIN << 12); // mov r6, #0
         self.put(0xE591_7000 | off_credit()); // ldr r7, [r1, #credit]
         self.put(0xE247_7000 | self.most); // sub r7, r7, #most
-        // ENTRY: another block goes on into this one here.
+        self.put(0xE590_C000 | CTX << 16 | off_cpsr()); // ldr r12, [ctx, #cpsr]
+        // ENTRY: another block goes on into this one here, the game's flags in r12.
         self.put(0xE3A0_0000 | EXTRA << 12); // mov r8, #0
-        self.load_flags();
+        self.put(0xE128_F00C); // msr cpsr_f, r12
     }
 
     /// Back to the dispatcher with `cycles` (and the clocks counted as it ran); the status
@@ -671,11 +672,17 @@ impl Block<'_> {
             return;
         }
         let a = &mut self.a;
-        a.store_flags();
-        a.mov_imm(0, cycles);
-        a.put(0xE080_0000 | CHAIN << 16 | CHAIN << 12); // add r6, r6, r0
+        // The game's flags are kept in r12 over the compares below: the block gone on
+        // into takes them from there, and they are only stored on the way out.
+        a.put(0xE10F_C000); // mrs r12, cpsr
+        if cycles < 256 {
+            a.put(0xE280_0000 | CHAIN << 16 | CHAIN << 12 | cycles); // add r6, r6, #cycles
+        } else {
+            a.mov_imm(0, cycles);
+            a.put(0xE080_0000 | CHAIN << 16 | CHAIN << 12); // add r6, r6, r0
+        }
+        // (The block gone on into starts its own count in r8.)
         a.put(0xE080_0000 | CHAIN << 16 | CHAIN << 12 | EXTRA); // add r6, r6, r8
-        a.put(0xE3A0_0000 | EXTRA << 12); // mov r8, #0
         a.put(0xE590_0000 | BUS << 16 | off_cycles()); // ldr r0, [bus, #cycles]
         a.put(0xE590_1000 | BUS << 16 | off_next_event()); // ldr r1, [bus, #next_event]
         a.put(0xE5D0_2000 | BUS << 16 | off_stop()); // ldrb r2, [bus, #stop]
@@ -706,7 +713,12 @@ impl Block<'_> {
         a.land(due);
         a.land(near);
         a.land(site);
-        // The flags are stored already (and the compares above changed the reader's).
+        a.put(0xE3A0_0000 | EXTRA << 12); // mov r8, #0
+        a.put(0xE590_1000 | CTX << 16 | off_cpsr()); // ldr r1, [ctx, #cpsr]
+        a.put(0xE20C_020F); // and r0, r12, #0xF0000000
+        a.put(0xE3C1_120F); // bic r1, r1, #0xF0000000
+        a.put(0xE181_1000); // orr r1, r1, r0
+        a.put(0xE580_1000 | CTX << 16 | off_cpsr()); // str r1, [ctx, #cpsr]
         a.mov_imm(0, target);
         a.exit_with_r0(0, credit);
     }
@@ -1818,9 +1830,9 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
     let a = Asm { w: Vec::new(), most: bus.buffer_most(pc) };
     let mut b = Block { a, bus, table, thumb, cycles: 0, fetches: 0, more: 0, done: false, left: 0, start: pc, wait: false, short, links: Vec::new(), sites: Vec::new(), tight: 0, cold: Vec::new(), rests: Vec::new() };
     let most = if short { SHORT_MOST } else { MOST };
-    // A short block is counted to the clock: it ends at the event at the latest, and every
+    // A block is counted to the clock: it ends at the event at the latest, and every
     // instruction but its last before it, which is all the game can tell.
-    let least = if short { 0 } else { LEAST };
+    let least = 0;
     let mut w = Wait { ok: !short, written: 0, read_first: 0, flags: 0 };
     b.a.prologue();
     let mut at = pc;
@@ -1983,7 +1995,7 @@ impl std::hash::Hasher for FxHasher {
 /// Room for code: 16 MB.
 const ROOM: usize = 16 << 20;
 
-/// What a block's bound is over the most it is counted to take.
+/// What a wait's bound is over the most it is counted to take.
 const LEAST: u32 = 32;
 
 /// Whether code at `pc` is made into blocks: in the cartridge or work memory.
