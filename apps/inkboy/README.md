@@ -103,11 +103,10 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   - SYSTEM: the Advance's recompiler, and the RetroAchievements name; SPEED SHOWN, how
     fast the game runs as a percentage in the bottom right corner of its picture, worked
     out each second (100% is the console's own speed; less, and the reader is not
-    keeping up; for the Advance, where the time went comes after it, "76% 21.4 I3 D12 M40
-    X2 C0 R": the second core's milliseconds a picture (16.7 is all there are), then in
-    hundreds a picture the instructions interpreted between blocks, the blocks the
-    dispatcher called, the slow ways through the bus and the instructions blocks gave
-    the interpreter, the blocks made in the second, and R when it recompiles); PAUSE AFTER, how long a game left alone goes on before it pauses itself
+    keeping up; for the Advance, where the time went comes after it in four short lines,
+    as `detail` in `src/play.rs` tells them apart: the second core's milliseconds a
+    picture, of which 16.7 is all there are, what the core counted, and the milliseconds
+    in blocks, in the slow ways through the bus, drawing and keeping moments); PAUSE AFTER, how long a game left alone goes on before it pauses itself
     (2, 5 or 15 minutes, or never); REWIND, how far back it goes (2 minutes, 1, or off,
     which also spares the reader keeping a moment every half second); and HOURS PLAYED,
     whether a round number of hours is told.

@@ -128,6 +128,12 @@ pub struct Bus {
     /// between blocks, blocks the dispatcher called, the slow ways through the bus from
     /// blocks, instructions blocks gave the interpreter, blocks made.
     pub tally: [u32; 5],
+    /// And the pages of code written to; then where the time went (ns): in blocks (one
+    /// call in sixteen timed, and counted sixteen times), in the slow ways through the
+    /// bus from them (the same; part of the first), drawing lines.
+    pub dirtied: u32,
+    pub spent: [u64; 3],
+    pub sample: u32,
 
     pub bios: Vec<u8>,
     pub ewram: Vec<u8>,
@@ -257,6 +263,9 @@ impl Bus {
             link_at: 0,
             slack: 0,
             tally: [0; 5],
+            dirtied: 0,
+            spent: [0; 3],
+            sample: 0,
             exact_stale: true,
             cut: false,
             run: 1,
@@ -1492,7 +1501,9 @@ impl Bus {
             self.in_hblank = true;
             if self.vcount < VISIBLE {
                 if self.draw {
+                    let t = std::time::Instant::now();
                     self.ppu.render_line(&self.io, self.vcount);
+                    self.spent[2] += t.elapsed().as_nanos() as u64;
                 }
                 self.ppu.next_line(&self.io);
                 // (Its DMA takes the bus six clocks after the flag, as its interrupt is asked

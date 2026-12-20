@@ -45,6 +45,18 @@ pub mod key {
 const MAGIC: &[u8; 4] = b"IBGA";
 const VERSION: u8 = 1;
 
+/// What the core counted and timed for the speed shown: see `Bus::tally`, `Bus::dirtied`
+/// and `Bus::spent`; then how much code the recompiler has made (KB), and whether there
+/// is one.
+#[derive(Clone, Copy, Default)]
+pub struct Tally {
+    pub counts: [u32; 5],
+    pub dirtied: u32,
+    pub spent_ns: [u64; 3],
+    pub code_kb: u32,
+    pub recompiles: bool,
+}
+
 // (In this order, the processor and the bus side by side: recompiled code reaches both by
 // one pointer, see `jit::bus_at`.)
 #[repr(C)]
@@ -396,10 +408,15 @@ impl Gba {
     }
 
     /// What the recompiler's self-check found, since last asked.
-    /// What was counted for the speed shown since last asked (see `Bus::tally`), and
-    /// whether the recompiler is on.
-    pub fn take_tally(&mut self) -> ([u32; 5], bool) {
-        (std::mem::take(&mut self.bus.tally), self.jit.is_some())
+    /// What was counted for the speed shown since last asked (see `Bus::tally`).
+    pub fn take_tally(&mut self) -> Tally {
+        Tally {
+            counts: std::mem::take(&mut self.bus.tally),
+            dirtied: std::mem::take(&mut self.bus.dirtied),
+            spent_ns: std::mem::take(&mut self.bus.spent),
+            code_kb: self.jit.as_ref().map_or(0, |j| j.used_bytes() as u32 / 1024),
+            recompiles: self.jit.is_some(),
+        }
     }
 
     pub fn take_log(&mut self) -> Vec<String> {

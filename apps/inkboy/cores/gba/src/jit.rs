@@ -405,6 +405,17 @@ thread_local! {
 /// A slow access, made at its time: the clocks counted so far in the blocks (that the bus
 /// has not yet) are added around it, and what open bus shows is the code at its place.
 fn at_site<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
+    bus.sample = bus.sample.wrapping_add(1);
+    if bus.sample & 15 != 0 {
+        return at_site_untimed(bus, ret, addr, f);
+    }
+    let t = std::time::Instant::now();
+    let v = at_site_untimed(bus, ret, addr, f);
+    bus.spent[1] += t.elapsed().as_nanos() as u64 * 16;
+    v
+}
+
+fn at_site_untimed<R>(bus: &mut Bus, ret: u32, addr: u32, f: impl FnOnce(&mut Bus) -> R) -> R {
     let site = SITES.with(|s| {
         let p = s.get();
         if p.is_null() { None } else { unsafe { (*p).get(&ret).copied() } }
@@ -2117,6 +2128,11 @@ impl Jit {
         })
     }
 
+    /// How much code is made (bytes).
+    pub fn used_bytes(&self) -> usize {
+        self.used
+    }
+
     /// Throw away every block.
     pub fn clear(&mut self) {
         self.blocks.clear();
@@ -2140,6 +2156,7 @@ impl Jit {
             return;
         }
         while let Some(p) = bus.dirty.pop() {
+            bus.dirtied = bus.dirtied.wrapping_add(1);
             let p = p as usize;
             let mut kept = Vec::new();
             for key in std::mem::take(&mut self.pages[p]) {
@@ -2309,7 +2326,14 @@ impl Jit {
         self.began = bus.cycles;
         let f: Entry = unsafe { std::mem::transmute(self.exec.at(at)) };
         SITES.with(|s| s.set(&self.sites));
-        let back = f(cpu, bus);
+        let back = if bus.tally[1] & 15 == 0 {
+            let t = std::time::Instant::now();
+            let back = f(cpu, bus);
+            bus.spent[0] += t.elapsed().as_nanos() as u64 * 16;
+            back
+        } else {
+            f(cpu, bus)
+        };
         SITES.with(|s| s.set(std::ptr::null()));
         // Its jumps' refills are counted: nothing is left for the interpreter to refill.
         cpu.flushed = false;

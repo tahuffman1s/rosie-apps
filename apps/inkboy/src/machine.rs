@@ -98,9 +98,8 @@ pub trait Machine: Send {
     fn take_log(&mut self) -> Vec<String> {
         Vec::new()
     }
-    /// What the core counted for the speed shown since last asked, and whether it
-    /// recompiles (see `inkboy_gba::Gba::take_tally`).
-    fn take_tally(&mut self) -> Option<([u32; 5], bool)> {
+    /// What the core counted and timed for the speed shown since last asked.
+    fn take_tally(&mut self) -> Option<inkboy_gba::Tally> {
         None
     }
     /// The last picture in colour: red, green, blue for each dot.
@@ -285,7 +284,7 @@ impl Machine for Gba {
     fn take_log(&mut self) -> Vec<String> {
         Gba::take_log(self)
     }
-    fn take_tally(&mut self) -> Option<([u32; 5], bool)> {
+    fn take_tally(&mut self) -> Option<inkboy_gba::Tally> {
         Some(Gba::take_tally(self))
     }
     fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {

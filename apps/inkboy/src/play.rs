@@ -127,7 +127,9 @@ struct Done {
     grey: Option<Vec<u8>>,
     /// How long the batch took the second core (us), and what the core counted in it.
     took_us: u64,
-    tally: Option<([u32; 5], bool)>,
+    tally: Option<inkboy_gba::Tally>,
+    /// Of `took_us`, keeping moments for the rewind and making the greys.
+    kept_us: u64,
 }
 
 /// What the second core did since the speed was last worked out: its time (us), and what
@@ -137,6 +139,10 @@ pub struct Load {
     pub us: u64,
     pub tally: [u64; 5],
     pub recompiles: Option<bool>,
+    pub dirtied: u64,
+    pub spent_ns: [u64; 3],
+    pub kept_us: u64,
+    pub code_kb: u32,
 }
 
 /// The second core: runs batches of pictures while the first draws the last ones on the
@@ -160,6 +166,7 @@ impl Worker {
                         e.set_clock(t);
                     }
                     let began = std::time::Instant::now();
+                    let mut kept_us = 0;
                     let mut moments = Vec::new();
                     let last = b.buttons.len().saturating_sub(1);
                     for (i, held) in b.buttons.iter().enumerate() {
@@ -169,14 +176,18 @@ impl Worker {
                         e.frame(*held, (b.draw && i == last) || moment);
                         if moment {
                             e.since = 0;
+                            let t = std::time::Instant::now();
                             moments.push(Moment { state: e.save_state(), grey: grey_of(&**e) });
+                            kept_us += t.elapsed().as_micros() as u64;
                         }
                     }
+                    let t = std::time::Instant::now();
                     let grey = b.draw.then(|| grey_of(&**e));
+                    kept_us += t.elapsed().as_micros() as u64;
                     let tally = e.m.take_tally();
                     drop(e);
                     let took_us = began.elapsed().as_micros() as u64;
-                    if done.send(Done { moments, grey, took_us, tally }).is_err() {
+                    if done.send(Done { moments, grey, took_us, tally, kept_us }).is_err() {
                         break;
                     }
                 }
@@ -336,11 +347,17 @@ impl Session {
             };
             w.in_flight -= 1;
             self.load.us += done.took_us;
-            if let Some((t, on)) = done.tally {
-                for (sum, n) in self.load.tally.iter_mut().zip(t) {
+            self.load.kept_us += done.kept_us;
+            if let Some(t) = done.tally {
+                for (sum, n) in self.load.tally.iter_mut().zip(t.counts) {
                     *sum += n as u64;
                 }
-                self.load.recompiles = Some(on);
+                for (sum, n) in self.load.spent_ns.iter_mut().zip(t.spent_ns) {
+                    *sum += n;
+                }
+                self.load.dirtied += t.dirtied as u64;
+                self.load.code_kb = t.code_kb;
+                self.load.recompiles = Some(t.recompiles);
             }
             for m in done.moments {
                 self.keep_moment(m);
@@ -1411,21 +1428,48 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
     }
 }
 
-/// Where the second core's time went, for the Advance, a picture of the game on average:
-/// its milliseconds (16.7 is all there are), then in hundreds the instructions the
-/// interpreter ran between blocks (I), the blocks the dispatcher called (D), the slow ways
-/// through the bus (M) and the instructions blocks gave the interpreter (X), then the
-/// blocks made in the second (C), and R when it recompiles. "21.4 I3 D12 M40 X2 C0 R".
+/// Where the second core's time went, for the Advance, a picture of the game on average,
+/// in four short lines after the speed:
+/// "21.4 C0 R": its milliseconds (16.7 is all there are), the blocks made in the second,
+/// and R when it recompiles;
+/// "I3 D12 M40 X2 T5": in hundreds, the instructions the interpreter ran between blocks,
+/// the blocks the dispatcher called, the slow ways through the bus and the instructions
+/// blocks gave the interpreter; then the pages of code written to (not in hundreds);
+/// "J12.1 S3.0": of the milliseconds, those in blocks, and of those the ones in the slow
+/// ways through the bus;
+/// "P2.2 Z0.4 K1400": those drawing, those keeping moments and greys, and the code made
+/// (KB).
 pub fn detail(load: &Load, pictures: u64) -> Option<String> {
     let on = load.recompiles?;
     let ms10 = load.us / pictures / 100;
     let [i, d, m, x, c] = load.tally;
     let h = |n: u64| (n / pictures + 50) / 100;
-    Some(format!("{}.{} I{} D{} M{} X{} C{}{}", ms10 / 10, ms10 % 10, h(i), h(d), h(m), h(x), c, if on { " R" } else { "" }))
+    let ms = |ns: u64| {
+        let t = ns / pictures / 100_000;
+        format!("{}.{}", t / 10, t % 10)
+    };
+    let [j, sl, p] = load.spent_ns;
+    Some(format!(
+        "{}.{} C{}{}\nI{} D{} M{} X{} T{}\nJ{} S{}\nP{} Z{} K{}",
+        ms10 / 10,
+        ms10 % 10,
+        c,
+        if on { " R" } else { "" },
+        h(i),
+        h(d),
+        h(m),
+        h(x),
+        load.dirtied / pictures,
+        ms(j),
+        ms(sl),
+        ms(p),
+        ms(load.kept_us * 1000),
+        load.code_kb
+    ))
 }
 
 /// How fast the game runs, in the bottom right corner of its picture: "100%", and after
-/// it where the time went when the core says (see [`detail`]).
+/// it, a line each, where the time went when the core says (see [`detail`]).
 pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), pct: u32, detail: Option<&str>) {
     let mut c = Canvas::new(w as u32, h as u32);
     c.pixels.copy_from_slice(grey);
@@ -1433,11 +1477,15 @@ pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), pct: u32, detail: Opt
         Some(d) => format!("{pct}% {d}"),
         None => format!("{pct}%"),
     };
-    let tw = crate::pixel::width_of(&text, 1, true);
-    let (x, y) = (w as i32 - tw - 9, h as i32 - 16);
-    c.fill_rect(Rect::new(x, y, tw as u32 + 6, 13), 0);
-    c.fill_rect(Rect::new(x + 1, y + 1, tw as u32 + 4, 11), 255);
-    crate::pixel::text_of(&mut c, &text, x + 3, y + 3, 1, 0, true);
+    let lines: Vec<&str> = text.lines().collect();
+    let tw = lines.iter().map(|l| crate::pixel::width_of(l, 1, true)).max().unwrap_or(0);
+    let th = lines.len() as i32 * 11 + 2;
+    let (x, y) = (w as i32 - tw - 9, h as i32 - th - 3);
+    c.fill_rect(Rect::new(x, y, tw as u32 + 6, th as u32), 0);
+    c.fill_rect(Rect::new(x + 1, y + 1, tw as u32 + 4, th as u32 - 2), 255);
+    for (n, l) in lines.iter().enumerate() {
+        crate::pixel::text_of(&mut c, l, x + 3, y + 3 + n as i32 * 11, 1, 0, true);
+    }
     grey.copy_from_slice(&c.pixels);
 }
 
