@@ -309,6 +309,11 @@ fn walk_rule(master: &Event, rule: &Rrule, frame: &Frame, span: i64, rs: Ndt, re
     let mut n = 0u32;
     let end_k = k + MAX_PERIODS;
     while k < end_k {
+        // Periods may be empty (30 February, a BYSETPOS past the set), so the range's end
+        // has to be checked here too: such a rule would otherwise walk every period.
+        if rule.period_start(start_date, k).midnight() >= re_frame {
+            return true;
+        }
         for d in rule.period_dates(start_date, k) {
             if d < start_date {
                 continue;

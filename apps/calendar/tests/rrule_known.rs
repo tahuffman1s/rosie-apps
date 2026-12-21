@@ -441,3 +441,21 @@ fn instance_and_period_caps_hold() {
     assert!(r.is_empty());
     assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
 }
+
+/// Rules that match nothing must stop at the end of the range, not walk every period.
+#[test]
+fn rules_without_dates_end_with_the_range() {
+    let t = Instant::now();
+    for rule in [
+        "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
+        "FREQ=YEARLY;BYDAY=4TH;BYSETPOS=2",
+        "FREQ=YEARLY;BYDAY=3TH,-1FR;BYSETPOS=3;COUNT=5",
+        "FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30;UNTIL=20300101T000000",
+        "FREQ=WEEKLY;BYDAY=MO;BYSETPOS=2",
+        "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30",
+    ] {
+        let r = dates(&format!("DTSTART:20260115T090000\nRRULE:{rule}"), day(2026, 1, 1), day(2027, 1, 1));
+        assert!(r.is_empty(), "{rule}: {r:?}");
+    }
+    assert!(t.elapsed().as_secs() < 1, "took {:?}", t.elapsed());
+}

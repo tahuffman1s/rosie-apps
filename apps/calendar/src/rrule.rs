@@ -331,6 +331,23 @@ impl Rrule {
         v
     }
 
+    /// First day of period `k`: no date of this or any later period is before it.
+    pub fn period_start(&self, start: Date, k: i64) -> Date {
+        let step = k * self.interval as i64;
+        match self.freq {
+            Freq::Daily => start.add_days(step),
+            Freq::Weekly => {
+                let back = (start.weekday().index() - self.wkst.index()).rem_euclid(7);
+                start.add_days(-back + step * 7)
+            }
+            Freq::Monthly => {
+                let (year, month) = ym_add(start.year, start.month, step);
+                Date { year, month, day: 1 }
+            }
+            Freq::Yearly => Date { year: start.year + step as i32, month: 1, day: 1 },
+        }
+    }
+
     /// Index of a period safely at or before the one containing `target`.
     pub fn period_floor(&self, start: Date, target: Date) -> i64 {
         if target <= start {
