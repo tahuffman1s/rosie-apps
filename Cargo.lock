@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkboy"
-version = "0.10.45"
+version = "0.10.46"
 dependencies = [
  "inkboy-gb",
  "inkboy-gba",

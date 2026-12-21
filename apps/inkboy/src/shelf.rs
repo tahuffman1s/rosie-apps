@@ -394,6 +394,13 @@ pub struct Settings {
     /// With the recompiler: each new block checked against the interpreter first (slower
     /// to start, and what differed is written to `recompiler.log`).
     pub recompile_check: bool,
+    /// Game Boy Advance code recompiled less exactly to the console's clock, for speed
+    /// (FAST; else ACCURATE).
+    pub fast: bool,
+    /// Only every other line of an Advance picture drawn, each the next one too.
+    pub half_lines: bool,
+    /// The Advance's memory with no wait states.
+    pub no_waits: bool,
     /// How dark Game Boy Advance pictures are: a step of `machine::SHADES`.
     pub shade: u8,
     /// A held A, or B, presses again and again (turbo).
@@ -444,6 +451,9 @@ pub struct Settings {
 pub struct Own {
     pub recompile: bool,
     pub recompile_check: bool,
+    pub fast: bool,
+    pub half_lines: bool,
+    pub no_waits: bool,
     pub shade: u8,
     pub turbo_a: bool,
     pub turbo_b: bool,
@@ -462,13 +472,16 @@ impl Default for Own {
 impl Own {
     /// These options as `s` has them.
     pub fn of(s: &Settings) -> Own {
-        Own { recompile: s.recompile, recompile_check: s.recompile_check, shade: s.shade, turbo_a: s.turbo_a, turbo_b: s.turbo_b, greys: s.greys, sharp: s.sharp, contrast: s.contrast, swap_ab: s.swap_ab }
+        Own { recompile: s.recompile, recompile_check: s.recompile_check, fast: s.fast, half_lines: s.half_lines, no_waits: s.no_waits, shade: s.shade, turbo_a: s.turbo_a, turbo_b: s.turbo_b, greys: s.greys, sharp: s.sharp, contrast: s.contrast, swap_ab: s.swap_ab }
     }
 
     /// Put them into `s`.
     pub fn put(&self, s: &mut Settings) {
         s.recompile = self.recompile;
         s.recompile_check = self.recompile_check;
+        s.fast = self.fast;
+        s.half_lines = self.half_lines;
+        s.no_waits = self.no_waits;
         s.shade = self.shade.min(crate::machine::SHADES - 1);
         s.turbo_a = self.turbo_a;
         s.turbo_b = self.turbo_b;
@@ -488,6 +501,9 @@ impl Default for Settings {
             last: None,
             recompile: true,
             recompile_check: false,
+            fast: false,
+            half_lines: false,
+            no_waits: false,
             shade: crate::machine::DEFAULT_SHADE,
             turbo_a: false,
             turbo_b: false,

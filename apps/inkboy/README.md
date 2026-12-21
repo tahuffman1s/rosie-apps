@@ -88,6 +88,9 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     smaller with the glass black around it. Letters and thin lines are cleaner sharp.
     CONTRAST says how much of the light and the dark goes to plain white and black:
     SOFT keeps more greys in a dark game, STRONG makes paper whiter and ink blacker.
+    LINES, ALL or HALF: with HALF only every other line of an Advance picture is drawn,
+    and the line under it shows the same; half the drawing, and half the detail up and
+    down.
     REFRESH drives the whole screen clean every 1, 5 or 15 minutes while a game plays
     (a flash, which takes the ghosts of old pictures with it), or never.
     With an Advance game open the page sits at the foot of the screen and the game's
@@ -100,7 +103,18 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     picture running back) and plays on from there when let go; A AND B, as marked or swapped (the A button presses the
     game's B); and HAND, which puts the direction pad on the right and A and B on the
     left, for the left hand.
-  - SYSTEM: the Advance's recompiler, and the RetroAchievements name; SPEED SHOWN, how
+  - SYSTEM: the Advance's recompiler; ACCURACY, ACCURATE (the default: kept to the
+    console's clock, as the tests have it) or FAST, where the recompiler keeps less
+    exactly to it for speed: an interrupt or timer comes at the end of the block it falls
+    in rather than to the clock, a wait goes straight on to the event, the cartridge read
+    as data costs the same each time, and a game whose wait for the next picture is known
+    (mGBA's list: the Advance Wars games, Final Fantasy Tactics Advance, Golden Sun: The
+    Lost Age, Mega Man Battle Network and Zero, Metal Slug Advance, Pokémon Emerald, Super
+    Mario Advance 2 to 4) has it skipped. A game that minds its timing may go wrong in
+    FAST: ACCURATE puts it right. WAIT STATES, NORMAL or NONE: with NONE the cartridge and
+    the slower work memory are as quick as the rest, so a game that slows down on the
+    console in busy moments does so less; the reader does more for it, so it suits a game
+    that runs at full speed already. Then the RetroAchievements name; SPEED SHOWN, how
     fast the game runs in the bottom right corner of its picture, worked out each second:
     OFF; SIMPLE, as a percentage (100% is the console's own speed; less, and the reader
     is not keeping up); FPS, in pictures a second (the Advance and Game Boy run about
@@ -117,8 +131,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   which one it is under it (left and right, or a touch on that side of it, turn to the
   next; B or a touch in the middle goes back); and RECORDS, what has been played added
   up: the time in all, how many of the games were played, the one played most and for
-  how long, the favourites and the screenshots. It ends with "Power off". The recompiler, SHADES,
-  GREYS, SIZE, CONTRAST, A AND B and the two turbo buttons changed while a game is open are that game's own,
+  how long, the favourites and the screenshots. It ends with "Power off". The recompiler, ACCURACY,
+  WAIT STATES, SHADES, GREYS, SIZE, CONTRAST, LINES, A AND B and the two turbo buttons changed while a game is open are that game's own,
   and come back with it; changed on the shelf they are every other game's. While a game
   is open the first page ends with THIS GAME: OWN when its options are unlike the others'
   (choosing it gives them up), AS ALL when they are the same, and then it follows them.

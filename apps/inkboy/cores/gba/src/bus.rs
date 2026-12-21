@@ -215,6 +215,11 @@ pub struct Bus {
     pub dirty: Vec<u16>,
     /// WAITCNT changed what memory costs: recompiled code counted the old clocks.
     pub waits_changed: bool,
+    /// Fast mode (see `Gba::set_fast`), and the game's wait loop it skips (0: none).
+    pub fast: bool,
+    pub idle_loop: u32,
+    /// Memory with no wait states (see `Gba::set_no_waits`).
+    pub no_waits: bool,
     /// Clocks per access by region (address bits 24 to 27): 16-bit, 32-bit, sequential.
     n16: [u8; 16],
     n32: [u8; 16],
@@ -291,6 +296,9 @@ impl Bus {
             code_units: vec![0; CODE_PAGES],
             dirty: Vec::new(),
             waits_changed: false,
+            fast: false,
+            idle_loop: 0,
+            no_waits: false,
             stop: false,
             n16: [1; 16],
             n32: [1; 16],
@@ -309,6 +317,13 @@ impl Bus {
     }
 
     /// The clocks of each memory region from WAITCNT.
+    pub fn set_no_waits(&mut self, on: bool) {
+        if self.no_waits != on {
+            self.no_waits = on;
+            self.set_waits(self.reg16(0x204));
+        }
+    }
+
     fn set_waits(&mut self, w: u16) {
         const N: [u8; 4] = [4, 3, 2, 8];
         let on = w & (1 << 14) != 0;
@@ -340,6 +355,8 @@ impl Bus {
                 }
                 _ => (1, 1, 1, 1),
             };
+            // (Halfwords at a time: a word is two.)
+            let (n16, s16, n32, s32) = if self.no_waits && matches!(r, 2 | 8..=13) { (1, 1, 2, 2) } else { (n16, s16, n32, s32) };
             self.waits_changed |= (self.n16[r], self.s16[r], self.n32[r], self.s32[r]) != (n16, s16, n32, s32);
             self.n16[r] = n16;
             self.s16[r] = s16;
@@ -1583,6 +1600,15 @@ impl Bus {
     fn picture_end(&self) -> u64 {
         let lines = (VISIBLE + LINES - 1 - self.vcount) % LINES + 1;
         self.line_start + lines as u64 * LINE
+    }
+
+    /// The next event, or line change nobody watches, from now: the lines gone by caught
+    /// up first (which changes nothing anything has seen yet).
+    pub fn wake_at(&mut self) -> u64 {
+        if self.screen_at() <= self.cycles {
+            self.catch_up(self.cycles);
+        }
+        self.due_at()
     }
 
     /// The next event, or a line change nobody watches if that is sooner.

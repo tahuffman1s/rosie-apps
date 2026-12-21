@@ -45,6 +45,8 @@ pub struct Ppu {
     oam_dirty: bool,
     /// Where lines are drawn when drawing is put aside (see [`Aside`]); none: here.
     aside: Option<Aside>,
+    /// Only the even lines are drawn, each odd one the same as the line above.
+    half: bool,
 }
 
 impl Default for Ppu {
@@ -92,6 +94,15 @@ impl Ppu {
             pal_dirty: true,
             oam_dirty: true,
             aside: None,
+            half: false,
+        }
+    }
+
+    /// See `half`.
+    pub fn set_half(&mut self, on: bool) {
+        if self.half != on {
+            self.half = on;
+            self.line_at = [u64::MAX; H];
         }
     }
 
@@ -167,6 +178,9 @@ impl Ppu {
     /// when nothing it is drawn from changed since it was last.
     pub fn render_line(&mut self, io: &[u8], line: u32) {
         let at = line as usize;
+        if self.half && at & 1 == 1 {
+            return;
+        }
         if self.line_at[at] == self.version {
             return;
         }
@@ -184,6 +198,11 @@ impl Ppu {
     pub fn picture_done(&mut self) {
         if let Some(aside) = &mut self.aside {
             aside.collect(&mut self.frame);
+        }
+        if self.half {
+            for l in (1..H).step_by(2) {
+                self.frame.copy_within((l - 1) * W..l * W, l * W);
+            }
         }
     }
 

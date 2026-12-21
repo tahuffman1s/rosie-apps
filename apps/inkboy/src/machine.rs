@@ -67,6 +67,14 @@ pub fn set_contrast(step: u8) {
     CONTRAST.store(step.min(2), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How the Advance is tuned for speed (the options' ACCURACY, LINES and WAIT STATES):
+/// bits for Fast mode, half the lines drawn, and no wait states.
+static TUNING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_tuning(fast: bool, half_lines: bool, no_waits: bool) {
+    TUNING.store(fast as u8 | (half_lines as u8) << 1 | (no_waits as u8) << 2, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn set_recompile(on: bool, checked: bool) {
     RECOMPILE.store(if !on { 0 } else if checked { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
@@ -261,6 +269,10 @@ impl Machine for Gba {
         if want && (mode == 2) != self.checking() {
             self.set_checking(mode == 2);
         }
+        let tuning = TUNING.load(std::sync::atomic::Ordering::Relaxed);
+        self.set_fast(tuning & 1 != 0);
+        self.set_half_lines(tuning & 2 != 0);
+        self.set_no_waits(tuning & 4 != 0);
         Gba::run_frame(self, draw)
     }
     fn grey(&self, out: &mut [u8]) {

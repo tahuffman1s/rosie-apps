@@ -8,6 +8,7 @@
 mod bios;
 mod bus;
 mod cpu;
+mod idle;
 mod jit;
 mod ppu;
 mod rtc;
@@ -90,7 +91,12 @@ impl Gba {
         let mut bus = Bus::new(rom, save);
         // Until the front end says the time of day: the world's (UTC).
         bus.rtc.now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        Ok(Gba { cpu: Cpu::new(), bus, jit, jit_ran: false, checked: (0, 0), check_all: false, clock_slip: 0 })
+        let mut gba = Gba { cpu: Cpu::new(), bus, jit, jit_ran: false, checked: (0, 0), check_all: false, clock_slip: 0 };
+        // (For the tests: Fast mode from the start.)
+        if std::env::var_os("INKBOY_GBA_FAST").is_some() {
+            gba.set_fast(true);
+        }
+        Ok(gba)
     }
 
     /// Whether the game's code is recompiled (else interpreted).
@@ -118,6 +124,50 @@ impl Gba {
         if let Some(j) = self.jit.as_mut() {
             j.verify = on;
         }
+    }
+
+    /// Fast mode (or Accurate, the default): recompiled code keeps less exactly to the
+    /// console's clock, for speed. Interrupts and timers come at the end of the block
+    /// they fall in, the cartridge read as data costs the same each time, and a game's
+    /// known wait for the next interrupt (see `idle`) is skipped. The interpreter is the
+    /// same either way.
+    pub fn set_fast(&mut self, on: bool) {
+        let idle = if on { idle::loop_of(self.bus.rom.get(0xAC..0xB0).unwrap_or(&[])).unwrap_or(0) } else { 0 };
+        if self.bus.fast != on || self.bus.idle_loop != idle {
+            self.bus.fast = on;
+            self.bus.idle_loop = idle;
+            // (Blocks are made otherwise.)
+            self.bus.waits_changed = true;
+        }
+    }
+
+    /// (For the tests: a wait loop for Fast mode to skip, at `at`.)
+    #[doc(hidden)]
+    pub fn set_idle_loop(&mut self, at: u32) {
+        self.bus.idle_loop = at;
+        self.bus.waits_changed = true;
+    }
+
+    pub fn fast(&self) -> bool {
+        self.bus.fast
+    }
+
+    /// Whether the game has a known wait loop Fast mode skips.
+    pub fn has_idle_loop(&self) -> bool {
+        idle::loop_of(self.bus.rom.get(0xAC..0xB0).unwrap_or(&[])).is_some()
+    }
+
+    /// Every other line of the picture drawn, and the one after it the same: half the
+    /// drawing, and half the detail up and down.
+    pub fn set_half_lines(&mut self, on: bool) {
+        self.bus.ppu.set_half(on);
+    }
+
+    /// Memory with no wait states: the cartridge and the slower work memory as quick as
+    /// the rest. A game that slows down on the console in busy moments does less so; the
+    /// reader has more to do for it.
+    pub fn set_no_waits(&mut self, on: bool) {
+        self.bus.set_no_waits(on);
     }
 
     /// Recompile the code again from now on, where the reader's processor can.

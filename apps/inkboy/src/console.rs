@@ -354,6 +354,7 @@ impl Console {
             settings: {
                 let s = Settings::load(&env.data);
                 crate::machine::set_recompile(s.recompile, s.recompile_check);
+                crate::machine::set_tuning(s.fast, s.half_lines, s.no_waits);
                 crate::machine::set_shade(s.shade);
                 crate::machine::set_greys(s.greys);
                 crate::machine::set_contrast(s.contrast);
@@ -442,6 +443,7 @@ impl Console {
     /// The recompiler and the shades as the options have them now.
     fn apply_options(&self) {
         crate::machine::set_recompile(self.settings.recompile, self.settings.recompile_check);
+        crate::machine::set_tuning(self.settings.fast, self.settings.half_lines, self.settings.no_waits);
         crate::machine::set_shade(self.settings.shade);
         crate::machine::set_greys(self.settings.greys);
         crate::machine::set_contrast(self.settings.contrast);
@@ -617,6 +619,7 @@ impl Console {
                 ("GREYS", self.settings.greys.to_string()),
                 ("SIZE", if self.settings.sharp { "SHARP" } else { "FULL" }.to_string()),
                 ("CONTRAST", ["SOFT", "NORMAL", "STRONG"][self.settings.contrast.min(2) as usize].to_string()),
+                ("LINES", if self.settings.half_lines { "HALF" } else { "ALL" }.to_string()),
                 ("REFRESH", match self.settings.refresh_min {
                     0 => "OFF".to_string(),
                     m => format!("{m} MIN"),
@@ -638,6 +641,8 @@ impl Console {
                     (true, false) => "ON".to_string(),
                     (true, true) => "CHECKED".to_string(),
                 }),
+                ("ACCURACY", if self.settings.fast { "FAST" } else { "ACCURATE" }.to_string()),
+                ("WAIT STATES", if self.settings.no_waits { "NONE" } else { "NORMAL" }.to_string()),
                 ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
                 ("SPEED SHOWN", crate::play::SPEED_VIEWS[self.settings.speed_view.min(3) as usize].to_string()),
                 ("PAUSE AFTER", match self.settings.idle_min {
@@ -1152,6 +1157,18 @@ impl Console {
                         self.settings.art = !self.settings.art;
                         self.boxes_rx = None;
                         self.boxes_asked = false;
+                    }
+                    "ACCURACY" => {
+                        self.settings.fast = !self.settings.fast;
+                        self.apply_options();
+                    }
+                    "LINES" => {
+                        self.settings.half_lines = !self.settings.half_lines;
+                        self.apply_options();
+                    }
+                    "WAIT STATES" => {
+                        self.settings.no_waits = !self.settings.no_waits;
+                        self.apply_options();
                     }
                     "RECOMPILER" => {
                         // ON, then CHECKED, then OFF.

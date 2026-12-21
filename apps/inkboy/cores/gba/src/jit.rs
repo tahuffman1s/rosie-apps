@@ -1799,59 +1799,67 @@ impl Stubs {
                 hole(&mut w, 0x8); // bhi: past its end
                 w.push(0xE35C_0C01); // cmp r12, #0x100
                 hole(&mut w, 0x3); // blo: where the clock may answer
-                w.extend([
-                    0xE592_1000 | off_site!(last_clock), // ldr r1, [r2, #last_clock]
-                    0xE351_0000,                         // cmp r1, #0
-                ]);
-                hole(&mut w, 0x0); // beq: not the plain rules
-                w.extend([
-                    0xE5DA_3000 | off_bus!(exact_stale), // ldrb r3, [bus, #exact_stale]
-                    0xE5DA_E000 | off_bus!(over),        // ldrb lr, [bus, #over]
-                    0xE193_300E,                         // orrs r3, r3, lr
-                ]);
-                hole(&mut w, 0x1); // bne
-                w.extend([
-                    0xE59A_3000 | (off_bus!(dma_at) + 4), // ldr r3, [bus, #dma_at + 4]
-                    0xE373_0001,                          // cmn r3, #1: none waiting
-                ]);
-                hole(&mut w, 0x1); // bne
-                w.extend([
-                    0xE59A_3000 | off_bus!(run), // ldr r3, [bus, #run]
-                    0xE153_0000,                 // cmp r3, r0: a word after the last
-                ]);
-                hole(&mut w, 0x0); // beq
-                w.extend([
-                    // Reading the cartridge stops the prefetch buffer: a clock more if it
-                    // is stopped a clock before the end of a halfword.
-                    0xE592_3000 | off_site!(most), // ldr r3, [r2, #most]
-                    0xE097_E003,                   // adds lr, r7, r3: how far ahead it is
-                    0x43A0_E000,                   // movmi lr, #0
-                    0xE35E_0048,                   // cmp lr, #72
-                    0xC3A0_E048,                   // movgt lr, #72
-                    0xE7D1_E00E,                   // ldrb lr, [r1, lr]
-                    0xE28E_E000 | clocks,          // add lr, lr, #clocks: the read
-                    0xE592_3000 | off_site!(more), // ldr r3, [r2, #more]
-                    0xE08E_E003,                   // add lr, lr, r3: the fetch after
-                    // Past what the block's bound allows for: the slow way sees to it.
-                    0xE592_3000 | off_site!(rest), // ldr r3, [r2, #rest]
-                    0xE300_1000 | (NO_REST >> 12) << 16 | (NO_REST & 0xFFF), // movw r1, #NO_REST
-                    0xE153_0001,                   // cmp r3, r1
-                ]);
-                let no_check = w.len();
-                w.push(0x0A00_0000); // beq on
-                w.extend([
-                    0xE592_1000 | off_site!(cycles), // ldr r1, [r2, #cycles]
-                    0xE083_3001,                     // add r3, r3, r1
-                    0xE083_3006,                     // add r3, r3, r6
-                    0xE083_300E,                     // add r3, r3, lr
-                    0xE59A_1000 | off_cycles(),      // ldr r1, [bus, #cycles]
-                    0xE083_3001,                     // add r3, r3, r1
-                    0xE59A_1000 | off_near_at(),     // ldr r1, [bus, #near_at]
-                    0xE053_3001,                     // subs r3, r3, r1
-                ]);
-                hole(&mut w, 0xC); // bgt
-                let on = w.len();
-                w[no_check] |= (on - no_check - 2) as u32;
+                if bus.fast {
+                    // Fast mode: the read's clocks and the fetch after, the same each time.
+                    w.extend([
+                        0xE592_3000 | off_site!(more), // ldr r3, [r2, #more]
+                        0xE283_E000 | clocks,          // add lr, r3, #clocks
+                    ]);
+                } else {
+                    w.extend([
+                        0xE592_1000 | off_site!(last_clock), // ldr r1, [r2, #last_clock]
+                        0xE351_0000,                         // cmp r1, #0
+                    ]);
+                    hole(&mut w, 0x0); // beq: not the plain rules
+                    w.extend([
+                        0xE5DA_3000 | off_bus!(exact_stale), // ldrb r3, [bus, #exact_stale]
+                        0xE5DA_E000 | off_bus!(over),        // ldrb lr, [bus, #over]
+                        0xE193_300E,                         // orrs r3, r3, lr
+                    ]);
+                    hole(&mut w, 0x1); // bne
+                    w.extend([
+                        0xE59A_3000 | (off_bus!(dma_at) + 4), // ldr r3, [bus, #dma_at + 4]
+                        0xE373_0001,                          // cmn r3, #1: none waiting
+                    ]);
+                    hole(&mut w, 0x1); // bne
+                    w.extend([
+                        0xE59A_3000 | off_bus!(run), // ldr r3, [bus, #run]
+                        0xE153_0000,                 // cmp r3, r0: a word after the last
+                    ]);
+                    hole(&mut w, 0x0); // beq
+                    w.extend([
+                        // Reading the cartridge stops the prefetch buffer: a clock more if it
+                        // is stopped a clock before the end of a halfword.
+                        0xE592_3000 | off_site!(most), // ldr r3, [r2, #most]
+                        0xE097_E003,                   // adds lr, r7, r3: how far ahead it is
+                        0x43A0_E000,                   // movmi lr, #0
+                        0xE35E_0048,                   // cmp lr, #72
+                        0xC3A0_E048,                   // movgt lr, #72
+                        0xE7D1_E00E,                   // ldrb lr, [r1, lr]
+                        0xE28E_E000 | clocks,          // add lr, lr, #clocks: the read
+                        0xE592_3000 | off_site!(more), // ldr r3, [r2, #more]
+                        0xE08E_E003,                   // add lr, lr, r3: the fetch after
+                        // Past what the block's bound allows for: the slow way sees to it.
+                        0xE592_3000 | off_site!(rest), // ldr r3, [r2, #rest]
+                        0xE300_1000 | (NO_REST >> 12) << 16 | (NO_REST & 0xFFF), // movw r1, #NO_REST
+                        0xE153_0001,                   // cmp r3, r1
+                    ]);
+                    let no_check = w.len();
+                    w.push(0x0A00_0000); // beq on
+                    w.extend([
+                        0xE592_1000 | off_site!(cycles), // ldr r1, [r2, #cycles]
+                        0xE083_3001,                     // add r3, r3, r1
+                        0xE083_3006,                     // add r3, r3, r6
+                        0xE083_300E,                     // add r3, r3, lr
+                        0xE59A_1000 | off_cycles(),      // ldr r1, [bus, #cycles]
+                        0xE083_3001,                     // add r3, r3, r1
+                        0xE59A_1000 | off_near_at(),     // ldr r1, [bus, #near_at]
+                        0xE053_3001,                     // subs r3, r3, r1
+                    ]);
+                    hole(&mut w, 0xC); // bgt
+                    let on = w.len();
+                    w[no_check] |= (on - no_check - 2) as u32;
+                }
                 w.extend([
                     0xE086_600E,                       // add r6, r6, lr: its clocks
                     0xE592_7000 | off_site!(r7_after), // ldr r7, [r2, #r7_after]
@@ -2238,6 +2246,8 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
     let mut at = pc;
     let mut n = 0;
     let mut waits = false;
+    // Fast mode: the game's known wait loop (see `idle`) is a wait, whatever it does.
+    let idle = bus.fast && bus.idle_loop == pc && !short;
     while n < most && !b.done {
         b.left = most - n - 1;
         b.cycles += bus.code_cost(at, thumb);
@@ -2259,7 +2269,7 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
                 Thumb::Arm(arm, _) => w.arm(arm),
                 Thumb::Const(rd, _, _) => w.write(rd),
                 Thumb::Branch(cond, target) => {
-                    b.wait = w.ends(cond, target, pc);
+                    b.wait = w.ends(cond, target, pc) || (idle && target == pc);
                     waits |= b.wait;
                     w.ok = false;
                 }
@@ -2275,7 +2285,7 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
             }
             if op >> 25 & 7 == 5 && op & (1 << 24) == 0 && op >> 28 != 0xF {
                 let target = at.wrapping_add(8).wrapping_add(((op << 8) as i32 >> 6) as u32);
-                b.wait = w.ends(op >> 28, target, pc);
+                b.wait = w.ends(op >> 28, target, pc) || (idle && target == pc);
                 waits |= b.wait;
                 w.ok = false;
             } else {
@@ -2574,10 +2584,13 @@ impl Jit {
         // instruction it would and the next one sees what it changed.
         if waited {
             bus.cycles += cycles as u64;
-            if bus.before == 0 {
+            if bus.fast {
+                // (Fast mode: on to the event, whole rounds or not.)
+                bus.cycles = bus.cycles.max(bus.wake_at());
+            } else if bus.before == 0 {
                 let round = (bus.cycles - self.began).max(1);
                 // (A line going by is an event to a wait: it may be what it waits for.)
-                let due = bus.due_at();
+                let due = bus.wake_at();
                 bus.cycles += due.saturating_sub(bus.cycles) / round * round;
                 self.until = due;
             }
@@ -2589,6 +2602,11 @@ impl Jit {
     /// Whether something the game sees to the clock (see `Bus::exact_at`) may come before
     /// the block at the processor's place is over: the interpreter goes up to it then.
     pub fn near(&self, bus: &mut Bus, cpu: &Cpu) -> Near {
+        // (Fast mode: whatever is due comes at the end of the block; a wait goes on to
+        // the event, see `run`.)
+        if bus.fast {
+            return Near::No;
+        }
         if bus.cycles < self.until {
             return Near::Yes;
         }
@@ -2597,12 +2615,12 @@ impl Jit {
         }
         // (Any event is what a wait waits for: it stops short of them all.)
         let most = bus.cycles + bus.slack as u64;
-        if most <= bus.exact_at && most < bus.due_at() {
+        if most <= bus.exact_at && most < bus.wake_at() {
             return Near::No;
         }
         let near = match self.bounds.get(&(cpu.next | cpu.thumb() as u32)) {
             Some(&bound) if bound & WAIT != 0 => {
-                return if bus.cycles + (bound & !WAIT) as u64 > bus.due_at() { Near::Yes } else { Near::No };
+                return if bus.cycles + (bound & !WAIT) as u64 > bus.wake_at() { Near::Yes } else { Near::No };
             }
             Some(&bound) => bus.cycles + bound as u64 > bus.exact_at,
             // In the middle of a block already: no new one from here.
