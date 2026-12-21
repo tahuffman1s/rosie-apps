@@ -24,6 +24,7 @@ apps from this repository's signed release index and installs the ones you pick.
 | [NetSurf](apps/netsurf/README.md) | `eros.netsurf` | Web browser: NetSurf 3.11 (GPL-2.0, a separate C program) with a screen and touch backend for eros; pages turn instead of scrolling |
 | [Calculator](apps/calculator/README.md) | `eros.calculator` | Basic and scientific calculator: the answer shown as you type, usual precedence, per cent as on a desk calculator, trigonometry in degrees or radians, powers, roots, logarithms, factorials, a history of 100 calculations to reuse answers from, USB keyboard; no network |
 | [Inkfiend](apps/inkfiend/README.md) | `eros.inkfiend` | The Doom engine (doomgeneric, GPL-2.0) in black and white dots made for the panel: plays WAD files you provide, or Freedoom (a free game for the engine, fetched on request); buttons on the screen that can be held, page keys fire and use, USB keyboard, the game's own saves; comes with no game data; no sound |
+| [Almanac](apps/almanac/README.md) | `eros.almanac` | The sky, a day to a page: the moon's phase and when it rises and sets, sunrise and sunset, how long the day is and whether the light is coming or going, a month of moons; worked out on the reader for a city you choose; no network |
 
 Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
 

@@ -19,6 +19,7 @@ members = [
     "apps/inkboy/cores/gba",
     "apps/wiki",
     "apps/calculator",
+    "apps/almanac",
     "apps/inkfiend",
     "xtask",
 ]
