@@ -1,8 +1,5 @@
-# A new run: up to the first blots, slashing.
+# A new run: the first blots, and a line towards them.
 wait 300
-tap 400 780
+tap 400 800
 wait 1500
-long 212 740
-wait 700
-long 630 780
-long 630 780
+swipe 420 800 300 300

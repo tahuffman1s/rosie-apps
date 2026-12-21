@@ -6,7 +6,6 @@
 //! average, against the game as it is at that moment. With a folder, the first way is
 //! written there as PGM files, 25 a second, as an eye would see it.
 use inkblade::bot::Bot;
-use inkblade::math::Rng;
 use inkblade::pace::{rects, Sender, SMOOTH_MS, STEADY_MS};
 use inkblade::raster::{Raster, COLS, H, N, TILE, W};
 use inkblade::scene;
@@ -25,12 +24,12 @@ fn main() {
     ] {
         let mut run = Run::new(7);
         run.floor = floor;
-        let (mut w, mut bot, mut rng) = (World::new(run, 0.92), Bot::new(1, 200), Rng::new(1));
+        let (mut w, mut bot) = (World::new(run, 0.92), Bot::new(1, 200));
         let mut r = Raster::default();
-        scene::room(&mut r, w.isle, floor);
+        scene::room(&mut r, &w.isle, &w.pools);
         let mut changed = Vec::new();
         r.begin();
-        scene::draw(&mut r, &w);
+        scene::draw(&mut r, &w, None);
         r.finish(&mut changed);
         let mut sent = r.dots.clone(); // what the driver was told
         let mut level: Vec<i8> = sent.iter().map(|d| if *d == 0 { 0 } else { 10 }).collect();
@@ -49,19 +48,27 @@ fn main() {
                 if w.left() || w.over() {
                     break;
                 }
-                for (at, size) in std::mem::take(&mut w.spills) {
-                    scene::spill(&mut r, at, size, &mut rng);
+                if std::mem::take(&mut w.stale) {
+                    scene::room(&mut r, &w.isle, &w.pools);
                 }
                 r.begin();
-                scene::draw(&mut r, &w);
+                let pen = bot.drawing().map(|d| {
+                    let line = w.plan(d);
+                    scene::Pen {
+                        cuts: w.cuts(&line),
+                        line,
+                    }
+                });
+                scene::draw(&mut r, &w, pen.as_ref());
                 r.finish(&mut changed);
                 changed.iter().for_each(|i| s.mark(*i));
                 if let Some(out) = s.step(now) {
-                    let v = rects(&out.tiles, s.most_rects(now));
+                    let mut v = rects(&out.tiles, s.most_rects(now));
+                    v.extend(rects(&out.leave, s.most_rects(now)));
                     s.flying(v.len(), now);
                     updates += v.len();
                     most = most.max(v.len());
-                    for i in out.tiles {
+                    for i in out.tiles.into_iter().chain(out.leave) {
                         for y in 0..TILE {
                             let o = (i / COLS * TILE + y) * W + i % COLS * TILE;
                             sent[o..o + TILE].copy_from_slice(&r.dots[o..o + TILE]);

@@ -21,8 +21,8 @@ fn main() {
                         time += w.time;
                         cleared += 1;
                         dodges += w.dodges;
-                        edge += w.over_edge;
-                        combo = combo.max(w.best_combo);
+                        edge += w.cut_out;
+                        combo = combo.max(w.best_line);
                         w = w.next();
                     }
                 }
@@ -38,7 +38,7 @@ fn main() {
             floors.sort();
             let n = floors.len();
             println!(
-                "pace {pace} slip {slip}: floor {} / {} / {} (worst, middle, best); {:.0} s, {:.1} close calls and {:.1} over the edge a floor; {combo} hits in a row",
+                "pace {pace} slip {slip}: floor {} / {} / {} (worst, middle, best); {:.0} s, {:.1} close calls and {:.1} cut out a floor; {combo} in one line",
                 floors[0], floors[n / 2], floors[n - 1],
                 time / cleared.max(1) as f32, dodges as f32 / cleared.max(1) as f32, edge as f32 / cleared.max(1) as f32
             );

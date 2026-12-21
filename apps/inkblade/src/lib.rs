@@ -1,4 +1,4 @@
-//! Inkblade: a 3D sword-fighting game made for an e-ink reader.
+//! Inkblade: a 3D sword-fighting game for an e-ink reader, played with a pen.
 //!
 //! The rules are in `world`, the islands in `isle`, the look in `scene` and `raster`, what
 //! goes to the panel when in `pace`, the buttons in `pad` and the app's loop in `run`.

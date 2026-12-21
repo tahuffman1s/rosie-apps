@@ -1,14 +1,10 @@
-//! The screen while playing: hearts and score at the top, the picture, the controls.
-//!
-//! Everything is black and white, so that a button goes to the panel in its quickest mode
-//! and alone. The stick is not drawn moving: a thumb lies on it, and the panel has better
-//! things to do.
+//! The screen while playing: hearts and score at the top, the island on nearly all of it,
+//! and a strip with the ink and the page's corner below. The island itself is the control.
 
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::theme::{INK, PAPER};
 use rosie_app::rosie_ui::Rect;
 
-use crate::math::{v2, V2};
 use crate::raster::{H, W};
 use crate::text;
 
@@ -18,127 +14,46 @@ pub const SH: i32 = 1200;
 /// Below the strip Rosie keeps for its quick settings (the top 40 dots).
 pub const HUD: Rect = Rect::new(12, 46, W as u32, 46);
 pub const PICTURE: Rect = Rect::new((SW - W as i32) / 2, 98, W as u32, H as u32);
-/// The part of the screen under the picture.
-pub const BELOW: Rect = Rect::new(
-    0,
-    PICTURE.y + H as i32,
-    SW as u32,
-    (SH - PICTURE.y - H as i32) as u32,
-);
+/// The strip under the picture.
+pub const STRIP: Rect = Rect::new(0, 1058, SW as u32, 142);
+/// What a menu covers: the strip and the lower part of the picture.
+pub const MENU: Rect = Rect::new(0, 698, SW as u32, 502);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Btn {
-    Slash,
-    Dash,
-    Burst,
     Pause,
+    Turn,
 }
 
-pub const ALL: [Btn; 4] = [Btn::Slash, Btn::Dash, Btn::Burst, Btn::Pause];
+pub const ALL: [Btn; 2] = [Btn::Pause, Btn::Turn];
+/// The ink that is left.
+const BAR: Rect = Rect::new(172, 1076, 376, 106);
 
-/// The stick: its middle (for the right-handed) and how far out its ring is drawn.
-const STICK: (i32, i32) = (212, 892);
-const RING: i32 = 176;
-/// How far a finger moves for full speed.
-const FULL: f32 = 58.0;
-/// A finger this near to where it went down asks for nothing.
-const STILL: f32 = 14.0;
-/// Farther out than this the middle comes along, so that turning back is quick.
-const TRAIL: f32 = 92.0;
-
-/// Which hand has the stick, and what the buttons show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Look {
-    pub left_handed: bool,
-    /// Buttons held.
-    pub down: u8,
-    /// The burst's ink, in tenths.
-    pub ink: u8,
-}
-
-impl Btn {
-    pub fn bit(self) -> u8 {
-        1 << self as u8
+pub fn area(b: Btn) -> Rect {
+    match b {
+        Btn::Pause => Rect::new(12, 1076, 142, 106),
+        Btn::Turn => Rect::new(566, 1076, 246, 106),
     }
 }
 
-fn mirror(r: Rect, left_handed: bool) -> Rect {
-    if left_handed {
-        Rect::new(SW - r.right(), r.y, r.w, r.h)
-    } else {
-        r
-    }
-}
-
-pub fn area(b: Btn, left_handed: bool) -> Rect {
-    let r = match b {
-        Btn::Slash => Rect::new(452, 676, 360, 206),
-        Btn::Dash => Rect::new(452, 898, 360, 152),
-        Btn::Burst => Rect::new(452, 1066, 360, 116),
-        Btn::Pause => Rect::new(12, 1098, 168, 84),
-    };
-    mirror(r, left_handed)
-}
-
-/// The part of the screen where a finger takes the stick.
-pub fn on_stick(x: i32, y: i32, left_handed: bool) -> bool {
-    mirror(Rect::new(0, 664, 438, 428), left_handed).contains(x, y)
-}
-
-/// The button under a finger. They reach a little beyond their edges.
-pub fn hit(x: i32, y: i32, left_handed: bool) -> Option<Btn> {
+/// The button under a finger. They reach down to the edge of the screen.
+pub fn hit(x: i32, y: i32) -> Option<Btn> {
     ALL.into_iter().find(|b| {
-        let r = area(*b, left_handed);
-        Rect::new(r.x - 13, r.y - 8, r.w + 26, r.h + 16).contains(x, y)
+        let r = area(*b);
+        Rect::new(r.x - 9, r.y - 8, r.w + 18, r.h + 32).contains(x, y)
     })
 }
 
-/// A finger on the stick.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Stick {
-    mid: (f32, f32),
-    at: (f32, f32),
-}
-
-impl Stick {
-    /// The finger goes down. Out on the ring it asks for that way at once; near the
-    /// middle, for nothing yet.
-    pub fn down(x: i32, y: i32, left_handed: bool) -> Stick {
-        let cx = if left_handed { SW - STICK.0 } else { STICK.0 };
-        let mut s = Stick {
-            mid: (cx as f32, STICK.1 as f32),
-            at: (x as f32, y as f32),
-        };
-        if (s.at.0 - s.mid.0).hypot(s.at.1 - s.mid.1) < FULL {
-            s.mid = s.at;
-        }
-        s.trail();
-        s
-    }
-
-    pub fn move_to(&mut self, x: i32, y: i32) {
-        self.at = (x as f32, y as f32);
-        self.trail();
-    }
-
-    fn trail(&mut self) {
-        let (dx, dy) = (self.at.0 - self.mid.0, self.at.1 - self.mid.1);
-        let d = dx.hypot(dy);
-        if d > TRAIL {
-            let k = 1.0 - TRAIL / d;
-            self.mid = (self.mid.0 + dx * k, self.mid.1 + dy * k);
-        }
-    }
-
-    /// The way asked for, at most 1 long.
-    pub fn way(&self) -> V2 {
-        let d = v2(self.at.0 - self.mid.0, self.mid.1 - self.at.1);
-        let l = d.len();
-        if l < STILL {
-            return V2::default();
-        }
-        d.unit() * ((l - STILL) / (FULL - STILL)).clamp(0.3, 1.0)
-    }
+/// What the strip shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// Buttons held, a bit each.
+    pub down: u8,
+    /// The ink, and what of it the line being drawn will take, in fortieths.
+    pub ink: u8,
+    pub takes: u8,
+    /// The page can be turned.
+    pub turn: bool,
 }
 
 /// A plate with a frame and a hard shadow; held, it lies in its shadow and is black.
@@ -157,87 +72,92 @@ pub fn button(c: &mut Canvas, r: Rect, label: &str, scale: i32, down: bool) {
     text::mid(c, label, face, scale, ink);
 }
 
-fn draw_one(c: &mut Canvas, b: Btn, l: Look) {
-    let r = area(b, l.left_handed);
-    let down = l.down & b.bit() != 0;
-    match b {
-        Btn::Slash => button(c, r, "SLASH", 8, down),
-        Btn::Dash => button(c, r, "DASH", 6, down),
-        Btn::Pause => button(c, r, "PAUSE", 3, down),
-        Btn::Burst => {
-            let ready = l.ink >= 10;
-            button(c, r, "", 1, down);
-            if down {
-                return text::mid(c, "BURST", r, 5, PAPER);
-            }
-            // It fills from the left; full, it is black with a white name.
-            let inner = Rect::new(r.x + 4, r.y + 4, r.w - 14, r.h - 14);
-            if ready {
-                c.fill_rect(inner, INK);
-                text::mid(c, "\u{2605} BURST \u{2605}", inner, 5, PAPER);
-            } else {
-                let bar = Rect::new(inner.x + 14, inner.bottom() - 26, inner.w - 28, 16);
-                c.fill_rect(bar, INK);
-                let w = (bar.w - 6) * (10 - l.ink as u32) / 10;
-                c.fill_rect(
-                    Rect::new(bar.right() - 3 - w as i32, bar.y + 3, w, 10),
-                    PAPER,
-                );
-                let name = Rect::new(inner.x, inner.y, inner.w, inner.h - 26);
-                text::mid(c, "BURST", name, 5, INK);
-            }
+/// The page's corner, with its ear folded up; flat while it cannot be turned.
+fn corner(c: &mut Canvas, r: Rect, down: bool, ready: bool) {
+    c.fill_rect(r, PAPER);
+    let (fill, ink) = if down { (INK, PAPER) } else { (PAPER, INK) };
+    let ear = if ready { 48 } else { 0 };
+    for y in 0..r.h as i32 {
+        // The ear is cut off the lower right corner, slanting.
+        let cut = (y - (r.h as i32 - ear)).max(0);
+        let w = r.w as i32 - cut;
+        let edge = !(4..r.h as i32 - 4).contains(&y);
+        c.fill_rect(Rect::new(r.x, r.y + y, w as u32, 1), INK);
+        if !edge {
+            c.fill_rect(Rect::new(r.x + 4, r.y + y, (w - 8) as u32, 1), fill);
         }
+        if cut > 0 {
+            // The fold: the back of the sheet, lying on it.
+            let x = r.x + r.w as i32 - ear;
+            c.fill_rect(Rect::new(x, r.y + y, (ear - cut).max(1) as u32, 1), INK);
+        }
+    }
+    let l = Rect::new(r.x, r.y, r.w - ear as u32 / 2, r.h);
+    if ready || down {
+        text::mid(c, "TURN", l, 6, ink);
+    } else {
+        text::mid(c, "...", l, 6, ink);
     }
 }
 
-/// All the controls.
+fn ink_bar(c: &mut Canvas, l: Look) {
+    c.fill_rect(BAR, INK);
+    let inner = Rect::new(BAR.x + 4, BAR.y + 4, BAR.w - 8, BAR.h - 8);
+    c.fill_rect(inner, PAPER);
+    let at = |k: u8| inner.w * k.min(40) as u32 / 40;
+    let (all, stays) = (at(l.ink), at(l.ink.saturating_sub(l.takes)));
+    c.fill_rect(Rect::new(inner.x, inner.y, stays, inner.h), INK);
+    // What the line takes is hatched.
+    let mut x = stays;
+    while x + 3 <= all {
+        c.fill_rect(Rect::new(inner.x + x as i32, inner.y, 3, inner.h), INK);
+        x += 8;
+    }
+    // The word on a plate of its own, whatever is behind it.
+    let w = text::width("INK", 4) as u32 + 24;
+    let plate = Rect::new(BAR.x + (BAR.w - w) as i32 / 2, BAR.y + 30, w, 46);
+    c.fill_rect(plate, PAPER);
+    text::mid(c, "INK", plate, 4, INK);
+}
+
+fn draw_one(c: &mut Canvas, b: Btn, l: Look) {
+    let down = l.down & (1 << b as u8) != 0;
+    match b {
+        Btn::Pause => {
+            let r = area(b);
+            button(c, r, "", 1, down);
+            let ink = if down { PAPER } else { INK };
+            for x in [-20, 8] {
+                let bar = Rect::new(r.x + r.w as i32 / 2 - 3 + x, r.y + 30, 14, 42);
+                c.fill_rect(bar, ink);
+            }
+        }
+        Btn::Turn => corner(c, area(b), down, l.turn),
+    }
+}
+
+/// All of the strip.
 pub fn draw_all(c: &mut Canvas, l: Look) {
-    c.fill_rect(BELOW, PAPER);
-    let cx = if l.left_handed { SW - STICK.0 } else { STICK.0 };
-    // The ring, of short bars, and four arrows.
-    for k in 0..48 {
-        let (s, co) = (k as f32 * std::f32::consts::TAU / 48.0).sin_cos();
-        let (x, y) = (
-            cx + (s * RING as f32) as i32,
-            STICK.1 + (co * RING as f32) as i32,
-        );
-        c.fill_rect(Rect::new(x - 4, y - 4, 8, 8), INK);
-    }
-    for i in 0..9i32 {
-        let (w, s) = ((2 * i + 1) * 4, 4);
-        let far = 140 - i * s;
-        c.fill_rect(
-            Rect::new(cx - w / 2, STICK.1 - far, w as u32, s as u32),
-            INK,
-        );
-        c.fill_rect(
-            Rect::new(cx - w / 2, STICK.1 + far, w as u32, s as u32),
-            INK,
-        );
-        c.fill_rect(
-            Rect::new(cx - far, STICK.1 - w / 2, s as u32, w as u32),
-            INK,
-        );
-        c.fill_rect(
-            Rect::new(cx + far, STICK.1 - w / 2, s as u32, w as u32),
-            INK,
-        );
-    }
-    c.fill_rect(Rect::new(cx - 22, STICK.1 - 22, 44, 44), INK);
-    c.fill_rect(Rect::new(cx - 14, STICK.1 - 14, 28, 28), PAPER);
+    c.fill_rect(STRIP, PAPER);
+    ink_bar(c, l);
     for b in ALL {
         draw_one(c, b, l);
     }
 }
 
-/// Redraw the buttons that look different; returns their areas.
+/// Redraw what looks different; returns the areas.
 pub fn redraw(c: &mut Canvas, was: Look, now: Look) -> Vec<Rect> {
     let mut out = Vec::new();
     for b in ALL {
-        if (was.down ^ now.down) & b.bit() != 0 || b == Btn::Burst && was.ink != now.ink {
+        let turn = b == Btn::Turn && was.turn != now.turn;
+        if (was.down ^ now.down) & (1 << b as u8) != 0 || turn {
             draw_one(c, b, now);
-            out.push(area(b, now.left_handed));
+            out.push(area(b));
         }
+    }
+    if (was.ink, was.takes) != (now.ink, now.takes) {
+        ink_bar(c, now);
+        out.push(BAR);
     }
     out
 }
@@ -291,32 +211,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn buttons_are_on_the_screen_and_apart_for_both_hands() {
-        for left in [false, true] {
-            for a in ALL {
-                let r = area(a, left);
-                assert!(r.x >= 0 && r.right() <= SW && r.bottom() <= SH && r.y >= BELOW.y);
-                assert!(r.w >= 80 && r.h >= 80);
-                assert_eq!(hit(r.x + 40, r.y + 40, left), Some(a));
-                assert!(!on_stick(r.x + r.w as i32 / 2, r.y + r.h as i32 / 2, left));
-                for b in ALL {
-                    assert!(a == b || r.intersect(&area(b, left)).is_empty());
-                }
-            }
+    fn the_buttons_are_on_the_screen_and_off_the_island() {
+        for a in ALL {
+            let r = area(a);
+            assert!(r.x >= 0 && r.right() <= SW && r.bottom() <= SH);
+            assert!(r.intersect(&PICTURE).is_empty() && r.intersect(&BAR).is_empty());
+            assert_eq!(hit(r.x + 40, r.y + 40), Some(a));
+            assert_eq!(hit(r.x + 40, SH - 1), Some(a));
         }
-    }
-
-    #[test]
-    fn the_stick_goes_where_the_finger_goes() {
-        let mut s = Stick::down(STICK.0, STICK.1, false);
-        assert_eq!(s.way(), V2::default());
-        s.move_to(STICK.0 + 80, STICK.1);
-        assert!(s.way().x > 0.99);
-        // Far out, then a little back: it turns round at once.
-        s.move_to(STICK.0 + 200, STICK.1);
-        s.move_to(STICK.0 + 60, STICK.1);
-        assert!(s.way().x < -0.6, "{:?}", s.way());
-        // Down on the ring's upper edge: up at once.
-        assert!(Stick::down(STICK.0, STICK.1 - 150, false).way().z > 0.99);
+        assert_eq!(hit(PICTURE.x + 300, PICTURE.bottom() - 1), None);
     }
 }

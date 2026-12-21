@@ -1,6 +1,6 @@
 # A run, paused.
 wait 300
-tap 400 780
+tap 400 800
 wait 2500
-tap 90 1140
+tap 80 1130
 wait 300

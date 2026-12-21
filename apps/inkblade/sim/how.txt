@@ -1,4 +1,4 @@
 # How to play.
 wait 300
-tap 600 1010
+tap 200 1050
 wait 300

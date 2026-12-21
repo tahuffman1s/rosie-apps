@@ -1,78 +1,91 @@
 # Inkblade
 
-A 3D sword-fighting game made for the reader's e-ink panel. App id `eros.inkblade`, no
-permissions, no network, no account, and no sound: the reader has no speaker.
+A 3D sword-fighting game for the reader's e-ink panel, **played with a pen**. App id
+`eros.inkblade`, no permissions, no network, no account, and no sound: the reader has no speaker.
 
-You are a knight of ink on islands that float in the dark. Clear an island of its foes,
-choose one of three gifts, go on to the next. Every fifth floor has a great blot. There is no
-last floor; the best run is kept.
+You are a knight of ink on islands of paper that float in the dark. There is no stick and no
+button to strike with: you draw what happens.
 
 ![Title](../../docs/screenshots/inkblade-title.png)
-![Playing](../../docs/screenshots/inkblade-play.png)
-![The great blot](../../docs/screenshots/inkblade-great.png)
+![A line being drawn](../../docs/screenshots/inkblade-play.png)
+![A piece cut out, and stains under the page](../../docs/screenshots/inkblade-cut.png)
 
 ## Playing
 
-| Control | Does | Keys |
+- **Draw a line** on the island. While the finger is down, time all but stands still. Lift it, and
+  the knight runs the line and cuts all it crosses, once for each crossing: scribble over a
+  tough one. Nothing hurts the knight on its way. The second foe in one line is worth twice, the
+  third three times. To take a line back, end it below the picture.
+- **Draw a ring** and that piece of the island falls out, with everybody on it. It is gone for
+  good, so mind what you stand on. The floor inside darkens while the line closes; a piece can be
+  about nine squares large.
+- **Turn the page**: either page key, or the page's corner at the bottom. The island has a back.
+  Whoever was here is under the paper now, harmless, and shows through as a stain with eyes.
+  In a while (the stain darkens) they come through. Rings cut both sides at once.
+- **Ink** is what a line costs. It comes back slowly, and at once from ink spilt on the floor: draw
+  through it. A pen held still drips. A short step is always free.
+- **Marks** show where a blow will land when they are full. Draw a line out of one, or run
+  through it as it lands, and the foes are slow for a second.
+- A cleared floor gives three **gifts**; draw a line to one and go on. Every fifth floor has the
+  great blot. There is no last floor.
+
+| Foe | Does | Mind |
 |---|---|---|
-| Stick | walks; lean a thumb anywhere on the ring | arrows, WASD |
-| SLASH | hold it: slash after slash. The blade turns to the nearest foe. Every third goes all the way round and throws foes back | page forward, Space |
-| DASH | a quick step in which nothing hurts; crosses gaps | page back, X, Shift |
-| BURST | clears the space around the knight, when its bar is full (hits and close calls fill it) | C |
-| PAUSE | also by itself, 40 seconds after the last touch | Menu, Back, Esc |
+| Blot | leaps on you | one or two crossings |
+| Paper golem | slams the floor | a line hardly cuts it: cut the floor instead |
+| Ink bottle | throws drops | full of ink |
+| Lancer | runs its lance along a lane | runs off an edge, also one you have just cut |
+| Moth | dives, and goes through the page and back | flies: no hole takes it |
+| Great blot | leaps, rings, rain, helpers | climbs out of a hole, the worse for it |
 
-- **Marks on the floor** show where a blow will land; it lands when the mark is full. Until it
-  is half full any slash stops the foe, after that only the third.
-- **Dash through a blow** as it lands and the foes are slow for a second.
-- **The edge** works both ways: throw foes over it, or let a lancer run off it. A dash of your
-  own that ends in the dark costs a heart.
-- Hits in a row, without being hit, multiply the score up to five times.
-- A run is kept as each floor begins. Home closes the app; "GO ON" goes on from that floor.
+Keys: page keys turn the page, Menu pauses, Home closes; on a USB keyboard Space and Esc. A run is
+kept as each floor begins. The game pauses by itself after 40 seconds without a touch.
 
-On the title: how fast the foes are (calm, brisk, fierce), which side the stick is on, and
-**Motion**: "smooth" is 25 pictures a second, "steady" sends a part of the picture again only
-when the panel has shown it whole (0.12 s), for a system or a cold day that does not keep up.
+On the title: how fast the foes are, and **Motion**: "smooth" is 25 pictures a second,
+"steady" sends a part of the picture again only when the panel has shown it whole (0.12 s), for a
+system or a cold day that does not keep up.
+
+## Why a pen
+
+The panel shows a thing an eighth of a second after it happens. Games of quick thumbs suffer
+from that; a line on paper does not. While the pen is down the world hardly moves, so the
+panel has nothing to draw but the line, which it is quickest at (every 24 ms). And what
+an e-reader has anyway, sheets, ink, and page keys, is what the game is about.
 
 ## The picture on e-ink
 
 It is the look of Inkfiend and Inkboy: black and white dots only, greys as a 4 by 4 pattern
-fixed to the screen, the panel's quickest mode, nothing flashing in play. Inkfiend's view turns
-with the player, so all of it changes at every step and the panel shows about eight a second.
-This game is built around what the panel is quick at instead:
+fixed to the screen, the panel's quickest mode, nothing flashing in play.
 
-- **The camera stands still** (`src/raster.rs`). An island is drawn once, when its floor
-  begins. A picture then redraws only the tiles of 20 by 20 dots that figures are in: about 20 to
-  70 of 1120.
+- **The camera stands still** (`src/raster.rs`). An island is drawn when its floor begins and
+  when a piece is cut out of it; a picture then redraws only the tiles of 20 by 20 dots that
+  figures are in, some 30 of 1920.
 - **A figure keeps the dots inside it.** Faces are one flat grey and the pattern does not move
-  with them, so a figure that walks turns only the dots at its edges.
+  with them, so only its edges turn.
 - **So it is sent at every look, 25 times a second** (`src/pace.rs`). The panel starts an idle
-  dot on its next frame (12 ms) whatever others are doing, and the edges of one picture are
-  mostly other dots than those of the last. A button starts a picture at once.
-- **Ink lines around everything**, chalk white where a figure stands before the dark, drawn at the
-  panel's own 800 by 560 dots.
-- **Black is the knight, grey and white the rest**, and marks fill from the middle, in steps.
+  dot on its next frame (12 ms) whatever others are doing.
+- **The page turns in eight strips** from the right, as fast as the panel starts them.
+- **Ink lines around everything**, chalk white before the dark, at the panel's own 800 by 960 dots.
 - **A new floor flashes the whole screen once.** That is where the quick mode's shadows go.
-- **The rules allow for the panel's eighth of a second** (`src/world.rs`): blows are announced
-  by at least 0.6 s at the game's own pace, a button pressed up to 0.28 s early counts, a slash
-  finds its foe, and a hit stops the game for a moment.
 
 `examples/panel.rs` is a model of the panel (each dot driven by itself, ten frames of 12 ms from
-white to black) used to choose the gap. The dots that are wrong at a time, against the game
-as it is at that moment, a bot playing for 15 seconds:
+white to black). The dots that are wrong at a time, against the game as it is at that moment, a
+bot playing for 15 seconds:
 
-| Floor | Every look (36 ms) | Inkfiend's gap (120 ms) |
+| Floor | Every look (40 ms) | Inkfiend's gap (120 ms) |
 |---|---|---|
-| 6 | 5933 | 9009 |
-| 5, the great blot | 7607 | 12234 |
+| 3 | 2669 | 4536 |
+| 5, the great blot | 5863 | 9762 |
+| 7 | 2264 | 3873 |
 
-About 45 small updates go out a second.
+About 65 small updates go out a second.
 
 ## Checks
 
-`cargo test -p rosie-inkblade`: the renderer (a figure that leaves puts every dot back; one that
-moves turns only its edges), the rules (every blow is announced; a gift never rises under the
-knight), the islands, the sender, the buttons, what is kept; the app driven in the sim
-(`tests/ui.rs`), and whole runs played by a bot, which must never get stuck.
+`cargo test -p rosie-inkblade`: the renderer, the rules (lines, rings, the page, ink; every
+blow is announced), the paper (what is cut is gone on both sides; there is always somewhere to
+stand), the sender, what is kept; the app driven in the sim (`tests/ui.rs`), and whole runs
+played by a bot that draws, which must never get stuck.
 
 - `sim/run.sh <script> [out.png]` runs a script in the sim. `INKBLADE_TRACE=1` prints each
   update.
@@ -84,7 +97,5 @@ knight), the islands, the sender, the buttons, what is kept; the app driven in t
 ## Not known yet
 
 It has not run on the PB970. The device build was run under emulation and draws the same
-pictures as on a computer. A picture took 0.3 ms to draw on the build machine; the
-Cortex-A7 is perhaps ten times slower, of the 40 ms there are. How the smooth motion looks
-on the real panel, the feel of the stick, and the difficulty for people rather than bots are
-to be tried.
+pictures as on a computer. How closely the line follows a finger on the real panel, how the
+smooth motion looks, and the difficulty for people rather than bots are to be tried.

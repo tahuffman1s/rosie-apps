@@ -10,7 +10,6 @@ pub struct Kept {
     /// How fast the foes are: 0 calm, 1 brisk, 2 fierce.
     pub pace: usize,
     pub steady: bool,
-    pub left_handed: bool,
     pub best_score: u32,
     pub best_floor: u32,
     pub runs: u32,
@@ -23,7 +22,6 @@ impl Default for Kept {
         Kept {
             pace: 1,
             steady: false,
-            left_handed: false,
             best_score: 0,
             best_floor: 0,
             runs: 0,
@@ -49,18 +47,13 @@ impl Kept {
 
     pub fn text(&self) -> String {
         let mut t = format!(
-            "pace={}\nsteady={}\nleft={}\nbest_score={}\nbest_floor={}\nruns={}\n",
-            self.pace,
-            self.steady as u8,
-            self.left_handed as u8,
-            self.best_score,
-            self.best_floor,
-            self.runs
+            "pace={}\nsteady={}\nbest_score={}\nbest_floor={}\nruns={}\n",
+            self.pace, self.steady as u8, self.best_score, self.best_floor, self.runs
         );
         if let Some(r) = &self.run {
             t += &format!(
-                "run={} {} {} {} {} {} {}",
-                r.seed, r.floor, r.hp, r.most_hp, r.score, r.kills, r.ink as u32
+                "run={} {} {} {} {} {}",
+                r.seed, r.floor, r.hp, r.most_hp, r.score, r.kills
             );
             for b in r.boons {
                 t += &format!(" {b}");
@@ -81,7 +74,6 @@ impl Kept {
             match name {
                 "pace" => k.pace = (n as usize).min(2),
                 "steady" => k.steady = n == 1,
-                "left" => k.left_handed = n == 1,
                 "best_score" => k.best_score = n,
                 "best_floor" => k.best_floor = n,
                 "runs" => k.runs = n,
@@ -113,7 +105,7 @@ fn parse_run(v: &str) -> Option<Run> {
         .split_whitespace()
         .map(|x| x.parse().ok())
         .collect::<Option<_>>()?;
-    if n.len() != 7 + BOONS.len() {
+    if n.len() != 6 + BOONS.len() {
         return None;
     }
     let most_hp = n[3].clamp(1, 10) as i32;
@@ -124,10 +116,9 @@ fn parse_run(v: &str) -> Option<Run> {
         most_hp,
         score: n[4],
         kills: n[5],
-        ink: n[6].min(100) as f32,
         boons: [0; BOONS.len()],
     };
-    for (b, v) in run.boons.iter_mut().zip(&n[7..]) {
+    for (b, v) in run.boons.iter_mut().zip(&n[6..]) {
         *b = (*v).min(255) as u8;
     }
     Some(run)

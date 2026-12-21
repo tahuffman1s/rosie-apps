@@ -15,13 +15,13 @@
 //!   that a white blade is clear on a white floor; before the dark around the island the
 //!   line is white, so that a black hood is clear there too.
 //!
-//! It draws at the panel's own resolution, 800 by 560, into tiles of 20 by 20.
+//! It draws at the panel's own resolution, 800 by 960, into tiles of 20 by 20.
 
 use crate::font;
-use crate::math::{v3, Place, V3};
+use crate::math::{v2, v3, Place, V2, V3};
 
 pub const W: usize = 800;
-pub const H: usize = 560;
+pub const H: usize = 960;
 pub const TILE: usize = 20;
 pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
@@ -66,13 +66,13 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Camera {
-        let (sin, cos) = 49f32.to_radians().sin_cos();
+        let (sin, cos) = 58f32.to_radians().sin_cos();
         Camera {
-            eye: v3(0.0, 14.2, -12.9),
+            eye: v3(0.0, 17.2, -11.6),
             sin,
             cos,
-            zoom: 895.0,
-            mid: (W as f32 / 2.0, H as f32 / 2.0 + 14.0),
+            zoom: 1440.0,
+            mid: (W as f32 / 2.0, H as f32 / 2.0 + 16.0),
         }
     }
 }
@@ -90,12 +90,24 @@ impl Camera {
     pub fn close_up() -> Camera {
         let (sin, cos) = 24f32.to_radians().sin_cos();
         Camera {
-            eye: v3(0.1, 4.9, -8.4),
+            eye: v3(0.1, 5.2, -9.4),
             sin,
             cos,
-            zoom: 850.0,
-            mid: (W as f32 / 2.0, H as f32 / 2.0 + 50.0),
+            zoom: 1040.0,
+            mid: (W as f32 / 2.0, H as f32 / 2.0 - 78.0),
         }
+    }
+
+    /// The place on the floor under a point of the screen: where a pen is.
+    pub fn floor(&self, x: f32, y: f32) -> V2 {
+        let (right, up) = ((x - self.mid.0) / self.zoom, (self.mid.1 - y) / self.zoom);
+        // The ray through it, down to the floor.
+        let down = (self.sin - up * self.cos).max(0.05);
+        let k = self.eye.y / down;
+        v2(
+            self.eye.x + right * k,
+            self.eye.z + (self.cos + up * self.sin) * k,
+        )
     }
 
     pub fn show(&self, p: V3) -> Dot3 {
@@ -119,7 +131,14 @@ enum How {
     Mark,
     /// On the floor only: darker, no line.
     Shade,
+    /// The floor is gone here.
+    Hole,
+    /// Only where the floor is gone: the cut edge of the paper.
+    Edge(u8),
 }
+
+/// A point of a flat face, and its depth's steps across and down.
+type Plane = (Dot3, f32, f32);
 
 struct Layer {
     grey: Vec<u8>,
@@ -271,6 +290,139 @@ impl Raster {
         n
     }
 
+    /// A row of dots. `plane`: a corner, and how the depth goes across and down from it.
+    fn span(&mut self, y: usize, from: usize, to: usize, plane: Plane, grey: u8, how: How) {
+        let (a, dx, dy) = plane;
+        let unit = (1u32 << FRAC) as f32;
+        let r = y * W + from..y * W + to;
+        let greys = &mut self.now.grey[r.clone()];
+        let who = &mut self.now.who[r.clone()];
+        match how {
+            How::Solid(n) => {
+                let d = a.d + dx * (from as f32 + 0.5 - a.x) + dy * (y as f32 + 0.5 - a.y);
+                let mut d = (d.clamp(0.0, 65_000.0) * unit) as i32;
+                let ddx = (dx * unit) as i32;
+                let depth = &mut self.now.depth[r];
+                for ((g, w), z) in greys.iter_mut().zip(who).zip(depth) {
+                    let here = (d >> FRAC) as u16;
+                    if here >= *z {
+                        *z = here;
+                        *g = grey;
+                        *w = n;
+                    }
+                    d = d.wrapping_add(ddx);
+                }
+            }
+            How::Mark => {
+                for (g, w) in greys.iter_mut().zip(who) {
+                    if *w == FLOOR || *w == MARK {
+                        *g = grey;
+                        *w = MARK;
+                    }
+                }
+            }
+            How::Shade => {
+                for (g, w) in greys.iter_mut().zip(who) {
+                    if *w == FLOOR || *w == MARK {
+                        *g = (*g).min(grey);
+                    }
+                }
+            }
+            How::Hole => {
+                greys.fill(0);
+                who.fill(VOID);
+                self.now.depth[r].fill(0);
+            }
+            How::Edge(n) => {
+                for (g, w) in greys.iter_mut().zip(who) {
+                    if *w == VOID {
+                        *g = grey;
+                        *w = n;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fill any flat outline that lies at height `y`, also one with bays in it.
+    fn flat(&mut self, pts: &[V2], y: f32, grey: u8, how: How) {
+        if pts.len() < 3 {
+            return;
+        }
+        let s: Vec<Dot3> = pts.iter().map(|p| self.cam.show(p.up(y))).collect();
+        let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for p in &s {
+            (x0, x1) = (x0.min(p.x), x1.max(p.x));
+            (y0, y1) = (y0.min(p.y), y1.max(p.y));
+        }
+        if x1 < 0.0 || y1 < 0.0 || x0 >= W as f32 || y0 >= H as f32 {
+            return;
+        }
+        // Its depth changes only down the screen.
+        let (a, b) = (
+            self.cam.show(v3(0.0, y, -4.0)),
+            self.cam.show(v3(0.0, y, 4.0)),
+        );
+        let dy = (b.d - a.d) / (b.y - a.y);
+        let mut at: Vec<f32> = Vec::new();
+        let top = (y0 - 0.5).ceil().max(0.0) as usize;
+        let end = (y1 - 0.5).ceil().clamp(0.0, H as f32) as usize;
+        for row in top..end {
+            let m = row as f32 + 0.5;
+            at.clear();
+            for k in 0..s.len() {
+                let (p, q) = (s[k], s[(k + 1) % s.len()]);
+                if (p.y > m) != (q.y > m) {
+                    at.push(p.x + (m - p.y) / (q.y - p.y) * (q.x - p.x));
+                }
+            }
+            at.sort_by(f32::total_cmp);
+            for k in at.chunks_exact(2) {
+                let from = (k[0] - 0.5).ceil().max(0.0) as usize;
+                let to = (k[1] - 0.5).ceil().clamp(0.0, W as f32) as usize;
+                if from < to {
+                    self.span(row, from, to, (a, 0.0, dy), grey, how);
+                }
+            }
+        }
+        self.touch(x0, y0, x1, y1);
+    }
+
+    /// The floor is cut out along `pts`: nothing there but the edge of the thick paper.
+    pub fn hole(&mut self, pts: &[V2], thick: f32) {
+        self.flat(pts, 0.0, 0, How::Hole);
+        let id = self.number();
+        for k in 0..pts.len() {
+            let (p, q) = (pts[k], pts[(k + 1) % pts.len()]);
+            // Only the far edges are seen: the floor goes on behind them.
+            let far = crate::isle::inside(pts, (p + q) * 0.5 - v2(0.0, 0.03));
+            if far {
+                let s =
+                    [p.up(0.0), q.up(0.0), q.up(-thick), p.up(-thick)].map(|p| self.cam.show(p));
+                self.fill(&s, 128, How::Edge(id));
+            }
+        }
+    }
+
+    /// The piece that was cut out, on its way down.
+    pub fn piece(&mut self, pts: &[V2], y: f32) {
+        let id = self.number();
+        self.flat(pts, y, 236, How::Solid(id));
+    }
+
+    /// A part of the floor darker: what a line drawn is about to cut out.
+    pub fn stain(&mut self, pts: &[V2], grey: u8) {
+        self.flat(pts, 0.0, grey, How::Shade);
+    }
+
+    /// A shape of `n` sides on the floor, darker: something that shows through the paper.
+    pub fn ghost(&mut self, mid: V2, r: f32, n: usize, face: f32, grey: u8) {
+        let pts: Vec<V2> = (0..n)
+            .map(|k| mid + V2::at_angle(face + k as f32 * std::f32::consts::TAU / n as f32) * r)
+            .collect();
+        self.flat(&pts, 0.0, grey, How::Shade);
+    }
+
     /// Fill a convex outline.
     fn fill(&mut self, pts: &[Dot3], grey: u8, how: How) {
         let (mut x0, mut x1) = (f32::MAX, f32::MIN);
@@ -326,47 +478,11 @@ impl Raster {
                 ((c.d - a.d) * (b.x - a.x) - (b.d - a.d) * (c.x - a.x)) / area,
             )
         };
-        let unit = (1u32 << FRAC) as f32;
-        let ddx = (dx * unit) as i32;
         for y in top..end {
             let from = ((self.left[y] - 0.5).ceil().max(0.0)) as usize;
             let to = ((self.right[y] - 0.5).ceil().clamp(0.0, W as f32)) as usize;
-            if from >= to {
-                continue;
-            }
-            let r = y * W + from..y * W + to;
-            let greys = &mut self.now.grey[r.clone()];
-            let who = &mut self.now.who[r.clone()];
-            match how {
-                How::Solid(n) => {
-                    let d = a.d + dx * (from as f32 + 0.5 - a.x) + dy * (y as f32 + 0.5 - a.y);
-                    let mut d = (d.clamp(0.0, 65_000.0) * unit) as i32;
-                    let depth = &mut self.now.depth[r];
-                    for ((g, w), z) in greys.iter_mut().zip(who).zip(depth) {
-                        let here = (d >> FRAC) as u16;
-                        if here >= *z {
-                            *z = here;
-                            *g = grey;
-                            *w = n;
-                        }
-                        d = d.wrapping_add(ddx);
-                    }
-                }
-                How::Mark => {
-                    for (g, w) in greys.iter_mut().zip(who) {
-                        if *w == FLOOR || *w == MARK {
-                            *g = grey;
-                            *w = MARK;
-                        }
-                    }
-                }
-                How::Shade => {
-                    for (g, w) in greys.iter_mut().zip(who) {
-                        if *w == FLOOR || *w == MARK {
-                            *g = (*g).min(grey);
-                        }
-                    }
-                }
+            if from < to {
+                self.span(y, from, to, (a, dx, dy), grey, how);
             }
         }
         self.touch(x0, y0, x1, y1);
@@ -546,19 +662,6 @@ impl Raster {
         }
     }
 
-    /// Ink spilt on the floor, there for good.
-    pub fn spill(&mut self, pts: &[V3]) {
-        let mut s = [Dot3::default(); 24];
-        for (o, p) in s.iter_mut().zip(pts) {
-            *o = self.cam.show(*p);
-        }
-        let s = &s[..pts.len().min(24)];
-        // Into the room; the next picture shows it wherever it puts the room back.
-        std::mem::swap(&mut self.now, &mut self.room);
-        self.fill(s, 168, How::Shade);
-        std::mem::swap(&mut self.now, &mut self.room);
-    }
-
     /// A rectangle over everything (screen dots).
     fn plate(&mut self, x: i32, y: i32, w: i32, h: i32, grey: u8, id: u8) {
         let (x0, y0) = (x.clamp(0, W as i32), y.clamp(0, H as i32));
@@ -627,6 +730,15 @@ mod tests {
         r.begin();
         r.finish(&mut c);
         r
+    }
+
+    #[test]
+    fn a_pen_is_over_the_place_it_shows() {
+        let c = Camera::default();
+        for p in [v2(0.0, 0.0), v2(-4.0, 5.5), v2(4.5, -6.0)] {
+            let s = c.show(p.up(0.0));
+            assert!((c.floor(s.x, s.y) - p).len() < 0.01);
+        }
     }
 
     fn at(x: f32, y: f32) -> Place {

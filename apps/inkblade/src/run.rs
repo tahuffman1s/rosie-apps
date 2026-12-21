@@ -1,8 +1,8 @@
 //! The app's loop: the title, the game, its pauses.
 //!
 //! While a game is played the world moves on in steps of 20 ms, and its picture is drawn
-//! and sent every [`LOOK_MS`], or at once when a button goes down: the first dots of a
-//! slash are on their way to the panel in the same moment.
+//! and sent every [`LOOK_MS`]. While a finger draws, the world stands nearly still and all
+//! the panel has to do is the line: it is drawn as the finger moves, up to every [`PEN_MS`].
 
 use std::time::{Duration, Instant};
 
@@ -12,17 +12,19 @@ use rosie_app::rosie_ui::theme::{INK, PAPER};
 use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
-use crate::math::{v2, Rng, V2};
+use crate::math::{Rng, V2};
 use crate::pace::{self, Sender};
-use crate::pad::{self, Btn, Hud, Look, Stick, BELOW, HUD, PICTURE, SH, SW};
-use crate::raster::{Raster, COLS, N, TILE, W};
+use crate::pad::{self, Btn, Hud, Look, HUD, MENU, PICTURE, SH, SW};
+use crate::raster::{Raster, COLS, H, N, TILE, W};
 use crate::store::Kept;
 use crate::text;
-use crate::world::{Phase, Run, Want, World, DT};
+use crate::world::{length, Phase, Run, Want, World, DT};
 use crate::{raster, scene};
 
 /// How often the picture is drawn and sent (ms).
 pub const LOOK_MS: u64 = 40;
+/// The same while a finger draws (ms): two frames of the panel.
+const PEN_MS: u64 = 24;
 const STEP_MS: u64 = (DT * 1000.0) as u64;
 /// Nothing touched for this long: the game pauses by itself.
 const AWAY_MS: u64 = 40_000;
@@ -57,7 +59,6 @@ enum Pick {
     GoOn,
     Pace,
     Motion,
-    Hands,
     How,
     Title,
     Resume,
@@ -222,8 +223,8 @@ impl App<'_> {
 
     /// Draw the part under the picture as a menu.
     fn draw_menu(&mut self, lines: &[String], items: &[Item]) {
-        self.c.fill_rect(BELOW, PAPER);
-        let mut y = BELOW.y + 22;
+        self.c.fill_rect(MENU, PAPER);
+        let mut y = MENU.y + 22;
         for l in lines {
             text::line(&mut self.c, l, 16, y, 3, INK);
             y += 34;
@@ -298,9 +299,9 @@ impl App<'_> {
             let best = if k.best_floor > 0 {
                 format!("BEST: {}, FLOOR {}", k.best_score, k.best_floor)
             } else {
-                "A KNIGHT OF INK, A BLADE, AND BLOTS".into()
+                "DRAW IT. CUT IT OUT. TURN THE PAGE.".into()
             };
-            let y = 806;
+            let y = 832;
             let go_on = k.run.as_ref().map(|r| format!("GO ON: FLOOR {}", r.floor));
             let mut items = vec![];
             let mut y2 = y - 86;
@@ -312,7 +313,6 @@ impl App<'_> {
             }
             y2 += 144;
             let motion = if k.steady { "STEADY" } else { "SMOOTH" };
-            let hand = if k.left_handed { "RIGHT" } else { "LEFT" };
             items.extend([
                 item(
                     Pick::Pace,
@@ -323,9 +323,8 @@ impl App<'_> {
                     96,
                 ),
                 item(Pick::Motion, format!("MOTION: {motion}"), 420, y2, 392, 96),
-                item(Pick::Hands, format!("STICK: {hand}"), 12, y2 + 112, 392, 96),
-                item(Pick::How, "HOW TO PLAY", 420, y2 + 112, 392, 96),
-                item(Pick::Close, "CLOSE", 12, y2 + 224, 800, 84),
+                item(Pick::How, "HOW TO PLAY", 12, y2 + 112, 392, 96),
+                item(Pick::Close, "CLOSE", 420, y2 + 112, 392, 96),
             ]);
             (vec![best], items)
         };
@@ -342,7 +341,6 @@ impl App<'_> {
                 Pick::GoOn => return Ok(()),
                 Pick::Pace => self.kept.pace = (self.kept.pace + 1) % 3,
                 Pick::Motion => self.kept.steady = !self.kept.steady,
-                Pick::Hands => self.kept.left_handed = !self.kept.left_handed,
                 Pick::How => {
                     self.how()?;
                     return self.title();
@@ -353,26 +351,30 @@ impl App<'_> {
             let (lines, new) = k(&self.kept);
             items = new;
             self.draw_menu(&lines, &items);
-            self.show(BELOW, Waveform::Du, false);
+            self.show(MENU, Waveform::Du, false);
         }
     }
 
     fn how(&mut self) -> Done<()> {
-        const TEXT: &str = "THE STICK walks. Put a thumb on the ring and lean it.\n\
+        const TEXT: &str = "DRAW A LINE. While your finger is down, time nearly stands still. \
+Lift it, and the knight runs the line, cutting all it crosses, once for each crossing. \
+Nothing hurts it on its way.\n\
 \n\
-SLASH: hold it. The blade turns to the nearest foe by itself. Every third slash goes all \
-the way round and throws foes back: over the edge, if it is near.\n\
+DRAW A RING, and that piece of the island falls out with all who stand on it. It is gone \
+for good: leave yourself some floor.\n\
 \n\
-DASH: nothing hurts you while you dash. Dash THROUGH a blow and the foes are slow for a \
-moment. A dash also crosses gaps; one that ends in the dark costs a heart.\n\
+TURN THE PAGE with a page key or the corner below. Who was here is under the paper now, a \
+harmless stain, but in a while they come through. Rings cut both sides.\n\
 \n\
-MARKS on the floor show where a blow will land. It lands when the mark is full.\n\
+INK is what a line costs. It comes back slowly, and at once when a line goes through spilt \
+ink. A short step is always free.\n\
 \n\
-BURST clears the space around you. Hits and close calls fill it.\n\
+MARKS show where a blow will land when they are full. Run through one as it lands and the \
+foes are slow for a moment.\n\
 \n\
-GIFTS: a cleared floor gives three. Walk to one to take it and go on.\n\
+GIFTS: draw a line to one of the three to go on.\n\
 \n\
-PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and Esc.";
+To take a line back, end it below the picture.";
         self.c.fill(PAPER);
         text::line(&mut self.c, "HOW TO PLAY", 16, 60, 7, INK);
         self.c
@@ -439,8 +441,11 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
                 continue;
             }
             self.controls(&mut g);
-            // A button starts a new picture at once.
-            if g.poke || now >= g.next_look {
+            // A line begun or let go shows at once; one being drawn, as often as is any use.
+            if g.poke && g.pen.is_some() {
+                g.next_look = g.next_look.min(g.looked + PEN_MS);
+            }
+            if g.poke && g.pen.is_none() || now >= g.next_look {
                 self.look(&mut g);
             } else {
                 self.flush(&mut g);
@@ -459,14 +464,15 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
         self.kept.run = Some(g.w.run.clone());
         self.save();
         self.cx.platform_mut().display.game_mode(true);
-        scene::room(&mut self.r, g.w.isle, g.w.run.floor);
+        scene::room(&mut self.r, &g.w.isle, &g.w.pools);
         self.whole(g);
     }
 
     /// The whole screen of the game, drawn anew.
     fn whole(&mut self, g: &mut Game) {
         self.r.begin();
-        scene::draw(&mut self.r, &g.w);
+        let pen = g.plan();
+        scene::draw(&mut self.r, &g.w, pen.as_ref());
         self.r.finish(&mut g.changed);
         self.c.fill(PAPER);
         self.blit_all();
@@ -529,11 +535,12 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
             let want = g.want();
             g.w.step(&want);
         }
-        for (at, size) in std::mem::take(&mut g.w.spills) {
-            scene::spill(&mut self.r, at, size, &mut g.rng);
+        if std::mem::take(&mut g.w.stale) {
+            scene::room(&mut self.r, &g.w.isle, &g.w.pools);
         }
         self.r.begin();
-        scene::draw(&mut self.r, &g.w);
+        let pen = g.plan();
+        scene::draw(&mut self.r, &g.w, pen.as_ref());
         self.r.finish(&mut g.changed);
         for k in 0..g.changed.len() {
             let i = g.changed[k];
@@ -545,8 +552,50 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
             }
         }
         g.next_look = now + LOOK_MS;
+        g.looked = now;
         self.controls(g);
+        if std::mem::take(&mut g.w.turned) {
+            self.wipe(g);
+        }
         self.flush(g);
+    }
+
+    /// The page turns: the other side comes in from the right, strip by strip, as fast as
+    /// the panel starts them.
+    fn wipe(&mut self, g: &mut Game) {
+        const STRIPS: usize = 8;
+        let quick = self.quick();
+        for k in (0..STRIPS).rev() {
+            let cols = k * COLS / STRIPS..(k + 1) * COLS / STRIPS;
+            for i in (0..N).filter(|i| cols.contains(&(i % COLS))) {
+                self.blit(i);
+                g.late[i] = false;
+                g.send.unmark(i);
+            }
+            let rect = Rect::new(
+                PICTURE.x + (cols.start * TILE) as i32,
+                PICTURE.y,
+                (cols.len() * TILE) as u32,
+                H as u32,
+            );
+            self.show(rect, quick, false);
+            g.send.flying(1, self.now());
+            if !self.sim {
+                std::thread::sleep(Duration::from_millis(18));
+            }
+        }
+        // The game waited for it.
+        g.clock = self.now();
+        g.next_look = g.clock + LOOK_MS;
+    }
+
+    /// The panel's quickest mode.
+    fn quick(&mut self) -> Waveform {
+        if self.cx.platform_mut().display.caps().fast {
+            Waveform::Fast
+        } else {
+            Waveform::A2
+        }
     }
 
     /// Whether tile `i` is in the canvas as it is in the picture.
@@ -564,27 +613,25 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
         let Some(out) = g.send.step(now) else {
             return;
         };
-        let mut tiles = Vec::with_capacity(out.tiles.len());
-        for &i in &out.tiles {
-            if self.blit(i) || g.late[i] {
-                g.late[i] = false;
-                tiles.push(i);
-            }
-        }
-        if tiles.is_empty() {
-            return;
-        }
-        let waveform = if out.leave {
-            Waveform::Du
-        } else if self.cx.platform_mut().display.caps().fast {
-            Waveform::Fast
-        } else {
-            Waveform::A2
-        };
+        let quick = self.quick();
+        let most = g.send.most_rects(now);
+        let mut tiles = Vec::with_capacity(out.tiles.len() + out.leave.len());
+        let mut list: Vec<Refresh> = Vec::new();
         let t = TILE as u32;
-        let list: Vec<Refresh> = pace::rects(&tiles, g.send.most_rects(now))
-            .iter()
-            .map(|r| Refresh {
+        // Those that leave the greys first: the quickest mode would count their dots as
+        // shown without driving them.
+        for (part, waveform) in [(&out.leave, Waveform::Du), (&out.tiles, quick)] {
+            let mut new = Vec::with_capacity(part.len());
+            for &i in part {
+                if self.blit(i) || g.late[i] {
+                    g.late[i] = false;
+                    new.push(i);
+                }
+            }
+            if new.is_empty() {
+                continue;
+            }
+            list.extend(pace::rects(&new, most).iter().map(|r| Refresh {
                 rect: Rect::new(
                     PICTURE.x + (r.col * TILE) as i32,
                     PICTURE.y + (r.row * TILE) as i32,
@@ -593,8 +640,12 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
                 ),
                 waveform,
                 full: false,
-            })
-            .collect();
+            }));
+            tiles.append(&mut new);
+        }
+        if tiles.is_empty() {
+            return;
+        }
         if self.trace {
             eprintln!("t={now} tiles={} rects={}", tiles.len(), list.len());
         }
@@ -617,9 +668,9 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
             format!("LEAVING KEEPS THE RUN AT FLOOR {floor}."),
         ];
         let items = [
-            item(Pick::Resume, "GO ON", 12, 776, 800, 150),
-            item(Pick::Title, "TITLE", 12, 946, 392, 110),
-            item(Pick::Close, "CLOSE", 420, 946, 392, 110),
+            item(Pick::Resume, "GO ON", 12, 800, 800, 150),
+            item(Pick::Title, "TITLE", 12, 970, 392, 110),
+            item(Pick::Close, "CLOSE", 420, 970, 392, 110),
         ];
         self.draw_menu(&lines, &items);
         self.show(Rect::new(0, 0, SW as u32, SH as u32), Waveform::Gl16, false);
@@ -653,15 +704,15 @@ PAGE FORWARD slashes, PAGE BACK dashes. On a keyboard: arrows, Space, X, C, and 
             },
         ];
         let items = [
-            item(Pick::New, "AGAIN", 12, 800, 800, 170),
-            item(Pick::Title, "TITLE", 12, 990, 392, 110),
-            item(Pick::Close, "CLOSE", 420, 990, 392, 110),
+            item(Pick::New, "AGAIN", 12, 836, 800, 170),
+            item(Pick::Title, "TITLE", 12, 1026, 392, 110),
+            item(Pick::Close, "CLOSE", 420, 1026, 392, 110),
         ];
         self.draw_menu(&lines, &items);
         // The strip shows the last heart gone.
         pad::hud(&mut self.c, None, g.now_hud());
         self.show(HUD, Waveform::Du, false);
-        self.show(BELOW, Waveform::Gl16, false);
+        self.show(MENU, Waveform::Gl16, false);
         match self.ask(&items, Pick::New, Pick::Title)? {
             Pick::New => Ok(Left::Again),
             Pick::Title => Ok(Left::Title),
@@ -681,22 +732,19 @@ enum Ask {
 struct Game {
     w: World,
     send: Sender,
-    rng: Rng,
-    left_handed: bool,
-    /// Fingers: which, and what they are on.
-    stick: Option<(u32, Stick)>,
-    fingers: Vec<(u32, Option<Btn>)>,
-    /// Buttons held by keys, and the way the arrows ask for (up, down, left, right).
-    keys: u8,
-    arrows: [bool; 4],
-    slashed: bool,
-    dashed: bool,
-    burst: bool,
-    /// Something was pressed: draw at once.
+    /// The finger that draws, and what it has drawn.
+    pen: Option<(u32, Vec<V2>)>,
+    /// A line let go: for the next step.
+    line: Option<Vec<V2>>,
+    /// Fingers on the buttons.
+    fingers: Vec<(u32, Btn)>,
+    turn: bool,
+    /// Something was drawn or pressed: show it.
     poke: bool,
     /// Up to when the world has moved on (ms).
     clock: u64,
     next_look: u64,
+    looked: u64,
     /// The last input (ms).
     touched: u64,
     changed: Vec<usize>,
@@ -710,20 +758,16 @@ struct Game {
 impl Game {
     fn new(w: World, kept: &Kept) -> Game {
         Game {
-            rng: Rng::new(w.run.seed),
             w,
             send: Sender::new(kept.gap_ms()),
-            left_handed: kept.left_handed,
-            stick: None,
+            pen: None,
+            line: None,
             fingers: Vec::new(),
-            keys: 0,
-            arrows: [false; 4],
-            slashed: false,
-            dashed: false,
-            burst: false,
+            turn: false,
             poke: false,
             clock: 0,
             next_look: 0,
+            looked: 0,
             touched: 0,
             changed: Vec::new(),
             late: vec![false; raster::N],
@@ -734,30 +778,38 @@ impl Game {
     }
 
     fn let_go(&mut self) {
-        self.stick = None;
+        self.pen = None;
+        self.line = None;
         self.fingers.clear();
-        self.keys = 0;
-        self.arrows = [false; 4];
-        (self.slashed, self.dashed, self.burst) = (false, false, false);
-    }
-
-    fn down(&self) -> u8 {
-        self.fingers
-            .iter()
-            .filter_map(|f| f.1)
-            .fold(self.keys, |a, b| a | b.bit())
+        self.turn = false;
     }
 
     /// Nothing is held.
     fn idle(&self) -> bool {
-        self.stick.is_none() && self.fingers.is_empty() && self.keys == 0
+        self.pen.is_none() && self.fingers.is_empty()
+    }
+
+    /// The line the knight would run if the finger were lifted now.
+    fn plan(&self) -> Option<scene::Pen> {
+        let (_, drawn) = self.pen.as_ref()?;
+        let line = self.w.plan(drawn);
+        Some(scene::Pen {
+            cuts: self.w.cuts(&line),
+            line,
+        })
     }
 
     fn now_look(&self) -> Look {
+        let takes = self
+            .pen
+            .as_ref()
+            .filter(|_| self.w.phase == Phase::Fight)
+            .map_or(0.0, |p| length(&self.w.plan(&p.1)) * self.w.cost());
         Look {
-            left_handed: self.left_handed,
-            down: self.down(),
-            ink: (self.w.run.ink / 10.0) as u8,
+            down: self.fingers.iter().fold(0, |a, f| a | 1 << f.1 as u8),
+            ink: (self.w.ink * 0.4).round() as u8,
+            takes: (takes * 0.4).round() as u8,
+            turn: self.w.turn_wait <= 0.0,
         }
     }
 
@@ -770,33 +822,32 @@ impl Game {
         }
     }
 
-    /// What is asked for in the next step; a press is asked for once.
+    /// What is asked for in the next step; a line is asked for once.
     fn want(&mut self) -> Want {
-        let [up, down, left, right] = self.arrows.map(|a| a as u8 as f32);
-        let arrows = v2(right - left, up - down).unit();
-        let want = Want {
-            go: self.stick.map_or(V2::default(), |s| s.1.way()) + arrows,
-            slash: self.down() & Btn::Slash.bit() != 0,
-            slashed: std::mem::take(&mut self.slashed),
-            dashed: std::mem::take(&mut self.dashed),
-            burst: self.burst,
-        };
-        // The world takes a burst only while it moves.
-        if self.w.stop <= 0.0 {
-            self.burst = false;
+        Want {
+            pen: self.pen.is_some(),
+            line: self.line.take(),
+            turn: std::mem::take(&mut self.turn),
         }
-        want
     }
 
-    fn press(&mut self, b: Btn) -> Ask {
+    /// The page turns under the pen: what it was drawing is gone.
+    fn turn(&mut self) {
+        self.turn = true;
+        self.pen = None;
         self.poke = true;
-        match b {
-            Btn::Slash => self.slashed = true,
-            Btn::Dash => self.dashed = true,
-            Btn::Burst => self.burst = true,
-            Btn::Pause => return Ask::Pause,
+    }
+
+    /// The finger that draws is at (x, y).
+    fn draw_to(&mut self, x: i32, y: i32) {
+        let p = raster::Camera::default().floor((x - PICTURE.x) as f32, (y - PICTURE.y) as f32);
+        if let Some((_, line)) = self.pen.as_mut() {
+            // Points nearer than this are the hand's trembling.
+            if line.last().is_none_or(|l| (p - *l).len() > 0.14) && line.len() < 400 {
+                line.push(p);
+                self.poke = true;
+            }
         }
-        Ask::Nothing
     }
 
     fn input(&mut self, events: &[Event]) -> Ask {
@@ -809,78 +860,55 @@ impl Game {
                 } => match phase {
                     TouchPhase::Down => {
                         self.fingers.retain(|f| f.0 != id);
-                        if let Some(b) = pad::hit(x, y, self.left_handed) {
-                            self.fingers.push((id, Some(b)));
-                            if let Ask::Pause = self.press(b) {
-                                ask = Ask::Pause;
-                            }
-                        } else if pad::on_stick(x, y, self.left_handed) {
-                            self.stick = Some((id, Stick::down(x, y, self.left_handed)));
+                        if let Some(b) = pad::hit(x, y) {
+                            self.fingers.push((id, b));
                             self.poke = true;
+                            match b {
+                                Btn::Pause => ask = Ask::Pause,
+                                Btn::Turn => self.turn(),
+                            }
+                        } else if PICTURE.contains(x, y) && self.pen.is_none() {
+                            self.pen = Some((id, Vec::new()));
+                            self.draw_to(x, y);
                         }
                     }
                     TouchPhase::Move => {
-                        if let Some((s, stick)) = self.stick.as_mut() {
-                            if *s == id {
-                                stick.move_to(x, y);
-                                continue;
-                            }
-                        }
-                        let b = pad::hit(x, y, self.left_handed);
-                        let f = self.fingers.iter_mut().find(|f| f.0 == id && f.1 != b);
-                        if let Some(f) = f {
-                            f.1 = b.filter(|b| *b != Btn::Pause);
-                            // A thumb that rolls from one button to another presses it.
-                            if let Some(b) = f.1 {
-                                self.press(b);
-                            }
+                        if self.pen.as_ref().is_some_and(|p| p.0 == id) {
+                            self.draw_to(x, y);
                         }
                     }
                     _ => {
                         self.fingers.retain(|f| f.0 != id);
-                        if self.stick.is_some_and(|s| s.0 == id) {
-                            self.stick = None;
-                            self.poke = true;
+                        self.poke = true;
+                        if self.pen.as_ref().is_some_and(|p| p.0 == id) {
+                            self.draw_to(x, y);
+                            let line = self.pen.take().map(|p| p.1);
+                            // Ended below the picture, the line is taken back.
+                            if y < PICTURE.bottom() {
+                                self.line = line;
+                            }
                         }
                     }
                 },
-                Event::Key { key, down, .. } => {
-                    let b = match key {
-                        Key::PageForward | Key::Enter => Btn::Slash,
-                        Key::PageBack => Btn::Dash,
-                        Key::Menu | Key::Back if down => return Ask::Pause,
-                        Key::Home if down => return Ask::Home,
-                        Key::Power if down => return Ask::Sleep,
-                        _ => continue,
-                    };
-                    self.key(b, down);
-                }
+                Event::Key {
+                    key, down: true, ..
+                } => match key {
+                    Key::PageForward | Key::PageBack => self.turn(),
+                    Key::Menu | Key::Back => return Ask::Pause,
+                    Key::Home => return Ask::Home,
+                    Key::Power => return Ask::Sleep,
+                    _ => {}
+                },
                 Event::Typed {
                     code,
-                    down,
+                    down: true,
                     repeat: false,
                     ..
-                } => {
-                    let arrow = match code {
-                        103 | 17 => Some(0),
-                        108 | 31 => Some(1),
-                        105 | 30 => Some(2),
-                        106 | 32 => Some(3),
-                        _ => None,
-                    };
-                    if let Some(a) = arrow {
-                        self.arrows[a] = down;
-                        self.poke = true;
-                        continue;
-                    }
-                    match code {
-                        57 | 44 | 36 | 28 => self.key(Btn::Slash, down),
-                        45 | 42 | 54 | 37 => self.key(Btn::Dash, down),
-                        46 | 38 => self.key(Btn::Burst, down),
-                        1 | 25 if down => return Ask::Pause,
-                        _ => {}
-                    }
-                }
+                } => match code {
+                    57 | 28 | 104 | 109 => self.turn(),
+                    1 | 25 => return Ask::Pause,
+                    _ => {}
+                },
                 _ => {}
             }
         }
@@ -889,14 +917,5 @@ impl Game {
             return Ask::Nothing;
         }
         ask
-    }
-
-    fn key(&mut self, b: Btn, down: bool) {
-        if down {
-            self.keys |= b.bit();
-            self.press(b);
-        } else {
-            self.keys &= !b.bit();
-        }
     }
 }

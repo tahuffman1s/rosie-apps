@@ -22,8 +22,9 @@ use std::collections::VecDeque;
 
 use crate::raster::{COLS, N, ROWS};
 
-/// The least time between two updates of the same tile (ms): just under one look.
-pub const SMOOTH_MS: u64 = 36;
+/// The least time between two updates of the same tile (ms): just under the time between
+/// two pictures while a line is drawn, the quickest there is.
+pub const SMOOTH_MS: u64 = 22;
 /// The same, for the time the panel takes to turn a dot.
 pub const STEADY_MS: u64 = 120;
 /// A change this big (percent of the tiles) is a new view: it goes out whole.
@@ -93,12 +94,15 @@ impl Sender {
     }
 }
 
-/// What goes out now: these tiles (to be drawn as dots first), and whether they leave a
-/// full redraw's greys (sent in the mode that drives from them).
-#[derive(Debug, PartialEq, Eq)]
+/// What goes out now (to be drawn as dots first), all of it at once.
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Out {
+    /// In the quickest mode.
     pub tiles: Vec<usize>,
-    pub leave: bool,
+    /// For the first time since a full redraw: in the mode that also drives from greys.
+    /// (They went first and alone once: a runner that comes to new tiles at every look
+    /// then left its own picture behind in the old ones.)
+    pub leave: Vec<usize>,
 }
 
 impl Sender {
@@ -183,25 +187,20 @@ impl Sender {
         if !mask.contains(&true) {
             return None;
         }
-        // Tiles from a full redraw go first, apart, in the mode that drives from greys.
-        let fresh: Vec<bool> = mask
-            .iter()
-            .zip(&self.fresh)
-            .map(|(m, f)| *m && *f)
-            .collect();
-        let leave = fresh.contains(&true);
-        let mask = if leave { fresh } else { mask };
         self.recovering = false;
-        let mut tiles = Vec::new();
+        let mut out = Out::default();
         for (i, m) in mask.iter().enumerate() {
             if *m {
                 self.dirty[i] = false;
-                self.fresh[i] = false;
                 self.sent[i] = Some(now_ms);
-                tiles.push(i);
+                if std::mem::take(&mut self.fresh[i]) {
+                    out.leave.push(i);
+                } else {
+                    out.tiles.push(i);
+                }
             }
         }
-        Some(Out { tiles, leave })
+        Some(out)
     }
 
     /// How many rectangles one step may send now.
@@ -337,17 +336,19 @@ mod tests {
         );
         let out = s.step(120).unwrap();
         assert_eq!(out.tiles.len(), N);
-        assert!(!out.leave);
+        assert!(out.leave.is_empty());
         assert!(s.at_rest());
     }
 
     #[test]
-    fn after_a_redraw_tiles_leave_the_greys_first() {
+    fn after_a_redraw_tiles_leave_the_greys_and_hold_nobody_up() {
         let mut s = Sender::new(STEADY_MS);
         s.mark(7);
-        assert!(s.step(0).unwrap().leave);
+        assert_eq!(s.step(0).unwrap().leave, vec![7]);
         s.mark(7);
-        assert!(!s.step(200).unwrap().leave);
+        s.mark(8);
+        let out = s.step(200).unwrap();
+        assert_eq!((out.tiles, out.leave), (vec![7], vec![8]));
     }
 
     #[test]

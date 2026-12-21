@@ -7,56 +7,80 @@
 use std::f32::consts::PI;
 
 use crate::isle::{Isle, Square, COLS, ROWS};
-use crate::math::{v2, v3, Place, Rng, V2, V3};
-use crate::raster::{Camera, Paint, Raster, BLACK, GREY, H, INKY, PAPER, STONE, W, WHITE};
+use crate::math::{v2, v3, Place, Rng, V2};
+use crate::raster::{Camera, Paint, Raster, BLACK, GREY, INKY, PAPER, STONE, W, WHITE};
 use crate::world::{
-    Boon, Doing, Foe, Hero, Kind, Mood, Phase, Shot, World, BURST_R, CHARGE, DROP_R, GREAT_R, LANE,
-    LEAP_R, SLAM_R,
+    along, Boon, Doing, Foe, Hero, Kind, Mood, Phase, Pool, Shot, World, CHARGE, DIVE_R, DROP_R,
+    GREAT_R, LANE, LEAP_R, SLAM_R,
 };
 
-/// The depth of an island.
-const THICK: f32 = 1.5;
-
+/// How thick the paper is.
+const THICK: f32 = 0.8;
 /// The figures are drawn this much bigger than the rules have them.
-const BIG: f32 = 1.36;
+const BIG: f32 = 1.12;
 
-/// Draw the island for good.
-pub fn room(r: &mut Raster, isle: &Isle, seed: u32) {
-    let mut rng = Rng::new(seed);
+/// What the pen is drawing: the line, and the pieces it would cut out.
+#[derive(Clone, Debug, Default)]
+pub struct Pen {
+    pub line: Vec<V2>,
+    pub cuts: Vec<Vec<V2>>,
+}
+
+/// Draw the island as it is now: its floor, what was cut out of it, the ink spilt on it.
+pub fn room(r: &mut Raster, isle: &Isle, pools: &[Pool]) {
     r.bake();
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            // White and nearly white squares.
+            let grey = if (col + row) % 2 == 0 { 255 } else { 236 };
+            let m = Isle::mid(col, row);
+            let (x0, x1, z0, z1) = (m.x - 0.5, m.x + 0.5, m.z - 0.5, m.z + 0.5);
+            if isle.square(col, row) != Square::Void || isle.uncut(col, row) {
+                r.floor(
+                    &[
+                        v3(x0, 0.0, z0),
+                        v3(x0, 0.0, z1),
+                        v3(x1, 0.0, z1),
+                        v3(x1, 0.0, z0),
+                    ],
+                    grey,
+                );
+            }
+        }
+    }
+    for p in pools {
+        spill(r, p);
+    }
+    for h in &isle.holes {
+        r.hole(h, THICK);
+    }
     // Far squares first: the side of one is behind the top of the next.
     for row in 0..ROWS {
         for col in 0..COLS {
-            let q = isle.square(col, row);
-            if q == Square::Void {
-                continue;
-            }
             let m = Isle::mid(col, row);
-            let (x0, x1, z0, z1) = (m.x - 0.5, m.x + 0.5, m.z - 0.5, m.z + 0.5);
-            // White and nearly white squares.
-            let grey = if (col + row) % 2 == 0 { 255 } else { 236 };
-            r.floor(
-                &[
-                    v3(x0, 0.0, z0),
-                    v3(x0, 0.0, z1),
-                    v3(x1, 0.0, z1),
-                    v3(x1, 0.0, z0),
-                ],
-                grey,
-            );
-            if isle.square(col, row + 1) == Square::Void {
-                // The side that faces the player, in courses of stone.
-                for k in 0..3 {
-                    let (a, b) = (-THICK * k as f32 / 3.0, -THICK * (k + 1) as f32 / 3.0);
-                    let g = [128u8, 88, 48][k] + (rng.below(2) * 12) as u8;
-                    r.sheet(
-                        &[v3(x0, a, z0), v3(x1, a, z0), v3(x1, b, z0), v3(x0, b, z0)],
-                        Paint(g, g),
-                        None,
-                    );
+            let (x0, z0) = (m.x - 0.5, m.z - 0.5);
+            // The side that faces the player: many sheets, one on another.
+            if isle.uncut(col, row) && !isle.uncut(col, row + 1) {
+                for k in 0..4 {
+                    let (a, b) = (-THICK * k as f32 / 4.0, -THICK * (k + 1) as f32 / 4.0);
+                    let g = [200u8, 150, 110, 70][k];
+                    let mut id = None;
+                    for q in 0..4 {
+                        let x = x0 + q as f32 * 0.25;
+                        if isle.at(v2(x + 0.125, z0 + 0.06)) == Square::Void {
+                            continue;
+                        }
+                        let s = [
+                            v3(x, a, z0),
+                            v3(x + 0.25, a, z0),
+                            v3(x + 0.25, b, z0),
+                            v3(x, b, z0),
+                        ];
+                        id = Some(r.sheet(&s, Paint(g, g), id));
+                    }
                 }
             }
-            if q == Square::Block {
+            if isle.square(col, row) == Square::Block {
                 let p = Place::at(m.up(0.0));
                 r.cuboid(&p, v3(-0.5, 0.0, -0.5), v3(0.5, 0.95, 0.5), STONE, true);
                 r.cuboid(&p, v3(-0.36, 0.95, -0.36), v3(0.36, 1.1, 0.36), WHITE, true);
@@ -66,25 +90,32 @@ pub fn room(r: &mut Raster, isle: &Isle, seed: u32) {
     r.baked();
 }
 
-/// Ink that was spilt stays on the floor.
-pub fn spill(r: &mut Raster, at: V2, size: f32, rng: &mut Rng) {
+/// Ink on the floor.
+fn spill(r: &mut Raster, p: &Pool) {
+    let mut rng = Rng::new(p.seed);
     let n = 11;
-    let pts: Vec<V3> = (0..n)
+    let pts: Vec<V2> = (0..n)
         .map(|k| {
             let a = k as f32 * 2.0 * PI / n as f32;
-            (at + V2::at_angle(a) * (size * rng.range(0.55, 1.0))).up(0.0)
+            p.at + V2::at_angle(a) * (p.size * rng.range(0.7, 1.05))
         })
         .collect();
-    // The outline need not be convex; its triangles are.
-    for k in 0..n {
-        r.spill(&[at.up(0.0), pts[k], pts[(k + 1) % n]]);
-    }
+    r.stain(&pts, 120);
 }
 
 /// The picture of the world as it is now (between [`Raster::begin`] and `finish`).
-pub fn draw(r: &mut Raster, w: &World) {
+pub fn draw(r: &mut Raster, w: &World, pen: Option<&Pen>) {
+    // What shows through the page, and what the pen is about to cut out.
+    for f in w.foes.iter().filter(|f| f.under) {
+        ghost(r, f);
+    }
+    if let Some(p) = pen {
+        for c in &p.cuts {
+            r.stain(c, 150);
+        }
+    }
     // On the floor first: marks, then shadows.
-    for f in &w.foes {
+    for f in w.foes.iter().filter(|f| !f.under) {
         warning(r, f);
     }
     for s in &w.shots {
@@ -93,15 +124,9 @@ pub fn draw(r: &mut Raster, w: &World) {
             Shot::Ring { at, r: at_r, .. } => {
                 r.ring(at.up(0.0), (at_r - 0.32).max(0.0), at_r + 0.12, 0)
             }
-            Shot::Wave { .. } => {}
         }
     }
-    if w.hero.burst > 0.0 {
-        let k = 1.0 - w.hero.burst / 0.45;
-        let r1 = BURST_R * (0.45 + 0.55 * k.min(0.6) / 0.6);
-        r.ring(w.hero.at.up(0.0), r1 * 0.72, r1, 0);
-    }
-    for f in &w.foes {
+    for f in w.foes.iter().filter(|f| !f.under) {
         if f.mood != Mood::Fall {
             r.shadow(f.at.up(0.0), f.r() * (1.0 - 0.12 * f.y).max(0.5));
         }
@@ -109,10 +134,27 @@ pub fn draw(r: &mut Raster, w: &World) {
     if w.hero.doing != Doing::Fall {
         r.shadow(w.hero.at.up(0.0), 0.36);
     }
-    for f in &w.foes {
+    for (o, t) in &w.pieces {
+        r.piece(o, -9.0 * t * t);
+    }
+    if w.wet.1 > 0.0 {
+        ink_line(r, &w.wet.0, 0.0, f32::MAX, 0.13, 0.03);
+    }
+    if let Some(p) = pen {
+        ink_line(r, &p.line, 0.0, f32::MAX, 0.09, 0.05);
+        if let Some(end) = p.line.last() {
+            r.ball(&Place::at(end.up(0.1)), 7, 0.2, INKY);
+        }
+    }
+    if w.hero.doing == Doing::Run {
+        // Thin where it will go, and the cut where it has just been.
+        ink_line(r, &w.hero.line, w.hero.gone, f32::MAX, 0.05, 0.05);
+        ink_line(r, &w.hero.line, w.hero.gone - 3.6, w.hero.gone, 0.34, 0.5);
+    }
+    for f in w.foes.iter().filter(|f| !f.under) {
         foe(r, f, w.time);
     }
-    knight(r, &w.hero, w.reach());
+    knight(r, &w.hero);
     for s in &w.shots {
         match s {
             Shot::Drop { from, to, t, lasts } => {
@@ -122,7 +164,6 @@ pub fn draw(r: &mut Raster, w: &World) {
                 r.shadow(p.up(0.0), 0.2);
                 r.ball(&Place::at(p.up(y + 0.2)), 7, 0.27, BLACK);
             }
-            Shot::Wave { at, dir, .. } => swoosh(r, *at - *dir * 0.8, dir.angle(), 0.9, 1.4, 0.75),
             Shot::Ring { .. } => {}
         }
     }
@@ -159,7 +200,7 @@ pub fn draw(r: &mut Raster, w: &World) {
     }
 }
 
-/// Words, in the dark above the island, and the hits in a row below it.
+/// Words, in the dark above the island.
 fn words(r: &mut Raster, w: &World) {
     let gift = w.near_gift().filter(|_| w.phase == Phase::Choose);
     let word = match (w.phase, gift) {
@@ -170,14 +211,8 @@ fn words(r: &mut Raster, w: &World) {
         _ => "",
     };
     if !word.is_empty() {
-        r.sign(word, W as i32 / 2, 34, 4, true);
-    }
-    if w.combo >= 3 && w.phase == Phase::Fight {
-        let s = match w.times() {
-            1 => format!("{} HITS", w.combo),
-            k => format!("{} HITS  SCORE \u{d7}{k}", w.combo),
-        };
-        r.sign(&s, W as i32 / 2, H as i32 - 20, 3, true);
+        let scale = if word.len() > 30 { 3 } else { 4 };
+        r.sign(word, W as i32 / 2, 26, scale, true);
     }
 }
 
@@ -200,6 +235,7 @@ fn warning(r: &mut Raster, f: &Foe) {
     };
     match f.kind {
         Kind::Blot => target(r, f.aim, LEAP_R, part),
+        Kind::Moth => target(r, f.aim, DIVE_R, part),
         Kind::Great => target(r, f.aim, GREAT_R, part),
         Kind::Block => target(
             r,
@@ -231,98 +267,89 @@ fn warning(r: &mut Raster, f: &Foe) {
     }
 }
 
-/// The blade's way through the air: a crescent from behind to where the blade is.
-fn swoosh(r: &mut Raster, at: V2, face: f32, from: f32, to: f32, y: f32) {
-    crescent(r, at, face - from, face + from, 0.55, to, y);
+/// A line of ink from `a` to `b` along it, `wide` at its end and nothing at its beginning
+/// if it is wide enough for that to show.
+fn ink_line(r: &mut Raster, line: &[V2], a: f32, b: f32, wide: f32, y: f32) {
+    let a = a.max(0.0);
+    let all = crate::world::length(line);
+    let b = b.min(all);
+    if b - a < 0.05 {
+        return;
+    }
+    let mut id = None;
+    let n = ((b - a) / 0.3).ceil().min(120.0) as usize;
+    let edge = |k: usize| {
+        let u = k as f32 / n as f32;
+        let (p, d) = along(line, a + (b - a) * u);
+        let w = if wide > 0.2 { wide * u } else { wide };
+        let side = v2(d.z, -d.x) * w;
+        ((p + side).up(y), (p - side).up(y))
+    };
+    let mut last = edge(0);
+    for k in 1..=n {
+        let now = edge(k);
+        id = Some(r.sheet(&[last.0, last.1, now.1, now.0], INKY, id));
+        last = now;
+    }
 }
 
-fn crescent(r: &mut Raster, at: V2, a0: f32, a1: f32, inner: f32, outer: f32, y: f32) {
-    let n = 9;
-    let mut id = None;
-    let p = |k: usize| {
-        let u = k as f32 / n as f32;
-        let d = V2::at_angle(a0 + (a1 - a0) * u);
-        // Widest two thirds along.
-        let fat = (u * 1.5).min(1.0) * ((1.0 - u) * 5.0).min(1.0);
-        let r0 = outer - (outer - inner) * fat.max(0.03);
-        ((at + d * r0).up(y), (at + d * outer).up(y))
+/// Somebody on the other side of the page: a stain of its own shape, with eyes.
+fn ghost(r: &mut Raster, f: &Foe) {
+    if f.mood == Mood::Fall {
+        return;
+    }
+    let (n, size) = match f.kind {
+        Kind::Lancer => (3, 0.62),
+        Kind::Block => (4, 0.85),
+        Kind::Bottle => (6, 0.52),
+        Kind::Moth => (3, 0.42),
+        Kind::Blot => (12, 0.5),
+        Kind::Great => (16, 1.3),
     };
-    for k in 0..n {
-        let ((a, b), (c, d)) = (p(k), p(k + 1));
-        id = Some(r.sheet(&[a, b, d, c], INKY, id));
+    // Darker when it is about to come through.
+    let grey = if f.comes < 1.5 { 72 } else { 150 };
+    r.ghost(f.at, size, n, f.face, grey);
+    let d = V2::at_angle(f.face);
+    for s in [-0.3, 0.3] {
+        let e = f.at + d * (size * 0.3) + v2(d.z, -d.x) * (size * s);
+        r.ghost(e, size * 0.13, 6, 0.0, 0);
     }
 }
 
 /// The knight: a black cloak, a pointed hood, a white face and a white blade.
-fn knight(r: &mut Raster, h: &Hero, reach: f32) {
+fn knight(r: &mut Raster, h: &Hero) {
     // A hurt knight blinks, slowly enough for the panel.
-    if h.hurt <= 0.0 && h.safe > 0.3 && h.doing == Doing::Walk && (h.safe / 0.16) as i32 % 2 == 1 {
+    if h.hurt <= 0.0 && h.safe > 0.3 && h.doing == Doing::Stand && (h.safe / 0.16) as i32 % 2 == 1 {
         r.disc(h.at.up(0.0), 0.32, 0);
         return;
     }
     let mut y = 0.0;
     let mut lean = 0.0;
-    let mut squat = 1.0;
-    let running = h.doing == Doing::Walk && h.go.len() > 0.05;
-    // The step in four poses: fewer dots turn than for a smooth one, and it reads better.
-    let step = (h.walked * 2.2) as i32 % 4;
-    if running {
-        lean = 0.2;
-        y = if step % 2 == 0 { 0.0 } else { 0.07 };
-    }
-    let mut blade = (0.65f32, 0.55f32, 0.15f32);
+    let run = h.doing == Doing::Run;
     match h.doing {
-        Doing::Dash => {
-            lean = 0.75;
-            squat = 0.86;
-        }
+        Doing::Run => lean = 0.6,
         Doing::Fall => y = -9.0 * h.t * h.t,
         Doing::Dead => {
             lean = -(h.t * 6.0).min(1.45);
             y = -lean * 0.36;
-            squat = 0.9;
         }
-        Doing::Slash(n) => {
-            lean = 0.22;
-            let k = (h.t / 0.13).min(1.0);
-            let (a0, a1) = match n {
-                1 => (1.7, -1.5),
-                2 => (-1.7, 1.5),
-                _ => (2.2, 2.2 - 2.0 * PI),
-            };
-            let a = a0 + (a1 - a0) * k;
-            blade = (a, 0.0, 0.0);
-            let out = reach * if n == 3 { 1.2 } else { 1.0 } + 0.25;
-            if h.t < 0.23 {
-                // The tail catches up with the blade.
-                let tail = a0 + (a1 - a0) * ((h.t - 0.1) / 0.16).clamp(0.0, 0.8);
-                crescent(r, h.at, h.face + tail, h.face + a, 0.7, out, 0.74);
-            }
-        }
-        Doing::Walk => {}
+        Doing::Stand => {}
     }
     let base = Place::at(h.at.up(y)).yaw(h.face).scale(BIG, BIG, BIG);
-    if running || matches!(h.doing, Doing::Dash) {
-        let s = [0.2, 0.0, -0.2, 0.0][step as usize];
+    if run {
+        // Legs in two poses.
+        let s = if (h.gone * 1.4) as i32 % 2 == 0 {
+            0.24
+        } else {
+            -0.24
+        };
         for (x, z) in [(-0.13, s), (0.13, -s)] {
             let p = base.shift(x, 0.0, z);
             r.cuboid(&p, v3(-0.09, 0.0, -0.12), v3(0.09, 0.2, 0.16), INKY, false);
         }
     }
-    let body = base.pitch(lean).scale(1.0, squat, 1.0);
-    if h.doing == Doing::Dash {
-        // Ink left hanging behind.
-        for k in 1..4 {
-            let p = h.at - V2::at_angle(h.face) * (0.55 * k as f32);
-            let s = 0.34 - 0.08 * k as f32;
-            r.ball(&Place::at(p.up(0.55)), 6, s, INKY);
-        }
-    }
-    let foot = if running || h.doing == Doing::Dash {
-        0.14
-    } else {
-        0.0
-    };
+    let body = base.pitch(lean);
+    let foot = if run { 0.14 } else { 0.0 };
     r.lathe(
         &body,
         8,
@@ -331,8 +358,9 @@ fn knight(r: &mut Raster, h: &Hero, reach: f32) {
     );
     // The scarf, white: which way the knight faces, seen from any side.
     r.lathe(&body, 8, &[(0.2, 0.92), (0.27, 0.97), (0.2, 1.06)], PAPER);
-    let wag = if running && step >= 2 { 0.18 } else { -0.1 };
-    let tail = body.shift(0.0, 0.98, -0.2).yaw(wag);
+    let tail = body
+        .shift(0.0, 0.98, -0.2)
+        .yaw(if run { 0.15 } else { -0.1 });
     r.cuboid(
         &tail,
         v3(-0.08, -0.05, -0.5 - lean * 0.4),
@@ -361,17 +389,12 @@ fn knight(r: &mut Raster, h: &Hero, reach: f32) {
     if matches!(h.doing, Doing::Dead | Doing::Fall) {
         return;
     }
-    // The blade: held low while walking, swung flat in a slash.
-    let long = reach - 0.35;
-    let hand = if matches!(h.doing, Doing::Slash(_)) {
-        Place::at(h.at.up(0.8))
-            .yaw(h.face + blade.0)
-            .shift(0.0, 0.0, 0.4)
+    // The blade is a pen's nib: held high, and level to the side in a run.
+    let long = 1.2;
+    let hand = if run {
+        base.shift(0.4, 0.55, 0.1).yaw(1.35)
     } else {
-        base.shift(0.36, 0.62, 0.12)
-            .yaw(blade.0)
-            .pitch(-blade.1 + 0.9)
-            .roll(blade.2)
+        base.shift(0.4, 0.62, 0.12).pitch(-0.75).roll(0.15)
     };
     r.cuboid(
         &hand,
@@ -402,7 +425,7 @@ fn foe(r: &mut Raster, f: &Foe, time: f32) {
     let flash = f.flash > 0.0;
     // Grey ones flash white, white ones black.
     let flashed = match f.kind {
-        Kind::Lancer | Kind::Bottle => INKY,
+        Kind::Lancer | Kind::Bottle | Kind::Moth => INKY,
         _ => PAPER,
     };
     let paint = |p: Paint| if flash { flashed } else { p };
@@ -517,6 +540,30 @@ fn foe(r: &mut Raster, f: &Foe, time: f32) {
                 paint(PAPER),
             );
         }
+        Kind::Moth => {
+            let p = base.pitch(lean + if warn { -0.5 } else { 0.2 });
+            r.lathe(
+                &p.pitch(PI / 2.0),
+                6,
+                &[(0.0, -0.4), (0.13, -0.1), (0.15, 0.2), (0.0, 0.36)],
+                BLACK,
+            );
+            // Wings of paper, up and down.
+            let up = if (time * 7.0) as i32 % 2 == 0 {
+                0.3
+            } else {
+                -0.12
+            };
+            for s in [-1.0, 1.0] {
+                let w = [
+                    v3(0.05 * s, 0.05, 0.25),
+                    v3(0.75 * s, up, 0.35),
+                    v3(0.6 * s, up, -0.3),
+                    v3(0.05 * s, 0.05, -0.2),
+                ];
+                r.sheet(&w.map(|q| p.apply(q)), paint(WHITE), None);
+            }
+        }
         Kind::Bottle => {
             let hop = if f.mood == Mood::Roam {
                 ((time * 4.0) as i32 % 2) as f32 * 0.06
@@ -623,7 +670,7 @@ fn gift(r: &mut Raster, at: V2, boon: Boon, up: f32) {
             let q = t.pitch(PI);
             r.lathe(&q, 4, &[(0.3, -0.06), (0.0, 0.36)], BLACK);
         }
-        Boon::Edge | Boon::Reach | Boon::Wave => {
+        Boon::Edge | Boon::Nib | Boon::Shears => {
             let q = t.pitch(-PI / 2.0 + 0.2).roll(0.0);
             r.cuboid(
                 &q,
@@ -647,7 +694,7 @@ fn gift(r: &mut Raster, at: V2, boon: Boon, up: f32) {
                 false,
             );
         }
-        Boon::Swift | Boon::Twin | Boon::Wake => {
+        Boon::Leaf | Boon::Bleed => {
             for k in 0..2 {
                 let q = t
                     .shift(-0.16 + 0.3 * k as f32, 0.0, 0.0)
@@ -656,51 +703,77 @@ fn gift(r: &mut Raster, at: V2, boon: Boon, up: f32) {
                 r.lathe(&q, 4, &[(0.28, -0.1), (0.0, 0.24)], BLACK);
             }
         }
-        Boon::Well => {
+        Boon::Well | Boon::Wet => {
             r.ball(&t, 8, 0.24, BLACK);
             r.lathe(&t, 8, &[(0.2, 0.12), (0.0, 0.5)], BLACK);
         }
     }
 }
 
-/// The picture on the title screen.
+/// The picture on the title screen: the knight has cut a ring, and somebody falls.
 pub fn title(r: &mut Raster) {
-    let isle = Isle {
-        rows: [
-            "               ",
-            "               ",
-            "               ",
-            "    .......    ",
-            "   .........   ",
-            "   .........   ",
-            "    .......    ",
-            "     .....     ",
-            "               ",
-            "               ",
-        ],
+    let mut isle = Isle::new(&[
+        "          ",
+        "          ",
+        "          ",
+        " ........ ",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        "..........",
+        " ........ ",
+        "          ",
+        "          ",
+        "          ",
+    ]);
+    let mid = v2(1.75, 0.35);
+    let ring = |r: f32, part: f32| -> Vec<V2> {
+        (0..32)
+            .map(|k| {
+                let a = -2.5 + k as f32 / 31.0 * 2.0 * PI * part;
+                mid + V2::at_angle(a) * (r + 0.06 * (a * 3.0).sin())
+            })
+            .collect()
     };
+    let hole = ring(1.45, 0.97);
+    isle.cut(&hole);
     r.cam = Camera::close_up();
-    room(r, &isle, 3);
-    let mut rng = Rng::new(5);
-    spill(r, v2(1.6, 0.3), 0.9, &mut rng);
-    spill(r, v2(-1.7, -0.9), 0.6, &mut rng);
+    let pools = [
+        (v2(-2.9, -1.7), 0.7, 3),
+        (v2(3.6, -2.0), 0.6, 8),
+        (v2(-0.6, 2.2), 0.5, 5),
+    ]
+    .map(|(at, size, seed)| Pool { at, size, seed });
+    room(r, &isle, &pools);
     r.begin();
     let mut w = World::new(crate::world::Run::new(1), 1.0);
+    w.isle = isle;
     w.word = ("", 9.0);
-    w.hero.at = v2(-0.55, -0.9);
-    w.hero.face = 2.45;
+    w.hero.at = v2(-0.75, -1.35);
+    w.hero.face = 2.5;
     w.hero.safe = 0.0;
-    let scene = [
-        (Kind::Great, v2(1.5, 1.3), 3.7),
-        (Kind::Blot, v2(-2.5, 0.2), 2.4),
-        (Kind::Lancer, v2(-1.5, 1.5), 2.8),
-        (Kind::Bottle, v2(3.1, -0.3), 3.9),
-    ];
-    for (kind, at, face) in scene {
-        w.pose(kind, at, face);
+    w.pose(Kind::Blot, v2(-2.9, 0.5), 2.4);
+    w.pose(Kind::Lancer, v2(-1.6, 2.0), 2.7);
+    w.pose(Kind::Bottle, v2(3.9, 0.9), 3.9);
+    w.pose(Kind::Moth, v2(-3.1, 2.3), 2.6);
+    if let Some(m) = w.foes.last_mut() {
+        m.y = 1.9;
     }
-    draw(r, &w);
-    r.sign("INKBLADE", W as i32 / 2, 58, 11, true);
+    w.pose(Kind::Block, mid, 3.4);
+    if let Some(b) = w.foes.last_mut() {
+        b.y = -1.0;
+        b.mood = Mood::Fall;
+        b.t = 0.12;
+    }
+    let mut pen = vec![w.hero.at + v2(0.1, 0.2)];
+    pen.extend(ring(1.62, 0.97));
+    let pen = Pen {
+        line: pen,
+        cuts: Vec::new(),
+    };
+    draw(r, &w, Some(&pen));
+    r.sign("INKBLADE", W as i32 / 2, 80, 13, true);
     r.finish(&mut Vec::new());
     r.cam = Camera::default();
 }

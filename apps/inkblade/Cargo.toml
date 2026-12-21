@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Inkblade for Rosie: a 3D sword-fighting game drawn in dots for e-ink"
+description = "Inkblade for Rosie: a 3D sword-fighting game played with a pen, in dots for e-ink"
 
 [lib]
 name = "inkblade"
