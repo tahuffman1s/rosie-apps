@@ -1,0 +1,9 @@
+id          = "eros.inkblot"
+name        = "Inkblot"
+version     = "0.1.0"
+exec        = "bin/inkblot"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "Picture logic puzzles (nonograms): work out from the numbers which squares are black and a picture appears. 30 drawn pictures, a new ink blot every day and as many more as you like, none of which needs a guess. Hints, undo. Works offline."
+author      = "eros"
+permissions = []

@@ -1192,6 +1192,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-inkblot"
+version = "0.1.0"
+dependencies = [
+ "rosie-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rosie-inkboy"
 version = "0.10.46"
 dependencies = [

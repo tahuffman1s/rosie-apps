@@ -14,6 +14,7 @@ members = [
     "apps/mtg",
     "apps/opds",
     "apps/hiddenword",
+    "apps/inkblot",
     "apps/inkboy",
     "apps/inkboy/cores/gb",
     "apps/inkboy/cores/gba",
