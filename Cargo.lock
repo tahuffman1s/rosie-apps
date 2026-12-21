@@ -1202,6 +1202,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-inkblade"
+version = "0.1.0"
+dependencies = [
+ "rosie-app",
+ "tempfile",
+]
+
+[[package]]
 name = "rosie-inkblot"
 version = "0.1.0"
 dependencies = [

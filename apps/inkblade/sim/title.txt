@@ -1,0 +1,2 @@
+# The title screen.
+wait 300

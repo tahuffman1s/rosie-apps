@@ -1,0 +1,9 @@
+id          = "eros.inkblade"
+name        = "Inkblade"
+version     = "0.1.0"
+exec        = "bin/inkblade"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "A 3D sword-fighting game made for the e-ink screen: a knight of ink, floating islands, blots, lances and a great blot every fifth floor. Drawn in black and white dots by its own renderer, with a camera that stands still so that figures move at 25 pictures a second. On-screen stick and buttons, page keys, USB keyboard; runs are kept between floors. No network, no sound."
+author      = "eros"
+permissions = []

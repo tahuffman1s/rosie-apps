@@ -1,0 +1,8 @@
+# A new run: up to the first blots, slashing.
+wait 300
+tap 400 780
+wait 1500
+long 212 740
+wait 700
+long 630 780
+long 630 780

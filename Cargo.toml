@@ -22,6 +22,7 @@ members = [
     "apps/calculator",
     "apps/almanac",
     "apps/inkfiend",
+    "apps/inkblade",
     "xtask",
 ]
 
