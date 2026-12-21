@@ -10,6 +10,7 @@
 //! 2^9, and `−2^2` is −4); the postfix signs. `a + b%` and `a − b%` add or take away b per cent *of a*, as on a desk
 //! calculator; anywhere else `b%` is b/100.
 
+use crate::format::DIGITS;
 use std::f64::consts::{E, PI};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -220,6 +221,7 @@ impl Parser {
 
     fn expr(&mut self) -> Result<f64, CalcError> {
         let mut acc = self.term()?.v;
+        let mut sum = Sum::new(acc);
         loop {
             let add = match self.peek() {
                 Some(Tok::Add) => true,
@@ -229,7 +231,7 @@ impl Parser {
             self.at += 1;
             let rhs = self.term()?;
             let r = if rhs.pct { acc * rhs.v } else { rhs.v };
-            acc = check(if add { acc + r } else { acc - r })?;
+            acc = sum.clean(check(if add { acc + r } else { acc - r })?, r);
         }
     }
 
@@ -330,6 +332,54 @@ impl Parser {
                 apply(f, x, self.angle)
             }
             _ => Err(CalcError::Syntax),
+        }
+    }
+}
+
+/// How far a value may be from a number and still be that number, as a part of its size: a few
+/// roundings of a double.
+const DUST: f64 = 4.0 * f64::EPSILON;
+
+/// The decimals of `v` when it is a number of at most [`DIGITS`] digits, give or take the dust
+/// of binary fractions: 2 for 0.25, 0 for 1200, none for 1÷3. Whole numbers a double counts one
+/// by one are exact however long they are.
+fn places(v: f64) -> Option<usize> {
+    if v.fract() == 0.0 && v.abs() <= 2.0 / f64::EPSILON {
+        return Some(0);
+    }
+    let sci = format!("{:.*e}", DIGITS - 1, v);
+    if (sci.parse::<f64>().ok()? - v).abs() > DUST * v.abs() {
+        return None;
+    }
+    let (mant, exp) = sci.split_once('e')?;
+    let digits = mant.trim_start_matches('-').trim_end_matches('0').trim_end_matches('.').replace('.', "").len() as i32;
+    Some((digits - 1 - exp.parse::<i32>().ok()?).max(0) as usize)
+}
+
+/// What a sum is made of so far. Taking away numbers of about the same size leaves the dust of
+/// their binary fractions in front, where rounding for the screen no longer hides it:
+/// 0.1+0.2−0.3 would be 5.55 × 10^-17.
+struct Sum {
+    /// The most decimals among the numbers, while all of them are short decimals.
+    places: Option<usize>,
+    /// The size of the largest of them.
+    largest: f64,
+}
+
+impl Sum {
+    fn new(first: f64) -> Sum {
+        Sum { places: places(first), largest: first.abs() }
+    }
+
+    /// `v`, the sum with `term` just added or taken away, without the dust.
+    fn clean(&mut self, v: f64, term: f64) -> f64 {
+        self.places = self.places.zip(places(term)).map(|(a, b)| a.max(b));
+        self.largest = self.largest.max(term.abs());
+        match self.places {
+            // Decimals add up to a decimal with no more places than they have.
+            Some(n) => format!("{v:.n$}").parse().unwrap_or(v),
+            None if v.abs() <= DUST * self.largest => 0.0,
+            None => v,
         }
     }
 }
@@ -469,6 +519,48 @@ mod tests {
         close("2E−3", 0.002);
         close(".5+3.", 3.5);
         close("7-2*3/4", 5.5);
+    }
+
+    #[test]
+    fn sums_leave_no_dust() {
+        for (s, want) in [
+            ("0.1+0.2−0.3", 0.0),
+            ("1.1−1−0.1", 0.0),
+            ("sin(30)−0.5", 0.0),
+            ("√(2)²−2", 0.0),
+            ("1−1÷3−2÷3", 0.0),
+            ("1234567.89−1234567", 0.89),
+            ("100000.1−100000", 0.1),
+            ("(0.1+0.2)×10", 3.0),
+            ("(0.1+0.2)×10−3", 0.0),
+            ("110−100−10%", 9.0),
+        ] {
+            assert_eq!(ev(s), Ok(want), "{s}");
+        }
+    }
+
+    #[test]
+    fn small_differences_are_kept() {
+        for (s, want) in [
+            ("1+1E−15−1", 1e-15),
+            ("1E−20+2E−20", 3e-20),
+            ("1E−300−2E−300", -1e-300),
+            ("9007199254740992−9007199254740991", 1.0),
+            ("123456789012345−123456789012344", 1.0),
+            ("1E300+1", 1e300),
+        ] {
+            assert_eq!(ev(s), Ok(want), "{s}");
+        }
+        // Not decimals: worked out as before, to the last bit.
+        assert_eq!(ev("1−cos(0.05)"), Ok(1.0 - 0.05f64.to_radians().cos()));
+        assert_eq!(ev("π−3.14159265358"), Ok(PI - 3.14159265358));
+    }
+
+    #[test]
+    fn decimals_of_short_numbers() {
+        for (v, want) in [(0.0, Some(0)), (1200.0, Some(0)), (-0.25, Some(2)), (0.1 + 0.2, Some(1)), (1.5e-7, Some(8)), (1.0 / 3.0, None), (PI, None)] {
+            assert_eq!(places(v), want, "{v}");
+        }
     }
 
     #[test]

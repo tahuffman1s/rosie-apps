@@ -27,7 +27,8 @@ permissions, no network: everything is on the reader.
   sign of the last number or parenthesis group (`3−5` becomes `3+5`).
 - **Answers** have 12 significant digits, the whole part grouped by threes; numbers past
   10¹² or under 10⁻⁶ are shown with a power of ten (`1.55112100433 × 10²⁵`). Angles in
-  degrees are exact at whole quarter turns (`sin(180)` is 0, `tan(90)` has no answer).
+  degrees are exact at whole quarter turns (`sin(180)` is 0, `tan(90)` has no answer), and
+  sums of decimals are exact decimals (`0.1+0.2−0.3` is 0, `1234567.89−1234567` is 0.89).
 - **Errors** say what went wrong under the expression (Cannot divide by zero, No real answer,
   Too large to work out, The expression is not finished) until the next key.
 - **History** (the clock at the top right): the last 100 calculations, newest first, eight to
