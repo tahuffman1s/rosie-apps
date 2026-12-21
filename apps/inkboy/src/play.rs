@@ -1302,6 +1302,8 @@ pub struct Pace {
     pub ran: u64,
     pub since: u64,
     pub speed: Option<u32>,
+    /// And in tenths of a picture a second.
+    pub fps10: Option<u32>,
     /// With the speed, where the time went (see [`detail`]).
     pub detail: Option<String>,
     /// The game takes the second core nearly all its time: its picture is looked at less
@@ -1394,6 +1396,7 @@ impl Pace {
         } else if now - self.since >= 1_000_000 {
             let took = now - self.since;
             self.speed = Some(((self.ran * FRAME_US * 100 + took / 2) / took) as u32);
+            self.fps10 = Some(((self.ran * 10_000_000 + took / 2) / took) as u32);
             // Hard pressed: the second core's time a picture near all there is (and until
             // well under it again, as being looked at less often is what brings it under).
             let each = s.load.us / self.ran.max(1);
@@ -1401,7 +1404,7 @@ impl Pace {
             self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
             (self.since, self.ran) = (now, 0);
         }
-        let told = self.speed.filter(|_| set.show_speed).map(|p| (p, self.detail.clone()));
+        let told = self.readout(set.speed_view);
         s.settle();
         show_drawn(s, show, cx, now_ms, set.speed, told.clone());
         s.lend(buttons, look, clock);
@@ -1419,7 +1422,7 @@ impl Pace {
 }
 
 /// The picture the second core last drew, to the panel.
-fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32, told: Option<(u32, Option<String>)>) {
+fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32, told: Option<String>) {
     if let Some(mut grey) = s.drawn.take() {
         let size = s.gb().size();
         if s.fast {
@@ -1433,8 +1436,8 @@ fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed
                 s.flash = None;
             }
         }
-        if let Some((pct, detail)) = &told {
-            speed_mark(&mut grey, size, *pct, detail.as_deref());
+        if let Some(text) = &told {
+            speed_mark(&mut grey, size, text);
         }
         show.look(cx, now_ms, size, |b| b.copy_from_slice(&grey));
     }
@@ -1505,15 +1508,31 @@ pub fn detail(load: &Load, pictures: u64) -> Option<String> {
     ))
 }
 
-/// How fast the game runs, in the bottom right corner of its picture: "100%", and after
-/// it, a line each, where the time went when the core says (see [`detail`]).
-pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), pct: u32, detail: Option<&str>) {
+/// The ways the speed can be shown (see `Settings::speed_view`).
+pub const SPEED_VIEWS: [&str; 4] = ["OFF", "SIMPLE", "FPS", "ADVANCED"];
+
+impl Pace {
+    /// How fast the game runs, as `view` shows it (see `Settings::speed_view`), once it
+    /// has run a second: "100%", "59.7 FPS", or "100%" and after it, a line each, where
+    /// the time went when the core says (see [`detail`]).
+    pub fn readout(&self, view: u8) -> Option<String> {
+        let pct = self.speed?;
+        match view {
+            1 => Some(format!("{pct}%")),
+            2 => self.fps10.map(|f| format!("{}.{} FPS", f / 10, f % 10)),
+            3 => Some(match &self.detail {
+                Some(d) => format!("{pct}% {d}"),
+                None => format!("{pct}%"),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// `text` (a line or more) in the bottom right corner of the game's picture.
+pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), text: &str) {
     let mut c = Canvas::new(w as u32, h as u32);
     c.pixels.copy_from_slice(grey);
-    let text = match detail {
-        Some(d) => format!("{pct}% {d}"),
-        None => format!("{pct}%"),
-    };
     let lines: Vec<&str> = text.lines().collect();
     let tw = lines.iter().map(|l| crate::pixel::width_of(l, 1, true)).max().unwrap_or(0);
     let th = lines.len() as i32 * 11 + 2;

@@ -101,9 +101,10 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     game's B); and HAND, which puts the direction pad on the right and A and B on the
     left, for the left hand.
   - SYSTEM: the Advance's recompiler, and the RetroAchievements name; SPEED SHOWN, how
-    fast the game runs as a percentage in the bottom right corner of its picture, worked
-    out each second (100% is the console's own speed; less, and the reader is not
-    keeping up; for the Advance, where the time went comes after it in six short lines,
+    fast the game runs in the bottom right corner of its picture, worked out each second:
+    OFF; SIMPLE, as a percentage (100% is the console's own speed; less, and the reader
+    is not keeping up); FPS, in pictures a second (the Advance and Game Boy run about
+    59.7); ADVANCED, the percentage and, for the Advance, where the time went after it in six short lines,
     as `detail` in `src/play.rs` tells them apart: the second core's milliseconds a
     picture, of which 16.7 is all there are, what the core counted, and the milliseconds
     in blocks, in the slow ways through the bus, drawing and keeping moments, the slow ways' time in the bus itself, and last the slow ways by kind (cartridge, registers, video memory, the rest) and the blocks made inside another); PAUSE AFTER, how long a game left alone goes on before it pauses itself

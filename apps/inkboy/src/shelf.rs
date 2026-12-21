@@ -416,8 +416,11 @@ pub struct Settings {
     /// The rewind key held goes back for as long as it is held, and the game plays on
     /// from there when it is let go (else a tap opens the rewind).
     pub rewind_hold: bool,
-    /// How fast the game runs, as a percentage in a corner of its picture.
+    /// Before `speed_view`: the speed shown, with where the time went.
     pub show_speed: bool,
+    /// How fast the game runs, in a corner of its picture: 0 not at all, 1 as a percentage,
+    /// 2 in pictures a second, 3 as a percentage with where the time went.
+    pub speed_view: u8,
     /// The whole screen is driven clean this often while a game plays (minutes; 0: never).
     pub refresh_min: u32,
     /// A game left alone pauses itself after this long (minutes; 0: never).
@@ -496,6 +499,7 @@ impl Default for Settings {
             fast_hold: false,
             rewind_hold: false,
             show_speed: false,
+            speed_view: 0,
             refresh_min: 0,
             idle_min: 5,
             rewind_s: 120,
@@ -536,6 +540,11 @@ impl Settings {
         if !REWINDS.contains(&s.rewind_s) {
             s.rewind_s = 120;
         }
+        // (Shown, before there were ways to show it, was shown in full.)
+        if std::mem::take(&mut s.show_speed) && s.speed_view == 0 {
+            s.speed_view = 3;
+        }
+        s.speed_view = s.speed_view.min(3);
         s
     }
     /// Written down. While a game is open the options are its own: `shelf` has every

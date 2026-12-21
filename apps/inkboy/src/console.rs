@@ -639,7 +639,7 @@ impl Console {
                     (true, true) => "CHECKED".to_string(),
                 }),
                 ("ACHIEVEMENTS", self.ra.as_ref().map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8))),
-                ("SPEED SHOWN", on(self.settings.show_speed)),
+                ("SPEED SHOWN", crate::play::SPEED_VIEWS[self.settings.speed_view.min(3) as usize].to_string()),
                 ("PAUSE AFTER", match self.settings.idle_min {
                     0 => "NEVER".to_string(),
                     m => format!("{m} MIN"),
@@ -1138,7 +1138,8 @@ impl Console {
                         self.apply_options();
                         self.redraw_front = true;
                     }
-                    "SPEED SHOWN" => self.settings.show_speed = !self.settings.show_speed,
+                    // OFF, SIMPLE, FPS, ADVANCED, then OFF again.
+                    "SPEED SHOWN" => self.settings.speed_view = (self.settings.speed_view + 1) % 4,
                     "HOURS PLAYED" => self.settings.milestones = !self.settings.milestones,
                     "TURBO A" => self.settings.turbo_a = !self.settings.turbo_a,
                     "TURBO B" => self.settings.turbo_b = !self.settings.turbo_b,
@@ -3170,8 +3171,8 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
             if let Some((p, t0)) = &s.popup {
                 popup::draw(&mut grey, size, p, (now / 1000).saturating_sub(*t0));
             }
-            if let Some(pct) = pace.speed.filter(|_| con.settings.show_speed) {
-                crate::play::speed_mark(&mut grey, size, pct, pace.detail.as_deref());
+            if let Some(text) = pace.readout(con.settings.speed_view) {
+                crate::play::speed_mark(&mut grey, size, &text);
             }
             show.look(cx, now / 1000, size, |b| b.copy_from_slice(&grey));
         }
