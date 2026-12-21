@@ -1,0 +1,9 @@
+id          = "eros.almanac"
+name        = "Almanac"
+version     = "0.1.0"
+exec        = "bin/almanac"
+icon        = "icon.svg"
+min_rosie   = "0.1.0"
+description = "The sky, a day to a page: the moon's phase and when it rises and sets, sunrise and sunset, how long the day is and whether the light is coming or going, and a month of moons. Worked out on the reader. Works offline."
+author      = "eros"
+permissions = []

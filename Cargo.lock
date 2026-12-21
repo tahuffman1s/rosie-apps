@@ -1059,6 +1059,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-almanac"
+version = "0.1.0"
+dependencies = [
+ "rosie-app",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rosie-app"
 version = "0.2.8"
 source = "git+https://github.com/tahuffman1s/rosie?rev=db4d026#db4d026637e0853a14aff9f4017e07a272e16921"
@@ -1087,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-calculator"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rosie-app",
  "serde",

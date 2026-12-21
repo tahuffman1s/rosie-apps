@@ -1,0 +1,3 @@
+# ALMANAC_DEMO=noplace
+tap 1 1
+wait 1500

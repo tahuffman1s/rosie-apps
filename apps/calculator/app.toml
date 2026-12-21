@@ -1,6 +1,6 @@
 id          = "eros.calculator"
 name        = "Calculator"
-version     = "0.1.0"
+version     = "0.1.1"
 exec        = "bin/calculator"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"
