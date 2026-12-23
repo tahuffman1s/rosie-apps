@@ -1,7 +1,7 @@
 //! The renderer: flat-shaded shapes with ink lines around them, as dots of the panel.
 //!
-//! The look is Inkfiend's and Inkboy's (`apps/inkfiend/src/dots.rs`): a dot is black when
-//! the grey there is darker than its place in a 4 by 4 pattern **fixed to the screen**.
+//! The look is Inkfiend's and Inkboy's: a dot is black when the grey there is darker than
+//! its place in a 4 by 4 pattern **fixed to the screen** (Tusche's ordered pattern).
 //! What is new is what that makes cheap:
 //!
 //! - **The camera stands still, so the room is drawn once.** The floor and its blocks are
@@ -17,7 +17,6 @@
 //!
 //! It draws at the panel's own resolution, 800 by 960, into tiles of 20 by 20.
 
-use crate::font;
 use crate::math::{v2, v3, Place, V2, V3};
 
 pub const W: usize = 800;
@@ -27,7 +26,6 @@ pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
 pub const N: usize = COLS * ROWS;
 
-const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 /// Whose dots: nothing (the ink around the islands), the floor, a mark on the floor.
 const VOID: u8 = 0;
@@ -169,6 +167,9 @@ pub struct Raster {
     pub dots: Vec<u8>,
     left: Vec<f32>,
     right: Vec<f32>,
+    /// The greys from which a dot is light, for each place in the 4 by 4 pattern
+    /// (Tusche's ordered pattern: the middle of each step, from 8 to 248).
+    steps: [[u16; 4]; 4],
 }
 
 impl Default for Raster {
@@ -184,6 +185,10 @@ impl Default for Raster {
             dots: vec![0; W * H],
             left: vec![0.0; H],
             right: vec![0.0; H],
+            steps: {
+                let pattern = tusche::Pattern::bayer4();
+                std::array::from_fn(|y| std::array::from_fn(|x| pattern.row(y)[x]))
+            },
         }
     }
 }
@@ -259,10 +264,9 @@ impl Raster {
             let d = &self.now.who[down..down + TILE];
             let g = &self.now.grey[o..o + TILE];
             let out = &mut self.dots[o..o + TILE];
-            let steps = BAYER[row % 4];
+            let steps: [u16; 4] = self.steps[row % 4];
             for k in 0..TILE {
-                // The middle of the step, from 8 to 248.
-                let light = g[k] >= steps[k % 4] * 16 + 8;
+                let light = g[k] as u16 >= steps[k % 4];
                 let inside = (who[k] == r[k]) & (who[k] == d[k]);
                 // A line is ink on the island and chalk where a figure is before the dark.
                 let dark = (who[k] == VOID) | (r[k] == VOID) | (d[k] == VOID);
@@ -689,7 +693,7 @@ impl Raster {
         self.plate(x, y, w, h, plate, id);
         let mut gx = x + 3 * scale;
         for ch in s.chars() {
-            for (row, bits) in font::GLYPHS[crate::text::index(ch)].iter().enumerate() {
+            for (row, bits) in tusche::font::GLYPHS[crate::text::index(ch)].iter().enumerate() {
                 for col in 0..6 {
                     let bold = (*bits as u16) << 1 | *bits as u16;
                     if bold & (0x20 >> col) != 0 {

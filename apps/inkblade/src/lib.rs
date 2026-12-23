@@ -4,7 +4,6 @@
 //! goes to the panel when in `pace`, the buttons in `pad` and the app's loop in `run`.
 
 pub mod bot;
-mod font;
 pub mod isle;
 pub mod math;
 pub mod pace;

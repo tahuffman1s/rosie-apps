@@ -6,7 +6,7 @@
 //! average, against the game as it is at that moment. With a folder, the first way is
 //! written there as PGM files, 25 a second, as an eye would see it.
 use inkblade::bot::Bot;
-use inkblade::pace::{rects, Sender, SMOOTH_MS, STEADY_MS};
+use inkblade::pace::{rects, sender, SMOOTH_MS, STEADY_MS};
 use inkblade::raster::{Raster, COLS, H, N, TILE, W};
 use inkblade::scene;
 use inkblade::world::{Run, World};
@@ -34,7 +34,7 @@ fn main() {
         let mut sent = r.dots.clone(); // what the driver was told
         let mut level: Vec<i8> = sent.iter().map(|d| if *d == 0 { 0 } else { 10 }).collect();
         let mut way = sent.clone(); // where each dot is going
-        let mut s = Sender::new(gap);
+        let mut s = sender(gap);
         let (mut wrong, mut moving, mut looks, mut updates, mut most) = (0u64, 0u64, 0u64, 0, 0);
         let mut shot = 0;
         for f in 0..secs * 1000 / FRAME {

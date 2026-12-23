@@ -759,7 +759,7 @@ impl Game {
     fn new(w: World, kept: &Kept) -> Game {
         Game {
             w,
-            send: Sender::new(kept.gap_ms()),
+            send: pace::sender(kept.gap_ms()),
             pen: None,
             line: None,
             fingers: Vec::new(),
