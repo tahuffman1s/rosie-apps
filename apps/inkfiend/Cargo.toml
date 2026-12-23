@@ -1,6 +1,6 @@
 [package]
 name = "rosie-inkfiend"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 # The app's own code is AGPL-3.0-or-later; the engine in doom/ is GPL-2.0-or-later
 # (doomgeneric, from id Software's released source), which the whole binary is then

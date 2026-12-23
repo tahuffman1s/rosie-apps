@@ -16,6 +16,29 @@
 //!   is shown once more in the panel's greys, which takes the quick mode's shadows away;
 //!   the program may draw those tiles again in real greys for it ([`Pass::Clean`]).
 //!
+//! # Sixty looks a second, and dot by dot
+//!
+//! A tile is the least that is sent, but a panel drives every dot by itself: it starts a
+//! dot that is idle on its next frame, whatever the dots beside it are doing. So a
+//! picture can be looked at and sent far more often than a dot takes to turn
+//! ([`Pace::looks`]), and there are two ways to do it:
+//!
+//! - **Tile by tile** (as ever): a tile goes out at every look. A dot that is asked to
+//!   turn again on its way is turned round where it is, if the panel can do that. This
+//!   keeps the panel closest to the picture, and is the way to take where it works.
+//! - **Dot by dot** ([`Options::per_dot`]): the presenter remembers for every dot when it
+//!   will have finished turning, and gives the panel a tile with only the dots that are
+//!   free changed; a dot on its way keeps what it was given and follows when it has
+//!   arrived. No dot is ever turned round, so every turn is a whole one. It is for a
+//!   panel or a driver that cannot turn a dot round (there, an update that touches a
+//!   dot on its way has to wait for it). What moves leaves a longer trail this way.
+//!
+//! `examples/sixty.rs` films both beside the steady pace on the simulated panel and
+//! measures how far each is from the picture: with dots that can be turned round, tile
+//! by tile at sixty looks is the closest (about a quarter less wrong than a tile every
+//! 0.12 s), and dot by dot is no closer than the steady pace. Nothing makes a dot turn
+//! faster: what moves quickly is a blur at sixty looks either way.
+//!
 //! ```
 //! use tusche::{present::{Options, Pass, Presenter}, Pace, Recorder, Rect, Canvas, Ink};
 //! let mut canvas = Canvas::new(400, 300);
@@ -83,6 +106,9 @@ pub struct Options {
     /// After the panel was full, all that waited goes as one rectangle.
     pub whole_after_full: bool,
     pub rest: Option<Rest>,
+    /// Pace every dot by itself: how long a dot takes to turn in the quick mode (ms).
+    /// For a panel that cannot turn a dot round on its way; see the module text.
+    pub per_dot: Option<u64>,
 }
 
 impl Default for Options {
@@ -92,6 +118,7 @@ impl Default for Options {
             skip_unchanged: true,
             whole_after_full: false,
             rest: None,
+            per_dot: None,
         }
     }
 }
@@ -148,6 +175,10 @@ pub struct Presenter {
     changed_ms: u64,
     /// The panel refused a clean-up: not again before this (ms).
     rest_after: u64,
+    /// Dot by dot: when each dot of the area will have turned (ms), and the whole screen
+    /// as the panel is given it (the picture's area as in `shown`).
+    busy: Vec<u64>,
+    out: Vec<u8>,
     stats: Stats,
 }
 
@@ -177,6 +208,8 @@ impl Presenter {
             moved: false,
             changed_ms: 0,
             rest_after: 0,
+            busy: Vec::new(),
+            out: Vec::new(),
             stats: Stats::default(),
         }
     }
@@ -256,6 +289,8 @@ impl Presenter {
         self.rough.fill(false);
         self.wear.fill(0);
         self.moved = false;
+        self.busy.clear();
+        self.out.clear();
         let (w, a) = (self.area.w as usize, self.area);
         for row in 0..a.h as usize {
             let o = (a.y as usize + row) * frame.width + a.x as usize;
@@ -295,6 +330,55 @@ impl Presenter {
         }
     }
 
+    /// Dot by dot: tile `i` as the panel can take it now, into `out`. The dots that are
+    /// free and should be other than they are, are as the screen has them; the rest as
+    /// the panel has them. Returns how many go, and how many must wait.
+    fn stage(&mut self, i: usize, pixels: &[u8], stride: usize, now_ms: u64) -> (usize, usize) {
+        let (t, w) = (self.tile, self.area.w as usize);
+        let (x, y) = (i % self.grid.cols * t, i / self.grid.cols * t);
+        let (mut go, mut wait) = (0, 0);
+        for row in y..y + t {
+            let o = (self.area.y as usize + row) * stride + self.area.x as usize + x;
+            let at = row * w + x;
+            if pixels[o..o + t] == self.shown[at..at + t] {
+                continue;
+            }
+            for k in 0..t {
+                if pixels[o + k] != self.shown[at + k] {
+                    if self.busy[at + k] <= now_ms {
+                        self.out[o + k] = pixels[o + k];
+                        go += 1;
+                    } else {
+                        wait += 1;
+                    }
+                }
+            }
+        }
+        (go, wait)
+    }
+
+    /// Dot by dot: the panel took tile `i` as `out` has it (its dots are on their way
+    /// until `until`), or did not (`out` is put back).
+    fn land(&mut self, i: usize, stride: usize, until: Option<u64>) {
+        let (t, w) = (self.tile, self.area.w as usize);
+        let (x, y) = (i % self.grid.cols * t, i / self.grid.cols * t);
+        for row in y..y + t {
+            let o = (self.area.y as usize + row) * stride + self.area.x as usize + x;
+            let at = row * w + x;
+            for k in 0..t {
+                if self.out[o + k] != self.shown[at + k] {
+                    match until {
+                        Some(until) => {
+                            self.shown[at + k] = self.out[o + k];
+                            self.busy[at + k] = until;
+                        }
+                        None => self.out[o + k] = self.shown[at + k],
+                    }
+                }
+            }
+        }
+    }
+
     /// Send what is due at `now_ms`. `pixels` is the whole screen (`stride` across);
     /// `draw` is asked to draw each tile that is due into it (tile, where it is on the
     /// screen, what for, the screen) and may do nothing when the screen is drawn already.
@@ -312,8 +396,21 @@ impl Presenter {
         let Some(out) = self.sender.step(now_ms) else {
             return self.rest(now_ms, panel, pixels, stride, draw);
         };
+        let dot_ms = self.opts.per_dot;
+        if dot_ms.is_some() && self.out.len() != pixels.len() {
+            // The screen as the panel is given it: the picture's area as the panel has it.
+            self.out = pixels.to_vec();
+            self.busy = vec![0; self.shown.len()];
+            let (w, a) = (self.area.w as usize, self.area);
+            for row in 0..a.h as usize {
+                let o = (a.y as usize + row) * stride + a.x as usize;
+                self.out[o..o + w].copy_from_slice(&self.shown[row * w..(row + 1) * w]);
+            }
+        }
         let mut updates: Vec<Update> = Vec::new();
         let mut sent: Vec<usize> = Vec::new();
+        // Dot by dot: tiles with dots that could not go yet.
+        let mut later: Vec<usize> = Vec::new();
         let mut dots = 0;
         let mut most = None;
         // Those that leave the greys first: the quickest mode would count their dots as
@@ -322,8 +419,17 @@ impl Presenter {
             let mut new = Vec::with_capacity(part.len());
             for &i in part {
                 draw(i, self.tile_rect(i), Pass::Quick, pixels);
-                let turned = self.differs(i, pixels, stride);
-                if turned > 0 || !self.opts.skip_unchanged {
+                let turned = match dot_ms {
+                    Some(_) => {
+                        let (go, wait) = self.stage(i, pixels, stride, now_ms);
+                        if wait > 0 {
+                            later.push(i);
+                        }
+                        go
+                    }
+                    None => self.differs(i, pixels, stride),
+                };
+                if turned > 0 || (!self.opts.skip_unchanged && dot_ms.is_none()) {
                     dots += turned;
                     new.push(i);
                 } else {
@@ -347,28 +453,44 @@ impl Presenter {
             }));
             sent.append(&mut new);
         }
+        // What must wait is due again at the next look.
+        later.iter().for_each(|&i| self.sender.mark(i));
         if sent.is_empty() {
             return Flush::Unchanged;
         }
         let height = pixels.len() / stride.max(1);
-        if panel
-            .present(
+        let given = match dot_ms {
+            Some(_) => panel.present(
+                &Frame {
+                    pixels: &self.out,
+                    width: stride,
+                    height,
+                },
+                &updates,
+            ),
+            None => panel.present(
                 &Frame {
                     pixels,
                     width: stride,
                     height,
                 },
                 &updates,
-            )
-            .is_err()
-        {
+            ),
+        };
+        if given.is_err() {
             self.stats.refused += 1;
+            if dot_ms.is_some() {
+                sent.iter().for_each(|&i| self.land(i, stride, None));
+            }
             self.sender.not_sent(&sent, now_ms);
             return Flush::Full;
         }
         self.sender.flying(updates.len(), now_ms);
         for &i in &sent {
-            self.keep(i, pixels, stride);
+            match dot_ms {
+                Some(ms) => self.land(i, stride, Some(now_ms + ms)),
+                None => self.keep(i, pixels, stride),
+            }
             self.rough[i] = true;
             self.wear[i] = self.wear[i].saturating_add(1);
         }
@@ -691,6 +813,60 @@ mod tests {
             p.flush_canvas(8000, &mut panel, &mut c).0,
             Flush::Rested { .. }
         ));
+    }
+
+    #[test]
+    fn dot_by_dot_no_dot_is_asked_to_turn_on_its_way() {
+        use crate::{Profile, SimPanel};
+        // A bar that slides a dot at every look, sixty looks a second, for a second.
+        let run = |per_dot: Option<u64>| {
+            let profile = Profile::default();
+            let mut c = Canvas::new(200, 120);
+            c.set_tiles(AREA, 20);
+            c.fill(Ink::White);
+            c.take_damage(&mut Vec::new());
+            let mut p = Presenter::new(
+                AREA,
+                20,
+                Pace::looks(&profile, 60),
+                Options {
+                    per_dot,
+                    ..Options::default()
+                },
+            );
+            p.redrawn_quick(&c.frame());
+            let mut panel = SimPanel::new(200, 120, profile);
+            for look in 0..60u64 {
+                let now = look * 1000 / 60;
+                c.fill(Ink::White);
+                c.rect(Rect::new(30 + look as i32, 30, 12, 60), Ink::Black);
+                p.flush_canvas(now, panel.at(now), &mut c);
+            }
+            // It stops: what is owed still goes, and the panel ends as the picture is.
+            for look in 60..90u64 {
+                let now = look * 1000 / 60;
+                p.flush_canvas(now, panel.at(now), &mut c);
+            }
+            assert!(p.at_rest(), "nothing is left waiting");
+            let wrong = panel
+                .view(3000)
+                .iter()
+                .zip(c.pixels())
+                .filter(|(a, b)| a.abs_diff(**b) > 70)
+                .count();
+            assert_eq!(wrong, 0, "the picture has arrived");
+            (panel.wear(), p.stats())
+        };
+        let (tiles, _) = run(None);
+        let (dots, stats) = run(Some(120));
+        assert!(
+            tiles.turned_round > 200,
+            "tile by tile, dots are turned round: {}",
+            tiles.turned_round
+        );
+        assert_eq!(dots.turned_round, 0);
+        assert_eq!((dots.refused, stats.refused), (0, 0));
+        assert!(dots.quick_turns <= tiles.quick_turns);
     }
 
     #[test]

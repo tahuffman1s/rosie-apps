@@ -81,6 +81,28 @@ impl Pace {
             leave: Leave::Together,
         }
     }
+
+    /// A pace for a picture that is looked at `per_second` times a second and sent dot
+    /// by dot ([`Options::per_dot`](crate::present::Options::per_dot)): a tile may go at
+    /// every look, since each of its dots is paced by itself, and an update is counted
+    /// in flight for as long as the quick mode takes and a little more. The rectangles
+    /// a look is sent as are as many as the driver has room for at that rate.
+    pub fn looks(p: &Profile, per_second: u64) -> Pace {
+        let look_ms = (1000 / per_second.max(1)).max(1);
+        let flight_ms = p.quick_ms + 2 * look_ms;
+        let max_in_flight = p.max_updates * 3 / 4;
+        Pace {
+            gap_ms: look_ms.saturating_sub(2),
+            big_percent: 30,
+            settle_ms: None,
+            max_in_flight,
+            flight_ms,
+            backoff_ms: 80,
+            backoff_most_ms: 640,
+            max_rects: (max_in_flight as u64 * look_ms / flight_ms).clamp(1, 6) as usize,
+            leave: Leave::Together,
+        }
+    }
 }
 
 /// What goes out now. The tiles are to be drawn first; all of it is sent at once.

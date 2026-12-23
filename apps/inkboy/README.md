@@ -274,7 +274,7 @@ the box says OFFLINE until they are had.
 ## The look
 
 Everything is drawn in big square dots, as on the consoles it plays (`src/pixel.rs`,
-`src/lcd.rs`): letters of the app's own (`src/font.rs`, five dots by seven), windows with a
+`src/lcd.rs`): letters of the app's own (Tusche's font, five dots by seven), windows with a
 double frame as games draw them, the chosen row in reverse, buttons standing on hard
 shadows, and a direction pad and round keys made of squares. The console's own screens are
 drawn at the panel's full sharpness, in black and white only (pictures as patterns of dots),
@@ -293,7 +293,7 @@ the game's core only hands each line over, with the blocks of video memory writt
 the line before.
 
 - Each game dot is five panel dots, so the picture is 800 by 720. It is cut into tiles of
-  eight game dots (the games' own tiles), and `play::Sender` decides what goes to the panel
+  eight game dots (the games' own tiles), and `play::Sender` (Tusche's sender, `crates/tusche`) decides what goes to the panel
   when, with the panel in its mode for games (`rosie_app::game` in the Rosie SDK).
 - A tile that changes is sent at once, in the panel's quickest mode, black and white. It
   does not wait for the panel to finish what it was drawing: a button shows on the next

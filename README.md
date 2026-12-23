@@ -35,6 +35,9 @@ Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
 - `apps/<name>/`: one crate per app. The core logic is a UI-free library with unit tests; the UI
   (`src/main.rs` and its modules) is built on the `rosie-app` SDK. Each has `app.toml`, `icon.svg`,
   `sim/` scripts and a README.
+- `crates/tusche/`: Tusche, the dot renderer Inkboy, Inkfiend and Inkblade draw through: greys as dots,
+  tiles, and the pacing of what goes to the panel (a copy of the library's source; it has a
+  repository of its own). `crates/tusche-rosie/`: Rosie's display as its panel.
 - `xtask/`: packaging, index and signing tool (`cargo run -p xtask -- <command>`).
 - `.github/workflows/release.yml`: builds every app static for `armv7-unknown-linux-musleabihf`,
   packages, signs the index and publishes a release on a `v*` tag. See [docs/release.md](docs/release.md).

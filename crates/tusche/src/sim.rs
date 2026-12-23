@@ -77,6 +77,9 @@ pub struct Wear {
     pub grey_turns: u64,
     /// Dots a quick update should have turned but could not, because they were greys.
     pub blind: u64,
+    /// Dots asked to turn while they were still on their way: turned round before they
+    /// had arrived, so that what they were asked to be before was never shown whole.
+    pub turned_round: u64,
 }
 
 pub struct SimPanel {
@@ -201,6 +204,9 @@ impl Panel for SimPanel {
                         continue;
                     }
                     let here = d.at(now);
+                    if now < d.start + d.takes as u64 {
+                        self.wear.turned_round += 1;
+                    }
                     // A quick turn leaves a little of what the dot was; a grey update
                     // takes most of the shadows away, a flash all of them.
                     d.shadow = match u.mode {

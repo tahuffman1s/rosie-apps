@@ -1,5 +1,5 @@
 //! The look of the app: everything is drawn in big square dots, as on the consoles it
-//! plays. Letters of our own (`font.rs`), frames with stepped corners, hard shadows,
+//! plays. Letters of our own (Tusche's font), frames with stepped corners, hard shadows,
 //! checkered greys and a few small pictures.
 //!
 //! Nothing here moves: an e-ink panel is slow, and what stands still stays sharp.
