@@ -4,7 +4,7 @@
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
 
-use tusche::font::GLYPHS;
+use tusche::{Font, Ink, Style};
 
 /// Dots from one letter to the next; a letter is [`CAP`] dots high.
 pub const ADVANCE: i32 = 6;
@@ -13,9 +13,8 @@ pub const CAP: i32 = 7;
 /// Which of the font's letters `ch` is: the letters it has, anything else a question mark.
 pub use tusche::font::strict as index;
 
-fn glyph(ch: char) -> &'static [u8; 8] {
-    &GLYPHS[index(ch)]
-}
+/// Tusche's font with this app's letters: bold is every dot doubled sideways.
+const FONT: Font = Font::ink().without_thick().with_index(tusche::font::strict);
 
 pub fn width(s: &str, scale: i32) -> i32 {
     let n = s.chars().count() as i32;
@@ -23,35 +22,9 @@ pub fn width(s: &str, scale: i32) -> i32 {
 }
 
 /// One line with its top left corner at (x, y); every dot of the letters `scale` panel
-/// dots square, doubled sideways (bold).
+/// dots square, doubled sideways (bold). Drawn by Tusche's canvas, on this one's dots.
 pub fn line(c: &mut Canvas, s: &str, x: i32, y: i32, scale: i32, grey: u8) {
-    let mut gx = x;
-    for ch in s.chars() {
-        for (row, bits) in glyph(ch).iter().enumerate() {
-            let bits = (*bits as u16) << 1 | *bits as u16;
-            let mut col = 0;
-            while col < 6 {
-                if bits & (0x20 >> col) == 0 {
-                    col += 1;
-                    continue;
-                }
-                let start = col;
-                while col < 6 && bits & (0x20 >> col) != 0 {
-                    col += 1;
-                }
-                c.fill_rect(
-                    Rect::new(
-                        gx + start * scale,
-                        y + row as i32 * scale,
-                        ((col - start) * scale) as u32,
-                        scale as u32,
-                    ),
-                    grey,
-                );
-            }
-        }
-        gx += ADVANCE * scale;
-    }
+    tusche_rosie::on(c, |t| t.text(&FONT, s, x, y, Style::bold(scale), Ink::Grey(grey)));
 }
 
 /// A line in the middle of `r`.

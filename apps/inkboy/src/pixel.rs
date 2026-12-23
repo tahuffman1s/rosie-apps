@@ -9,6 +9,7 @@ use rosie_app::rosie_ui::theme::{INK, PAPER};
 use rosie_app::rosie_ui::Rect;
 
 use tusche::font::GLYPHS;
+use tusche::{Font, Ink, Style};
 
 /// Dots from one letter to the next, and from one line to the next.
 pub const ADVANCE: i32 = 6;
@@ -20,19 +21,6 @@ pub const CAP: i32 = 7;
 /// as a question mark (Tusche's font, folded).
 pub fn glyph(ch: char) -> &'static [u8; 8] {
     &GLYPHS[tusche::font::folded(ch)]
-}
-
-/// Letters whose gaps would close if every dot were doubled have a thick shape of their
-/// own, six dots wide.
-fn thick(ch: char) -> Option<&'static [u8; 8]> {
-    Some(match ch {
-        'M' => &[0x21, 0x33, 0x3F, 0x2D, 0x2D, 0x21, 0x21, 0],
-        'W' => &[0x21, 0x21, 0x2D, 0x2D, 0x3F, 0x33, 0x21, 0],
-        'N' => &[0x33, 0x3B, 0x3F, 0x37, 0x33, 0x33, 0x33, 0],
-        'm' => &[0, 0, 0x3E, 0x35, 0x35, 0x35, 0x35, 0],
-        'w' => &[0, 0, 0x35, 0x35, 0x35, 0x35, 0x1A, 0],
-        _ => return None,
-    })
 }
 
 /// Dots from one letter to the next: thick letters are a dot wider.
@@ -55,43 +43,12 @@ pub fn text(c: &mut Canvas, s: &str, x: i32, y: i32, scale: i32, grey: u8) {
     text_of(c, s, x, y, scale, grey, false);
 }
 
-/// One line of text; thick letters have every dot doubled sideways.
+/// One line of text; thick letters have every dot doubled sideways (and M, W and N
+/// shapes of their own), a dot further apart. Drawn by Tusche's canvas, on this one's
+/// dots.
 pub fn text_of(c: &mut Canvas, s: &str, x: i32, y: i32, scale: i32, grey: u8, bold: bool) {
-    let mut gx = x;
-    for ch in s.chars() {
-        let wide = thick(ch);
-        for (row, bits) in glyph(ch).iter().enumerate() {
-            let bits = if let Some(wide) = wide.filter(|_| bold) {
-                wide[row] as u16
-            } else if bold {
-                (*bits as u16) << 1 | *bits as u16
-            } else {
-                (*bits as u16) << 1
-            };
-            // Runs of dots as one rectangle each.
-            let mut col = 0;
-            while col < 6 {
-                if bits & (0x20 >> col) == 0 {
-                    col += 1;
-                    continue;
-                }
-                let start = col;
-                while col < 6 && bits & (0x20 >> col) != 0 {
-                    col += 1;
-                }
-                c.fill_rect(
-                    Rect::new(
-                        gx + start * scale,
-                        y + row as i32 * scale,
-                        ((col - start) * scale) as u32,
-                        scale as u32,
-                    ),
-                    grey,
-                );
-            }
-        }
-        gx += advance(bold) * scale;
-    }
+    let style = if bold { Style::bold(scale).spaced(1) } else { Style::new(scale) };
+    tusche_rosie::on(c, |t| t.text(&Font::ink(), s, x, y, style, Ink::Grey(grey)));
 }
 
 /// A line of text in the middle of `r` (capitals centred; tails hang below).
@@ -113,22 +70,18 @@ fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
     Rect::new(x, y, w.max(0) as u32, h.max(0) as u32)
 }
 
+fn rect_of(r: Rect) -> tusche::Rect {
+    tusche::Rect::new(r.x, r.y, r.w, r.h)
+}
+
 /// A filled box whose corners are cut by one step of `t` dots.
 pub fn block(c: &mut Canvas, r: Rect, t: i32, grey: u8) {
-    let (w, h) = (r.w as i32, r.h as i32);
-    c.fill_rect(rect(r.x + t, r.y, w - 2 * t, h), grey);
-    c.fill_rect(rect(r.x, r.y + t, w, h - 2 * t), grey);
+    tusche_rosie::on(c, |c| c.block(rect_of(r), t, Ink::Grey(grey)));
 }
 
 /// A box with a border `t` dots thick and stepped corners, filled inside.
 pub fn frame(c: &mut Canvas, r: Rect, t: i32, border: u8, fill: u8) {
-    block(c, r, t, border);
-    block(
-        c,
-        rect(r.x + t, r.y + t, r.w as i32 - 2 * t, r.h as i32 - 2 * t),
-        t,
-        fill,
-    );
+    tusche_rosie::on(c, |c| c.stepped(rect_of(r), t, Ink::Grey(border), Ink::Grey(fill)));
 }
 
 /// A box that stands off the page: a frame with a hard shadow to the right and below.

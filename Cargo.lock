@@ -1250,6 +1250,7 @@ dependencies = [
  "rosie-app",
  "tempfile",
  "tusche",
+ "tusche-rosie",
 ]
 
 [[package]]
@@ -1275,6 +1276,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tusche",
+ "tusche-rosie",
  "ureq",
 ]
 
