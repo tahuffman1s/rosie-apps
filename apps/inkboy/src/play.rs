@@ -49,6 +49,30 @@ pub const REWIND_KEEP: usize = 240;
 static REWIND_MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(REWIND_KEEP);
 
 /// The rewind going back so many seconds (0: none).
+/// The options' MOTION and RUN AHEAD, for the second core and the sender.
+static QUICK_LOOKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RUN_AHEAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The picture looked at 60 times a second and sent at once (else 25 times, a tile again
+/// when the panel has shown it), and shown `ahead` pictures ahead of the game.
+pub fn set_motion(quick: bool, ahead: u8) {
+    QUICK_LOOKS.store(quick, std::sync::atomic::Ordering::Relaxed);
+    RUN_AHEAD.store(ahead.min(3), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn quick_looks() -> bool {
+    QUICK_LOOKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How often the game's picture is looked at (ms).
+fn show_every() -> u64 {
+    if quick_looks() {
+        16
+    } else {
+        SHOW_EVERY_MS
+    }
+}
+
 pub fn set_rewind(seconds: u32) {
     let moments = seconds as u64 * 1_000_000 / (FRAME_US * REWIND_FRAMES as u64);
     REWIND_MOST.store((moments as usize).min(REWIND_KEEP), std::sync::atomic::Ordering::Relaxed);
@@ -187,7 +211,21 @@ impl Worker {
                         }
                     }
                     let t = std::time::Instant::now();
-                    let grey = b.draw.then(|| grey_of(&**e));
+                    // Run ahead: the picture shown is the one the game will have a few
+                    // pictures on with the buttons as they are, so that it is on the
+                    // panel when the game gets there. The game itself is put back.
+                    let ahead = RUN_AHEAD.load(std::sync::atomic::Ordering::Relaxed);
+                    let grey = if b.draw && ahead > 0 {
+                        let now = e.save_state();
+                        for k in 0..ahead {
+                            e.m.run_frame(k + 1 == ahead);
+                        }
+                        let grey = grey_of(&**e);
+                        let _ = e.load_state(&now);
+                        Some(grey)
+                    } else {
+                        b.draw.then(|| grey_of(&**e))
+                    };
                     kept_us += t.elapsed().as_micros() as u64;
                     let tally = e.m.take_tally();
                     drop(e);
@@ -739,6 +777,16 @@ impl Show {
         }
     }
 
+    /// The mode the picture goes out in while it moves: the quick one, or that of four
+    /// greys when the picture is painted in them.
+    fn quick(&self) -> Waveform {
+        if pad::four() {
+            Waveform::Du4
+        } else {
+            self.quick
+        }
+    }
+
     pub fn present(&self, cx: &mut Ctx, rect: Rect, waveform: Waveform, full: bool) {
         let _ = cx.platform_mut().display.present(
             &self.canvas.frame(),
@@ -829,7 +877,7 @@ impl Show {
                 .into_iter()
                 .map(|rect| Refresh { rect, waveform: Waveform::Gc16, full: false })
                 .collect();
-            list.push(Refresh { rect: p, waveform: self.quick, full: false });
+            list.push(Refresh { rect: p, waveform: self.quick(), full: false });
             let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
         }
         self.send.redrawn();
@@ -840,7 +888,7 @@ impl Show {
     fn switch(&mut self, cx: &mut Ctx, pic: Pic) {
         self.take(pic);
         self.paint_all();
-        self.present(cx, self.game_area, self.quick, false);
+        self.present(cx, self.game_area, self.quick(), false);
         self.send.redrawn();
     }
 
@@ -870,7 +918,7 @@ impl Show {
             return;
         };
         paint_hi(&mut self.canvas.pixels, self.canvas.width as usize, &self.hi, rect);
-        self.present(cx, rect, self.quick, false);
+        self.present(cx, rect, self.quick(), false);
     }
 
     /// The console's own screen, `px` (panel dots): the tiles of it that changed are
@@ -908,7 +956,7 @@ impl Show {
             self.grey.copy_from_slice(&self.next);
             self.on_hi = false;
             self.paint_all();
-            self.present(cx, self.game_area, self.quick, false);
+            self.present(cx, self.game_area, self.quick(), false);
             self.send.redrawn();
             return;
         }
@@ -956,13 +1004,14 @@ impl Show {
         }
         // Tiles drawn by a full redraw first go in the mode that also drives a pixel from
         // a grey, then in the quickest.
-        let leave = if matches!(self.quick, Waveform::A2 | Waveform::Fast) { Waveform::Du } else { self.quick };
+        let quick = self.quick();
+        let leave = if matches!(quick, Waveform::A2 | Waveform::Fast) { Waveform::Du } else { quick };
         let list: Vec<Refresh> = out
             .cells
             .iter()
             .map(|c| Refresh {
                 rect: cells_rect(c).intersect(&area),
-                waveform: if out.leave { leave } else { self.quick },
+                waveform: if out.leave { leave } else { quick },
                 full: false,
             })
             .collect();
@@ -1078,6 +1127,12 @@ impl Sender {
     /// What goes to the panel at `now_ms`, if anything: the tiles that are due, in few
     /// rectangles (fewer the fuller the panel is; one after it was full).
     pub fn step(&mut self, now_ms: u64) -> Option<Out> {
+        // QUICK: a tile may go at every look, and an update is counted in flight for
+        // little more than the panel takes.
+        let pace = if quick_looks() { tusche::Pace { gap_ms: 14, flight_ms: 150, max_in_flight: 48, max_rects: 5, ..PACE } } else { PACE };
+        if *self.0.pace() != pace {
+            self.0.set_pace(pace);
+        }
         let out = self.0.step(now_ms)?;
         // Tiles from a full redraw go first, apart, in the mode that drives from greys.
         let leave = !out.leave.is_empty();
@@ -1226,7 +1281,7 @@ impl Pace {
             show.poke = false;
             // A game that takes the second core all its time is looked at less often: a
             // picture drawn costs it several run undrawn, and the panel shows no more.
-            show.due_ms = now_ms + if self.pressed { SHOW_PRESSED_MS } else { SHOW_EVERY_MS };
+            show.due_ms = now_ms + if self.pressed { SHOW_PRESSED_MS } else { show_every() };
         }
         if sim {
             s.settle();

@@ -47,6 +47,18 @@ pub struct View {
 /// An Advance picture is shown sharp (the options' PICTURE): see [`View::sharp`].
 static SHARP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The picture is painted in the panel's four quick greys (the options' MOVING IN), not
+/// in black and white dots: the Game Boy's four shades come out flat.
+static FOUR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_four(on: bool) {
+    FOUR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn four() -> bool {
+    FOUR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn set_sharp(on: bool) {
     SHARP.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -1062,11 +1074,12 @@ pub fn paint_at(
     let view = tusche::View { w: v.w, h: v.h, num: v.num, den: v.den, phase: 0, x0: v.x0, y0: v.y0, pw: v.pw, ph: v.ph };
     let (spread, centre) = patterns();
     let mut target = Target { pixels, stride: width, origin };
+    let levels = if four() { 4 } else { 2 };
     if v.threes() {
         // The pattern is the game dot's own: it lies from the picture's corner.
-        tusche::paint(&mut target, grey, &view, centre, (v.x0, v.y0), area, 0);
+        tusche::paint_levels(&mut target, grey, &view, centre, (v.x0, v.y0), area, 0, levels);
     } else {
-        tusche::paint(&mut target, grey, &view, spread, (0, 0), area, 255);
+        tusche::paint_levels(&mut target, grey, &view, spread, (0, 0), area, 255, levels);
     }
 }
 

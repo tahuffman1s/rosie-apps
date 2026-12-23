@@ -450,6 +450,8 @@ impl Console {
         crate::play::set_rewind(self.settings.rewind_s);
         pad::set_sharp(self.settings.sharp);
         pad::set_lefty(self.settings.lefty);
+        pad::set_four(self.settings.four_greys);
+        crate::play::set_motion(self.settings.quick_looks, self.settings.run_ahead);
     }
 
     /// The game in the middle of the shelf a favourite, or not.
@@ -623,6 +625,12 @@ impl Console {
                 ("REFRESH", match self.settings.refresh_min {
                     0 => "OFF".to_string(),
                     m => format!("{m} MIN"),
+                }),
+                ("MOTION", if self.settings.quick_looks { "QUICK" } else { "STEADY" }.to_string()),
+                ("MOVING IN", if self.settings.four_greys { "4 GREYS" } else { "DOTS" }.to_string()),
+                ("RUN AHEAD", match self.settings.run_ahead {
+                    0 => "OFF".to_string(),
+                    n => n.to_string(),
                 }),
             ],
             Page::Controls => vec![
@@ -1181,6 +1189,24 @@ impl Console {
                         crate::machine::set_recompile(s.recompile, s.recompile_check);
                     }
                     "SHADES" => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
+                    // Looked at 25 times a second, a tile again when the panel has shown
+                    // it; or 60 times, everything at once.
+                    "MOTION" => {
+                        self.settings.quick_looks = !self.settings.quick_looks;
+                        self.apply_options();
+                    }
+                    // The picture a few of the game's pictures ahead, to make up for the
+                    // time the panel takes.
+                    "RUN AHEAD" => {
+                        self.settings.run_ahead = (self.settings.run_ahead + 1) % 4;
+                        self.apply_options();
+                    }
+                    // Black and white dots, or the panel's quick mode of four greys.
+                    "MOVING IN" => {
+                        self.settings.four_greys = !self.settings.four_greys;
+                        self.apply_options();
+                        self.repaint_paused();
+                    }
                     "GREYS" => {
                         self.settings.greys = if self.settings.greys == 4 { 8 } else { 4 };
                         self.apply_options();

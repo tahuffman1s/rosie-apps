@@ -440,6 +440,15 @@ pub struct Settings {
     pub sort: Sort,
     /// The games marked as favourites (by key): first on the shelf.
     pub favourites: std::collections::BTreeSet<String>,
+    /// The picture is looked at 60 times a second and sent at once (QUICK), not 25 times
+    /// with a tile again when the panel has shown it (STEADY).
+    pub quick_looks: bool,
+    /// How many pictures ahead of the game the one shown is, to make up for the time the
+    /// panel takes: 0 (none) to 3.
+    pub run_ahead: u8,
+    /// The picture while it moves in the panel's quick mode of four greys, not in black
+    /// and white dots.
+    pub four_greys: bool,
     /// The games with options of their own (by key), where they are unlike the ones above.
     pub games: std::collections::BTreeMap<String, Own>,
 }
@@ -521,6 +530,9 @@ impl Default for Settings {
             rewind_s: 120,
             milestones: true,
             sort: Sort::Name,
+            quick_looks: false,
+            run_ahead: 0,
+            four_greys: false,
             favourites: Default::default(),
             games: Default::default(),
         }
@@ -547,6 +559,7 @@ impl Settings {
             s.greys = 8;
         }
         s.contrast = s.contrast.min(2);
+        s.run_ahead = s.run_ahead.min(3);
         if !REFRESHES.contains(&s.refresh_min) {
             s.refresh_min = 0;
         }
