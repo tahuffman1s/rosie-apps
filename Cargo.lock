@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkblade"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rosie-app",
  "tempfile",
@@ -1265,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkboy"
-version = "0.10.47"
+version = "0.10.48"
 dependencies = [
  "inkboy-gb",
  "inkboy-gba",
@@ -1282,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkfiend"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cc",
  "flate2",

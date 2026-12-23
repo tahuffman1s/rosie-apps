@@ -99,3 +99,14 @@ played by a bot that draws, which must never get stuck.
 It has not run on the PB970. The device build was run under emulation and draws the same
 pictures as on a computer. How closely the line follows a finger on the real panel, how the
 smooth motion looks, and the difficulty for people rather than bots are to be tried.
+
+## More settings
+
+On the title, beside FOES and MOTION. Each is as the game has always been until it is
+changed; the new ones have been tried in the sim only, not on the panel.
+
+- **MOTION: QUICK.** After SMOOTH and STEADY: the picture is looked at 60 times a second
+  (not 25) and a tile may go at every look.
+- **DOTS: BLUE.** Blue noise in the place of the ordered pattern: greys without the grid.
+- **STILL: CLEANED.** A picture that stands still is shown once more in greys, which takes
+  the quick mode's shadows away.

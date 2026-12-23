@@ -143,3 +143,19 @@ kept in the repository; `sim/play.txt` with a WAD of your own shows one.
 The app's own code is AGPL-3.0-or-later, like the rest of this repository. The engine in
 `doom/` is GPL-2.0-or-later (`doom/COPYING`): id Software, the Chocolate Doom authors and the
 doomgeneric authors. The app is distributed under the terms of both.
+
+## The picture's settings
+
+PICTURE, on the list of games, has four settings. Each is as the app has always been until
+it is changed; none of the others has been tried on the panel yet, only in the sim.
+
+- **MOTION.** STEADY: looked at 25 times a second, a tile again when the panel has shown it.
+  BY SPEED: looked at 60 times a second, a tile at once where the dots it turns have arrived
+  and held where they are still on their way, so gentle movement is smooth and fast
+  movement comes as whole pictures. QUICK: 60 times a second, everything at once; closest
+  to the game, and fast movement is a blur.
+- **DOTS.** The ordered 4 by 4 pattern, or blue noise: greys without the grid of rows and
+  columns.
+- **GREYS.** Black and white dots, or the panel's quick mode of four greys.
+- **AT REST.** A picture that stands still is shown once more in greys, which takes the
+  quick mode's shadows away.

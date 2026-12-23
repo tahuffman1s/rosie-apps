@@ -720,3 +720,19 @@ The first line of each script in `sim/` names its scene.
 
 Game Boy and Game Boy Color are trademarks of Nintendo. Inkboy is not made, endorsed or
 supported by Nintendo. Play only games you have the right to play.
+
+## Motion, four greys and running ahead
+
+Three options on the picture's page. Each is as the app has always been until it is
+changed; they have been tried in the sim only, not on the panel.
+
+- **MOTION.** STEADY: the picture is looked at 25 times a second, a tile again when the
+  panel has shown it. QUICK: 60 times a second, every tile at once. BY SPEED: 60 times a
+  second, a tile at once where the dots it turns have arrived and held where they are on
+  their way. A game that takes the second core all its time is still looked at less often.
+- **MOVING IN.** DOTS: black and white, as ever. 4 GREYS: the panel's quick mode of four
+  greys, in which the Game Boy's four shades are flat and an Advance picture's greys are
+  patterns of two neighbouring ones.
+- **RUN AHEAD.** 1 to 3: the picture shown is that many of the game's pictures ahead, with
+  the buttons as they are, so that it is on the panel when the game gets there. It costs as
+  many pictures run again for each one shown; the game itself is put back each time.
