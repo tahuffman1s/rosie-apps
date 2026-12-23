@@ -14,7 +14,6 @@ pub mod console;
 pub use inkboy_gb as core;
 pub mod machine;
 pub mod meta;
-mod font;
 pub mod lcd;
 pub mod pad;
 pub mod phone;

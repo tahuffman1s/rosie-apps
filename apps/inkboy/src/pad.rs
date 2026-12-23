@@ -12,6 +12,8 @@ use rosie_app::rosie_ui::Rect;
 use crate::core::{H, W};
 use crate::machine::button;
 use crate::pixel;
+use std::sync::OnceLock;
+use tusche::{Pattern, Target};
 
 /// Panel dots per game dot for the Game Boy's picture.
 pub const SCALE: i32 = 5;
@@ -119,11 +121,6 @@ impl View {
             return (0, 0);
         }
         (self.dot(a - start), (self.dot(b - 1 - start) + 1).min(n))
-    }
-
-    /// Whether this is the Game Boy's: five panel dots a game dot, filling [`PICTURE`].
-    fn whole(&self) -> bool {
-        self.num == SCALE as usize && self.den == 1 && self.x0 == 0 && self.y0 == 0
     }
 }
 
@@ -1025,55 +1022,6 @@ pub fn pressed_areas(was: u16, now: u16, look: Look) -> Vec<Rect> {
     out
 }
 
-/// The order in which the 25 panel dots of one game dot turn black as its grey darkens:
-/// spread as evenly as can be, also across neighbouring game dots (each game dot has the
-/// same pattern, so it tiles). Found by placing each next dot in the biggest gap.
-const DITHER: [[u8; 5]; 5] = [
-    [10, 21, 4, 23, 1],
-    [6, 16, 8, 12, 20],
-    [13, 24, 0, 17, 3],
-    [5, 11, 19, 9, 22],
-    [18, 2, 15, 7, 14],
-];
-
-/// For each count of black panel dots (0 to 25), the five rows of a game dot.
-const PATTERNS: [[[u8; 5]; 5]; 26] = {
-    let mut out = [[[255u8; 5]; 5]; 26];
-    let mut n = 0;
-    while n < 26 {
-        let mut y = 0;
-        while y < 5 {
-            let mut x = 0;
-            while x < 5 {
-                if (DITHER[y][x] as usize) < n {
-                    out[n][y][x] = 0;
-                }
-                x += 1;
-            }
-            y += 1;
-        }
-        n += 1;
-    }
-    out
-};
-
-/// The order in which the 9 panel dots of a sharp Advance game dot turn black: from the
-/// middle out, so a grey dot is a mark in its own square and its neighbours' marks stand
-/// in a grid with it.
-const DITHER3: [[u8; 3]; 3] = [[6, 2, 7], [3, 0, 4], [8, 5, 1]];
-
-/// How many of a sharp game dot's 9 panel dots are black for a grey (white 255).
-#[inline]
-fn blacks3(grey: u8) -> u8 {
-    (((255 - grey as usize) * 9 + 127) / 255) as u8
-}
-
-/// How many of a game dot's 25 panel dots are black for a grey (white 255).
-#[inline]
-pub fn blacks(grey: u8) -> usize {
-    ((255 - grey as usize) * 25 + 127) / 255
-}
-
 /// Paint the part `rect` of [`PICTURE`] (screen dots) from the picture `grey` (white 255)
 /// into the screen `pixels` (`width` across), in black and white. Each game dot is a fixed
 /// pattern of panel dots for its grey: a game dot looks the same wherever it is, and its
@@ -1084,8 +1032,25 @@ pub fn paint(pixels: &mut [u8], width: usize, grey: &[u8], rect: Rect) {
     paint_at(pixels, width, (PICTURE.x as usize, PICTURE.y as usize), grey, at);
 }
 
+/// The patterns a game dot's grey is shown as (Tusche's): the 5 by 5 one whose dots are
+/// spread as evenly as can be, also across neighbouring game dots (each game dot has the
+/// same pattern, so it tiles), with 25 dots to a Game Boy dot; and the 3 by 3 one of a
+/// sharp Advance dot, from the middle out, so a grey dot is a mark in its own square and
+/// its neighbours' marks stand in a grid with it.
+fn patterns() -> &'static (Pattern, Pattern) {
+    static PATTERNS: OnceLock<(Pattern, Pattern)> = OnceLock::new();
+    PATTERNS.get_or_init(|| (Pattern::spread5(), Pattern::centre3()))
+}
+
 /// [`paint`] into pixels whose picture starts at `origin`: panel dots `(x, y, w, h)` of
 /// the picture's area.
+///
+/// - The Game Boy's: five panel dots a game dot, a whole pattern each.
+/// - Sharp: three panel dots a game dot, each game dot its own pattern for its grey,
+///   black around the picture.
+/// - Any other: each panel dot black where the Game Boy's pattern for its game dot's grey
+///   is, the patterns laid on the panel as the Game Boy's are, so the greys look the
+///   same; white around the picture.
 pub fn paint_at(
     pixels: &mut [u8],
     width: usize,
@@ -1094,83 +1059,63 @@ pub fn paint_at(
     area: (usize, usize, usize, usize),
 ) {
     let v = View::for_len(grey.len());
-    let (ax, ay, aw, ah) = area;
-    if v.whole() && ax % 5 == 0 && aw % 5 == 0 {
-        // The Game Boy's: five dots at a time.
-        for py in ay..ay + ah {
-            let (y, sub) = (py / 5, py % 5);
-            let dots = &grey[y * v.w + ax / 5..y * v.w + (ax + aw) / 5];
-            let o = (origin.1 + py) * width + origin.0 + ax;
-            for (out, g) in pixels[o..o + aw].chunks_exact_mut(5).zip(dots) {
-                out.copy_from_slice(&PATTERNS[blacks(*g)][sub]);
-            }
-        }
-        return;
-    }
+    let view = tusche::View { w: v.w, h: v.h, num: v.num, den: v.den, phase: 0, x0: v.x0, y0: v.y0, pw: v.pw, ph: v.ph };
+    let (spread, centre) = patterns();
+    let mut target = Target { pixels, stride: width, origin };
     if v.threes() {
-        // Sharp: three panel dots a game dot, each game dot its own pattern for its grey,
-        // black around the picture.
-        for py in ay..ay + ah {
-            let o = (origin.1 + py) * width + origin.0;
-            let row = &mut pixels[o + ax..o + ax + aw];
-            if py < v.y0 || py >= v.y0 + v.ph {
-                row.fill(0);
-                continue;
-            }
-            let (y, dither) = ((py - v.y0) / 3, &DITHER3[(py - v.y0) % 3]);
-            let dots = &grey[y * v.w..(y + 1) * v.w];
-            for (out, px) in row.iter_mut().zip(ax..) {
-                *out = if px < v.x0 || px >= v.x0 + v.pw {
-                    0
-                } else {
-                    let at = px - v.x0;
-                    if dither[at % 3] < blacks3(dots[at / 3]) { 0 } else { 255 }
-                };
-            }
-        }
-        return;
-    }
-    // Any other: each panel dot black where the Game Boy's pattern for its game dot's grey
-    // is, the patterns laid on the panel as the Game Boy's are, so the greys look the same.
-    // Which game dot each panel dot across shows (none outside the picture) and where it
-    // is in the pattern are worked out once, and a game row's counts of black dots once
-    // for the three or four panel rows it fills: a picture that scrolls is painted whole
-    // at every look, and a division for each of its 400,000 panel dots was most of that.
-    const OUTSIDE: u16 = u16::MAX;
-    let across: Vec<(u16, u8)> = (ax..ax + aw)
-        .map(|px| {
-            let dot = if px < v.x0 || px >= v.x0 + v.pw { OUTSIDE } else { v.dot(px - v.x0) as u16 };
-            (dot, (px % 5) as u8)
-        })
-        .collect();
-    let seen = across.iter().filter(|(d, _)| *d != OUTSIDE);
-    let (first, last) = (seen.clone().next().map_or(0, |d| d.0 as usize), seen.last().map_or(0, |d| d.0 as usize));
-    let mut counts = vec![0u8; v.w];
-    let mut counted = usize::MAX;
-    for py in ay..ay + ah {
-        let o = (origin.1 + py) * width + origin.0;
-        let row = &mut pixels[o + ax..o + ax + aw];
-        if py < v.y0 || py >= v.y0 + v.ph {
-            row.fill(255);
-            continue;
-        }
-        let y = v.dot(py - v.y0);
-        if y != counted {
-            counted = y;
-            for (c, g) in counts[first..=last].iter_mut().zip(&grey[y * v.w + first..=y * v.w + last]) {
-                *c = blacks(*g) as u8;
-            }
-        }
-        let dither = &DITHER[py % 5];
-        for (out, &(dot, sub)) in row.iter_mut().zip(&across) {
-            *out = if dot != OUTSIDE && dither[sub as usize] < counts[dot as usize] { 0 } else { 255 };
-        }
+        // The pattern is the game dot's own: it lies from the picture's corner.
+        tusche::paint(&mut target, grey, &view, centre, (v.x0, v.y0), area, 0);
+    } else {
+        tusche::paint(&mut target, grey, &view, spread, (0, 0), area, 255);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The picture's patterns as they were before Tusche had them: what it is checked against.
+    /// The order in which the 25 panel dots of one game dot turn black as its grey darkens:
+    /// spread as evenly as can be, also across neighbouring game dots (each game dot has the
+    /// same pattern, so it tiles). Found by placing each next dot in the biggest gap.
+    const DITHER: [[u8; 5]; 5] = [
+        [10, 21, 4, 23, 1],
+        [6, 16, 8, 12, 20],
+        [13, 24, 0, 17, 3],
+        [5, 11, 19, 9, 22],
+        [18, 2, 15, 7, 14],
+    ];
+
+    /// For each count of black panel dots (0 to 25), the five rows of a game dot.
+    const PATTERNS: [[[u8; 5]; 5]; 26] = {
+        let mut out = [[[255u8; 5]; 5]; 26];
+        let mut n = 0;
+        while n < 26 {
+            let mut y = 0;
+            while y < 5 {
+                let mut x = 0;
+                while x < 5 {
+                    if (DITHER[y][x] as usize) < n {
+                        out[n][y][x] = 0;
+                    }
+                    x += 1;
+                }
+                y += 1;
+            }
+            n += 1;
+        }
+        out
+    };
+
+    /// How many of a sharp game dot's 9 panel dots are black for a grey (white 255).
+    fn blacks3(grey: u8) -> u8 {
+        (((255 - grey as usize) * 9 + 127) / 255) as u8
+    }
+
+    /// How many of a game dot's 25 panel dots are black for a grey (white 255).
+    fn blacks(grey: u8) -> usize {
+        ((255 - grey as usize) * 25 + 127) / 255
+    }
 
     /// [`paint_at`] as it is said: each panel dot asked which game dot it shows.
     fn paint_plainly(pixels: &mut [u8], width: usize, grey: &[u8], (ax, ay, aw, ah): (usize, usize, usize, usize)) {

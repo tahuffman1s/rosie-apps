@@ -8,7 +8,7 @@ use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::theme::{INK, PAPER};
 use rosie_app::rosie_ui::Rect;
 
-use crate::font::GLYPHS;
+use tusche::font::GLYPHS;
 
 /// Dots from one letter to the next, and from one line to the next.
 pub const ADVANCE: i32 = 6;
@@ -17,33 +17,9 @@ pub const LEADING: i32 = 10;
 pub const CAP: i32 = 7;
 
 /// A letter's rows. What the font does not have is shown as its nearest plain letter, or
-/// as a question mark.
+/// as a question mark (Tusche's font, folded).
 pub fn glyph(ch: char) -> &'static [u8; 8] {
-    let i = match ch {
-        ' '..='~' => ch as usize - 32,
-        '\u{d7}' => 95,
-        '\u{b7}' | '\u{2022}' => 96,
-        '\u{25b6}' => 97,
-        '\u{25c0}' => 98,
-        '\u{2665}' => 99,
-        '\u{2605}' => 100,
-        '\u{2018}' | '\u{2019}' => '\'' as usize - 32,
-        '\u{201c}' | '\u{201d}' => '"' as usize - 32,
-        '\u{2013}' | '\u{2014}' => '-' as usize - 32,
-        '\u{a0}' => 0,
-        _ => plain(ch) as usize - 32,
-    };
-    &GLYPHS[i]
-}
-
-/// An accented letter without its accent.
-fn plain(ch: char) -> char {
-    const FROM: &str = "ÀÁÂÃÄÅàáâãäåÇçÈÉÊËèéêëÌÍÎÏìíîïÑñÒÓÔÕÖØòóôõöøÙÚÛÜùúûüÝýÿß";
-    const TO: &str = "AAAAAAaaaaaaCcEEEEeeeeIIIIiiiiNnOOOOOOooooooUUUUuuuuYyys";
-    FROM.chars()
-        .position(|c| c == ch)
-        .and_then(|i| TO.chars().nth(i))
-        .unwrap_or('?')
+    &GLYPHS[tusche::font::folded(ch)]
 }
 
 /// Letters whose gaps would close if every dot were doubled have a thick shape of their
@@ -131,43 +107,7 @@ pub fn mid_of(c: &mut Canvas, s: &str, r: Rect, scale: i32, grey: u8, bold: bool
 
 /// Text broken into lines of at most `cols` letters, at spaces where it can. With `most`
 /// lines allowed, what does not fit ends in three dots.
-pub fn wrap(s: &str, cols: usize, most: usize) -> Vec<String> {
-    let cols = cols.max(1);
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-    let mut len = 0usize;
-    for word in s.split_whitespace() {
-        let mut word: Vec<char> = word.chars().collect();
-        loop {
-            let need = word.len() + (len > 0) as usize;
-            if len + need <= cols {
-                if len > 0 {
-                    line.push(' ');
-                }
-                line.extend(word.iter());
-                len += need;
-                break;
-            }
-            if len > 0 {
-                lines.push(std::mem::take(&mut line));
-                len = 0;
-                continue;
-            }
-            // A word longer than a line is cut.
-            lines.push(word.drain(..cols).collect());
-        }
-    }
-    if len > 0 {
-        lines.push(line);
-    }
-    if lines.len() > most.max(1) {
-        lines.truncate(most.max(1));
-        let last = lines.last_mut().unwrap();
-        let keep: String = last.chars().take(cols.saturating_sub(3)).collect();
-        *last = format!("{}...", keep.trim_end());
-    }
-    lines
-}
+pub use tusche::text::wrap_cut as wrap;
 
 fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
     Rect::new(x, y, w.max(0) as u32, h.max(0) as u32)

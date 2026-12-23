@@ -15,8 +15,11 @@ use crate::pixel;
 pub const SW: i32 = W as i32 * pad::SCALE;
 pub const SH: i32 = H as i32 * pad::SCALE;
 
-/// The order in which dots turn black as a grey darkens, four by four.
-const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+/// The pattern greys are turned into dots by: Tusche's ordered pattern, four by four.
+fn pattern() -> &'static tusche::Pattern {
+    static PATTERN: std::sync::OnceLock<tusche::Pattern> = std::sync::OnceLock::new();
+    PATTERN.get_or_init(tusche::Pattern::bayer4)
+}
 
 pub struct Lcd {
     pub c: Canvas,
@@ -190,11 +193,11 @@ impl Lcd {
     fn dither(&mut self, x: i32, y: i32, w: i32, h: i32) {
         let area = r(x, y, w, h).intersect(&r(0, 0, SW, SH));
         let width = self.c.width as usize;
+        let pattern = pattern();
         for yy in area.y..area.bottom() {
             for xx in area.x..area.right() {
                 let p = &mut self.c.pixels[yy as usize * width + xx as usize];
-                let t = BAYER[yy as usize % 4][xx as usize % 4] as u32 * 16 + 8;
-                *p = if (*p as u32) < t { INK } else { PAPER };
+                *p = pattern.dot(*p, xx as usize, yy as usize);
             }
         }
     }

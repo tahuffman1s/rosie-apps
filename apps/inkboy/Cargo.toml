@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 rosie-app.workspace = true
+tusche.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Game art, fetched once: the same HTTPS stack as Rosie's store (rustls, certificates verified).

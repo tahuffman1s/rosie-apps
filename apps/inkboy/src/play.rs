@@ -25,6 +25,8 @@ use crate::machine::button;
 use crate::machine::{self, Machine};
 use crate::pad;
 use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
+use tusche::tiles::{self, Grid, Join};
+use tusche::Leave;
 
 /// One picture of the game, in microseconds (59.73 a second).
 pub const FRAME_US: u64 = 16_743;
@@ -945,7 +947,7 @@ impl Show {
         let width = self.canvas.width as usize;
         let area = self.shown_area();
         for c in &out.cells {
-            let rect = c.rect().intersect(&area);
+            let rect = cells_rect(c).intersect(&area);
             if self.on_hi {
                 paint_hi(&mut self.canvas.pixels, width, &self.hi, rect);
             } else {
@@ -959,7 +961,7 @@ impl Show {
             .cells
             .iter()
             .map(|c| Refresh {
-                rect: c.rect().intersect(&area),
+                rect: cells_rect(c).intersect(&area),
                 waveform: if out.leave { leave } else { self.quick },
                 full: false,
             })
@@ -979,53 +981,43 @@ impl Show {
 /// Tiles across and down the picture's area, of 40 panel dots (8 of the Game Boy's dots).
 pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
-/// The least time between two updates of the same tile (ms): what the quick mode takes to
-/// show it whole.
-const TILE_GAP_MS: u64 = 120;
-/// A change this big (a share of the tiles, in percent) is a new screen: it goes out whole,
-/// at once, rather than tile by tile as each is ready.
-const BIG_PERCENT: usize = 35;
-/// A new screen goes out once the picture has stood still for a look (the game finished
-/// drawing it), or after this long (ms) if it keeps moving.
-const BIG_HOLD_MS: u64 = 100;
-/// The driver takes 64 updates in flight; stay well below, counting each for this long.
-const MAX_IN_FLIGHT: usize = 32;
-const FLIGHT_MS: u64 = 300;
-/// When the panel takes no more (it is cold, or busy), nothing is sent for this long, then
-/// twice as long each time it is still full, up to the most; then everything that waited
-/// goes as one picture.
-const BACKOFF_MS: u64 = 80;
-const BACKOFF_MOST_MS: u64 = 640;
-/// The most rectangles one step sends.
-const MAX_RECTS: usize = 6;
+const GRID: Grid = Grid::new(COLS, ROWS);
+
+/// How the picture is sent (Tusche's sender, `crates/tusche`):
+///
+/// - a tile again only when the panel has shown it whole (0.12 s, what the quick mode
+///   takes);
+/// - a change of 35 % of the tiles is a new screen: it goes out whole, once the picture
+///   has stood still for a look (the game finished drawing it) or after 0.1 s;
+/// - the driver takes 64 updates in flight: at most 32 are counted, each for 0.3 s;
+/// - when the panel takes no more (it is cold, or busy), nothing is sent for 80 ms, then
+///   twice as long each time it is still full, up to 640 ms; then everything that waited
+///   goes as one picture;
+/// - at most six rectangles a step.
+const PACE: tusche::Pace = tusche::Pace {
+    gap_ms: 120,
+    big_percent: 35,
+    settle_ms: Some(100),
+    max_in_flight: 32,
+    flight_ms: 300,
+    backoff_ms: 80,
+    backoff_most_ms: 640,
+    max_rects: 6,
+    leave: Leave::First,
+};
 
 /// Tiles `col .. col + cols`, `row .. row + rows`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cells {
-    pub col: usize,
-    pub row: usize,
-    pub cols: usize,
-    pub rows: usize,
-}
+pub use tusche::tiles::Cells;
 
-impl Cells {
-    fn rect(&self) -> Rect {
-        let t = (TILE as i32 * pad::SCALE) as u32;
-        Rect::new(
-            pad::PICTURE.x + (self.col as u32 * t) as i32,
-            pad::PICTURE.y + (self.row as u32 * t) as i32,
-            self.cols as u32 * t,
-            self.rows as u32 * t,
-        )
-    }
-    fn area(&self) -> usize {
-        self.cols * self.rows
-    }
-    fn join(&self, o: &Cells) -> Cells {
-        let (c0, r0) = (self.col.min(o.col), self.row.min(o.row));
-        let (c1, r1) = ((self.col + self.cols).max(o.col + o.cols), (self.row + self.rows).max(o.row + o.rows));
-        Cells { col: c0, row: r0, cols: c1 - c0, rows: r1 - r0 }
-    }
+/// Where tiles are on the screen.
+fn cells_rect(c: &Cells) -> Rect {
+    let t = (TILE as i32 * pad::SCALE) as u32;
+    Rect::new(
+        pad::PICTURE.x + (c.col as u32 * t) as i32,
+        pad::PICTURE.y + (c.row as u32 * t) as i32,
+        c.cols as u32 * t,
+        c.rows as u32 * t,
+    )
 }
 
 /// What goes out now.
@@ -1049,230 +1041,52 @@ pub struct Out {
 ///   and the game has finished drawing (the picture stood still for a look, or
 ///   [`BIG_HOLD_MS`] passed), and goes out as one picture.
 /// - **Never too many in flight**: the driver refuses more than 64 updates at once.
-pub struct Sender {
-    dirty: [bool; COLS * ROWS],
-    sent: [Option<u64>; COLS * ROWS],
-    /// Shown by a full redraw: not yet sent in the quick mode.
-    fresh: [bool; COLS * ROWS],
-    /// How many tiles the last look found changed.
-    last_changes: usize,
-    /// When a big change began to wait.
-    big_since: Option<u64>,
-    flight: VecDeque<u64>,
-    /// The panel was full: nothing goes out before this (ms), how long that pause was, and
-    /// when it was last full. `recovering`: nothing went out since.
-    paused_until: u64,
-    backoff: u64,
-    full_ms: Option<u64>,
-    recovering: bool,
-}
+pub struct Sender(tusche::Sender);
 
 impl Default for Sender {
     fn default() -> Sender {
-        Sender {
-            dirty: [false; COLS * ROWS],
-            sent: [None; COLS * ROWS],
-            fresh: [true; COLS * ROWS],
-            last_changes: 0,
-            big_since: None,
-            flight: VecDeque::new(),
-            paused_until: 0,
-            backoff: 0,
-            full_ms: None,
-            recovering: false,
-        }
+        Sender(tusche::Sender::new(GRID, PACE))
     }
 }
 
 impl Sender {
     pub fn mark(&mut self, col: usize, row: usize) {
-        self.dirty[row * COLS + col] = true;
+        self.0.mark(row * COLS + col);
     }
 
     /// A look at the picture found `changes` tiles changed.
     pub fn looked(&mut self, changes: usize, _now_ms: u64) {
-        self.last_changes = changes;
+        self.0.looked(changes);
     }
 
     /// The whole picture was drawn by other means.
     pub fn redrawn(&mut self) {
-        *self = Sender::default();
+        self.0.redrawn();
     }
 
     pub fn at_rest(&self) -> bool {
-        !self.dirty.contains(&true)
+        self.0.at_rest()
     }
 
     /// The panel took no more: these go again, after a pause, so as not to pile more onto
     /// a panel that is behind.
     pub fn not_sent(&mut self, cells: &[Cells], now_ms: u64) {
-        // Full again soon after it was: a longer pause.
-        let again = self.full_ms.is_some_and(|t| now_ms.saturating_sub(t) < 1000);
-        self.backoff = if again { (self.backoff * 2).min(BACKOFF_MOST_MS) } else { BACKOFF_MS };
-        self.full_ms = Some(now_ms);
-        self.recovering = true;
-        self.paused_until = now_ms + self.backoff;
-        // What went out before the panel was full counts as in flight a while yet.
-        self.flight.clear();
-        self.flight.extend(std::iter::repeat_n(now_ms + FLIGHT_MS, MAX_IN_FLIGHT / 2));
-        for c in cells {
-            for row in c.row..c.row + c.rows {
-                for col in c.col..c.col + c.cols {
-                    self.dirty[row * COLS + col] = true;
-                    self.sent[row * COLS + col] = None;
-                }
-            }
-        }
+        let tiles: Vec<usize> = cells.iter().flat_map(|c| c.tiles(GRID)).collect();
+        self.0.not_sent(&tiles, now_ms);
     }
 
-    /// What goes to the panel at `now_ms`, if anything.
+    /// What goes to the panel at `now_ms`, if anything: the tiles that are due, in few
+    /// rectangles (fewer the fuller the panel is; one after it was full).
     pub fn step(&mut self, now_ms: u64) -> Option<Out> {
-        while self.flight.front().is_some_and(|t| *t <= now_ms) {
-            self.flight.pop_front();
-        }
-        let ready = |i: usize, s: &Sender| s.sent[i].is_none_or(|t| now_ms.saturating_sub(t) >= TILE_GAP_MS);
-        let dirty = self.dirty.iter().filter(|d| **d).count();
-        if dirty == 0 {
-            self.big_since = None;
-            return None;
-        }
-        if now_ms < self.paused_until {
-            return None;
-        }
-        // Coming back after the panel was full: all that waited, as one picture.
-        let recovering = self.recovering;
-        let room = MAX_IN_FLIGHT.saturating_sub(self.flight.len());
-        if room < 2 {
-            return None;
-        }
-        let mask: Vec<bool> = if recovering {
-            if !(0..COLS * ROWS).all(|i| !self.dirty[i] || ready(i, self)) {
-                return None;
-            }
-            self.dirty.to_vec()
-        } else if dirty * 100 >= COLS * ROWS * BIG_PERCENT {
-            // A new screen: all of it together, when all of it is ready.
-            let since = *self.big_since.get_or_insert(now_ms);
-            let all_ready = (0..COLS * ROWS).all(|i| !self.dirty[i] || ready(i, self));
-            let drawn = self.last_changes == 0 || now_ms.saturating_sub(since) >= BIG_HOLD_MS;
-            if !(all_ready && drawn) {
-                return None;
-            }
-            self.big_since = None;
-            self.dirty.to_vec()
-        } else {
-            self.big_since = None;
-            // A thing that moves (a character) covers more than one tile: the changed tiles
-            // that touch go out together, when all of them are ready, so that it is never
-            // shown half here and half there.
-            let mut mask = vec![false; COLS * ROWS];
-            for piece in pieces(&self.dirty) {
-                if piece.iter().all(|&i| ready(i, self)) {
-                    piece.iter().for_each(|&i| mask[i] = true);
-                }
-            }
-            mask
-        };
-        if !mask.contains(&true) {
-            return None;
-        }
+        let out = self.0.step(now_ms)?;
         // Tiles from a full redraw go first, apart, in the mode that drives from greys.
-        let fresh: Vec<bool> = mask.iter().zip(&self.fresh).map(|(m, f)| *m && *f).collect();
-        let leave = fresh.contains(&true);
-        let mask = if leave { fresh } else { mask };
-        let most = if recovering { 1 } else { MAX_RECTS.min(room / 2).max(1) };
-        let cells = merge(&mask, most);
-        self.recovering = false;
-        for (i, m) in mask.iter().enumerate() {
-            if *m {
-                self.dirty[i] = false;
-                self.fresh[i] = false;
-                self.sent[i] = Some(now_ms);
-            }
-        }
-        self.flight.extend(std::iter::repeat_n(now_ms + FLIGHT_MS, cells.len()));
+        let leave = !out.leave.is_empty();
+        let tiles = if leave { &out.leave } else { &out.tiles };
+        let most = if out.recovered { 1 } else { self.0.most_rects(now_ms) };
+        let cells = tiles::rects(tiles, GRID, most, Join::Runs);
+        self.0.flying(cells.len(), now_ms);
         Some(Out { cells, leave })
     }
-}
-
-/// The marked tiles in pieces that touch, at a side or a corner.
-fn pieces(mask: &[bool]) -> Vec<Vec<usize>> {
-    let mut seen = vec![false; mask.len()];
-    let mut out = Vec::new();
-    for start in 0..mask.len() {
-        if !mask[start] || seen[start] {
-            continue;
-        }
-        seen[start] = true;
-        let mut piece = vec![start];
-        let mut k = 0;
-        while k < piece.len() {
-            let (col, row) = ((piece[k] % COLS) as i32, (piece[k] / COLS) as i32);
-            k += 1;
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let (c, r) = (col + dx, row + dy);
-                    if c < 0 || r < 0 || c >= COLS as i32 || r >= ROWS as i32 {
-                        continue;
-                    }
-                    let j = r as usize * COLS + c as usize;
-                    if mask[j] && !seen[j] {
-                        seen[j] = true;
-                        piece.push(j);
-                    }
-                }
-            }
-        }
-        out.push(piece);
-    }
-    out
-}
-
-/// The marked tiles as rectangles that hold nothing else: runs of a row, joined with the
-/// same run in the rows below.
-fn exact(mask: &[bool]) -> Vec<Cells> {
-    let mut out: Vec<Cells> = Vec::new();
-    for row in 0..ROWS {
-        let mut col = 0;
-        while col < COLS {
-            if !mask[row * COLS + col] {
-                col += 1;
-                continue;
-            }
-            let start = col;
-            while col < COLS && mask[row * COLS + col] {
-                col += 1;
-            }
-            match out.iter_mut().find(|c| c.col == start && c.cols == col - start && c.row + c.rows == row) {
-                Some(c) => c.rows += 1,
-                None => out.push(Cells { col: start, row, cols: col - start, rows: 1 }),
-            }
-        }
-    }
-    out
-}
-
-/// The marked tiles in at most `max` rectangles, which may take in unmarked tiles (the
-/// panel drives only the pixels that change): the two whose joining adds the least are
-/// joined until they are few enough.
-fn merge(mask: &[bool], max: usize) -> Vec<Cells> {
-    let mut v = exact(mask);
-    while v.len() > max {
-        let mut best = (usize::MAX, 0, 1);
-        for i in 0..v.len() {
-            for j in i + 1..v.len() {
-                let extra = v[i].join(&v[j]).area().saturating_sub(v[i].area() + v[j].area());
-                if extra < best.0 {
-                    best = (extra, i, j);
-                }
-            }
-        }
-        let (_, i, j) = best;
-        let joined = v[i].join(&v[j]);
-        v.swap_remove(j);
-        v[i] = joined;
-    }
-    v
 }
 
 /// The console's own screen `hi` into `rect` of the screen.
@@ -1613,10 +1427,9 @@ mod tests {
 
     /// A sender whose tiles have all been sent once in the quick mode.
     fn sender() -> Sender {
-        Sender {
-            fresh: [false; COLS * ROWS],
-            ..Sender::default()
-        }
+        let mut s = Sender::default();
+        s.0.settled();
+        s
     }
 
     fn one(col: usize, row: usize) -> Cells {
