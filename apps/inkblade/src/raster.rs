@@ -167,9 +167,11 @@ pub struct Raster {
     pub dots: Vec<u8>,
     left: Vec<f32>,
     right: Vec<f32>,
-    /// The greys from which a dot is light, for each place in the 4 by 4 pattern
-    /// (Tusche's ordered pattern: the middle of each step, from 8 to 248).
-    steps: [[u16; 4]; 4],
+    /// The greys from which a dot is light, for each place in the pattern, row by row,
+    /// and the pattern's side: Tusche's ordered pattern, 4 by 4 (the middle of each
+    /// step, from 8 to 248), unless blue noise is chosen ([`Raster::set_blue`]).
+    steps: Vec<u16>,
+    side: usize,
 }
 
 impl Default for Raster {
@@ -185,12 +187,15 @@ impl Default for Raster {
             dots: vec![0; W * H],
             left: vec![0.0; H],
             right: vec![0.0; H],
-            steps: {
-                let pattern = tusche::Pattern::bayer4();
-                std::array::from_fn(|y| std::array::from_fn(|x| pattern.row(y)[x]))
-            },
+            steps: steps_of(&tusche::Pattern::bayer4()),
+            side: 4,
         }
     }
+}
+
+/// A pattern's thresholds, row by row.
+fn steps_of(p: &tusche::Pattern) -> Vec<u16> {
+    (0..p.height()).flat_map(|y| p.row(y).to_vec()).collect()
 }
 
 const LIGHT: V3 = v3(-0.48, 0.74, -0.47);
@@ -250,6 +255,13 @@ impl Raster {
         }
     }
 
+    /// Greys as blue noise (no grid of rows and columns), or as the ordered pattern.
+    /// What is drawn next is in the new dots.
+    pub fn set_blue(&mut self, blue: bool) {
+        let pattern = if blue { tusche::Pattern::blue(32, 1).clamped(8, 248) } else { tusche::Pattern::bayer4() };
+        (self.steps, self.side) = (steps_of(&pattern), pattern.width());
+    }
+
     /// Tile `i` as dots, with its lines. Returns whether a dot turned.
     fn ink(&mut self, i: usize) -> bool {
         let (x, y) = (i % COLS * TILE, i / COLS * TILE);
@@ -264,9 +276,10 @@ impl Raster {
             let d = &self.now.who[down..down + TILE];
             let g = &self.now.grey[o..o + TILE];
             let out = &mut self.dots[o..o + TILE];
-            let steps: [u16; 4] = self.steps[row % 4];
+            let n = self.side;
+            let steps = &self.steps[row % n * n..(row % n + 1) * n];
             for k in 0..TILE {
-                let light = g[k] as u16 >= steps[k % 4];
+                let light = g[k] as u16 >= steps[(x + k) % n];
                 let inside = (who[k] == r[k]) & (who[k] == d[k]);
                 // A line is ink on the island and chalk where a figure is before the dark.
                 let dark = (who[k] == VOID) | (r[k] == VOID) | (d[k] == VOID);

@@ -31,6 +31,8 @@ use crate::raster::{COLS, ROWS};
 pub const SMOOTH_MS: u64 = 22;
 /// The same, for the time the panel takes to turn a dot.
 pub const STEADY_MS: u64 = 120;
+/// The same, for a picture looked at 60 times a second: a tile at every look.
+pub const QUICK_MS: u64 = 14;
 /// A change this big (percent of the tiles) is a new view: it goes out whole.
 pub const BIG_PERCENT: usize = 30;
 pub const MAX_IN_FLIGHT: usize = 36;

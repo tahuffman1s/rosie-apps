@@ -199,12 +199,26 @@ impl Pattern {
             rank[at] = k as u32;
         }
         // The dot of rank r is black for the greys darker than (n - r - 1/2) of n: the
-        // first dots are the last to go as a grey lightens.
+        // first dots are the last to go as a grey lightens. (Black is all black: no dot
+        // is light for it.)
         let t: Vec<u16> = rank
             .iter()
-            .map(|r| ((2 * (n as u32 - r) - 1) * 128 / n as u32) as u16)
+            .map(|r| (((2 * (n as u32 - r) - 1) * 128 / n as u32) as u16).max(1))
             .collect();
         Pattern::from_thresholds(size, size, &t)
+    }
+
+    /// The same pattern with its ends cut: greys under `black` are all black and greys
+    /// from `white` all white, as with a pattern of few steps. (A pattern of many steps
+    /// shows a near-black as black with a few light dots, which a picture meant to be
+    /// black there does not want.)
+    pub fn clamped(&self, black: u8, white: u8) -> Pattern {
+        let t: Vec<u16> = self
+            .t
+            .iter()
+            .map(|t| (*t).clamp(black as u16, white as u16))
+            .collect();
+        Pattern::from_thresholds(self.w, self.h, &t)
     }
 
     pub fn width(&self) -> usize {
@@ -311,6 +325,11 @@ mod tests {
             );
         }
         assert!(p.greys() > 250);
+        assert_eq!(
+            (p.blacks(0), p.blacks(255)),
+            (1024, 0),
+            "black is black and white is white"
+        );
         // Evenly: at a light grey no two black dots touch, round the edges too; at a
         // dark one no two white dots.
         for (g, ink) in [(224u8, true), (32, false)] {

@@ -59,6 +59,7 @@ enum Pick {
     GoOn,
     Pace,
     Motion,
+    Dots,
     How,
     Title,
     Resume,
@@ -98,6 +99,9 @@ pub fn run(cx: &mut Ctx) -> End {
         sim_ms: 0,
         trace: trace(),
     };
+    if app.kept.blue {
+        app.r.set_blue(true);
+    }
     let end = app.all().unwrap_err();
     let _ = app
         .cx
@@ -312,7 +316,8 @@ impl App<'_> {
                 items.push(item(Pick::New, "PLAY", 12, y2, 800, 124));
             }
             y2 += 144;
-            let motion = if k.steady { "STEADY" } else { "SMOOTH" };
+            let motion = k.motion_name();
+            let dots = if k.blue { "BLUE NOISE" } else { "ORDERED" };
             items.extend([
                 item(
                     Pick::Pace,
@@ -325,6 +330,7 @@ impl App<'_> {
                 item(Pick::Motion, format!("MOTION: {motion}"), 420, y2, 392, 96),
                 item(Pick::How, "HOW TO PLAY", 12, y2 + 112, 392, 96),
                 item(Pick::Close, "CLOSE", 420, y2 + 112, 392, 96),
+                item(Pick::Dots, format!("DOTS: {dots}"), 12, y2 + 220, 800, 78),
             ]);
             (vec![best], items)
         };
@@ -340,7 +346,14 @@ impl App<'_> {
                 }
                 Pick::GoOn => return Ok(()),
                 Pick::Pace => self.kept.pace = (self.kept.pace + 1) % 3,
-                Pick::Motion => self.kept.steady = !self.kept.steady,
+                Pick::Motion => self.kept.next_motion(),
+                Pick::Dots => {
+                    // The whole picture in the other dots.
+                    self.kept.blue = !self.kept.blue;
+                    self.r.set_blue(self.kept.blue);
+                    self.save();
+                    return self.title();
+                }
                 Pick::How => {
                     self.how()?;
                     return self.title();
@@ -443,7 +456,7 @@ To take a line back, end it below the picture.";
             self.controls(&mut g);
             // A line begun or let go shows at once; one being drawn, as often as is any use.
             if g.poke && g.pen.is_some() {
-                g.next_look = g.next_look.min(g.looked + PEN_MS);
+                g.next_look = g.next_look.min(g.looked + PEN_MS.min(self.kept.look_ms()));
             }
             if g.poke && g.pen.is_none() || now >= g.next_look {
                 self.look(&mut g);
@@ -483,7 +496,7 @@ To take a line back, end it below the picture.";
         self.show(Rect::new(0, 0, SW as u32, SH as u32), Waveform::Gc16, true);
         g.send.redrawn();
         g.clock = self.now();
-        g.next_look = g.clock + LOOK_MS;
+        g.next_look = g.clock + self.kept.look_ms();
         g.touched = g.clock;
     }
 
@@ -551,7 +564,7 @@ To take a line back, end it below the picture.";
                 g.send.mark(i);
             }
         }
-        g.next_look = now + LOOK_MS;
+        g.next_look = now + self.kept.look_ms();
         g.looked = now;
         self.controls(g);
         if std::mem::take(&mut g.w.turned) {
@@ -586,7 +599,7 @@ To take a line back, end it below the picture.";
         }
         // The game waited for it.
         g.clock = self.now();
-        g.next_look = g.clock + LOOK_MS;
+        g.next_look = g.clock + self.kept.look_ms();
     }
 
     /// The panel's quickest mode.

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::pace::{SMOOTH_MS, STEADY_MS};
+use crate::pace::{QUICK_MS, SMOOTH_MS, STEADY_MS};
 use crate::world::{Run, BOONS};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -10,6 +10,10 @@ pub struct Kept {
     /// How fast the foes are: 0 calm, 1 brisk, 2 fierce.
     pub pace: usize,
     pub steady: bool,
+    /// The picture is looked at 60 times a second and sent at once.
+    pub quick: bool,
+    /// Blue noise in the place of the ordered pattern.
+    pub blue: bool,
     pub best_score: u32,
     pub best_floor: u32,
     pub runs: u32,
@@ -22,6 +26,8 @@ impl Default for Kept {
         Kept {
             pace: 1,
             steady: false,
+            quick: false,
+            blue: false,
             best_score: 0,
             best_floor: 0,
             runs: 0,
@@ -38,17 +44,44 @@ impl Kept {
         [0.72, 0.92, 1.15][self.pace.min(2)]
     }
     pub fn gap_ms(&self) -> u64 {
-        if self.steady {
+        if self.quick {
+            QUICK_MS
+        } else if self.steady {
             STEADY_MS
         } else {
             SMOOTH_MS
         }
     }
+    pub fn motion_name(&self) -> &'static str {
+        if self.quick {
+            "QUICK"
+        } else if self.steady {
+            "STEADY"
+        } else {
+            "SMOOTH"
+        }
+    }
+    /// The next way of the three: smooth, steady, quick.
+    pub fn next_motion(&mut self) {
+        (self.steady, self.quick) = match (self.steady, self.quick) {
+            (false, false) => (true, false),
+            (true, false) => (false, true),
+            _ => (false, false),
+        };
+    }
+    /// How often the picture is looked at (ms): 25 times a second, or 60.
+    pub fn look_ms(&self) -> u64 {
+        if self.quick {
+            16
+        } else {
+            40
+        }
+    }
 
     pub fn text(&self) -> String {
         let mut t = format!(
-            "pace={}\nsteady={}\nbest_score={}\nbest_floor={}\nruns={}\n",
-            self.pace, self.steady as u8, self.best_score, self.best_floor, self.runs
+            "pace={}\nsteady={}\nquick={}\nblue={}\nbest_score={}\nbest_floor={}\nruns={}\n",
+            self.pace, self.steady as u8, self.quick as u8, self.blue as u8, self.best_score, self.best_floor, self.runs
         );
         if let Some(r) = &self.run {
             t += &format!(
@@ -74,6 +107,8 @@ impl Kept {
             match name {
                 "pace" => k.pace = (n as usize).min(2),
                 "steady" => k.steady = n == 1,
+                "quick" => k.quick = n == 1,
+                "blue" => k.blue = n == 1,
                 "best_score" => k.best_score = n,
                 "best_floor" => k.best_floor = n,
                 "runs" => k.runs = n,
@@ -133,6 +168,8 @@ mod tests {
         let mut k = Kept {
             pace: 2,
             steady: true,
+            quick: false,
+            blue: true,
             best_score: 4321,
             ..Kept::default()
         };

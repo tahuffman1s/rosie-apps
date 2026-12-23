@@ -158,7 +158,7 @@ impl Dots {
     /// The dots without the ordered pattern's grid (blue noise), or with it. Every tile
     /// is drawn again.
     pub fn set_blue(&mut self, blue: bool) {
-        self.0.set_pattern(if blue { Pattern::blue(32, 1) } else { Pattern::bayer4() });
+        self.0.set_pattern(if blue { Pattern::blue(32, 1).clamped(8, 248) } else { Pattern::bayer4() });
     }
 
     /// The dots in the panel's four quick greys, or in black and white.
