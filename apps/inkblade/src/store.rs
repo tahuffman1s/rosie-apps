@@ -14,6 +14,9 @@ pub struct Kept {
     pub quick: bool,
     /// Blue noise in the place of the ordered pattern.
     pub blue: bool,
+    /// A picture that stands still is shown once more in greys, which takes the quick
+    /// mode's shadows away.
+    pub clean: bool,
     pub best_score: u32,
     pub best_floor: u32,
     pub runs: u32,
@@ -28,6 +31,7 @@ impl Default for Kept {
             steady: false,
             quick: false,
             blue: false,
+            clean: false,
             best_score: 0,
             best_floor: 0,
             runs: 0,
@@ -80,8 +84,8 @@ impl Kept {
 
     pub fn text(&self) -> String {
         let mut t = format!(
-            "pace={}\nsteady={}\nquick={}\nblue={}\nbest_score={}\nbest_floor={}\nruns={}\n",
-            self.pace, self.steady as u8, self.quick as u8, self.blue as u8, self.best_score, self.best_floor, self.runs
+            "pace={}\nsteady={}\nquick={}\nblue={}\nclean={}\nbest_score={}\nbest_floor={}\nruns={}\n",
+            self.pace, self.steady as u8, self.quick as u8, self.blue as u8, self.clean as u8, self.best_score, self.best_floor, self.runs
         );
         if let Some(r) = &self.run {
             t += &format!(
@@ -109,6 +113,7 @@ impl Kept {
                 "steady" => k.steady = n == 1,
                 "quick" => k.quick = n == 1,
                 "blue" => k.blue = n == 1,
+                "clean" => k.clean = n == 1,
                 "best_score" => k.best_score = n,
                 "best_floor" => k.best_floor = n,
                 "runs" => k.runs = n,
@@ -170,6 +175,7 @@ mod tests {
             steady: true,
             quick: false,
             blue: true,
+            clean: true,
             best_score: 4321,
             ..Kept::default()
         };

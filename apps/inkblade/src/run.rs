@@ -13,7 +13,9 @@ use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
 use crate::math::{Rng, V2};
-use crate::pace::{self, Sender};
+use crate::pace;
+use tusche::present::{Flush, Options, Presenter, Rest};
+use tusche::Join;
 use crate::pad::{self, Btn, Hud, Look, HUD, MENU, PICTURE, SH, SW};
 use crate::raster::{Raster, COLS, H, N, TILE, W};
 use crate::store::Kept;
@@ -60,6 +62,7 @@ enum Pick {
     Pace,
     Motion,
     Dots,
+    Still,
     How,
     Title,
     Resume,
@@ -317,7 +320,7 @@ impl App<'_> {
             }
             y2 += 144;
             let motion = k.motion_name();
-            let dots = if k.blue { "BLUE NOISE" } else { "ORDERED" };
+            let dots = if k.blue { "BLUE" } else { "ORDERED" };
             items.extend([
                 item(
                     Pick::Pace,
@@ -330,7 +333,8 @@ impl App<'_> {
                 item(Pick::Motion, format!("MOTION: {motion}"), 420, y2, 392, 96),
                 item(Pick::How, "HOW TO PLAY", 12, y2 + 112, 392, 96),
                 item(Pick::Close, "CLOSE", 420, y2 + 112, 392, 96),
-                item(Pick::Dots, format!("DOTS: {dots}"), 12, y2 + 220, 800, 78),
+                item(Pick::Dots, format!("DOTS: {dots}"), 12, y2 + 220, 392, 78),
+                item(Pick::Still, format!("STILL: {}", if k.clean { "CLEANED" } else { "AS IT IS" }), 420, y2 + 220, 392, 78),
             ]);
             (vec![best], items)
         };
@@ -347,6 +351,8 @@ impl App<'_> {
                 Pick::GoOn => return Ok(()),
                 Pick::Pace => self.kept.pace = (self.kept.pace + 1) % 3,
                 Pick::Motion => self.kept.next_motion(),
+                // A picture that stands still shown once more in greys, or left alone.
+                Pick::Still => self.kept.clean = !self.kept.clean,
                 Pick::Dots => {
                     // The whole picture in the other dots.
                     self.kept.blue = !self.kept.blue;
@@ -411,7 +417,7 @@ To take a line back, end it below the picture.";
         loop {
             let now = self.now();
             let mut wait = g.next_look.saturating_sub(now);
-            if !g.send.at_rest() {
+            if !g.show.at_rest() {
                 wait = wait.min(20);
             }
             let events = self.poll(wait)?;
@@ -494,7 +500,7 @@ To take a line back, end it below the picture.";
         g.hud = g.now_hud();
         pad::hud(&mut self.c, None, g.hud);
         self.show(Rect::new(0, 0, SW as u32, SH as u32), Waveform::Gc16, true);
-        g.send.redrawn();
+        g.show.redrawn(&tusche::Frame { pixels: &self.c.pixels, width: SW as usize, height: SH as usize });
         g.clock = self.now();
         g.next_look = g.clock + self.kept.look_ms();
         g.touched = g.clock;
@@ -525,7 +531,8 @@ To take a line back, end it below the picture.";
             })
             .collect();
         if self.present(&list) {
-            g.send.flying(list.len(), self.now());
+            let now = self.now();
+            g.show.sender().flying(list.len(), now);
         } else {
             g.owed = rects;
         }
@@ -558,10 +565,10 @@ To take a line back, end it below the picture.";
         for k in 0..g.changed.len() {
             let i = g.changed[k];
             // A dot that turned and turned back before it was sent is nothing to send.
-            if self.same(i) && !g.late[i] {
-                g.send.unmark(i);
+            if self.same(i) && g.show.is_shown(i, &self.c.pixels, SW as usize) {
+                g.show.sender().unmark(i);
             } else {
-                g.send.mark(i);
+                g.show.mark(i);
             }
         }
         g.next_look = now + self.kept.look_ms();
@@ -582,8 +589,7 @@ To take a line back, end it below the picture.";
             let cols = k * COLS / STRIPS..(k + 1) * COLS / STRIPS;
             for i in (0..N).filter(|i| cols.contains(&(i % COLS))) {
                 self.blit(i);
-                g.late[i] = false;
-                g.send.unmark(i);
+                g.show.sender().unmark(i);
             }
             let rect = Rect::new(
                 PICTURE.x + (cols.start * TILE) as i32,
@@ -592,7 +598,12 @@ To take a line back, end it below the picture.";
                 H as u32,
             );
             self.show(rect, quick, false);
-            g.send.flying(1, self.now());
+            // The panel has these tiles as the canvas has them now.
+            for i in (0..N).filter(|i| cols.contains(&(i % COLS))) {
+                g.show.sent(i, &self.c.pixels, SW as usize);
+            }
+            let now = self.now();
+            g.show.sender().flying(1, now);
             if !self.sim {
                 std::thread::sleep(Duration::from_millis(18));
             }
@@ -620,55 +631,23 @@ To take a line back, end it below the picture.";
         })
     }
 
-    /// Send what is due.
+    /// Send what is due: Tusche's presenter has the tiles that are due copied into the
+    /// canvas, and gives the panel those that are other than it has them (those that
+    /// leave the greys in the mode that drives from them, the rest in the quickest).
     fn flush(&mut self, g: &mut Game) {
         let now = self.now();
-        let Some(out) = g.send.step(now) else {
-            return;
-        };
         let quick = self.quick();
-        let most = g.send.most_rects(now);
-        let mut tiles = Vec::with_capacity(out.tiles.len() + out.leave.len());
-        let mut list: Vec<Refresh> = Vec::new();
-        let t = TILE as u32;
-        // Those that leave the greys first: the quickest mode would count their dots as
-        // shown without driving them.
-        for (part, waveform) in [(&out.leave, Waveform::Du), (&out.tiles, quick)] {
-            let mut new = Vec::with_capacity(part.len());
-            for &i in part {
-                if self.blit(i) || g.late[i] {
-                    g.late[i] = false;
-                    new.push(i);
-                }
+        let dots = &self.r.dots;
+        let mut panel = tusche_rosie::Display { cx: &mut *self.cx, quick };
+        let done = g.show.flush(now, &mut panel, &mut self.c.pixels, SW as usize, |i, _, _, pixels| {
+            let (x, y) = (i % COLS * TILE, i / COLS * TILE);
+            for row in y..y + TILE {
+                let o = (PICTURE.y as usize + row) * SW as usize + PICTURE.x as usize + x;
+                pixels[o..o + TILE].copy_from_slice(&dots[row * W + x..row * W + x + TILE]);
             }
-            if new.is_empty() {
-                continue;
-            }
-            list.extend(pace::rects(&new, most).iter().map(|r| Refresh {
-                rect: Rect::new(
-                    PICTURE.x + (r.col * TILE) as i32,
-                    PICTURE.y + (r.row * TILE) as i32,
-                    r.cols as u32 * t,
-                    r.rows as u32 * t,
-                ),
-                waveform,
-                full: false,
-            }));
-            tiles.append(&mut new);
-        }
-        if tiles.is_empty() {
-            return;
-        }
-        if self.trace {
-            eprintln!("t={now} tiles={} rects={}", tiles.len(), list.len());
-        }
-        if self.present(&list) {
-            g.send.flying(list.len(), now);
-        } else {
-            for &i in &tiles {
-                g.late[i] = true;
-            }
-            g.send.not_sent(&tiles, now);
+        });
+        if let (true, Flush::Sent { tiles, updates }) = (self.trace, done) {
+            eprintln!("t={now} tiles={tiles} rects={updates}");
         }
     }
 
@@ -744,7 +723,8 @@ enum Ask {
 /// A game being played: the world, what is held, and what the panel has.
 struct Game {
     w: World,
-    send: Sender,
+    /// Which tiles go out when, what the panel has, and what it refused (Tusche).
+    show: Presenter,
     /// The finger that draws, and what it has drawn.
     pen: Option<(u32, Vec<V2>)>,
     /// A line let go: for the next step.
@@ -761,8 +741,6 @@ struct Game {
     /// The last input (ms).
     touched: u64,
     changed: Vec<usize>,
-    /// Tiles in the canvas that the panel did not take.
-    late: Vec<bool>,
     owed: Vec<Rect>,
     look: Look,
     hud: Hud,
@@ -772,7 +750,12 @@ impl Game {
     fn new(w: World, kept: &Kept) -> Game {
         Game {
             w,
-            send: pace::sender(kept.gap_ms()),
+            show: Presenter::new(
+                tusche::Rect::new(PICTURE.x, PICTURE.y, W as u32, H as u32),
+                TILE as u32,
+                pace::pace(kept.gap_ms()),
+                Options { join: Join::Pieces, rest: kept.clean.then(Rest::default), ..Options::default() },
+            ),
             pen: None,
             line: None,
             fingers: Vec::new(),
@@ -783,7 +766,6 @@ impl Game {
             looked: 0,
             touched: 0,
             changed: Vec::new(),
-            late: vec![false; raster::N],
             owed: Vec::new(),
             look: Look::default(),
             hud: Hud::default(),
