@@ -451,7 +451,7 @@ impl Console {
         pad::set_sharp(self.settings.sharp);
         pad::set_lefty(self.settings.lefty);
         pad::set_four(self.settings.four_greys);
-        crate::play::set_motion(self.settings.quick_looks, self.settings.run_ahead);
+        crate::play::set_motion(self.settings.quick_looks, self.settings.by_speed, self.settings.run_ahead);
     }
 
     /// The game in the middle of the shelf a favourite, or not.
@@ -626,7 +626,11 @@ impl Console {
                     0 => "OFF".to_string(),
                     m => format!("{m} MIN"),
                 }),
-                ("MOTION", if self.settings.quick_looks { "QUICK" } else { "STEADY" }.to_string()),
+                ("MOTION", match (self.settings.quick_looks, self.settings.by_speed) {
+                    (_, true) => "BY SPEED",
+                    (true, _) => "QUICK",
+                    _ => "STEADY",
+                }.to_string()),
                 ("MOVING IN", if self.settings.four_greys { "4 GREYS" } else { "DOTS" }.to_string()),
                 ("RUN AHEAD", match self.settings.run_ahead {
                     0 => "OFF".to_string(),
@@ -1192,7 +1196,14 @@ impl Console {
                     // Looked at 25 times a second, a tile again when the panel has shown
                     // it; or 60 times, everything at once.
                     "MOTION" => {
-                        self.settings.quick_looks = !self.settings.quick_looks;
+                        // Steady, quick, by speed (at once where the dots a tile turns
+                        // have arrived, held where they are on their way).
+                        let s = &mut self.settings;
+                        (s.quick_looks, s.by_speed) = match (s.quick_looks, s.by_speed) {
+                            (false, false) => (true, false),
+                            (true, false) => (false, true),
+                            _ => (false, false),
+                        };
                         self.apply_options();
                     }
                     // The picture a few of the game's pictures ahead, to make up for the
@@ -2590,7 +2601,7 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         }
     };
     // The panel in its mode for games. Which parts of the picture go out when is the
-    // console's own (`play::Sender`); the screen mode only keeps the panel in game mode.
+    // console's own (`play::Sender`, a Tusche presenter); the screen mode only keeps the panel in game mode.
     let opts = Options {
         still_ms: u64::MAX,
         ..Options::default()

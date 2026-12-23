@@ -25,7 +25,7 @@ use crate::machine::button;
 use crate::machine::{self, Machine};
 use crate::pad;
 use crate::shelf::{read_shot, Game, Meta, Saves, Settings, Writer};
-use tusche::tiles::{self, Grid, Join};
+use tusche::present::{BySpeed, Options, Presenter};
 use tusche::Leave;
 
 /// One picture of the game, in microseconds (59.73 a second).
@@ -52,12 +52,20 @@ static REWIND_MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 /// The options' MOTION and RUN AHEAD, for the second core and the sender.
 static QUICK_LOOKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RUN_AHEAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static BY_SPEED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The picture looked at 60 times a second and sent at once (else 25 times, a tile again
-/// when the panel has shown it), and shown `ahead` pictures ahead of the game.
-pub fn set_motion(quick: bool, ahead: u8) {
-    QUICK_LOOKS.store(quick, std::sync::atomic::Ordering::Relaxed);
+/// The picture looked at 60 times a second and sent at once, or (`by_speed`) at once
+/// where the dots a tile turns have arrived and held where they are on their way (else
+/// 25 times, a tile again when the panel has shown it); and shown `ahead` pictures ahead
+/// of the game.
+pub fn set_motion(quick: bool, by_speed: bool, ahead: u8) {
+    QUICK_LOOKS.store(quick || by_speed, std::sync::atomic::Ordering::Relaxed);
+    BY_SPEED.store(by_speed, std::sync::atomic::Ordering::Relaxed);
     RUN_AHEAD.store(ahead.min(3), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn by_speed() -> bool {
+    BY_SPEED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 fn quick_looks() -> bool {
@@ -765,7 +773,7 @@ impl Show {
             grey: vec![255; W * H],
             next: vec![255; W * H],
             screen,
-            send: Sender::default(),
+            send: sender(),
             due_ms: 0,
             poke: false,
             down: 0,
@@ -880,7 +888,7 @@ impl Show {
             list.push(Refresh { rect: p, waveform: self.quick(), full: false });
             let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
         }
-        self.send.redrawn();
+        self.send.redrawn(&tusche::Frame { pixels: &self.canvas.pixels, width: self.canvas.width as usize, height: self.canvas.height as usize });
     }
 
     /// The console's screen goes from the game's picture to its own or back: all of it at
@@ -889,7 +897,7 @@ impl Show {
         self.take(pic);
         self.paint_all();
         self.present(cx, self.game_area, self.quick(), false);
-        self.send.redrawn();
+        self.send.redrawn(&tusche::Frame { pixels: &self.canvas.pixels, width: self.canvas.width as usize, height: self.canvas.height as usize });
     }
 
     /// The console's own screen, `px` (panel dots), a step of an animation: all of what
@@ -923,7 +931,7 @@ impl Show {
 
     /// The console's own screen, `px` (panel dots): the tiles of it that changed are
     /// marked, to go to the panel with [`flush`](Self::flush).
-    pub fn look_screen(&mut self, cx: &mut Ctx, now_ms: u64, px: &[u8]) {
+    pub fn look_screen(&mut self, cx: &mut Ctx, _now_ms: u64, px: &[u8]) {
         if !self.on_hi {
             self.switch(cx, Pic::Screen(px));
             return;
@@ -936,18 +944,18 @@ impl Show {
                     self.hi[o..o + HI_TILE] != px[o..o + HI_TILE]
                 });
                 if differs {
-                    self.send.mark(tx, ty);
+                    self.send.mark(ty * COLS + tx);
                     changes += 1;
                 }
             }
         }
-        self.send.looked(changes, now_ms);
+        self.send.looked(changes);
         self.hi.copy_from_slice(px);
     }
 
     /// A new picture of the game, put in `next` by `fill`: the tiles of it that changed are
     /// marked, to go to the panel with [`flush`](Self::flush).
-    pub fn look(&mut self, cx: &mut Ctx, now_ms: u64, size: (usize, usize), fill: impl FnOnce(&mut [u8])) {
+    pub fn look(&mut self, cx: &mut Ctx, _now_ms: u64, size: (usize, usize), fill: impl FnOnce(&mut [u8])) {
         let resized = self.next.len() != size.0 * size.1;
         self.next.resize(size.0 * size.1, 255);
         fill(&mut self.next);
@@ -957,7 +965,7 @@ impl Show {
             self.on_hi = false;
             self.paint_all();
             self.present(cx, self.game_area, self.quick(), false);
-            self.send.redrawn();
+            self.send.redrawn(&tusche::Frame { pixels: &self.canvas.pixels, width: self.canvas.width as usize, height: self.canvas.height as usize });
             return;
         }
         let (old, new) = (&self.grey, &self.next);
@@ -978,47 +986,39 @@ impl Show {
                     old[o + x0..o + x1] != new[o + x0..o + x1]
                 });
                 if differs {
-                    self.send.mark(tx, ty);
+                    self.send.mark(ty * COLS + tx);
                     changes += 1;
                 }
             }
         }
-        self.send.looked(changes, now_ms);
+        self.send.looked(changes);
         std::mem::swap(&mut self.grey, &mut self.next);
     }
 
-    /// Send the tiles that are due: see [`Sender`].
+    /// Send the tiles that are due: see [`Sender`]. They are painted into the canvas
+    /// first; those drawn by a full redraw go in the mode that also drives a pixel from
+    /// a grey, then in the quickest.
     pub fn flush(&mut self, cx: &mut Ctx, now_ms: u64) {
-        let Some(out) = self.send.step(now_ms) else {
-            return;
-        };
+        // The options' MOTION. QUICK and BY SPEED: a tile may go at every look, and an
+        // update is counted in flight for little more than the panel takes.
+        let pace = if quick_looks() { tusche::Pace { gap_ms: 14, flight_ms: 150, max_in_flight: 48, max_rects: 5, ..PACE } } else { PACE };
+        if *self.send.sender().pace() != pace {
+            self.send.sender().set_pace(pace);
+        }
+        self.send.set_options(options());
         let width = self.canvas.width as usize;
         let area = self.shown_area();
-        for c in &out.cells {
-            let rect = cells_rect(c).intersect(&area);
-            if self.on_hi {
-                paint_hi(&mut self.canvas.pixels, width, &self.hi, rect);
+        self.send.set_clip(Some(tusche::Rect::new(area.x, area.y, area.w, area.h)));
+        let (grey, hi, on_hi) = (&self.grey, &self.hi, self.on_hi);
+        let mut panel = tusche_rosie::Display { cx, quick: self.quick() };
+        self.send.flush(now_ms, &mut panel, &mut self.canvas.pixels, width, |_, tile, _, pixels| {
+            let rect = Rect::new(tile.x, tile.y, tile.w, tile.h).intersect(&area);
+            if on_hi {
+                paint_hi(pixels, width, hi, rect);
             } else {
-                pad::paint(&mut self.canvas.pixels, width, &self.grey, rect);
+                pad::paint(pixels, width, grey, rect);
             }
-        }
-        // Tiles drawn by a full redraw first go in the mode that also drives a pixel from
-        // a grey, then in the quickest.
-        let quick = self.quick();
-        let leave = if matches!(quick, Waveform::A2 | Waveform::Fast) { Waveform::Du } else { quick };
-        let list: Vec<Refresh> = out
-            .cells
-            .iter()
-            .map(|c| Refresh {
-                rect: cells_rect(c).intersect(&area),
-                waveform: if out.leave { leave } else { quick },
-                full: false,
-            })
-            .collect();
-        if cx.platform_mut().display.present(&self.canvas.frame(), &list).is_err() {
-            // The panel took no more: the same again a moment later.
-            self.send.not_sent(&out.cells, now_ms);
-        }
+        });
     }
 
     /// Nothing waits to go to the panel.
@@ -1030,7 +1030,6 @@ impl Show {
 /// Tiles across and down the picture's area, of 40 panel dots (8 of the Game Boy's dots).
 pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
-const GRID: Grid = Grid::new(COLS, ROWS);
 
 /// How the picture is sent (Tusche's sender, `crates/tusche`):
 ///
@@ -1055,29 +1054,7 @@ const PACE: tusche::Pace = tusche::Pace {
     leave: Leave::First,
 };
 
-/// Tiles `col .. col + cols`, `row .. row + rows`.
-pub use tusche::tiles::Cells;
-
-/// Where tiles are on the screen.
-fn cells_rect(c: &Cells) -> Rect {
-    let t = (TILE as i32 * pad::SCALE) as u32;
-    Rect::new(
-        pad::PICTURE.x + (c.col as u32 * t) as i32,
-        pad::PICTURE.y + (c.row as u32 * t) as i32,
-        c.cols as u32 * t,
-        c.rows as u32 * t,
-    )
-}
-
-/// What goes out now.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Out {
-    pub cells: Vec<Cells>,
-    /// From a full redraw's greys: in the mode that drives from them.
-    pub leave: bool,
-}
-
-/// Which tiles of the picture go to the panel when.
+/// Which tiles of the picture go to the panel when: a Tusche presenter, with [`PACE`].
 ///
 /// - **A small change goes out at once**: a tile that stood still (a button was pressed, a
 ///   cursor moved) is sent the moment it changes; one that keeps changing is sent again
@@ -1090,57 +1067,23 @@ pub struct Out {
 ///   and the game has finished drawing (the picture stood still for a look, or
 ///   [`BIG_HOLD_MS`] passed), and goes out as one picture.
 /// - **Never too many in flight**: the driver refuses more than 64 updates at once.
-pub struct Sender(tusche::Sender);
+pub type Sender = Presenter;
 
-impl Default for Sender {
-    fn default() -> Sender {
-        Sender(tusche::Sender::new(GRID, PACE))
-    }
+/// A sender for the picture in [`pad::PICTURE`], in tiles of 40 panel dots. Every tile
+/// that is due goes out (the panel drives only the dots that changed); after the panel
+/// was full, all that waited goes as one rectangle.
+fn sender() -> Sender {
+    let p = pad::PICTURE;
+    Presenter::new(tusche::Rect::new(p.x, p.y, p.w, p.h), HI_TILE as u32, PACE, options())
 }
 
-impl Sender {
-    pub fn mark(&mut self, col: usize, row: usize) {
-        self.0.mark(row * COLS + col);
-    }
-
-    /// A look at the picture found `changes` tiles changed.
-    pub fn looked(&mut self, changes: usize, _now_ms: u64) {
-        self.0.looked(changes);
-    }
-
-    /// The whole picture was drawn by other means.
-    pub fn redrawn(&mut self) {
-        self.0.redrawn();
-    }
-
-    pub fn at_rest(&self) -> bool {
-        self.0.at_rest()
-    }
-
-    /// The panel took no more: these go again, after a pause, so as not to pile more onto
-    /// a panel that is behind.
-    pub fn not_sent(&mut self, cells: &[Cells], now_ms: u64) {
-        let tiles: Vec<usize> = cells.iter().flat_map(|c| c.tiles(GRID)).collect();
-        self.0.not_sent(&tiles, now_ms);
-    }
-
-    /// What goes to the panel at `now_ms`, if anything: the tiles that are due, in few
-    /// rectangles (fewer the fuller the panel is; one after it was full).
-    pub fn step(&mut self, now_ms: u64) -> Option<Out> {
-        // QUICK: a tile may go at every look, and an update is counted in flight for
-        // little more than the panel takes.
-        let pace = if quick_looks() { tusche::Pace { gap_ms: 14, flight_ms: 150, max_in_flight: 48, max_rects: 5, ..PACE } } else { PACE };
-        if *self.0.pace() != pace {
-            self.0.set_pace(pace);
-        }
-        let out = self.0.step(now_ms)?;
-        // Tiles from a full redraw go first, apart, in the mode that drives from greys.
-        let leave = !out.leave.is_empty();
-        let tiles = if leave { &out.leave } else { &out.tiles };
-        let most = if out.recovered { 1 } else { self.0.most_rects(now_ms) };
-        let cells = tiles::rects(tiles, GRID, most, Join::Runs);
-        self.0.flying(cells.len(), now_ms);
-        Some(Out { cells, leave })
+/// How the presenter sends, by the options' MOTION.
+fn options() -> Options {
+    Options {
+        skip_unchanged: false,
+        whole_after_full: true,
+        by_speed: by_speed().then_some(BySpeed { dot_ms: 120, turn_percent: 0 }),
+        ..Options::default()
     }
 }
 
@@ -1479,128 +1422,6 @@ pub fn fast_effect(grey: &mut [u8], (w, h): (usize, usize), speed: u32, step: u6
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A sender whose tiles have all been sent once in the quick mode.
-    fn sender() -> Sender {
-        let mut s = Sender::default();
-        s.0.settled();
-        s
-    }
-
-    fn one(col: usize, row: usize) -> Cells {
-        Cells { col, row, cols: 1, rows: 1 }
-    }
-
-    #[test]
-    fn a_small_change_goes_out_at_once_and_a_busy_tile_is_paced() {
-        let mut s = sender();
-        s.mark(3, 4);
-        s.looked(1, 1000);
-        assert_eq!(s.step(1000).unwrap().cells, vec![one(3, 4)]);
-        s.mark(3, 4);
-        s.mark(10, 10);
-        s.looked(2, 1040);
-        assert_eq!(s.step(1040).unwrap().cells, vec![one(10, 10)], "a still tile at once");
-        assert!(s.step(1080).is_none(), "the busy one waits for the panel");
-        assert_eq!(s.step(1120).unwrap().cells, vec![one(3, 4)]);
-        assert!(s.at_rest());
-    }
-
-    #[test]
-    fn tiles_that_touch_go_out_together() {
-        let mut s = sender();
-        // A character two tiles wide stands at (5, 5) and (6, 5); its right half was sent
-        // a moment ago (it turned).
-        s.mark(6, 5);
-        s.looked(1, 0);
-        s.step(0).unwrap();
-        // It steps right: both halves change, and a tile far off.
-        s.mark(5, 5);
-        s.mark(6, 5);
-        s.mark(15, 2);
-        s.looked(3, 40);
-        assert_eq!(s.step(40).unwrap().cells, vec![one(15, 2)], "not half of it");
-        assert!(s.step(80).is_none());
-        let out = s.step(120).unwrap();
-        assert_eq!(out.cells, vec![Cells { col: 5, row: 5, cols: 2, rows: 1 }]);
-        // Corners touch too.
-        s.mark(1, 1);
-        s.mark(2, 2);
-        s.looked(2, 400);
-        assert_eq!(s.step(400).unwrap().cells.len(), 2);
-        assert!(s.at_rest());
-    }
-
-    #[test]
-    fn a_new_screen_goes_out_whole_once_drawn() {
-        let mut s = sender();
-        // A tile at the side was sent a moment ago.
-        s.mark(0, 0);
-        s.looked(1, 0);
-        s.step(0).unwrap();
-        // The game starts drawing a new screen: most of it changes, look after look.
-        let all = |s: &mut Sender| (0..ROWS).for_each(|r| (0..COLS).for_each(|c| s.mark(c, r)));
-        all(&mut s);
-        s.looked(COLS * ROWS, 40);
-        assert!(s.step(40).is_none(), "nothing in patches");
-        all(&mut s);
-        s.looked(COLS * ROWS, 80);
-        assert!(s.step(80).is_none(), "still drawing");
-        // It has stood still for a look, and every tile is ready: one picture.
-        s.looked(0, 120);
-        let out = s.step(120).unwrap();
-        assert_eq!(out.cells, vec![Cells { col: 0, row: 0, cols: COLS, rows: ROWS }]);
-        assert!(s.at_rest());
-        // A screen that keeps moving goes out whole all the same, a moment later.
-        all(&mut s);
-        s.looked(COLS * ROWS, 300);
-        assert!(s.step(300).is_none());
-        all(&mut s);
-        s.looked(COLS * ROWS, 360);
-        assert!(s.step(360).is_none());
-        s.looked(COLS * ROWS, 400);
-        assert_eq!(s.step(400).unwrap().cells.len(), 1);
-    }
-
-    #[test]
-    fn after_a_full_redraw_tiles_leave_the_greys_first() {
-        let mut s = Sender::default();
-        s.mark(2, 2);
-        s.looked(1, 0);
-        let out = s.step(0).unwrap();
-        assert!(out.leave);
-        s.mark(2, 2);
-        s.looked(1, 200);
-        assert!(!s.step(200).unwrap().leave);
-    }
-
-    #[test]
-    fn a_full_panel_is_given_time_and_then_one_picture() {
-        let mut s = sender();
-        s.mark(1, 1);
-        s.mark(10, 10);
-        s.looked(2, 0);
-        let out = s.step(0).unwrap();
-        assert_eq!(out.cells.len(), 2);
-        // The panel took none of it.
-        s.not_sent(&out.cells, 0);
-        s.mark(15, 3);
-        s.looked(1, 20);
-        assert!(s.step(20).is_none(), "nothing more onto a full panel");
-        assert!(s.step(60).is_none());
-        // After the pause: all that waited, as one rectangle.
-        let out = s.step(80).unwrap();
-        assert_eq!(out.cells, vec![Cells { col: 1, row: 1, cols: 15, rows: 10 }]);
-        // Full again: a longer pause.
-        s.not_sent(&out.cells, 80);
-        assert!(s.step(200).is_none());
-        assert!(s.step(240).is_some());
-        // Kept up: back to small pieces at once.
-        s.mark(3, 3);
-        s.mark(12, 12);
-        s.looked(2, 1800);
-        assert_eq!(s.step(1800).unwrap().cells.len(), 2);
-    }
 
     #[test]
     fn a_tap_lasts_and_opposites_cancel() {

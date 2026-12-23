@@ -443,6 +443,9 @@ pub struct Settings {
     /// The picture is looked at 60 times a second and sent at once (QUICK), not 25 times
     /// with a tile again when the panel has shown it (STEADY).
     pub quick_looks: bool,
+    /// Looked at 60 times a second, a tile at once where the dots it turns have arrived
+    /// and held where they are on their way (BY SPEED).
+    pub by_speed: bool,
     /// How many pictures ahead of the game the one shown is, to make up for the time the
     /// panel takes: 0 (none) to 3.
     pub run_ahead: u8,
@@ -531,6 +534,7 @@ impl Default for Settings {
             milestones: true,
             sort: Sort::Name,
             quick_looks: false,
+            by_speed: false,
             run_ahead: 0,
             four_greys: false,
             favourites: Default::default(),
