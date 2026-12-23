@@ -20,6 +20,8 @@ path = "src/main.rs"
 
 [dependencies]
 rosie-app.workspace = true
+tusche.workspace = true
+tusche-rosie.workspace = true
 # Freedoom, fetched on request: the same HTTPS stack as Rosie's store (rustls, certificates verified).
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = "0.10"

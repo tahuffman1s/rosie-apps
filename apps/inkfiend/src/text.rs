@@ -4,7 +4,7 @@
 use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::Rect;
 
-use crate::font::GLYPHS;
+use tusche::font::GLYPHS;
 
 /// Dots from one letter to the next; a letter is [`CAP`] dots high.
 pub const ADVANCE: i32 = 6;
@@ -67,35 +67,7 @@ pub fn mid(c: &mut Canvas, s: &str, r: Rect, scale: i32, grey: u8) {
 }
 
 /// Text broken into lines of at most `cols` letters, at spaces where it can.
-pub fn wrap(s: &str, cols: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    for para in s.lines() {
-        let mut line = String::new();
-        for word in para.split_whitespace() {
-            let mut word: String = word.to_string();
-            while word.chars().count() > cols {
-                if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
-                }
-                let head: String = word.chars().take(cols).collect();
-                word = word.chars().skip(cols).collect();
-                lines.push(head);
-            }
-            if line.chars().count() + word.chars().count() + (!line.is_empty()) as usize > cols {
-                lines.push(std::mem::take(&mut line));
-            }
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(&word);
-        }
-        lines.push(line);
-    }
-    while lines.last().is_some_and(|l| l.is_empty()) {
-        lines.pop();
-    }
-    lines
-}
+pub use tusche::text::wrap;
 
 #[cfg(test)]
 mod tests {

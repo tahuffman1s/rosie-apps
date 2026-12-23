@@ -23,6 +23,8 @@ members = [
     "apps/almanac",
     "apps/inkfiend",
     "apps/inkblade",
+    "crates/tusche",
+    "crates/tusche-rosie",
     "xtask",
 ]
 
@@ -37,6 +39,9 @@ repository = "https://github.com/tahuffman1s/rosie-apps"
 rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "db4d026" }
 rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "db4d026" }
 rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "db4d026" }
+# The dot renderer of Inkboy, Inkfiend and Inkblade, and Rosie's display as its panel.
+tusche = { path = "crates/tusche" }
+tusche-rosie = { path = "crates/tusche-rosie" }
 # rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 # rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 

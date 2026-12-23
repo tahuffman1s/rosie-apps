@@ -2,7 +2,7 @@
 //!
 //! While a game plays, the app looks at the engine's picture every [`LOOK_MS`] (at once
 //! after a button), runs the game tics that are due in between, and sends the tiles of the
-//! picture that changed when [`pace::Sender`] says so. The engine runs its game at its own
+//! picture that changed when Tusche's presenter says so ([`PACE`]). The engine runs its game at its own
 //! speed, 35 tics a second, whatever the panel shows.
 
 use std::cell::Cell;
@@ -15,12 +15,13 @@ use rosie_app::rosie_ui::theme::{INK, PAPER};
 use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
 
-use crate::dots::{self, Dots, Light, COLS, PTILE, PW, ROWS};
+use crate::dots::{self, Dots, Light, COLS, PTILE, ROWS};
 use crate::engine::{self, key};
-use crate::pace::{self, Sender};
 use crate::pad::{self, Btn, PICTURE, SH, SW};
 use crate::text;
 use crate::wads::{self, Wad};
+use tusche::present::{Flush, Options, Presenter};
+use tusche::{Leave, Mode, Pace, Panel};
 
 /// `INKFIEND_TRACE`: what goes to the panel, and the input, on stderr (for tuning).
 fn trace() -> bool {
@@ -486,35 +487,71 @@ pub fn typed_key(code: u16, ch: Option<char>) -> Option<u8> {
     })
 }
 
+/// How the picture goes to the panel.
+///
+/// - **A small change goes out at once.** A tile that stood still (the status bar's face,
+///   a number, a door opening ahead) is sent the moment it changes; one that keeps
+///   changing is sent again only when the panel has shown it whole (0.12 s, what the
+///   quick mode takes). Changed tiles that touch go out together, when all of them are
+///   ready: a thing that moves is never shown half here and half there.
+/// - **A new view goes out whole.** Turning or walking changes most of the picture at
+///   every look. Sent tile by tile as each is ready, the panel showed a patchwork of two
+///   views. Instead a big change (30 % of the tiles) waits until every tile in it is
+///   ready and goes out as one picture: about eight pictures a second while the player
+///   moves.
+/// - **Never more than the panel takes.** The driver holds 64 updates; at most 32 are
+///   counted in flight. When the panel says it is full, nothing goes out for a moment,
+///   longer each time it is full again, and then all that waited goes as one picture.
+const PACE: Pace = Pace {
+    gap_ms: 120,
+    big_percent: 30,
+    settle_ms: None,
+    max_in_flight: 32,
+    flight_ms: 300,
+    backoff_ms: 80,
+    backoff_most_ms: 640,
+    max_rects: 6,
+    leave: Leave::First,
+};
+
+/// Where the picture is on the screen.
+const AT: (usize, usize) = (PICTURE.x as usize, PICTURE.y as usize);
+
+/// The display, noting whether what it was last given left a full redraw's greys.
+struct Traced<'a> {
+    display: tusche_rosie::Display<'a>,
+    leave: bool,
+}
+
+impl Panel for Traced<'_> {
+    fn present(&mut self, frame: &tusche::Frame, updates: &[tusche::Update]) -> Result<(), tusche::Full> {
+        self.leave = updates.iter().any(|u| u.mode == Mode::Mono);
+        self.display.present(frame, updates)
+    }
+}
+
 struct Play {
     dots: Dots,
-    send: Sender,
-    /// Tiles drawn as dots but not yet on the panel (the panel was full).
-    owed: Vec<bool>,
+    /// Which tiles go out when, what the panel has, and what it refused (Tusche).
+    show: Presenter,
     changed: Vec<usize>,
     quick: Waveform,
 }
 
 impl Play {
-    /// Copy tile `i`'s dots into the canvas.
-    fn blit(&self, c: &mut Canvas, i: usize) {
-        let (tx, ty) = (i % COLS, i / COLS);
-        let w = c.width as usize;
-        for y in ty * PTILE..(ty + 1) * PTILE {
-            let o = (PICTURE.y as usize + y) * w + PICTURE.x as usize + tx * PTILE;
-            c.pixels[o..o + PTILE]
-                .copy_from_slice(&self.dots.dots[y * PW + tx * PTILE..y * PW + (tx + 1) * PTILE]);
-        }
+    fn new(quick: Waveform) -> Play {
+        let picture = tusche::Rect::new(PICTURE.x, PICTURE.y, PICTURE.w, PICTURE.h);
+        Play { dots: Dots::default(), show: Presenter::new(picture, PTILE as u32, PACE, Options::default()), changed: Vec::new(), quick }
     }
 
     /// The whole picture into the canvas.
     fn blit_all(&mut self, c: &mut Canvas) {
         self.dots.draw_all();
+        let w = c.width as usize;
         for i in 0..COLS * ROWS {
-            self.blit(c, i);
+            self.dots.blit(i, &mut c.pixels, w, AT);
         }
-        self.owed.fill(false);
-        self.send.redrawn();
+        self.show.redrawn(&tusche::Frame { pixels: &c.pixels, width: w, height: c.height as usize });
     }
 
     /// Run the game to now and look at its picture.
@@ -524,63 +561,24 @@ impl Play {
             if !f.is_empty() {
                 self.dots.look(f, &mut self.changed);
                 for &i in &self.changed {
-                    self.send.mark(i);
+                    self.show.mark(i);
                 }
             }
         }
     }
 
-    /// Send what is due.
+    /// Send what is due: the tiles are drawn as dots now, and only those in which a dot
+    /// turned go out.
     fn flush(&mut self, cx: &mut Ctx, c: &mut Canvas, now: u64) {
-        let Some(out) = self.send.step(now) else {
-            return;
-        };
-        let mut tiles = Vec::new();
-        for &i in &out.tiles {
-            if self.dots.draw(i) || self.owed[i] {
-                self.owed[i] = false;
-                self.blit(c, i);
-                tiles.push(i);
-            }
-        }
-        if tiles.is_empty() {
-            return;
-        }
-        let most = self.send.most_rects(now);
-        let rects = pace::rects(&tiles, most);
-        let leave = if matches!(self.quick, Waveform::A2 | Waveform::Fast) {
-            Waveform::Du
-        } else {
-            self.quick
-        };
-        let list: Vec<Refresh> = rects
-            .iter()
-            .map(|r| Refresh {
-                rect: Rect::new(
-                    PICTURE.x + (r.col * PTILE) as i32,
-                    PICTURE.y + (r.row * PTILE) as i32,
-                    (r.cols * PTILE) as u32,
-                    (r.rows * PTILE) as u32,
-                ),
-                waveform: if out.leave { leave } else { self.quick },
-                full: false,
-            })
-            .collect();
-        if trace() {
-            eprintln!(
-                "t={now} tiles={} rects={} leave={}",
-                tiles.len(),
-                list.len(),
-                out.leave
-            );
-        }
-        if present(cx, c, &list) {
-            self.send.flying(list.len(), now);
-        } else {
-            for &i in &tiles {
-                self.owed[i] = true;
-            }
-            self.send.not_sent(&tiles, now);
+        let w = c.width as usize;
+        let dots = &mut self.dots;
+        let mut panel = Traced { display: tusche_rosie::Display { cx, quick: self.quick }, leave: false };
+        let done = self.show.flush(now, &mut panel, &mut c.pixels, w, |i, _, _, pixels| {
+            dots.draw(i);
+            dots.blit(i, pixels, w, AT);
+        });
+        if let (true, Flush::Sent { tiles, updates }) = (trace(), done) {
+            eprintln!("t={now} tiles={tiles} rects={updates} leave={}", panel.leave);
         }
     }
 }
@@ -656,13 +654,7 @@ fn play(
     } else {
         Waveform::A2
     };
-    let mut p = Play {
-        dots: Dots::default(),
-        send: Sender::default(),
-        owed: vec![false; COLS * ROWS],
-        changed: Vec::new(),
-        quick,
-    };
+    let mut p = Play::new(quick);
     let mut held = Held::default();
     let mut drawn = (0u32, false);
 
@@ -703,7 +695,7 @@ fn play(
     loop {
         let now = engine::now_ms();
         let wait = next_look.saturating_sub(now);
-        let wait = if p.send.at_rest() { wait } else { wait.min(20) };
+        let wait = if p.show.at_rest() { wait } else { wait.min(20) };
         let Some(events) = poll_raw(cx, wait, sim) else {
             CX.with(|x| x.set(std::ptr::null_mut()));
             // For tuning the greys: the engine's last picture and palette, raw.
@@ -842,7 +834,7 @@ fn play(
             settings.save(cx);
             set_light(&mut p, settings.light);
             for i in 0..COLS * ROWS {
-                p.send.mark(i);
+                p.show.mark(i);
             }
         }
         held.send();

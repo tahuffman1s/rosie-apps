@@ -1,6 +1,124 @@
-//! The letters of the app: five dots wide, seven high and two more below the line.
-//! One row a byte, the left dot in bit 4. The same letters as Inkboy's (`apps/inkboy`).
+//! Letters in square dots.
+//!
+//! A [`Font`] is a table of small bitmaps: one byte a row, the left dot in the highest of
+//! its `width` bits. Letters are drawn black or white only and scaled by whole numbers, so
+//! that text can go to the panel in its quickest mode and stays sharp. [`Font::ink`] is
+//! built in: five dots wide, seven high and two more below the line.
 
+/// A letter's shape of its own for bold, if it has one: rows a dot wider than the font's.
+pub type Thick = fn(char) -> Option<&'static [u8]>;
+
+/// A font of bitmaps.
+#[derive(Clone, Copy)]
+pub struct Font<'a> {
+    /// Every glyph's rows, one after the other.
+    pub rows: &'a [u8],
+    /// Rows a glyph, and dots across (at most 7).
+    pub height: usize,
+    pub width: usize,
+    /// Dots a capital is high above the line.
+    pub cap: i32,
+    /// Dots from one letter to the next.
+    pub advance: i32,
+    /// Which glyph a character is. What the font does not have is up to this: a question
+    /// mark, the nearest plain letter, a blank.
+    pub index: fn(char) -> usize,
+    /// Shapes of their own, a dot wider, for letters whose gaps would close in bold.
+    pub thick: Option<Thick>,
+}
+
+impl Font<'static> {
+    /// The built-in font, with accented letters shown as their plain ones and curly
+    /// quotes and dashes as straight ones ([`folded`]), and thick shapes for M, W and N.
+    pub const fn ink() -> Font<'static> {
+        Font {
+            rows: GLYPHS.as_flattened(),
+            height: 8,
+            width: 5,
+            cap: 7,
+            advance: 6,
+            index: folded,
+            thick: Some(thick),
+        }
+    }
+}
+
+impl<'a> Font<'a> {
+    /// The same font with another rule for which glyph a character is.
+    pub const fn with_index(self, index: fn(char) -> usize) -> Font<'a> {
+        Font { index, ..self }
+    }
+
+    /// The same font without thick shapes: bold is every dot doubled sideways.
+    pub const fn without_thick(self) -> Font<'a> {
+        Font {
+            thick: None,
+            ..self
+        }
+    }
+
+    /// The rows of a character's glyph.
+    pub fn glyph(&self, ch: char) -> &'a [u8] {
+        let i = (self.index)(ch).min(self.rows.len() / self.height - 1);
+        &self.rows[i * self.height..(i + 1) * self.height]
+    }
+}
+
+/// [`Font::ink`]'s glyph for a character, strictly: the letters it has (ASCII and
+/// `× · ▶ ◀ ♥ ★`), anything else a question mark.
+pub fn strict(ch: char) -> usize {
+    match ch {
+        ' '..='~' => ch as usize - 32,
+        '\u{d7}' => 95,
+        '\u{b7}' => 96,
+        '\u{25b6}' => 97,
+        '\u{25c0}' => 98,
+        '\u{2665}' => 99,
+        '\u{2605}' => 100,
+        _ => '?' as usize - 32,
+    }
+}
+
+/// [`Font::ink`]'s glyph for a character, folded: as [`strict`], and what the font does
+/// not have as its nearest plain letter (an accented letter without its accent, a curly
+/// quote straight, a long dash short, a bullet as the middle dot).
+pub fn folded(ch: char) -> usize {
+    match ch {
+        '\u{2022}' => 96,
+        '\u{2018}' | '\u{2019}' => '\'' as usize - 32,
+        '\u{201c}' | '\u{201d}' => '"' as usize - 32,
+        '\u{2013}' | '\u{2014}' => '-' as usize - 32,
+        '\u{a0}' => 0,
+        ' '..='~' | '\u{d7}' | '\u{b7}' | '\u{25b6}' | '\u{25c0}' | '\u{2665}' | '\u{2605}' => {
+            strict(ch)
+        }
+        _ => plain(ch) as usize - 32,
+    }
+}
+
+/// An accented letter without its accent.
+fn plain(ch: char) -> char {
+    const FROM: &str = "ÀÁÂÃÄÅàáâãäåÇçÈÉÊËèéêëÌÍÎÏìíîïÑñÒÓÔÕÖØòóôõöøÙÚÛÜùúûüÝýÿß";
+    const TO: &str = "AAAAAAaaaaaaCcEEEEeeeeIIIIiiiiNnOOOOOOooooooUUUUuuuuYyys";
+    FROM.chars()
+        .position(|c| c == ch)
+        .and_then(|i| TO.chars().nth(i))
+        .unwrap_or('?')
+}
+
+/// Letters whose gaps would close if every dot were doubled: six dots wide.
+fn thick(ch: char) -> Option<&'static [u8]> {
+    Some(match ch {
+        'M' => &[0x21, 0x33, 0x3F, 0x2D, 0x2D, 0x21, 0x21, 0],
+        'W' => &[0x21, 0x21, 0x2D, 0x2D, 0x3F, 0x33, 0x21, 0],
+        'N' => &[0x33, 0x3B, 0x3F, 0x37, 0x33, 0x33, 0x33, 0],
+        'm' => &[0, 0, 0x3E, 0x35, 0x35, 0x35, 0x35, 0],
+        'w' => &[0, 0, 0x35, 0x35, 0x35, 0x35, 0x1A, 0],
+        _ => return None,
+    })
+}
+
+/// The built-in font's glyphs: space to `~`, then `× · ▶ ◀ ♥ ★`.
 pub const GLYPHS: [[u8; 8]; 101] = [
     [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], // space
     [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04, 0x00], // !
@@ -104,3 +222,22 @@ pub const GLYPHS: [[u8; 8]; 101] = [
     [0x00, 0x0A, 0x1F, 0x1F, 0x0E, 0x04, 0x00, 0x00], // U+2665
     [0x04, 0x04, 0x1F, 0x0E, 0x0E, 0x0A, 0x11, 0x00], // U+2605
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_letter_has_a_shape() {
+        let f = Font::ink();
+        for ch in ('!'..='~').chain("×·▶◀♥★".chars()) {
+            assert!(f.glyph(ch).iter().any(|r| *r != 0), "{ch}");
+        }
+        assert_eq!(f.glyph('é'), f.glyph('e'));
+        assert_eq!(f.glyph('’'), f.glyph('\''));
+        assert_eq!(f.glyph('語'), f.glyph('?'));
+        let strict = f.with_index(strict);
+        assert_eq!(strict.glyph('é'), strict.glyph('?'));
+        assert_eq!(strict.glyph('★'), f.glyph('★'));
+    }
+}

@@ -24,6 +24,8 @@
 //!   dark; on paper its corridors were a grey checkerboard. Greys are lifted and spread
 //!   by a curve ([`Light`], four steps, the third unless changed).
 
+use tusche::{Pattern, Surface, View};
+
 /// The engine's picture.
 pub const W: usize = 320;
 pub const H: usize = 200;
@@ -38,9 +40,6 @@ pub const ROWS: usize = H / TILE;
 
 /// A game dot's grey must move this much for its panel dots to be drawn again.
 pub const HYSTERESIS: i32 = 10;
-
-/// The order in which dots turn black as a grey darkens, four by four.
-const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 /// How much the greys are lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,131 +115,55 @@ pub fn game_dot(p: usize) -> usize {
     (2 * p + 1) / 5
 }
 
-/// The picture as dots, and what changed since it was last drawn.
-pub struct Dots {
-    /// The game's last picture, palette indices.
-    seen: Vec<u8>,
-    /// The panel's dots of the picture, 0 or 255, [`PW`] by [`PH`].
-    pub dots: Vec<u8>,
-    /// The grey each game dot's panel dots were last drawn from.
-    drawn: Vec<u8>,
-    /// Tiles whose game dots changed since they were last drawn as panel dots.
-    changed: [bool; COLS * ROWS],
-    greys: [u8; 256],
-    /// The step of every panel dot of a tile: its 4 by 4 pattern's threshold.
-    steps: [i32; 16],
-}
+/// The picture as dots, and what changed since it was last drawn: a Tusche surface of
+/// the engine's picture, with the ordered pattern and [`HYSTERESIS`].
+pub struct Dots(Surface);
 
 impl Default for Dots {
     fn default() -> Dots {
-        let mut steps = [0; 16];
-        for (i, s) in steps.iter_mut().enumerate() {
-            // The middle of the step, from 8 to 248.
-            *s = BAYER[i / 4][i % 4] as i32 * 16 + 8;
-        }
-        Dots {
-            seen: vec![0; W * H],
-            dots: vec![255; PW * PH],
-            drawn: vec![255; W * H],
-            changed: [true; COLS * ROWS],
-            greys: [255; 256],
-            steps,
-        }
+        // Two and a half panel dots a game dot: two and three in turn, the two first.
+        let view = View::scaled(W, H, 5, 2).with_phase(1);
+        Dots(Surface::new(view, TILE, Pattern::bayer4(), HYSTERESIS as u8))
     }
 }
 
 impl Dots {
+    /// The panel's dots of the picture, 0 or 255, [`PW`] by [`PH`].
+    pub fn dots(&self) -> &[u8] {
+        self.0.dots()
+    }
+
     /// New greys (another palette or light): every tile is drawn again.
     pub fn set_greys(&mut self, greys: [u8; 256]) {
-        if greys != self.greys {
-            self.greys = greys;
-            self.changed = [true; COLS * ROWS];
-        }
+        self.0.set_greys(greys);
     }
 
     /// The game's new picture (palette indices, [`W`] by [`H`]). Returns the tiles that
     /// changed in it: they are drawn as dots with [`draw`](Self::draw) when they go out.
     pub fn look(&mut self, frame: &[u8], out: &mut Vec<usize>) {
-        out.clear();
-        for ty in 0..ROWS {
-            let band = ty * TILE * W..(ty + 1) * TILE * W;
-            if frame[band.clone()] == self.seen[band.clone()] {
-                // Most pictures change in a few places: a whole row of tiles at once.
-                out.extend(
-                    (0..COLS)
-                        .map(|tx| ty * COLS + tx)
-                        .filter(|i| self.changed[*i]),
-                );
-                continue;
-            }
-            for tx in 0..COLS {
-                let i = ty * COLS + tx;
-                let differs = (0..TILE).any(|y| {
-                    let o = (ty * TILE + y) * W + tx * TILE;
-                    frame[o..o + TILE] != self.seen[o..o + TILE]
-                });
-                if differs {
-                    self.changed[i] = true;
-                }
-                if self.changed[i] {
-                    out.push(i);
-                }
-            }
-            self.seen[band.clone()].copy_from_slice(&frame[band]);
-        }
+        self.0.look(frame, out);
     }
 
     /// Draw tile `i` (of [`COLS`] by [`ROWS`]) as panel dots from the last picture looked
     /// at. Returns whether a dot of it turned.
     pub fn draw(&mut self, i: usize) -> bool {
-        self.draw_with(i, HYSTERESIS)
-    }
-
-    fn draw_with(&mut self, i: usize, hysteresis: i32) -> bool {
-        if !self.changed[i] {
-            return false;
-        }
-        self.changed[i] = false;
-        let (tx, ty) = (i % COLS, i / COLS);
-        let mut turned = false;
-        for gy in ty * TILE..(ty + 1) * TILE {
-            let (y0, y1) = span(gy);
-            for gx in tx * TILE..(tx + 1) * TILE {
-                let at = gy * W + gx;
-                let g = self.greys[self.seen[at] as usize];
-                // A grey that hardly moved since its dots were drawn keeps them.
-                if (g as i32 - self.drawn[at] as i32).abs() < hysteresis {
-                    continue;
-                }
-                self.drawn[at] = g;
-                let (x0, x1) = span(gx);
-                for py in y0..y1 {
-                    let steps = &self.steps[(py % 4) * 4..(py % 4) * 4 + 4];
-                    for px in x0..x1 {
-                        let new = if (g as i32) < steps[px % 4] { 0 } else { 255 };
-                        let dot = &mut self.dots[py * PW + px];
-                        if *dot != new {
-                            *dot = new;
-                            turned = true;
-                        }
-                    }
-                }
-            }
-        }
-        turned
+        self.0.draw(i)
     }
 
     /// Every tile drawn whole, now, each dot by its grey alone (as from a blank screen).
     pub fn draw_all(&mut self) {
-        for i in 0..COLS * ROWS {
-            self.changed[i] = true;
-            self.draw_with(i, 1);
-        }
+        self.0.draw_all();
     }
 
     /// Whether tile `i` waits to be drawn.
     pub fn pending(&self, i: usize) -> bool {
-        self.changed[i]
+        self.0.pending(i)
+    }
+
+    /// Copy tile `i`'s dots into a screen (`stride` across) whose picture starts at
+    /// `origin`.
+    pub fn blit(&self, i: usize, pixels: &mut [u8], stride: usize, origin: (usize, usize)) {
+        self.0.blit(i, pixels, stride, origin);
     }
 }
 
@@ -281,7 +204,7 @@ mod tests {
             let mut out = Vec::new();
             d.look(&vec![g; W * H], &mut out);
             d.draw_all();
-            let n = d.dots[..4 * PW]
+            let n = d.dots()[..4 * PW]
                 .chunks(PW)
                 .flat_map(|r| &r[..4])
                 .filter(|p| **p == 0)
@@ -322,7 +245,7 @@ mod tests {
         let wall: Vec<u8> = (0..W * H).map(|i| ((i % W) * 255 / W) as u8).collect();
         d.look(&wall, &mut out);
         d.draw_all();
-        let before = d.dots.clone();
+        let before = d.dots().to_vec();
         let mut f = wall.clone();
         for y in 50..60 {
             for x in 100..110 {
@@ -337,7 +260,7 @@ mod tests {
         out.clone().into_iter().for_each(|i| {
             d.draw(i);
         });
-        assert_eq!(d.dots, before, "the pattern is fixed to the screen");
+        assert_eq!(d.dots(), before, "the pattern is fixed to the screen");
     }
 
     #[test]
