@@ -76,7 +76,7 @@ Inkboy's picture (`apps/inkboy`, "The picture on e-ink"):
   lights and the patterns of the walls between them.
 - **No melt.** The engine's melting change of screen is many whole pictures for nothing on
   e-ink: screens change at once.
-- **When it goes out** (Tusche's presenter, `crates/tusche`, with the pace in `src/run.rs`): the picture is looked at every 40 ms
+- **When it goes out** (Tusche's presenter, [Tusche](https://github.com/tahuffman1s/tusche), with the pace in `src/run.rs`): the picture is looked at every 40 ms
   (at once after a button) and cut into tiles of 8 by 8 game dots. A small change (the status
   bar, a door ahead while standing) goes out at once; a tile that keeps changing goes again
   only when the panel has shown it whole. Walking or turning changes most of the view at every

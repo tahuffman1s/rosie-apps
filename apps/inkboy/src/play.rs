@@ -1031,7 +1031,7 @@ impl Show {
 pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
 
-/// How the picture is sent (Tusche's sender, `crates/tusche`):
+/// How the picture is sent (Tusche's sender):
 ///
 /// - a tile again only when the panel has shown it whole (0.12 s, what the quick mode
 ///   takes);

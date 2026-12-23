@@ -293,7 +293,7 @@ the game's core only hands each line over, with the blocks of video memory writt
 the line before.
 
 - Each game dot is five panel dots, so the picture is 800 by 720. It is cut into tiles of
-  eight game dots (the games' own tiles), and `play::Sender` (Tusche's sender, `crates/tusche`) decides what goes to the panel
+  eight game dots (the games' own tiles), and `play::Sender` (Tusche's sender, [Tusche](https://github.com/tahuffman1s/tusche)) decides what goes to the panel
   when, with the panel in its mode for games (`rosie_app::game` in the Rosie SDK).
 - A tile that changes is sent at once, in the panel's quickest mode, black and white. It
   does not wait for the panel to finish what it was drawing: a button shows on the next

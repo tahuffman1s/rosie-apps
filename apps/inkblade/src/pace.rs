@@ -1,4 +1,4 @@
-//! Which tiles of the picture go to the panel when: Tusche's sender (`crates/tusche`,
+//! Which tiles of the picture go to the panel when: Tusche's sender (its
 //! `pace`), as Inkfiend has it, with a gap that can be short.
 //!
 //! In Inkfiend a tile waits 0.12 s before it goes again, the time the panel takes to turn
