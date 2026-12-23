@@ -1,5 +1,5 @@
-//! Rosie's display as a [Tusche](tusche) panel: the four kinds of update Tusche knows,
-//! as the display's waveforms.
+//! Rosie's display as a [Tusche](tusche) panel: the kinds of update Tusche knows, as
+//! the display's waveforms; and Tusche's canvas over Rosie's.
 
 use rosie_app::rosie_platform::{Frame, Rect, Refresh, Waveform};
 use rosie_app::Ctx;
@@ -25,6 +25,14 @@ pub fn leaving(quick: Waveform) -> Waveform {
     }
 }
 
+/// Draw on Rosie's canvas with Tusche's: its shapes and letters, on the same dots.
+pub fn on<R>(canvas: &mut rosie_app::rosie_ui::canvas::Canvas, draw: impl FnOnce(&mut tusche::Canvas) -> R) -> R {
+    let mut c = tusche::Canvas::with_pixels(core::mem::take(&mut canvas.pixels), canvas.width as usize);
+    let done = draw(&mut c);
+    canvas.pixels = c.into_pixels();
+    done
+}
+
 /// A Tusche rectangle as Rosie's.
 pub fn rect(r: tusche::Rect) -> Rect {
     Rect::new(r.x, r.y, r.w, r.h)
@@ -41,6 +49,7 @@ impl Display<'_> {
     pub fn waveform(&self, mode: Mode) -> (Waveform, bool) {
         match mode {
             Mode::Quick => (self.quick, false),
+            Mode::Quick4 => (Waveform::Du4, false),
             Mode::Mono => (leaving(self.quick), false),
             Mode::Grey => (Waveform::Gl16, false),
             Mode::Flash => (Waveform::Gc16, true),

@@ -20,7 +20,7 @@ use crate::engine::{self, key};
 use crate::pad::{self, Btn, PICTURE, SH, SW};
 use crate::text;
 use crate::wads::{self, Wad};
-use tusche::present::{Flush, Options, Presenter};
+use tusche::present::{BySpeed, Flush, Options, Presenter, Rest};
 use tusche::{Leave, Mode, Pace, Panel};
 
 /// `INKFIEND_TRACE`: what goes to the panel, and the input, on stderr (for tuning).
@@ -46,6 +46,39 @@ thread_local! {
 struct Settings {
     light: Light,
     last: Option<PathBuf>,
+    /// How the picture is sent: see [`Motion`].
+    motion: Motion,
+    /// Blue noise in the place of the ordered pattern.
+    blue: bool,
+    /// The panel's four quick greys in the place of black and white.
+    four: bool,
+    /// A picture that stands still is shown once more in greys.
+    clean: bool,
+}
+
+/// How the picture is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Motion {
+    /// A tile again when the panel has shown it whole, looked at 25 times a second: as
+    /// it has always been.
+    Steady,
+    /// Looked at 60 times a second; a tile at once where the dots it turns have arrived,
+    /// held where they are still on their way.
+    BySpeed,
+    /// Looked at 60 times a second, every tile at once: dots are turned round on their
+    /// way.
+    Quick,
+}
+
+impl Motion {
+    const ALL: [Motion; 3] = [Motion::Steady, Motion::BySpeed, Motion::Quick];
+    fn name(self) -> &'static str {
+        ["STEADY", "BY SPEED", "QUICK"][self as usize]
+    }
+    /// How often the picture is looked at (ms).
+    fn look_ms(self) -> u64 {
+        if self == Motion::Steady { LOOK_MS } else { 16 }
+    }
 }
 
 impl Settings {
@@ -56,6 +89,10 @@ impl Settings {
         let mut s = Settings {
             light: Light::Brighter,
             last: None,
+            motion: Motion::Steady,
+            blue: false,
+            four: false,
+            clean: false,
         };
         for line in std::fs::read_to_string(Self::path(cx))
             .unwrap_or_default()
@@ -64,13 +101,24 @@ impl Settings {
             match line.split_once('=') {
                 Some(("light", v)) => s.light = Light::from_index(v.trim().parse().unwrap_or(2)),
                 Some(("last", v)) => s.last = Some(PathBuf::from(v.trim())),
+                Some(("motion", v)) => s.motion = Motion::ALL[v.trim().parse::<usize>().unwrap_or(0).min(2)],
+                Some(("blue", v)) => s.blue = v.trim() == "1",
+                Some(("four", v)) => s.four = v.trim() == "1",
+                Some(("clean", v)) => s.clean = v.trim() == "1",
                 _ => {}
             }
         }
         s
     }
     fn save(&self, cx: &Ctx) {
-        let mut t = format!("light={}\n", self.light.index());
+        let mut t = format!(
+            "light={}\nmotion={}\nblue={}\nfour={}\nclean={}\n",
+            self.light.index(),
+            self.motion as usize,
+            self.blue as u8,
+            self.four as u8,
+            self.clean as u8
+        );
         if let Some(l) = &self.last {
             t += &format!("last={}\n", l.display());
         }
@@ -146,6 +194,7 @@ struct Row {
 #[derive(Clone, Debug)]
 enum Act {
     Play(usize),
+    Picture,
     Freedoom,
     Prev,
     Next,
@@ -164,6 +213,9 @@ fn draw_list(c: &mut Canvas, list: &[Wad], page: usize, note: &str) -> Vec<Row> 
     text::line(c, "INKFIEND", 40, 80, 10, INK);
     text::line(c, "THE DOOM ENGINE, IN DOTS", 44, 170, 3, INK);
     c.fill_rect(Rect::new(40, 210, (SW - 80) as u32, 6), INK);
+    let r = Rect::new(SW - 260, 84, 220, 80);
+    button(c, r, "PICTURE");
+    rows.push(Row { rect: r, act: Act::Picture });
     let mut y = 250;
     if list.is_empty() {
         let msg = "No game files yet. Copy WAD files into the books folder from a computer (any folder, up to five deep), or get Freedoom: a free game made for this engine, with its own maps and pictures.";
@@ -308,6 +360,11 @@ fn pick(
         match act {
             None => continue,
             Some(Act::Close) => return Err(End::Exit),
+            Some(Act::Picture) => {
+                if let Some(end) = picture(cx, c, settings, sim) {
+                    return Err(end);
+                }
+            }
             Some(Act::Play(i)) => {
                 let w = &list[i];
                 if w.iwad {
@@ -338,6 +395,74 @@ fn pick(
         }
         rows = draw_list(c, &list, page, &note);
         whole(cx, c, Waveform::Gl16);
+    }
+}
+
+/// The picture's settings: each row is tapped to change it. Everything is as it has
+/// always been until one is changed.
+fn picture(cx: &mut Ctx, c: &mut Canvas, settings: &mut Settings, sim: bool) -> Option<End> {
+    loop {
+        c.fill(PAPER);
+        text::line(c, "THE PICTURE", 40, 80, 7, INK);
+        c.fill_rect(Rect::new(40, 160, (SW - 80) as u32, 6), INK);
+        let rows = [
+            ("MOTION", settings.motion.name(), match settings.motion {
+                Motion::Steady => "A tile again when the panel has shown it whole. As it has always been.",
+                Motion::BySpeed => "Looked at 60 times a second: at once where it moves gently, whole pictures where it moves fast.",
+                Motion::Quick => "Looked at 60 times a second, everything at once. Closest to the game; fast movement is a blur.",
+            }),
+            ("DOTS", if settings.blue { "BLUE NOISE" } else { "ORDERED" }, if settings.blue { "Greys without the grid of rows and columns." } else { "Greys as a 4 by 4 pattern. As it has always been." }),
+            ("GREYS", if settings.four { "FOUR" } else { "TWO" }, if settings.four { "The panel's quick mode of four greys: smoother, if the panel keeps up." } else { "Black and white dots. As it has always been." }),
+            ("AT REST", if settings.clean { "CLEANED" } else { "AS IT IS" }, if settings.clean { "A picture that stands still is shown once more, which takes shadows away." } else { "A picture that stands still is left alone. As it has always been." }),
+        ];
+        let mut hits = Vec::new();
+        for (k, (name, value, note)) in rows.iter().enumerate() {
+            let r = Rect::new(40, 200 + k as i32 * 190, (SW - 80) as u32, 100);
+            c.fill_rect(r, INK);
+            c.fill_rect(Rect::new(r.x + 6, r.y + 6, r.w - 12, r.h - 12), PAPER);
+            text::line(c, name, r.x + 28, r.y + 34, 5, INK);
+            text::line(c, value, r.right() - 28 - text::width(value, 5), r.y + 34, 5, INK);
+            for (j, l) in text::wrap(note, 60).iter().take(2).enumerate() {
+                text::line(c, l, r.x + 8, r.bottom() + 12 + j as i32 * 26, 2, INK);
+            }
+            hits.push(r);
+        }
+        let done = Rect::new(SW - 260, SH - 140, 220, 96);
+        button(c, done, "DONE");
+        whole(cx, c, Waveform::Gl16);
+        let tapped = loop {
+            let events = match poll(cx, 60_000, sim) {
+                Some(e) => e,
+                None => return Some(End::ScriptEnd),
+            };
+            let mut tapped = None;
+            for e in events {
+                match e {
+                    Event::Touch { phase: TouchPhase::Down, x, y, .. } => {
+                        if done.contains(x, y) {
+                            settings.save(cx);
+                            return None;
+                        }
+                        tapped = hits.iter().position(|r| r.contains(x, y)).or(tapped);
+                    }
+                    Event::Key { key: Key::Home, down: true, .. } => {
+                        settings.save(cx);
+                        return None;
+                    }
+                    Event::Key { key: Key::Power, down: true, .. } => sleep(cx),
+                    _ => {}
+                }
+            }
+            if let Some(k) = tapped {
+                break k;
+            }
+        };
+        match tapped {
+            0 => settings.motion = Motion::ALL[(settings.motion as usize + 1) % 3],
+            1 => settings.blue = !settings.blue,
+            2 => settings.four = !settings.four,
+            _ => settings.clean = !settings.clean,
+        }
     }
 }
 
@@ -539,9 +664,26 @@ struct Play {
 }
 
 impl Play {
-    fn new(quick: Waveform) -> Play {
+    fn new(quick: Waveform, settings: &Settings) -> Play {
         let picture = tusche::Rect::new(PICTURE.x, PICTURE.y, PICTURE.w, PICTURE.h);
-        Play { dots: Dots::default(), show: Presenter::new(picture, PTILE as u32, PACE, Options::default()), changed: Vec::new(), quick }
+        // Looked at 60 times a second, a tile may go at every look, and an update is
+        // counted in flight for little more than the panel takes.
+        let fast = Pace { gap_ms: 14, flight_ms: 150, max_in_flight: 48, max_rects: 5, leave: Leave::Together, ..PACE };
+        let pace = if settings.motion == Motion::Steady { PACE } else { fast };
+        let opts = Options {
+            by_speed: (settings.motion == Motion::BySpeed).then_some(BySpeed { dot_ms: 120, turn_percent: 0 }),
+            rest: settings.clean.then(Rest::default),
+            quick: if settings.four { Mode::Quick4 } else { Mode::Quick },
+            ..Options::default()
+        };
+        let mut dots = Dots::default();
+        if settings.blue {
+            dots.set_blue(true);
+        }
+        if settings.four {
+            dots.set_four_greys(true);
+        }
+        Play { dots, show: Presenter::new(picture, PTILE as u32, pace, opts), changed: Vec::new(), quick }
     }
 
     /// The whole picture into the canvas.
@@ -654,7 +796,8 @@ fn play(
     } else {
         Waveform::A2
     };
-    let mut p = Play::new(quick);
+    let mut p = Play::new(quick, settings);
+    let look_ms = settings.motion.look_ms();
     let mut held = Held::default();
     let mut drawn = (0u32, false);
 
@@ -691,7 +834,7 @@ fn play(
         }],
     );
 
-    let mut next_look = engine::now_ms() + LOOK_MS;
+    let mut next_look = engine::now_ms() + look_ms;
     loop {
         let now = engine::now_ms();
         let wait = next_look.saturating_sub(now);
@@ -713,7 +856,7 @@ fn play(
             while next_look <= t {
                 engine::advance_to(next_look);
                 p.look();
-                next_look = engine::now_ms() + LOOK_MS;
+                next_look = engine::now_ms() + look_ms;
                 p.flush(cx, c, engine::now_ms());
             }
             engine::advance_to(t);
@@ -860,7 +1003,7 @@ fn play(
         let now = engine::now_ms();
         if poke || now >= next_look {
             p.look();
-            next_look = engine::now_ms() + LOOK_MS;
+            next_look = engine::now_ms() + look_ms;
         }
         p.flush(cx, c, engine::now_ms());
     }

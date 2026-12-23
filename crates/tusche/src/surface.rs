@@ -12,6 +12,9 @@
 //! - **Values, not greys.** The picture is one byte a dot, looked up in a table of greys
 //!   ([`set_greys`](Surface::set_greys)): a palette, a brightness curve, or nothing.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::paint::View;
 use crate::pattern::Pattern;
 use crate::tiles::Grid;
@@ -23,6 +26,8 @@ pub struct Surface {
     grid: Grid,
     pattern: Pattern,
     hysteresis: i32,
+    /// How many greys the dots are of (two: black and white).
+    levels: u8,
     /// The program's last picture.
     seen: Vec<u8>,
     /// The panel's dots of the picture, 0 or 255, `view.pw` by `view.ph`.
@@ -31,6 +36,9 @@ pub struct Surface {
     drawn: Vec<u8>,
     /// Tiles that changed since they were last drawn as panel dots.
     changed: Vec<bool>,
+    /// Tiles to be drawn with every dot by its grey alone (the pattern or the greys the
+    /// panel shows changed).
+    afresh: Vec<bool>,
     greys: [u8; 256],
 }
 
@@ -50,12 +58,33 @@ impl Surface {
             grid,
             pattern,
             hysteresis: hysteresis as i32,
+            levels: 2,
             seen: vec![0; view.w * view.h],
             dots: vec![255; view.pw * view.ph],
             drawn: vec![255; view.w * view.h],
             changed: vec![true; grid.len()],
+            afresh: vec![false; grid.len()],
             greys: [255; 256],
         }
+    }
+
+    /// How many greys the dots are of, evenly from black to white: two (black and
+    /// white) unless set; four for a panel's quick mode of four greys. Every tile is
+    /// drawn again.
+    pub fn set_levels(&mut self, levels: u8) {
+        if levels.max(2) != self.levels {
+            self.levels = levels.max(2);
+            self.changed.fill(true);
+
+            self.afresh.fill(true);
+        }
+    }
+
+    /// The pattern the dots are drawn by from now on. Every tile is drawn again.
+    pub fn set_pattern(&mut self, pattern: Pattern) {
+        self.pattern = pattern;
+        self.changed.fill(true);
+        self.afresh.fill(true);
     }
 
     pub fn grid(&self) -> Grid {
@@ -91,7 +120,7 @@ impl Surface {
 
     /// The identity: the picture's values are its greys.
     pub fn plain_greys() -> [u8; 256] {
-        std::array::from_fn(|i| i as u8)
+        core::array::from_fn(|i| i as u8)
     }
 
     /// The grey (0 black .. 255 white) of each value. New greys: every tile is drawn
@@ -139,7 +168,8 @@ impl Surface {
     /// Draw tile `i` as panel dots from the last picture looked at. Returns whether a dot
     /// of it turned.
     pub fn draw(&mut self, i: usize) -> bool {
-        self.draw_with(i, self.hysteresis)
+        let afresh = core::mem::take(&mut self.afresh[i]);
+        self.draw_with(i, if afresh { 0 } else { self.hysteresis })
     }
 
     fn draw_with(&mut self, i: usize, hysteresis: i32) -> bool {
@@ -165,7 +195,10 @@ impl Surface {
                 for py in y0..y1 {
                     let steps = self.pattern.row(py);
                     for px in x0..x1 {
-                        let new = if (g as u16) < steps[px % pat] { 0 } else { 255 };
+                        let new = match self.levels {
+                            2 => (g as u16 >= steps[px % pat]) as u8 * 255,
+                            n => self.pattern.level(g, px, py, n),
+                        };
                         let dot = &mut self.dots[py * pw + px];
                         if *dot != new {
                             *dot = new;
@@ -262,6 +295,31 @@ mod tests {
         d.look(&frame, &mut out);
         assert!(d.draw(0));
         assert!(!d.pending(0));
+    }
+
+    #[test]
+    fn four_greys_and_another_pattern_draw_every_tile_again() {
+        let mut d = surface();
+        let mut out = Vec::new();
+        d.look(&vec![128u8; W * H], &mut out);
+        d.draw_all();
+        assert!(d.dots().iter().all(|p| *p == 0 || *p == 255));
+        d.set_levels(4);
+        d.look(&vec![128u8; W * H], &mut out);
+        assert_eq!(out.len(), 1000);
+        assert!(
+            out.clone().into_iter().all(|i| d.draw(i)),
+            "the same grey, in other dots"
+        );
+        assert!(d.dots().iter().all(|p| *p == 85 || *p == 170));
+        d.set_levels(2);
+        d.set_pattern(Pattern::blue(16, 1));
+        d.look(&vec![128u8; W * H], &mut out);
+        out.clone().into_iter().for_each(|i| {
+            d.draw(i);
+        });
+        let black = d.dots().iter().filter(|p| **p == 0).count();
+        assert!(black.abs_diff(800 * 500 / 2) < 4000, "{black}");
     }
 
     #[test]

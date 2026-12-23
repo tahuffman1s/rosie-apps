@@ -21,7 +21,10 @@
 //!   tile last shown by a full redraw (in greys) goes out in [`Out::leave`] the first time
 //!   it changes, to be sent in the mode that also drives from greys.
 
-use std::collections::VecDeque;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::VecDeque;
 
 use crate::panel::Profile;
 use crate::tiles::{self, Grid};
@@ -228,7 +231,7 @@ impl Sender {
         self.paused_until = now_ms + self.backoff;
         // What went out before the panel was full counts as in flight a while yet.
         self.flight.clear();
-        self.flight.extend(std::iter::repeat_n(
+        self.flight.extend(core::iter::repeat_n(
             now_ms + self.pace.flight_ms,
             self.pace.max_in_flight / 2,
         ));
@@ -241,13 +244,13 @@ impl Sender {
     /// `count` updates (rectangles) went out now.
     pub fn flying(&mut self, count: usize, now_ms: u64) {
         self.flight
-            .extend(std::iter::repeat_n(now_ms + self.pace.flight_ms, count));
+            .extend(core::iter::repeat_n(now_ms + self.pace.flight_ms, count));
     }
 
     /// `count` updates went out now that the panel is busy with for `ms` (a mode slower
     /// than the quick one).
     pub fn flying_for(&mut self, count: usize, now_ms: u64, ms: u64) {
-        self.flight.extend(std::iter::repeat_n(now_ms + ms, count));
+        self.flight.extend(core::iter::repeat_n(now_ms + ms, count));
         // Kept in the order they land.
         self.flight.make_contiguous().sort_unstable();
     }
@@ -334,7 +337,7 @@ impl Sender {
             }
             self.dirty[i] = false;
             self.sent[i] = Some(now_ms);
-            if std::mem::take(&mut self.fresh[i]) {
+            if core::mem::take(&mut self.fresh[i]) {
                 out.leave.push(i);
             } else {
                 out.tiles.push(i);
@@ -490,7 +493,7 @@ mod tests {
                 let most = s.most_rects(now);
                 let n = rects(&out.tiles, GRID, most, Join::Runs).len();
                 s.flying(n, now);
-                flying.extend(std::iter::repeat_n(now + 300, n));
+                flying.extend(core::iter::repeat_n(now + 300, n));
             }
             while flying.front().is_some_and(|t| *t <= now) {
                 flying.pop_front();

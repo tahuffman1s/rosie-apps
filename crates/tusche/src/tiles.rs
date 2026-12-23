@@ -3,6 +3,9 @@
 //! A tile is the unit that goes to the panel. Tiles are numbered row by row:
 //! `row * cols + col`.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 /// How many tiles a picture is cut into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grid {

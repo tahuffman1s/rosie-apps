@@ -7,6 +7,9 @@
 //! only what really changed needs to go to the panel. (Spreading the error from dot to dot
 //! instead makes the whole picture boil at the slightest change.)
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 /// A grid of thresholds. Greys are 0 (black) to 255 (white); a threshold of 0 is a dot
 /// that is never black, one of 256 a dot that always is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +114,7 @@ impl Pattern {
     /// and columns. It is fixed to the screen like any pattern, and the same every time
     /// for a `seed`. Sizes of 16 to 64 suit; the pattern is made when asked for (a
     /// 64 by 64 one takes some milliseconds).
+    #[cfg(feature = "std")]
     pub fn blue(size: usize, seed: u64) -> Pattern {
         let n = size * size;
         assert!(
@@ -234,6 +238,19 @@ impl Pattern {
         }
     }
 
+    /// The dot at (x, y) for `grey` when the panel shows `levels` greys evenly from
+    /// black to white (two: black and white; four: the quick mode of four greys): the
+    /// nearest level under the grey or the one over it, by the pattern, so that the
+    /// greys between the levels are patterns of two neighbouring ones.
+    #[inline]
+    pub fn level(&self, grey: u8, x: usize, y: usize, levels: u8) -> u8 {
+        let steps = levels.max(2) as u16 - 1;
+        let scaled = grey as u16 * steps;
+        let (under, rest) = (scaled / 255, scaled % 255);
+        let up = rest >= self.t[(y % self.h) * self.w + x % self.w];
+        ((under + up as u16).min(steps) * 255 / steps) as u8
+    }
+
     /// How many of the pattern's dots are black for `grey`.
     #[inline]
     pub fn blacks(&self, grey: u8) -> usize {
@@ -316,6 +333,42 @@ mod tests {
             .map(|y| (0..32).map(|x| p.black(128, x, y)).collect())
             .collect();
         assert!(rows.len() > 28, "{} different rows", rows.len());
+    }
+
+    #[test]
+    fn more_levels_are_patterns_of_two_neighbouring_greys() {
+        let p = Pattern::bayer4();
+        for g in 0..=255u8 {
+            for (x, y) in [(0, 0), (1, 2), (3, 3), (2, 1)] {
+                // Two levels are black and white as ever (but for white itself).
+                if g < 255 {
+                    assert_eq!(p.level(g, x, y, 2), p.dot(g, x, y), "grey {g}");
+                }
+                let four = p.level(g, x, y, 4);
+                assert!(
+                    four % 85 == 0 && four.abs_diff(g) <= 85,
+                    "grey {g} as {four}"
+                );
+            }
+            // On the whole a grey is itself.
+            let mean: u32 = (0..16)
+                .map(|k| p.level(g, k % 4, k / 4, 4) as u32)
+                .sum::<u32>()
+                / 16;
+            assert!(
+                mean.abs_diff(g as u32) <= 6,
+                "grey {g} is {mean} on the whole"
+            );
+        }
+        assert_eq!(
+            (
+                p.level(0, 0, 0, 4),
+                p.level(85, 1, 1, 4),
+                p.level(170, 2, 0, 4),
+                p.level(255, 3, 3, 4)
+            ),
+            (0, 85, 170, 255)
+        );
     }
 
     #[test]

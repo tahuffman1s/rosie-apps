@@ -1,5 +1,8 @@
 //! A picture of greys scaled onto the panel's dots through a pattern.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::pattern::Pattern;
 
 /// How a picture of `w` by `h` dots lies in an area of the screen: each of its dots
@@ -129,13 +132,32 @@ pub fn paint(
     area: (usize, usize, usize, usize),
     outside: u8,
 ) {
+    paint_levels(t, grey, view, pattern, anchor, area, outside, 2);
+}
+
+/// As [`paint`], for a panel mode of `levels` greys evenly from black to white (four: a
+/// quick mode of four greys): each dot is the level under its grey or the one over it,
+/// by the pattern. A picture of no more greys than the panel has needs no pattern at
+/// all and comes out flat.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_levels(
+    t: &mut Target,
+    grey: &[u8],
+    view: &View,
+    pattern: &Pattern,
+    anchor: (usize, usize),
+    area: (usize, usize, usize, usize),
+    outside: u8,
+    levels: u8,
+) {
     let v = view;
     let (ax, ay, aw, ah) = area;
     let (pw, ph) = (pattern.width(), pattern.height());
     // Where a panel dot of the area is in the pattern.
     let sub = |p: usize, anchor: usize, n: usize| (p + n - anchor % n) % n;
     let k = v.num;
-    if v.den == 1
+    if levels <= 2
+        && v.den == 1
         && v.phase == 0
         && pw == k
         && sub(v.x0, anchor.0, pw) == 0
@@ -183,10 +205,13 @@ pub fn paint(
         }
         let y = v.dot(py - v.y0).min(v.h - 1);
         let src = &grey[y * v.w..(y + 1) * v.w];
-        let steps = pattern.row(sub(py, anchor.1, ph));
+        let sy = sub(py, anchor.1, ph);
+        let steps = pattern.row(sy);
         for (out, &(dot, s)) in row.iter_mut().zip(&across) {
             *out = if dot == OUTSIDE {
                 outside
+            } else if levels > 2 {
+                pattern.level(src[dot as usize], s as usize, sy, levels)
             } else if (src[dot as usize] as u16) < steps[s as usize] {
                 0
             } else {
@@ -284,6 +309,54 @@ mod tests {
             paint(&mut t, &grey, &v, &p, anchor, (3, 7, 111, 93), outside);
             assert!(parts == want, "in parts: {v:?}");
         }
+    }
+
+    #[test]
+    fn four_greys_of_a_picture_of_four_come_out_flat() {
+        // The Game Boy's four shades at five dots a dot, in a mode of four greys.
+        let v = View::fit(160, 144, 800, 720);
+        let grey: Vec<u8> = (0..160 * 144)
+            .map(|i| [0u8, 85, 170, 255][(i / 7) % 4])
+            .collect();
+        let mut got = vec![9u8; 800 * 720];
+        let mut t = Target {
+            pixels: &mut got,
+            stride: 800,
+            origin: (0, 0),
+        };
+        paint_levels(
+            &mut t,
+            &grey,
+            &v,
+            &Pattern::spread5(),
+            (0, 0),
+            (0, 0, 800, 720),
+            255,
+            4,
+        );
+        for (i, p) in got.iter().enumerate() {
+            assert_eq!(*p, grey[i / 800 / 5 * 160 + i % 800 / 5], "at {i}");
+        }
+        // A grey between two of them is a pattern of those two.
+        let mid = vec![128u8; 160 * 144];
+        let mut t = Target {
+            pixels: &mut got,
+            stride: 800,
+            origin: (0, 0),
+        };
+        paint_levels(
+            &mut t,
+            &mid,
+            &v,
+            &Pattern::spread5(),
+            (0, 0),
+            (0, 0, 800, 720),
+            255,
+            4,
+        );
+        assert!(
+            got.iter().all(|p| *p == 85 || *p == 170) && got.contains(&85) && got.contains(&170)
+        );
     }
 
     #[test]

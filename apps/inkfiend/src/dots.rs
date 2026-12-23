@@ -155,6 +155,17 @@ impl Dots {
         self.0.draw_all();
     }
 
+    /// The dots without the ordered pattern's grid (blue noise), or with it. Every tile
+    /// is drawn again.
+    pub fn set_blue(&mut self, blue: bool) {
+        self.0.set_pattern(if blue { Pattern::blue(32, 1) } else { Pattern::bayer4() });
+    }
+
+    /// The dots in the panel's four quick greys, or in black and white.
+    pub fn set_four_greys(&mut self, four: bool) {
+        self.0.set_levels(if four { 4 } else { 2 });
+    }
+
     /// Whether tile `i` waits to be drawn.
     pub fn pending(&self, i: usize) -> bool {
         self.0.pending(i)

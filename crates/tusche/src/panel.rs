@@ -5,6 +5,9 @@
 //! [`Full`]. A [`Profile`] describes the panel's limits; [`Pace`](crate::pace::Pace) can be
 //! made from one.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 /// A rectangle of the screen, in panel dots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
@@ -53,6 +56,9 @@ pub enum Mode {
     /// The quickest: black and white, and only a dot that is black or white now is driven.
     /// For what moves.
     Quick,
+    /// Quick, in four greys (black, two greys, white): smoother greys for what moves, on
+    /// a panel that has such a mode. A dot is driven from any of the four.
+    Quick4,
     /// Black and white, driving a dot from a grey too: for a dot's first change after it
     /// was shown in greys.
     Mono,

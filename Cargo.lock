@@ -1985,6 +1985,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "embedded-graphics-core",
+ "miniz_oxide 0.9.1",
  "skrifa 0.50.0",
 ]
 

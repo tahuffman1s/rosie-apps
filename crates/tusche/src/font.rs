@@ -5,6 +5,9 @@
 //! that text can go to the panel in its quickest mode and stays sharp. [`Font::ink`] is
 //! built in: five dots wide, seven high and two more below the line.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 /// A letter's shape of its own for bold, if it has one: rows a dot wider than the font's.
 pub type Thick = fn(char) -> Option<&'static [u8]>;
 

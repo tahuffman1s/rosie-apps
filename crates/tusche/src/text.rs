@@ -1,5 +1,8 @@
 //! Text measured and broken into lines. Drawing it is [`Canvas::text`](crate::Canvas::text).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::canvas::Style;
 use crate::font::Font;
 
@@ -20,14 +23,14 @@ pub fn wrap(s: &str, cols: usize) -> Vec<String> {
             let mut word: String = word.to_string();
             while word.chars().count() > cols {
                 if !line.is_empty() {
-                    lines.push(std::mem::take(&mut line));
+                    lines.push(core::mem::take(&mut line));
                 }
                 let head: String = word.chars().take(cols).collect();
                 word = word.chars().skip(cols).collect();
                 lines.push(head);
             }
             if line.chars().count() + word.chars().count() + (!line.is_empty()) as usize > cols {
-                lines.push(std::mem::take(&mut line));
+                lines.push(core::mem::take(&mut line));
             }
             if !line.is_empty() {
                 line.push(' ');
@@ -62,7 +65,7 @@ pub fn wrap_cut(s: &str, cols: usize, most: usize) -> Vec<String> {
                 break;
             }
             if len > 0 {
-                lines.push(std::mem::take(&mut line));
+                lines.push(core::mem::take(&mut line));
                 len = 0;
                 continue;
             }

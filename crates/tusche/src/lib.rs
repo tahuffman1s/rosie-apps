@@ -23,14 +23,26 @@
 //!
 //! Nothing here knows a device: buffers are plain bytes (0 black .. 255 white), time is
 //! passed in, and the panel is a trait. The crate has no dependencies unless a feature that
-//! needs one is asked for (`embedded-graphics`, `truetype`).
+//! needs one is asked for (`embedded-graphics`, `truetype`, `gzip`). Without the feature
+//! `std` (it is on unless turned off) the crate needs only `alloc`: everything but
+//! outline fonts, packed fonts and the making of blue noise.
 
+#![cfg_attr(not(feature = "std"), no_std)]
 // Plain remainders and indexed loops read as the arithmetic they are.
 #![allow(
     unknown_lints,
     clippy::manual_is_multiple_of,
     clippy::needless_range_loop
 )]
+
+extern crate alloc;
+
+/// What the standard prelude brings, for building without the standard library.
+pub(crate) mod prelude {
+    pub use alloc::string::{String, ToString};
+    pub use alloc::vec::Vec;
+    pub use alloc::{format, vec};
+}
 
 pub mod canvas;
 #[cfg(feature = "embedded-graphics")]
@@ -51,7 +63,7 @@ pub use canvas::{Canvas, Ink, Style};
 pub use face::{Face, FontError};
 pub use font::Font;
 pub use pace::{Leave, Out, Pace, Sender};
-pub use paint::{paint, Target, View};
+pub use paint::{paint, paint_levels, Target, View};
 pub use panel::{Frame, Full, Mode, Panel, Profile, Recorder, Rect, Update};
 pub use pattern::Pattern;
 pub use present::Presenter;

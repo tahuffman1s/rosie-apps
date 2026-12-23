@@ -16,7 +16,10 @@
 //! Draw with [`Canvas::print`](crate::Canvas::print). The built-in font of square dots is
 //! [`Font`](crate::Font), which has its own, simpler drawing.
 
-use std::fmt;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use core::fmt;
 
 /// One letter of a face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +54,9 @@ pub struct Face {
     /// How much of each dot the outline covers (0 to 255), a byte a dot, for faces cut
     /// from outlines: for text in greys.
     cover: Vec<u8>,
+    /// Pairs of letters that stand nearer or further than their advances say, and by
+    /// how many dots; in order.
+    kerns: Vec<((char, char), i32)>,
 }
 
 /// Why a font could not be read.
@@ -63,10 +69,47 @@ impl fmt::Display for FontError {
     }
 }
 
-impl std::error::Error for FontError {}
+impl core::error::Error for FontError {}
 
 fn bad<T>(why: impl Into<String>) -> Result<T, FontError> {
     Err(FontError(why.into()))
+}
+
+/// What a gzip file holds, to at most 16 MiB.
+#[cfg(feature = "gzip")]
+fn gunzip(data: &[u8]) -> Result<Vec<u8>, FontError> {
+    // Ten bytes of header, then what its flags say: extra data, a name, a comment (each
+    // to a zero byte), a check of the header.
+    let flags = *data
+        .get(3)
+        .ok_or_else(|| FontError("a gzip file cut short".into()))?;
+    let mut at = 10;
+    if flags & 4 != 0 {
+        at += 2 + data
+            .get(at..at + 2)
+            .map_or(0, |l| u16::from_le_bytes([l[0], l[1]]) as usize);
+    }
+    for flag in [8, 16] {
+        if flags & flag != 0 {
+            at += data
+                .get(at..)
+                .and_then(|d| d.iter().position(|b| *b == 0))
+                .map_or(data.len(), |n| n + 1);
+        }
+    }
+    if flags & 2 != 0 {
+        at += 2;
+    }
+    let packed = data
+        .get(at..)
+        .ok_or_else(|| FontError("a gzip file cut short".into()))?;
+    miniz_oxide::inflate::decompress_to_vec_with_limit(packed, 16 << 20)
+        .map_err(|e| FontError(format!("it could not be unpacked: {e}")))
+}
+
+#[cfg(not(feature = "gzip"))]
+fn gunzip(_: &[u8]) -> Result<Vec<u8>, FontError> {
+    bad("it is packed with gzip: unpack it first, or build Tusche with the feature `gzip`")
 }
 
 /// The most a letter may measure, in dots: a guard against files that are not fonts.
@@ -81,6 +124,7 @@ impl Face {
             bits: Vec::new(),
             missing: None,
             cover: Vec::new(),
+            kerns: Vec::new(),
         }
     }
 
@@ -161,12 +205,32 @@ impl Face {
             .map(|at| &self.cover[at + y * g.w..at + (y + 1) * g.w])
     }
 
+    /// How many dots nearer (less than nothing) or further `b` stands after `a` than
+    /// their advances say: the font's kerning, where it has a table of pairs.
+    pub fn kerning(&self, a: char, b: char) -> i32 {
+        self.kerns
+            .binary_search_by_key(&(a, b), |k| k.0)
+            .map_or(0, |i| self.kerns[i].1)
+    }
+
+    /// The kerning of every letter of `s` with the one before it, in all.
+    fn kerned(&self, s: &str) -> i32 {
+        if self.kerns.is_empty() {
+            return 0;
+        }
+        s.chars()
+            .zip(s.chars().skip(1))
+            .map(|(a, b)| self.kerning(a, b))
+            .sum()
+    }
+
     /// How wide a line of text is, each dot of the face `scale` panel dots.
     pub fn width(&self, s: &str, scale: i32) -> i32 {
-        s.chars()
+        (s.chars()
             .filter_map(|c| self.glyph(c))
             .map(|g| g.advance)
             .sum::<i32>()
+            + self.kerned(s))
             * scale
     }
 
@@ -176,7 +240,8 @@ impl Face {
         s.chars()
             .filter_map(|c| self.glyph(c))
             .map(|g| g.smooth_advance)
-            .sum()
+            .sum::<i32>()
+            + self.kerned(s)
     }
 
     /// A font in the Glyph Bitmap Distribution Format.
@@ -262,8 +327,13 @@ impl Face {
         face.finish()
     }
 
-    /// A PC Screen Font, version 1 or 2. Every letter is as wide as the font.
+    /// A PC Screen Font, version 1 or 2. Every letter is as wide as the font. With the
+    /// feature `gzip`, a font packed with gzip (as `.psf.gz` and `.psfu.gz` files are) is
+    /// unpacked first.
     pub fn from_psf(data: &[u8]) -> Result<Face, FontError> {
+        if data.starts_with(&[0x1f, 0x8b]) {
+            return Face::from_psf(&gunzip(data)?);
+        }
         let le32 = |at: usize| {
             data.get(at..at + 4)
                 .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
@@ -378,7 +448,7 @@ impl Face {
     pub fn from_ttf(
         data: &[u8],
         px: f32,
-        ranges: &[std::ops::RangeInclusive<char>],
+        ranges: &[core::ops::RangeInclusive<char>],
     ) -> Result<Face, FontError> {
         Face::from_ttf_cut(data, px, ranges, 128)
     }
@@ -389,7 +459,7 @@ impl Face {
     pub fn from_ttf_cut(
         data: &[u8],
         px: f32,
-        ranges: &[std::ops::RangeInclusive<char>],
+        ranges: &[core::ops::RangeInclusive<char>],
         cut: u8,
     ) -> Result<Face, FontError> {
         Face::from_ttf_with(data, px, ranges, cut, true)
@@ -401,7 +471,7 @@ impl Face {
     pub fn from_ttf_unfitted(
         data: &[u8],
         px: f32,
-        ranges: &[std::ops::RangeInclusive<char>],
+        ranges: &[core::ops::RangeInclusive<char>],
     ) -> Result<Face, FontError> {
         Face::from_ttf_with(data, px, ranges, 128, false)
     }
@@ -410,7 +480,7 @@ impl Face {
     fn from_ttf_with(
         data: &[u8],
         px: f32,
-        ranges: &[std::ops::RangeInclusive<char>],
+        ranges: &[core::ops::RangeInclusive<char>],
         cut: u8,
         fit: bool,
     ) -> Result<Face, FontError> {
@@ -474,8 +544,11 @@ impl Face {
             metrics.ascent.round() as i32,
             (-metrics.descent).round() as i32,
         );
+        // Which characters each glyph that is taken stands for.
+        let mut letters: Vec<(u32, char)> = Vec::new();
         for ch in ranges.iter().flat_map(|r| r.clone()) {
             let Some(id) = charmap.map(ch) else { continue };
+            letters.push((id.to_u32(), ch));
             let Some(glyph) = outlines.get(id) else {
                 continue;
             };
@@ -580,6 +653,39 @@ impl Face {
                 .extend_from_slice(&plain.cover(1, left, rise as f32, w, tall));
             face.add(ch, g, &rows);
         }
+        // The font's table of pairs, if it has one (its `kern` table; kerning that is
+        // only in the font's layout tables is not read), in dots at this size.
+        letters.sort_unstable();
+        let of = |id: u32| {
+            let from = letters.partition_point(|l| l.0 < id);
+            letters[from..]
+                .iter()
+                .take_while(move |l| l.0 == id)
+                .map(|l| l.1)
+        };
+        let scale = px / metrics.units_per_em.max(1) as f32;
+        if let Ok(kern) = skrifa::raw::TableProvider::kern(&font) {
+            for sub in kern
+                .subtables()
+                .flatten()
+                .filter(|s| s.is_horizontal() && !s.is_cross_stream() && !s.is_variable())
+            {
+                let Ok(skrifa::raw::tables::kern::SubtableKind::Format0(pairs)) = sub.kind() else {
+                    continue;
+                };
+                for pair in pairs.pairs() {
+                    let by = (pair.value() as f32 * scale).round() as i32;
+                    if by != 0 {
+                        for a in of(pair.left().to_u32()) {
+                            face.kerns
+                                .extend(of(pair.right().to_u32()).map(|b| ((a, b), by)));
+                        }
+                    }
+                }
+            }
+        }
+        face.kerns.sort_unstable_by_key(|k| k.0);
+        face.kerns.dedup_by_key(|k| k.0);
         face.finish()
     }
 }
@@ -734,7 +840,7 @@ fn parts(dots: &[bool], w: usize, ink: bool) -> usize {
                     continue;
                 }
                 let j = ny as usize * pw + nx as usize;
-                if std::mem::take(&mut grid[j]) {
+                if core::mem::take(&mut grid[j]) {
                     stack.push(j);
                 }
             }
@@ -911,7 +1017,7 @@ fn cut_fine(ink: &[bool], fw: usize, fh: usize, covered: &[bool]) -> Vec<bool> {
 
 /// The characters of western European languages: ASCII, Latin-1, and the quotes, dashes,
 /// bullet and ellipsis of typeset text.
-pub const LATIN: [std::ops::RangeInclusive<char>; 3] =
+pub const LATIN: [core::ops::RangeInclusive<char>; 3] =
     [' '..='~', '\u{a0}'..='\u{ff}', '\u{2010}'..='\u{2026}'];
 
 impl crate::Canvas {
@@ -919,8 +1025,10 @@ impl crate::Canvas {
     /// face's ascent below), each dot of the face `scale` panel dots square.
     pub fn print(&mut self, face: &Face, s: &str, x: i32, y: i32, scale: i32, ink: crate::Ink) {
         let (mut pen, line) = (x, y + face.ascent() * scale);
+        let mut before = None;
         for ch in s.chars() {
             let Some(g) = face.glyph(ch) else { continue };
+            pen += before.replace(ch).map_or(0, |b| face.kerning(b, ch)) * scale;
             for row in 0..g.h {
                 let bits = face.row(&g, row);
                 let on = |col: usize| bits[col / 8] & (0x80 >> (col % 8)) != 0;
@@ -961,8 +1069,10 @@ impl crate::Canvas {
             return self.print(face, s, x, y, 1, crate::Ink::Grey(ink));
         }
         let (mut pen, line) = (x, y + face.ascent());
+        let mut before = None;
         for ch in s.chars() {
             let Some(g) = face.glyph(ch) else { continue };
+            pen += before.replace(ch).map_or(0, |b| face.kerning(b, ch));
             for row in 0..g.h {
                 let Some(cover) = face.cover(&g, row) else {
                     break;
@@ -1359,6 +1469,49 @@ ENDFONT
                 assert_eq!(d == b'#', covered.count() >= 8, "at {i},{j}: {disc:#?}");
             }
         }
+    }
+
+    #[test]
+    fn kerned_pairs_stand_nearer_and_measure_less() {
+        let mut f = Face::from_bdf(BDF).unwrap();
+        let plain = (f.width("LL,", 2), {
+            let mut c = paper(40, 12);
+            c.print(&f, "LL", 1, 1, 1, Ink::Black);
+            dots(&c)
+        });
+        f.kerns = vec![(('L', ','), 1), (('L', 'L'), -2)];
+        assert_eq!((f.kerning('L', 'L'), f.kerning(',', 'L')), (-2, 0));
+        assert_eq!(f.width("LL,", 2), plain.0 - 2);
+        let mut c = paper(40, 12);
+        c.print(&f, "LL", 1, 1, 1, Ink::Black);
+        // The second L two dots nearer; the first where it was.
+        let moved: Vec<(usize, usize)> = plain
+            .1
+            .iter()
+            .map(|(x, y)| if *x > 5 { (x - 2, *y) } else { (*x, *y) })
+            .collect();
+        let (mut got, mut want) = (dots(&c), moved);
+        got.sort_unstable();
+        want.sort_unstable();
+        // Where the two now lie over each other a dot is one dot.
+        want.dedup();
+        assert_eq!(got, want);
+    }
+
+    #[cfg(feature = "gzip")]
+    #[test]
+    fn a_font_packed_with_gzip_is_unpacked() {
+        let plain = psf(true, true);
+        // A gzip file: its header with a name in it, the font deflated, and its tail.
+        let mut gz = vec![0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 3];
+        gz.extend(b"font.psfu\0");
+        gz.extend(miniz_oxide::deflate::compress_to_vec(&plain, 6));
+        gz.extend([0u8; 8]);
+        assert_eq!(
+            Face::from_psf(&gz).unwrap(),
+            Face::from_psf(&plain).unwrap()
+        );
+        assert!(Face::from_psf(&gz[..40]).is_err());
     }
 
     #[test]

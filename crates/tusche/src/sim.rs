@@ -13,13 +13,18 @@
 //! - **Quick turns leave shadows.** A dot turned quick does not come all the way: a
 //!   little of what it was stays, more each time, until a grey update takes most of it
 //!   away or a flash all of it.
+//! - **Some drivers cannot turn a dot round.** With [`SimPanel::without_turning`] a dot
+//!   asked to turn again on its way arrives first.
 //! - **The driver holds only so many updates.** More than [`Profile::max_updates`] on
 //!   their way, and the panel is [`Full`].
 //!
 //! Time is passed in ([`SimPanel::at`]). [`SimPanel::view`] is what an eye would see at
 //! a moment.
 
-use std::collections::VecDeque;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::VecDeque;
 
 use crate::panel::{Frame, Full, Mode, Panel, Profile, Update};
 
@@ -42,10 +47,73 @@ struct Dot {
     /// What quick turns have left undone: it is this much from what it was asked to be,
     /// towards what it was before.
     shadow: i16,
+    /// On a panel that cannot turn a dot round: what it was asked to be while on its
+    /// way, to be started when it has arrived (what, in which mode, taking how long).
+    then: Option<(u8, Mode, u16)>,
 }
 
 impl Dot {
+    /// Start towards `new` at `now`, in a mode that takes `takes`.
+    fn drive(&mut self, new: u8, mode: Mode, takes: u16, now: u64, wear: &mut Wear) {
+        if mode != Mode::Flash && new == self.asked {
+            return;
+        }
+        let blind = match mode {
+            Mode::Quick => self.asked != 0 && self.asked != 255,
+            Mode::Quick4 => self.asked % 85 != 0,
+            _ => false,
+        };
+        if blind {
+            // The quick modes do not drive a dot from a grey that is not theirs.
+            wear.blind += 1;
+            return;
+        }
+        let here = self.now_at(now);
+        if now < self.start + self.takes as u64 {
+            wear.turned_round += 1;
+        }
+        // A quick turn leaves a little of what the dot was; a grey update takes most
+        // of the shadows away, a flash all of them.
+        let shadow = match mode {
+            Mode::Quick | Mode::Quick4 | Mode::Mono => (self.shadow
+                + if new > self.asked { -SHADOW } else { SHADOW })
+            .clamp(-SHADOW_MOST, SHADOW_MOST),
+            Mode::Grey => self.shadow / 4,
+            Mode::Flash => 0,
+        };
+        *self = Dot {
+            from: here,
+            to: (new as i16 + shadow).clamp(0, 255) as u8,
+            asked: new,
+            start: now,
+            takes,
+            flash: mode == Mode::Flash,
+            shadow,
+            then: None,
+        };
+        match mode {
+            Mode::Quick | Mode::Quick4 | Mode::Mono => wear.quick_turns += 1,
+            Mode::Grey | Mode::Flash => wear.grey_turns += 1,
+        }
+    }
+
+    /// What waited for it to arrive is started, if it has arrived by `now`.
+    fn arrive(&mut self, now: u64, wear: &mut Wear) {
+        let end = self.start + self.takes as u64;
+        if let (Some((new, mode, takes)), true) = (self.then, now >= end) {
+            self.then = None;
+            self.drive(new, mode, takes, end, wear);
+        }
+    }
+
+    /// Where it is at `now`, what waits for it to arrive taken into account.
     fn at(&self, now: u64) -> u8 {
+        let mut d = *self;
+        d.arrive(now, &mut Wear::default());
+        d.now_at(now)
+    }
+
+    fn now_at(&self, now: u64) -> u8 {
         let t = now.saturating_sub(self.start);
         if self.takes == 0 || t >= self.takes as u64 {
             return self.to;
@@ -77,6 +145,9 @@ pub struct Wear {
     pub grey_turns: u64,
     /// Dots a quick update should have turned but could not, because they were greys.
     pub blind: u64,
+    /// On a panel that cannot turn a dot round: times a dot was asked to turn on its way
+    /// and had to arrive first.
+    pub waited: u64,
     /// Dots asked to turn while they were still on their way: turned round before they
     /// had arrived, so that what they were asked to be before was never shown whole.
     pub turned_round: u64,
@@ -90,6 +161,8 @@ pub struct SimPanel {
     dots: Vec<Dot>,
     /// When each update on its way lands.
     flights: VecDeque<u64>,
+    /// Whether a dot on its way can be turned round where it is.
+    turns: bool,
     wear: Wear,
 }
 
@@ -109,8 +182,18 @@ impl SimPanel {
             now: 0,
             dots: vec![white; w * h],
             flights: VecDeque::new(),
+            turns: true,
             wear: Wear::default(),
         }
+    }
+
+    /// The same panel with a driver that cannot turn a dot round: a dot that is asked
+    /// to turn again on its way arrives first, and then starts for what it was last
+    /// asked to be. (Many drivers are so: an update that touches dots on their way
+    /// waits for them.)
+    pub fn without_turning(mut self) -> SimPanel {
+        self.turns = false;
+        self
     }
 
     /// The time, for the calls that follow (ms).
@@ -134,7 +217,9 @@ impl SimPanel {
 
     /// Whether any dot is still on its way at `now_ms`.
     pub fn busy(&self, now_ms: u64) -> bool {
-        self.dots.iter().any(|d| now_ms < d.start + d.takes as u64)
+        self.dots
+            .iter()
+            .any(|d| now_ms < d.start + d.takes as u64 + d.then.map_or(0, |t| t.2 as u64))
     }
 
     /// How far the panel is from what it was asked to show, once every dot has come to
@@ -160,7 +245,7 @@ impl SimPanel {
     }
 
     pub fn take_wear(&mut self) -> Wear {
-        std::mem::take(&mut self.wear)
+        core::mem::take(&mut self.wear)
     }
 }
 
@@ -181,6 +266,7 @@ impl Panel for SimPanel {
             ));
             let takes = match u.mode {
                 Mode::Quick => quick,
+                Mode::Quick4 => quick + quick / 4,
                 Mode::Mono => quick + quick / 2,
                 Mode::Grey => grey,
                 Mode::Flash => grey + grey / 3,
@@ -188,47 +274,23 @@ impl Panel for SimPanel {
             for y in r.y as usize..r.bottom() as usize {
                 for x in r.x as usize..r.right() as usize {
                     let d = &mut self.dots[y * self.w + x];
+                    d.arrive(now, &mut self.wear);
                     let new = frame.pixels[y * frame.width + x];
                     // The modes of two levels show black or white; the grey ones, the
                     // panel's sixteen greys.
                     let new = match u.mode {
                         Mode::Quick | Mode::Mono => (new >= 128) as u8 * 255,
+                        Mode::Quick4 => ((new as u16 + 42) / 85 * 85) as u8,
                         Mode::Grey | Mode::Flash => new / 17 * 17,
                     };
-                    if u.mode != Mode::Flash && new == d.asked {
+                    if !self.turns && now < d.start + d.takes as u64 {
+                        // It cannot be turned round: what is asked of it waits until it
+                        // has arrived (the last asked counts).
+                        d.then = Some((new, u.mode, takes));
+                        self.wear.waited += 1;
                         continue;
                     }
-                    if u.mode == Mode::Quick && d.asked != 0 && d.asked != 255 {
-                        // The quickest mode does not drive a dot from a grey.
-                        self.wear.blind += 1;
-                        continue;
-                    }
-                    let here = d.at(now);
-                    if now < d.start + d.takes as u64 {
-                        self.wear.turned_round += 1;
-                    }
-                    // A quick turn leaves a little of what the dot was; a grey update
-                    // takes most of the shadows away, a flash all of them.
-                    d.shadow = match u.mode {
-                        Mode::Quick | Mode::Mono => (d.shadow
-                            + if new > d.asked { -SHADOW } else { SHADOW })
-                        .clamp(-SHADOW_MOST, SHADOW_MOST),
-                        Mode::Grey => d.shadow / 4,
-                        Mode::Flash => 0,
-                    };
-                    *d = Dot {
-                        from: here,
-                        to: (new as i16 + d.shadow).clamp(0, 255) as u8,
-                        asked: new,
-                        start: now,
-                        takes,
-                        flash: u.mode == Mode::Flash,
-                        shadow: d.shadow,
-                    };
-                    match u.mode {
-                        Mode::Quick | Mode::Mono => self.wear.quick_turns += 1,
-                        Mode::Grey | Mode::Flash => self.wear.grey_turns += 1,
-                    }
+                    d.drive(new, u.mode, takes, now, &mut self.wear);
                 }
             }
             self.flights.push_back(now + takes as u64);
@@ -326,6 +388,24 @@ mod tests {
         assert_eq!(p.wear().blind, 1200);
         p.at(2000).present(&c.frame(), &all(Mode::Mono)).unwrap();
         assert!(p.view(3000)[0] < 20);
+    }
+
+    #[test]
+    fn a_panel_that_cannot_turn_a_dot_round_lets_it_arrive_first() {
+        let mut c = Canvas::new(40, 30);
+        c.fill(Ink::Black);
+        let mut p = SimPanel::new(40, 30, Profile::default()).without_turning();
+        p.at(0).present(&c.frame(), &all(Mode::Quick)).unwrap();
+        // White again a third of the way: it goes on to black first.
+        c.fill(Ink::White);
+        p.at(40).present(&c.frame(), &all(Mode::Quick)).unwrap();
+        assert!(p.view(100)[0] < p.view(40)[0], "still on its way to black");
+        assert!(p.view(120)[0] < 20 && p.busy(120));
+        assert!(p.view(180)[0] > p.view(120)[0], "then back");
+        assert_eq!(p.view(240)[0], 255);
+        assert!(!p.busy(240));
+        let w = p.wear();
+        assert_eq!((w.turned_round, w.waited, w.quick_turns), (0, 1200, 1200));
     }
 
     #[test]

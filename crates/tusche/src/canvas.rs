@@ -20,6 +20,9 @@
 //! What a shape is drawn with is an [`Ink`]. Edges are never smoothed: a dot is in a
 //! shape or it is not, because a half-grey dot cannot be shown in black and white.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::font::Font;
 use crate::panel::{Frame, Rect};
 use crate::pattern::Pattern;
@@ -75,7 +78,11 @@ pub struct Canvas {
     h: usize,
     pixels: Vec<u8>,
     clip: Rect,
-    pattern: Pattern,
+    /// The pattern greys of dots are drawn by: the ordered one unless another is set
+    /// (made when first needed).
+    pattern: Option<Pattern>,
+    /// How many greys the dots of [`Ink::Dots`] are of (two: black and white).
+    levels: u8,
     anchor: (usize, usize),
     /// The tiles damage is counted in: where they are, a tile's side, how many.
     area: Rect,
@@ -91,11 +98,20 @@ impl Canvas {
     /// (see [`take_damage`](Self::take_damage)).
     pub fn new(w: usize, h: usize) -> Canvas {
         Canvas {
+            pixels: vec![0; w * h],
+            ..Canvas::empty(w, h)
+        }
+    }
+
+    /// A canvas of that size that has no dots yet.
+    fn empty(w: usize, h: usize) -> Canvas {
+        Canvas {
             w,
             h,
-            pixels: vec![0; w * h],
+            pixels: Vec::new(),
             clip: Rect::new(0, 0, w as u32, h as u32),
-            pattern: Pattern::bayer4(),
+            pattern: None,
+            levels: 2,
             anchor: (0, 0),
             area: Rect::default(),
             tile: 1,
@@ -172,7 +188,28 @@ impl Canvas {
     /// The pattern [`Ink::Dots`] is drawn by, lying over the screen from `anchor` on.
     pub fn set_pattern(&mut self, pattern: Pattern, anchor: (usize, usize)) {
         self.anchor = (anchor.0 % pattern.width(), anchor.1 % pattern.height());
-        self.pattern = pattern;
+        self.pattern = Some(pattern);
+    }
+
+    /// How many greys [`Ink::Dots`] is drawn in, evenly from black to white: two (black
+    /// and white) unless set; four for a panel's quick mode of four greys.
+    pub fn set_levels(&mut self, levels: u8) {
+        self.levels = levels.max(2);
+    }
+
+    /// A canvas over dots that exist already (`w` across), without tiles: to draw with
+    /// on another's screen. [`into_pixels`](Self::into_pixels) gives them back.
+    pub fn with_pixels(pixels: Vec<u8>, w: usize) -> Canvas {
+        let h = pixels.len() / w.max(1);
+        Canvas {
+            pixels,
+            ..Canvas::empty(w, h)
+        }
+    }
+
+    /// The dots, the canvas given up.
+    pub fn into_pixels(self) -> Vec<u8> {
+        self.pixels
     }
 
     /// Nothing is drawn outside `clip` until it is set again.
@@ -189,7 +226,7 @@ impl Canvas {
     pub fn take_damage(&mut self, tiles: &mut Vec<usize>) -> Option<Rect> {
         tiles.clear();
         for (i, d) in self.damaged.iter_mut().enumerate() {
-            if std::mem::take(d) {
+            if core::mem::take(d) {
                 tiles.push(i);
             }
         }
@@ -238,7 +275,7 @@ impl Canvas {
         let tiled = !a.is_empty() && y >= a.y && y < a.bottom();
         let (ax, right, t) = (a.x, a.right(), self.tile);
         let mut at = x0;
-        std::iter::from_fn(move || {
+        core::iter::from_fn(move || {
             if at >= x1 {
                 return None;
             }
@@ -279,12 +316,17 @@ impl Canvas {
                     changed
                 }
                 Ink::Dots(g) => {
-                    let (pw, ph) = (self.pattern.width(), self.pattern.height());
-                    let steps = self.pattern.row(y as usize + ph - self.anchor.1);
+                    let pattern = self.pattern.get_or_insert_with(Pattern::bayer4);
+                    let (pw, ph) = (pattern.width(), pattern.height());
+                    let py = y as usize + ph - self.anchor.1;
+                    let steps = pattern.row(py);
                     let mut k = (a as usize + pw - self.anchor.0) % pw;
                     let mut changed = false;
                     for p in row {
-                        let v = if (g as u16) < steps[k] { 0 } else { 255 };
+                        let v = match self.levels {
+                            2 => (g as u16 >= steps[k]) as u8 * 255,
+                            n => pattern.level(g, k, py, n),
+                        };
                         changed |= *p != v;
                         *p = v;
                         k = if k + 1 == pw { 0 } else { k + 1 };
@@ -497,18 +539,21 @@ impl Canvas {
     /// The greys in `r` turned into black and white dots, by the canvas's pattern.
     pub fn dither(&mut self, r: Rect) {
         let r = r.intersect(&self.clip);
-        let (pw, ph) = (self.pattern.width(), self.pattern.height());
+        // The pattern is taken out while the dots are written, and put back.
+        let pattern = self.pattern.take().unwrap_or_else(Pattern::bayer4);
+        let (pw, ph, levels) = (pattern.width(), pattern.height(), self.levels);
         for y in r.y..r.bottom() {
             let o = y as usize * self.w;
             for (a, b) in self.pieces(y, r.x, r.right()) {
-                let steps = self.pattern.row(y as usize + ph - self.anchor.1);
+                let py = y as usize + ph - self.anchor.1;
+                let steps = pattern.row(py);
                 let mut changed = false;
                 for x in a as usize..b as usize {
                     let p = &mut self.pixels[o + x];
-                    let v = if (*p as u16) < steps[(x + pw - self.anchor.0) % pw] {
-                        0
-                    } else {
-                        255
+                    let k = (x + pw - self.anchor.0) % pw;
+                    let v = match levels {
+                        2 => (*p as u16 >= steps[k]) as u8 * 255,
+                        n => pattern.level(*p, k, py, n),
                     };
                     changed |= *p != v;
                     *p = v;
@@ -518,6 +563,7 @@ impl Canvas {
                 }
             }
         }
+        self.pattern = Some(pattern);
     }
 
     /// One line of text with its top left corner at (x, y).
@@ -571,14 +617,20 @@ impl Canvas {
 
 /// The whole root of a number that is not negative.
 fn isqrt(n: i32) -> i32 {
-    let mut r = (n.max(0) as f64).sqrt() as i32;
+    let n = n.max(0) as u64;
+    // A guess from the number's size, made better until it stands.
+    let mut r = 1u64 << (64 - n.leading_zeros()).div_ceil(2);
+    loop {
+        let next = (r + n / r.max(1)) / 2;
+        if next >= r {
+            break;
+        }
+        r = next;
+    }
     while r * r > n {
         r -= 1;
     }
-    while (r + 1) * (r + 1) <= n {
-        r += 1;
-    }
-    r
+    r as i32
 }
 
 #[cfg(test)]
@@ -638,6 +690,38 @@ mod tests {
         c.rect(Rect::new(20, 10, 40, 40), Ink::Grey(128));
         c.dither(Rect::new(20, 10, 40, 40));
         assert_eq!(blacks(&c), 800);
+    }
+
+    #[test]
+    fn four_greys_and_a_canvas_over_dots_that_exist() {
+        let (mut c, _) = canvas();
+        c.set_levels(4);
+        c.rect(Rect::new(20, 10, 40, 40), Ink::Dots(128));
+        let mut seen: Vec<u8> = c.pixels().to_vec();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(
+            seen,
+            vec![85, 170, 255],
+            "the two greys about the middle, and the paper"
+        );
+        c.rect(Rect::new(20, 10, 40, 40), Ink::Grey(40));
+        c.dither(Rect::new(20, 10, 40, 40));
+        assert!(
+            c.pixels().iter().all(|p| p % 85 == 0)
+                && c.pixels().contains(&0)
+                && c.pixels().contains(&85)
+        );
+        // Another's dots drawn on and given back.
+        let mut c = Canvas::with_pixels(vec![255; 30 * 20], 30);
+        assert_eq!((c.width(), c.height()), (30, 20));
+        c.rect(Rect::new(28, 18, 10, 10), Ink::Black);
+        assert_eq!(
+            c.take_damage(&mut Vec::new()),
+            Some(Rect::new(28, 18, 2, 2))
+        );
+        let back = c.into_pixels();
+        assert_eq!(back.iter().filter(|p| **p == 0).count(), 4);
     }
 
     #[test]
