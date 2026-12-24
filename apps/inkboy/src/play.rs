@@ -93,13 +93,64 @@ fn show_every() -> u64 {
     }
 }
 
-/// And of a game the reader only just keeps up with: with QUICK every other picture of
-/// the game's, which still moves evenly; else [`SHOW_PRESSED_MS`].
-fn show_pressed() -> u64 {
-    if quick_looks() {
-        33
-    } else {
-        SHOW_PRESSED_MS
+/// With QUICK, how often the picture is looked at (ms), from every picture of the game's
+/// down: see [`Looks`].
+const LOOKS_MS: [u64; 5] = [16, 33, 50, 67, 100];
+
+/// With QUICK the game's speed comes first: a picture drawn and sent costs the reader
+/// time the game may not have. Second by second: a game that ran slow is looked at less
+/// often (the next of [`LOOKS_MS`]); one that ran at its speed with time to spare for a
+/// few seconds is tried more often again, and when that made it slow, the next try waits
+/// twice as long (up to a minute), so it does not falter again and again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Looks {
+    /// Which of [`LOOKS_MS`].
+    step: usize,
+    /// Seconds at full speed with time to spare, and how many a try waits for.
+    good: u32,
+    wait: u32,
+    /// The last change was a try at more looks.
+    tried: bool,
+}
+
+impl Default for Looks {
+    fn default() -> Self {
+        Looks {
+            step: 0,
+            good: 0,
+            wait: 3,
+            tried: false,
+        }
+    }
+}
+
+impl Looks {
+    pub fn every_ms(&self) -> u64 {
+        LOOKS_MS[self.step]
+    }
+
+    /// A second went by: the game ran at `speed` percent of its own, a picture of it
+    /// taking the second core `each_us`.
+    pub fn second(&mut self, speed: u32, each_us: u64) {
+        if speed < 97 {
+            if self.tried {
+                self.wait = (self.wait * 2).min(60);
+            }
+            self.step = (self.step + 1).min(LOOKS_MS.len() - 1);
+            (self.good, self.tried) = (0, false);
+        } else if each_us < 11_000 {
+            if std::mem::take(&mut self.tried) {
+                // The try held.
+                self.wait = 3;
+            }
+            self.good += 1;
+            if self.good >= self.wait && self.step > 0 {
+                self.step -= 1;
+                (self.good, self.tried) = (0, true);
+            }
+        } else {
+            (self.good, self.tried) = (0, false);
+        }
     }
 }
 
@@ -1295,6 +1346,8 @@ pub struct Pace {
     /// The game takes the second core nearly all its time: its picture is looked at less
     /// often (see [`SHOW_PRESSED_MS`]).
     pub pressed: bool,
+    /// With QUICK, how often it is looked at.
+    pub looks: Looks,
 }
 
 impl Pace {
@@ -1396,6 +1449,10 @@ impl Pace {
             // well under it again, as being looked at less often is what brings it under).
             let each = s.load.us / self.ran.max(1);
             self.pressed = each > 15_000 || (self.pressed && each > 12_000);
+            // A second with a pause in it says nothing of the reader.
+            if took < 1_500_000 && !s.fast {
+                self.looks.second(self.speed.unwrap_or(100), each);
+            }
             self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
             (self.since, self.ran) = (now, 0);
         }
@@ -1408,8 +1465,10 @@ impl Pace {
             // A game that takes the second core all its time is looked at less often: a
             // picture drawn costs it several run undrawn, and the panel shows no more.
             show.due_ms = now_ms
-                + if self.pressed {
-                    show_pressed()
+                + if quick_looks() {
+                    self.looks.every_ms()
+                } else if self.pressed {
+                    SHOW_PRESSED_MS
                 } else {
                     show_every()
                 };
@@ -1647,6 +1706,45 @@ mod tests {
         }
         set_motion(false, false, 0);
         panel.calls.len()
+    }
+
+    #[test]
+    fn a_game_that_runs_slow_is_looked_at_less_often() {
+        let mut l = Looks::default();
+        assert_eq!(l.every_ms(), 16);
+        // Slow at every look and at every other: every third it keeps up with.
+        l.second(75, 16_000);
+        l.second(90, 14_000);
+        assert_eq!(l.every_ms(), 50);
+        // With no time to spare it stays.
+        for _ in 0..10 {
+            l.second(100, 12_000);
+        }
+        assert_eq!(l.every_ms(), 50);
+        // With time to spare for three seconds, more often is tried; it is slow again,
+        // and the next try waits six.
+        for _ in 0..3 {
+            l.second(100, 9_000);
+        }
+        assert_eq!(l.every_ms(), 33);
+        l.second(88, 15_000);
+        assert_eq!(l.every_ms(), 50);
+        for _ in 0..5 {
+            l.second(100, 9_000);
+        }
+        assert_eq!(l.every_ms(), 50);
+        l.second(100, 9_000);
+        assert_eq!(l.every_ms(), 33);
+        // This time it holds, and the wait is three again.
+        for _ in 0..3 {
+            l.second(100, 9_000);
+        }
+        assert_eq!(l.every_ms(), 16);
+        // Never less often than ten times a second.
+        for _ in 0..9 {
+            l.second(50, 20_000);
+        }
+        assert_eq!(l.every_ms(), 100);
     }
 
     #[test]
