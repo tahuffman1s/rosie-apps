@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkblade"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "rosie-app",
  "tempfile",
@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkboy"
-version = "0.10.50"
+version = "0.10.51"
 dependencies = [
  "inkboy-gb",
  "inkboy-gba",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkfiend"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "cc",
  "flate2",
@@ -1928,8 +1928,8 @@ dependencies = [
 
 [[package]]
 name = "tusche"
-version = "0.2.0"
-source = "git+https://github.com/tahuffman1s/tusche?rev=27adcfc#27adcfc55561a02c95ecaf6a553146a371b9c1fb"
+version = "0.3.0"
+source = "git+https://github.com/tahuffman1s/tusche?rev=aff2bc4#aff2bc4aa8f33908afd68a3a71e5d65d36ec7af5"
 
 [[package]]
 name = "tusche-rosie"

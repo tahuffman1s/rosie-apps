@@ -29,7 +29,7 @@ impl Default for Kept {
         Kept {
             pace: 1,
             steady: false,
-            quick: false,
+            quick: true,
             blue: false,
             clean: false,
             best_score: 0,
@@ -84,7 +84,7 @@ impl Kept {
 
     pub fn text(&self) -> String {
         let mut t = format!(
-            "pace={}\nsteady={}\nquick={}\nblue={}\nclean={}\nbest_score={}\nbest_floor={}\nruns={}\n",
+            "pace={}\nsteady={}\nquick={}\nblue={}\nclean={}\nbest_score={}\nbest_floor={}\nruns={}\ntuned=1\n",
             self.pace, self.steady as u8, self.quick as u8, self.blue as u8, self.clean as u8, self.best_score, self.best_floor, self.runs
         );
         if let Some(r) = &self.run {
@@ -103,6 +103,9 @@ impl Kept {
     /// What cannot be read is left as it is in a new file.
     pub fn parse(text: &str) -> Kept {
         let mut k = Kept::default();
+        // What was kept before the quick way became the one it comes with is taken to it
+        // once; what is chosen after that is kept.
+        let tuned = text.lines().any(|l| l.starts_with("tuned="));
         for line in text.lines() {
             let Some((name, v)) = line.split_once('=') else {
                 continue;
@@ -120,6 +123,9 @@ impl Kept {
                 "run" => k.run = parse_run(v),
                 _ => {}
             }
+        }
+        if !tuned {
+            (k.steady, k.quick) = (false, true);
         }
         k
     }

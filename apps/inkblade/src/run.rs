@@ -20,7 +20,7 @@ use crate::store::Kept;
 use crate::text;
 use crate::world::{length, Phase, Run, Want, World, DT};
 use crate::{raster, scene};
-use tusche::present::{Flush, Options, Presenter, Rest};
+use tusche::present::{Flush, Foresee, Options, Presenter, Rest};
 use tusche::Join;
 
 /// How often the picture is drawn and sent (ms).
@@ -773,7 +773,7 @@ impl Game {
                 pace::pace(kept.gap_ms()),
                 Options {
                     join: Join::Pieces,
-                    rest: kept.clean.then(Rest::default),
+                    rest: kept.clean.then(|| Rest { foresee: Some(Foresee::default()), ..Rest::default() }),
                     ..Options::default()
                 },
             ),

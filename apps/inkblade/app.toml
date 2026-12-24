@@ -1,6 +1,6 @@
 id          = "eros.inkblade"
 name        = "Inkblade"
-version     = "0.1.3"
+version     = "0.1.4"
 exec        = "bin/inkblade"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"

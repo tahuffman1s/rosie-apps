@@ -468,6 +468,10 @@ pub struct Settings {
     pub four_greys: bool,
     /// What moves goes in the display's direct mode where it has one (DIRECT DRIVE).
     pub direct: bool,
+    /// Settings kept from before QUICK became the motion it comes with are taken to it
+    /// once (0: not yet); what is chosen after that is kept.
+    #[serde(default = "not_yet")]
+    pub tuned: u8,
     /// The games with options of their own (by key), where they are unlike the ones above.
     pub games: std::collections::BTreeMap<String, Own>,
 }
@@ -562,8 +566,9 @@ impl Default for Settings {
             rewind_s: 120,
             milestones: true,
             sort: Sort::Name,
-            quick_looks: false,
+            quick_looks: true,
             by_speed: false,
+            tuned: 1,
             run_ahead: 0,
             four_greys: false,
             direct: true,
@@ -571,6 +576,11 @@ impl Default for Settings {
             games: Default::default(),
         }
     }
+}
+
+/// A settings file without the mark: from before it.
+fn not_yet() -> u8 {
+    0
 }
 
 pub const SPEEDS: [u32; 3] = [2, 3, 5];
@@ -594,6 +604,9 @@ impl Settings {
         }
         s.contrast = s.contrast.min(2);
         s.run_ahead = s.run_ahead.min(3);
+        if s.tuned == 0 {
+            (s.quick_looks, s.by_speed, s.tuned) = (true, false, 1);
+        }
         if !REFRESHES.contains(&s.refresh_min) {
             s.refresh_min = 0;
         }

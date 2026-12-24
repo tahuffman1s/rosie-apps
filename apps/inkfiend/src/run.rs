@@ -20,7 +20,7 @@ use crate::engine::{self, key};
 use crate::pad::{self, Btn, PICTURE, SH, SW};
 use crate::text;
 use crate::wads::{self, Wad};
-use tusche::present::{BySpeed, Flush, Options, Presenter, Rest};
+use tusche::present::{BySpeed, Flush, Foresee, Options, Presenter, Rest};
 use tusche::{Leave, Mode, Pace, Panel};
 
 /// `INKFIEND_TRACE`: what goes to the panel, and the input, on stderr (for tuning).
@@ -93,11 +93,14 @@ impl Settings {
         let mut s = Settings {
             light: Light::Brighter,
             last: None,
-            motion: Motion::Steady,
+            motion: Motion::Quick,
             blue: false,
             four: false,
             clean: false,
         };
+        // Settings kept from before the quick way became the one it comes with: taken to
+        // it once, and what is chosen after that is kept.
+        let mut tuned = false;
         for line in std::fs::read_to_string(Self::path(cx))
             .unwrap_or_default()
             .lines()
@@ -111,14 +114,18 @@ impl Settings {
                 Some(("blue", v)) => s.blue = v.trim() == "1",
                 Some(("four", v)) => s.four = v.trim() == "1",
                 Some(("clean", v)) => s.clean = v.trim() == "1",
+                Some(("tuned", _)) => tuned = true,
                 _ => {}
             }
+        }
+        if !tuned {
+            s.motion = Motion::Quick;
         }
         s
     }
     fn save(&self, cx: &Ctx) {
         let mut t = format!(
-            "light={}\nmotion={}\nblue={}\nfour={}\nclean={}\n",
+            "light={}\nmotion={}\nblue={}\nfour={}\nclean={}\ntuned=1\n",
             self.light.index(),
             self.motion as usize,
             self.blue as u8,
@@ -723,7 +730,9 @@ impl Play {
                 dot_ms: 120,
                 turn_percent: 0,
             }),
-            rest: settings.clean.then(Rest::default),
+            // Cleaned only where a shadow would be seen (Tusche's count of what the quick
+            // modes have left).
+            rest: settings.clean.then(|| Rest { foresee: Some(Foresee::default()), ..Rest::default() }),
             quick: if settings.four {
                 Mode::Quick4
             } else {

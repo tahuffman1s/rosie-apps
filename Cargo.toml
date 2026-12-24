@@ -40,7 +40,7 @@ rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
 rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
 # Tusche, the dot renderer of Inkboy, Inkfiend and Inkblade (pinned to a commit, as Rosie
 # is), and Rosie's display as its panel.
-tusche = { git = "https://github.com/tahuffman1s/tusche", rev = "27adcfc" }
+tusche = { git = "https://github.com/tahuffman1s/tusche", rev = "aff2bc4" }
 tusche-rosie = { path = "crates/tusche-rosie" }
 # rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
 # rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }

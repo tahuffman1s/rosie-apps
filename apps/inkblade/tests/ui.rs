@@ -173,7 +173,8 @@ fn the_settings_are_kept() {
     let d = tempfile::tempdir().unwrap();
     play(d.path(), "wait 300\ntap 200 940\ntap 600 940\nkey home\n");
     let k = kept(d.path());
-    assert_eq!((k.pace, k.steady), (2, true));
+    // The way it comes with is the quick one; one tap on from it is the smooth one.
+    assert_eq!((k.pace, k.steady, k.quick), (2, false, false));
 }
 
 #[test]
