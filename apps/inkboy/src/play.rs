@@ -87,15 +87,18 @@ fn quick_looks() -> bool {
 /// How often the game's picture is looked at (ms).
 fn show_every() -> u64 {
     if quick_looks() {
-        16
+        LOOKS_MS[0]
     } else {
         SHOW_EVERY_MS
     }
 }
 
-/// With QUICK, how often the picture is looked at (ms), from every picture of the game's
-/// down: see [`Looks`].
-const LOOKS_MS: [u64; 5] = [16, 33, 50, 67, 100];
+/// With QUICK, how often the picture is looked at (ms), from every other picture of the
+/// game's down: see [`Looks`]. Not every one: drawn, a picture of an Advance game takes
+/// the reader about three times what it takes run undrawn (8 ms more, measured), which
+/// with all else leaves the game no time, and the panel, whose dots take a fifth of a
+/// second to turn, shows little more for it.
+const LOOKS_MS: [u64; 4] = [33, 50, 67, 100];
 
 /// With QUICK the game's speed comes first: a picture drawn and sent costs the reader
 /// time the game may not have. Second by second: a game that ran slow is looked at less
@@ -851,6 +854,9 @@ pub const TILE: usize = 8;
 
 /// The screen while the console is on: its front, and the picture on its screen.
 pub struct Show {
+    /// Since the speed was last told: looks at the picture, times something went to the
+    /// panel, times the panel took no more.
+    pub tally: [u32; 3],
     pub canvas: Canvas,
     /// The picture as last looked at, as greys.
     grey: Vec<u8>,
@@ -902,6 +908,7 @@ const HI_H: usize = H * pad::SCALE as usize;
 impl Show {
     pub fn new(canvas: Canvas, screen: GameScreen, quick: Waveform) -> Show {
         Show {
+            tally: [0; 3],
             canvas,
             grey: vec![255; W * H],
             next: vec![255; W * H],
@@ -1140,6 +1147,7 @@ impl Show {
         size: (usize, usize),
         fill: impl FnOnce(&mut [u8]),
     ) {
+        self.tally[0] += 1;
         let resized = self.next.len() != size.0 * size.1;
         self.next.resize(size.0 * size.1, 255);
         fill(&mut self.next);
@@ -1200,7 +1208,7 @@ impl Show {
             .set_clip(Some(tusche::Rect::new(area.x, area.y, area.w, area.h)));
         let (grey, hi, on_hi) = (&self.grey, &self.hi, self.on_hi);
         let mut panel = tusche_rosie::Display::new(cx, self.quick());
-        self.send.flush(
+        let went = self.send.flush(
             now_ms,
             &mut panel,
             &mut self.canvas.pixels,
@@ -1214,6 +1222,13 @@ impl Show {
                 }
             },
         );
+        match went {
+            tusche::present::Flush::Sent { .. } | tusche::present::Flush::Rested { .. } => {
+                self.tally[1] += 1
+            }
+            tusche::present::Flush::Full => self.tally[2] += 1,
+            _ => {}
+        }
     }
 
     /// Nothing waits to go to the panel.
@@ -1454,6 +1469,32 @@ impl Pace {
                 self.looks.second(self.speed.unwrap_or(100), each);
             }
             self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
+            // And how the picture went: the MOTION (Q, B or S; D with DIRECT DRIVE), how
+            // often it is looked at (ms), and in the second the looks, the times something
+            // went to the panel and the times the panel took no more.
+            let [looks, went, full] = std::mem::take(&mut show.tally);
+            let per = |n: u32| (n as u64 * 1_000_000 + took / 2) / took;
+            self.detail = self.detail.take().map(|d| {
+                format!(
+                    "{d}\n{}{} {} L{} U{} F{}",
+                    match (by_speed(), quick_looks()) {
+                        (true, _) => "B",
+                        (_, true) => "Q",
+                        _ => "S",
+                    },
+                    if direct() { "D" } else { "" },
+                    if quick_looks() {
+                        self.looks.every_ms()
+                    } else if self.pressed {
+                        SHOW_PRESSED_MS
+                    } else {
+                        SHOW_EVERY_MS
+                    },
+                    per(looks),
+                    per(went),
+                    per(full),
+                )
+            });
             (self.since, self.ran) = (now, 0);
         }
         let told = self.readout(set.speed_view);
@@ -1711,35 +1752,35 @@ mod tests {
     #[test]
     fn a_game_that_runs_slow_is_looked_at_less_often() {
         let mut l = Looks::default();
-        assert_eq!(l.every_ms(), 16);
-        // Slow at every look and at every other: every third it keeps up with.
+        assert_eq!(l.every_ms(), 33);
+        // Slow at every other picture and at every third: every fourth it keeps up with.
         l.second(75, 16_000);
         l.second(90, 14_000);
-        assert_eq!(l.every_ms(), 50);
+        assert_eq!(l.every_ms(), 67);
         // With no time to spare it stays.
         for _ in 0..10 {
             l.second(100, 12_000);
         }
-        assert_eq!(l.every_ms(), 50);
+        assert_eq!(l.every_ms(), 67);
         // With time to spare for three seconds, more often is tried; it is slow again,
         // and the next try waits six.
         for _ in 0..3 {
             l.second(100, 9_000);
         }
-        assert_eq!(l.every_ms(), 33);
-        l.second(88, 15_000);
         assert_eq!(l.every_ms(), 50);
+        l.second(88, 15_000);
+        assert_eq!(l.every_ms(), 67);
         for _ in 0..5 {
             l.second(100, 9_000);
         }
-        assert_eq!(l.every_ms(), 50);
+        assert_eq!(l.every_ms(), 67);
         l.second(100, 9_000);
-        assert_eq!(l.every_ms(), 33);
+        assert_eq!(l.every_ms(), 50);
         // This time it holds, and the wait is three again.
         for _ in 0..3 {
             l.second(100, 9_000);
         }
-        assert_eq!(l.every_ms(), 16);
+        assert_eq!(l.every_ms(), 33);
         // Never less often than ten times a second.
         for _ in 0..9 {
             l.second(50, 20_000);
@@ -1752,7 +1793,7 @@ mod tests {
         let steady = scrolled_in_a_second(false);
         let quick = scrolled_in_a_second(true);
         assert!((5..=10).contains(&steady), "{steady}");
-        assert!(quick >= 55, "{quick}");
+        assert!(quick >= 29, "{quick}");
     }
 
     #[test]
