@@ -1,0 +1,3 @@
+# INKBOY_DEMO=options-speed
+wait 10
+wait 500

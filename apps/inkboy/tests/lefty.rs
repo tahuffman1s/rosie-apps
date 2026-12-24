@@ -41,7 +41,7 @@ fn the_buttons_go_to_the_left_hand() {
         "typed 44 -\n",
     );
     let script = format!(
-        "{boot}{select}{down}{down}{a}{}{a}wait 200\n{b}{b}wait 200\ntap 113 948\nwait 2300\nwait 500\nkey home\n",
+        "{boot}{select}{down}{down}{down}{a}{}{a}wait 200\n{b}{b}wait 200\ntap 113 948\nwait 2300\nwait 500\nkey home\n",
         down.repeat(7)
     );
     assert_eq!(run(d.path(), &script), 0);

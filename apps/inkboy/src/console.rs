@@ -61,6 +61,8 @@ pub enum Page {
     Shelf,
     /// How a game's picture looks.
     Picture,
+    /// How smoothly it moves and how fast it runs.
+    Speed,
     /// The buttons.
     Controls,
     /// How the console runs, and the player's name.
@@ -75,6 +77,7 @@ impl Page {
             Page::Top => "OPTIONS",
             Page::Shelf => "SHELF",
             Page::Picture => "PICTURE",
+            Page::Speed => "SPEED",
             Page::Controls => "CONTROLS",
             Page::System => "SYSTEM",
             Page::Records => "RECORDS",
@@ -85,6 +88,7 @@ impl Page {
         [
             Page::Shelf,
             Page::Picture,
+            Page::Speed,
             Page::Controls,
             Page::System,
             Page::Records,
@@ -93,6 +97,82 @@ impl Page {
         .find(|p| p.name() == name)
     }
 }
+/// What an option does, told under the options when it is chosen: at most three lines.
+const HELP_LINES: usize = 3;
+/// A line of it is this high, a letter this wide (screen dots), and the room it takes.
+const HELP_LINE: i32 = 22;
+const HELP_LETTER: i32 = 14;
+const HELP_H: i32 = HELP_LINES as i32 * HELP_LINE + 18;
+
+/// What the option called `name` does, in a few words.
+pub fn help(name: &str) -> &'static str {
+    match name {
+        // The pages.
+        "SHELF" => "THE GAMES ON THE SHELF: THEIR ORDER, THEIR ART, YOUR FAVOURITES.",
+        "PICTURE" => "HOW A GAME LOOKS: HOW DARK, HOW MANY GREYS, HOW LARGE.",
+        "SPEED" => "HOW SMOOTHLY A GAME MOVES AND HOW FAST IT RUNS.",
+        "CONTROLS" => "THE BUTTONS: TURBO, THE PAGE KEYS, WHICH HAND.",
+        "SYSTEM" => "ACHIEVEMENTS, THE REWIND, PAUSING BY ITSELF.",
+        "RECORDS" => "WHAT HAS BEEN PLAYED, AND FOR HOW LONG.",
+        "THIS GAME" => "OWN: THIS GAME HAS OPTIONS OF ITS OWN. CHOOSE IT TO GIVE THEM UP FOR THE ONES ALL GAMES HAVE.",
+        "ALBUM" => "THE SCREENSHOTS THE CAMERA KEY TOOK.",
+        "POWER OFF" => "LEAVES INKBOY.",
+        // The picture.
+        "SHADES" => "HOW DARK THE PICTURE IS. LEFT AND RIGHT CHANGE IT.",
+        "GREYS" => "8: MORE SHADES, A FINER PICTURE. 4: FEWER AND BOLDER, AS ON THE FIRST GAME BOY.",
+        "CONTRAST" => "HOW MUCH OF THE LIGHT AND DARK BECOMES PLAIN WHITE AND BLACK. STRONG IS CLEAREST WHILE MOVING.",
+        "SIZE" => "FULL: AS WIDE AS THE SCREEN. SHARP: SMALLER, EVERY DOT THE SAME SIZE, AND QUICKER TO SHOW.",
+        "MOVING IN" => "DOTS: BLACK AND WHITE, THE QUICKEST. 4 GREYS: REAL GREYS WHILE MOVING, SLOWER, MAY LEAVE SHADOWS.",
+        "REFRESH" => "THE WHOLE SCREEN IS CLEANED THIS OFTEN WHILE PLAYING, WITH A FLASH. OFF: NEVER.",
+        "RESET" => "PUTS THE OPTIONS OF THIS PAGE BACK AS THEY CAME: THE BEST PICTURE THAT STILL RUNS AT FULL SPEED.",
+        // Speed.
+        "MOTION" => "QUICK: 30 PICTURES A SECOND, THE SMOOTHEST. STEADY: FEWER, CALMER. BY SPEED: HOLDS BACK WHAT MOVES FAST.",
+        "DIRECT DRIVE" => "ON: DOTS START TO TURN AT ONCE, HALF THE DELAY. OFF: SLOWER TO SHOW, A LITTLE CLEANER.",
+        "RUN AHEAD" => "SHOWS THE GAME A FEW PICTURES EARLY TO HIDE THE DELAY OF THE SCREEN. COSTS SPEED: OFF IS QUICKEST.",
+        "LINES" => "ALL: THE WHOLE PICTURE. HALF: EVERY OTHER LINE, DRAWN TWICE. ROUGHER, BUT QUICKER.",
+        "ACCURACY" => "ACCURATE: AS THE CONSOLE. FAST: QUICKER, BUT A GAME THAT MINDS ITS TIMING MAY GO WRONG.",
+        "WAIT STATES" => "NORMAL: AS THE CONSOLE. NONE: BUSY MOMENTS SLOW DOWN LESS, AND THE READER WORKS HARDER.",
+        "SPEED SHOWN" => "HOW FAST THE GAME RUNS, IN A CORNER OF ITS PICTURE. 100% IS FULL SPEED.",
+        // The system.
+        "RECOMPILER" => "ON: THE QUICKEST. OFF AND CHECKED ARE MUCH SLOWER, AND ONLY FOR FINDING A FAULT.",
+        "ACHIEVEMENTS" => "YOUR RETROACHIEVEMENTS NAME. CHOOSE IT TO LOG IN OR OUT.",
+        "PAUSE AFTER" => "A GAME LEFT ALONE PAUSES ITSELF AFTER THIS LONG.",
+        "REWIND" => "HOW FAR BACK THE REWIND GOES. OFF SAVES A LITTLE SPEED.",
+        "HOURS PLAYED" => "TELLS YOU WHEN A ROUND NUMBER OF HOURS HAS BEEN PLAYED.",
+        // The controls.
+        "FAST SPEED" => "HOW MANY TIMES ITS SPEED A GAME RUNS WITH FAST FORWARD ON.",
+        "TURBO A" | "TURBO B" => "ON: THE BUTTON HELD PRESSES AGAIN AND AGAIN, 15 TIMES A SECOND.",
+        "PAGE KEYS" => "ON: THE PAGE KEYS OF THE READER PRESS A AND B.",
+        "FAST KEY" => "TAP: FAST FORWARD IS SWITCHED ON AND OFF. HOLD: IT IS ON WHILE THE KEY IS HELD.",
+        "REWIND KEY" => "TAP: OPENS THE REWIND. HOLD: GOES BACK FOR AS LONG AS THE KEY IS HELD.",
+        "A AND B" => "SWAPPED: THE A BUTTON PRESSES B, AND B PRESSES A.",
+        "HAND" => "LEFT: THE DIRECTIONS ON THE RIGHT, A AND B ON THE LEFT.",
+        // The shelf.
+        "SORT" => "THE ORDER OF THE GAMES ON THE SHELF.",
+        "GAME ART" => "ON: THE ART OF A GAME IS FETCHED FROM THE INTERNET AND SHOWN ON THE SHELF.",
+        "FAVOURITE" => "A FAVOURITE COMES FIRST ON THE SHELF.",
+        "GAME INFO" => "WHAT IS KNOWN OF THE GAME IN THE MIDDLE OF THE SHELF.",
+        "FIND GAMES" => "LOOKS THROUGH THE BOOKS FOLDER FOR GAMES AGAIN.",
+        "SURPRISE ME" => "TURNS THE SHELF TO A GAME AT RANDOM.",
+        _ => "",
+    }
+}
+
+/// `text` in lines of at most `width` letters, broken between words.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(l) if l.chars().count() + 1 + word.chars().count() <= width => {
+                l.push(' ');
+                l.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines
+}
+
 /// How long the rewind's effect shows after a step back, and how often it changes (ms).
 const SCRUB_MS: u64 = 600;
 const SCRUB_STEP_MS: u64 = 120;
@@ -225,6 +305,8 @@ pub struct Console {
     /// While a game is open: the options every other game has (see [`Own`]), `settings`
     /// holding this game's.
     shelf_options: Option<Own>,
+    /// RESET was chosen once on this page: chosen again, it is done.
+    reset_armed: Option<Page>,
     /// The page of the options shown.
     pub page: Page,
     pub games: Vec<Game>,
@@ -397,6 +479,7 @@ impl Console {
             cursor: 0,
             session: None,
             note: None,
+            reset_armed: None,
             paused: vec![255; W * H],
             slot_shots: Vec::new(),
             boxes: HashMap::new(),
@@ -576,6 +659,7 @@ impl Console {
     pub fn go(&mut self, mode: Mode) {
         self.mode = mode;
         self.cursor = 0;
+        self.reset_armed = None;
         self.dirty = true;
         if let Mode::Slots(_) = mode {
             self.slot_shots = (0..SLOTS)
@@ -633,6 +717,45 @@ impl Console {
         self.options().get(self.cursor).map_or("", |o| o.0)
     }
 
+    /// The row that puts a page's options back as they came: chosen twice, so that a
+    /// slip of the finger does not do it.
+    fn reset_row(&self) -> (&'static str, String) {
+        let armed = self.reset_armed == Some(self.page);
+        ("RESET", if armed { "SURE?" } else { "" }.to_string())
+    }
+
+    /// The options of the page open now as they came. On PICTURE how a game looks, on
+    /// SPEED how it moves and runs: the best picture that still runs at the game's speed
+    /// (every grey, every line, the whole screen; 30 pictures a second in the direct
+    /// mode; kept to the console's clock).
+    fn reset_page(&mut self) {
+        let d = Settings::default();
+        let s = &mut self.settings;
+        match self.page {
+            Page::Picture => {
+                s.shade = d.shade;
+                s.greys = d.greys;
+                s.contrast = d.contrast;
+                s.sharp = d.sharp;
+                s.four_greys = d.four_greys;
+                s.refresh_min = d.refresh_min;
+            }
+            Page::Speed => {
+                s.quick_looks = d.quick_looks;
+                s.by_speed = d.by_speed;
+                s.direct = d.direct;
+                s.run_ahead = d.run_ahead;
+                s.half_lines = d.half_lines;
+                s.fast = d.fast;
+                s.no_waits = d.no_waits;
+            }
+            _ => return,
+        }
+        self.apply_options();
+        self.repaint_paused();
+        self.note = Some(format!("{} AS IT CAME", self.page.name()));
+    }
+
     fn options(&self) -> Vec<(&'static str, String)> {
         let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
         let opens = |p: Page| (p.name(), OPENS.to_string());
@@ -644,6 +767,7 @@ impl Console {
                 }
                 out.extend([
                     opens(Page::Picture),
+                    opens(Page::Speed),
                     opens(Page::Controls),
                     opens(Page::System),
                 ]);
@@ -678,38 +802,13 @@ impl Console {
                 ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
                 ("GREYS", self.settings.greys.to_string()),
                 (
-                    "SIZE",
-                    if self.settings.sharp { "SHARP" } else { "FULL" }.to_string(),
-                ),
-                (
                     "CONTRAST",
                     ["SOFT", "NORMAL", "STRONG"][self.settings.contrast.min(2) as usize]
                         .to_string(),
                 ),
                 (
-                    "LINES",
-                    if self.settings.half_lines {
-                        "HALF"
-                    } else {
-                        "ALL"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "REFRESH",
-                    match self.settings.refresh_min {
-                        0 => "OFF".to_string(),
-                        m => format!("{m} MIN"),
-                    },
-                ),
-                (
-                    "MOTION",
-                    match (self.settings.quick_looks, self.settings.by_speed) {
-                        (_, true) => "BY SPEED",
-                        (true, _) => "QUICK",
-                        _ => "STEADY",
-                    }
-                    .to_string(),
+                    "SIZE",
+                    if self.settings.sharp { "SHARP" } else { "FULL" }.to_string(),
                 ),
                 (
                     "MOVING IN",
@@ -721,13 +820,64 @@ impl Console {
                     .to_string(),
                 ),
                 (
+                    "REFRESH",
+                    match self.settings.refresh_min {
+                        0 => "OFF".to_string(),
+                        m => format!("{m} MIN"),
+                    },
+                ),
+                self.reset_row(),
+            ],
+            Page::Speed => vec![
+                (
+                    "MOTION",
+                    match (self.settings.quick_looks, self.settings.by_speed) {
+                        (_, true) => "BY SPEED",
+                        (true, _) => "QUICK",
+                        _ => "STEADY",
+                    }
+                    .to_string(),
+                ),
+                ("DIRECT DRIVE", on(self.settings.direct)),
+                (
                     "RUN AHEAD",
                     match self.settings.run_ahead {
                         0 => "OFF".to_string(),
                         n => n.to_string(),
                     },
                 ),
-                ("DIRECT DRIVE", on(self.settings.direct)),
+                (
+                    "LINES",
+                    if self.settings.half_lines {
+                        "HALF"
+                    } else {
+                        "ALL"
+                    }
+                    .to_string(),
+                ),
+                (
+                    "ACCURACY",
+                    if self.settings.fast {
+                        "FAST"
+                    } else {
+                        "ACCURATE"
+                    }
+                    .to_string(),
+                ),
+                (
+                    "WAIT STATES",
+                    if self.settings.no_waits {
+                        "NONE"
+                    } else {
+                        "NORMAL"
+                    }
+                    .to_string(),
+                ),
+                (
+                    "SPEED SHOWN",
+                    crate::play::SPEED_VIEWS[self.settings.speed_view.min(3) as usize].to_string(),
+                ),
+                self.reset_row(),
             ],
             Page::Controls => vec![
                 ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
@@ -776,32 +926,10 @@ impl Console {
                     },
                 ),
                 (
-                    "ACCURACY",
-                    if self.settings.fast {
-                        "FAST"
-                    } else {
-                        "ACCURATE"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "WAIT STATES",
-                    if self.settings.no_waits {
-                        "NONE"
-                    } else {
-                        "NORMAL"
-                    }
-                    .to_string(),
-                ),
-                (
                     "ACHIEVEMENTS",
                     self.ra
                         .as_ref()
                         .map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8)),
-                ),
-                (
-                    "SPEED SHOWN",
-                    crate::play::SPEED_VIEWS[self.settings.speed_view.min(3) as usize].to_string(),
                 ),
                 (
                     "PAUSE AFTER",
@@ -898,6 +1026,14 @@ impl Console {
     }
 
     /// The options at a page, the cursor on the row of a name.
+    /// The options' page called `name` open, the cursor on row `row` (for the demos).
+    pub fn show_page(&mut self, name: &str, row: usize) {
+        if let Some(page) = Page::named(name) {
+            self.open_options(page, "");
+            self.cursor = row.min(self.rows().saturating_sub(1));
+        }
+    }
+
     fn open_options(&mut self, page: Page, row: &str) {
         if self.mode != Mode::Options {
             self.find_album();
@@ -1133,8 +1269,14 @@ impl Console {
             Mode::Play => Go::Stay,
             Mode::Menu | Mode::Options | Mode::Slots(_) | Mode::Restart => {
                 match act {
-                    Act::Up | Act::Prev => self.cursor = (self.cursor + rows - 1) % rows,
-                    Act::Down | Act::Next => self.cursor = (self.cursor + 1) % rows,
+                    Act::Up | Act::Prev => {
+                        self.cursor = (self.cursor + rows - 1) % rows;
+                        self.reset_armed = None;
+                    }
+                    Act::Down | Act::Next => {
+                        self.cursor = (self.cursor + 1) % rows;
+                        self.reset_armed = None;
+                    }
                     Act::Left | Act::Right
                         if self.mode == Mode::Options && self.option() == "SHADES" =>
                     {
@@ -1342,6 +1484,9 @@ impl Console {
                     // Only to read.
                     return Go::Stay;
                 }
+                if name != "RESET" {
+                    self.reset_armed = None;
+                }
                 match name {
                     "ALBUM" if self.album.is_empty() => {
                         self.note = Some("NO SCREENSHOTS YET: THE CAMERA KEY TAKES ONE".into());
@@ -1362,6 +1507,14 @@ impl Console {
                         r ^= r << 17;
                         self.at = (self.at + 1 + (r % (n as u64 - 1)) as usize) % n;
                         self.go(Mode::Shelf);
+                        return Go::Stay;
+                    }
+                    "RESET" if self.reset_armed == Some(self.page) => {
+                        self.reset_armed = None;
+                        self.reset_page();
+                    }
+                    "RESET" => {
+                        self.reset_armed = Some(self.page);
                         return Go::Stay;
                     }
                     "CONTRAST" => {
@@ -2830,10 +2983,24 @@ impl Console {
     fn list(&mut self, l: &mut Lcd, title: &str, items: &[(&str, String)]) {
         // Rows as tall as fit, at most 58 dots.
         let n = items.len().max(1) as i32;
-        // (Lower over a picture being tried, to leave more of it to see.)
-        let row = ((l.h - 126) / n).min(if self.tries_picture() { 44 } else { 58 });
         let (x, w) = (70, SW - 140);
-        let h = 110 + n * row;
+        // Under the options, what the chosen one does (where the rows leave room for it).
+        let told = (self.mode == Mode::Options)
+            .then(|| items.get(self.cursor).map_or("", |i| help(i.0)))
+            .filter(|t| !t.is_empty())
+            .map(|t| wrap(t, ((w - 88) / HELP_LETTER) as usize));
+        // (Lower over a picture being tried, to leave more of it to see.)
+        let most = if self.tries_picture() { 44 } else { 58 };
+        let mut help_h = if self.mode == Mode::Options && self.page != Page::Records {
+            HELP_H
+        } else {
+            0
+        };
+        if (l.h - 126 - help_h) / n < 36 {
+            help_h = 0;
+        }
+        let row = ((l.h - 126 - help_h) / n).min(most);
+        let h = 110 + n * row + help_h;
         let y = if self.tries_picture() {
             l.h - h - 8
         } else {
@@ -2873,6 +3040,13 @@ impl Console {
             }
             self.targets
                 .push(((x + 10, ry, w - 20, row), Target::Row(i)));
+        }
+        if let Some(lines) = told.filter(|_| help_h > 0) {
+            let ty = y + 90 + n * row + 4;
+            l.rect(x + 24, ty, w - 48, 2, true);
+            for (i, line) in lines.iter().take(HELP_LINES).enumerate() {
+                l.text(line, x + 44, ty + 12 + i as i32 * HELP_LINE, 2, true);
+            }
         }
     }
 
@@ -3792,6 +3966,63 @@ fn rewind_effect(l: &mut Lcd, top: i32, step: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every option says what it does, in the three lines there is room for.
+    #[test]
+    fn every_option_is_explained_in_three_lines() {
+        let width = ((SW - 140 - 88) / HELP_LETTER) as usize;
+        let rows = [
+            "SHELF",
+            "PICTURE",
+            "SPEED",
+            "CONTROLS",
+            "SYSTEM",
+            "RECORDS",
+            "THIS GAME",
+            "ALBUM",
+            "POWER OFF",
+            "SHADES",
+            "GREYS",
+            "CONTRAST",
+            "SIZE",
+            "MOVING IN",
+            "REFRESH",
+            "RESET",
+            "MOTION",
+            "DIRECT DRIVE",
+            "RUN AHEAD",
+            "LINES",
+            "ACCURACY",
+            "WAIT STATES",
+            "SPEED SHOWN",
+            "RECOMPILER",
+            "ACHIEVEMENTS",
+            "PAUSE AFTER",
+            "REWIND",
+            "HOURS PLAYED",
+            "FAST SPEED",
+            "TURBO A",
+            "TURBO B",
+            "PAGE KEYS",
+            "FAST KEY",
+            "REWIND KEY",
+            "A AND B",
+            "HAND",
+            "SORT",
+            "GAME ART",
+            "FAVOURITE",
+            "GAME INFO",
+            "FIND GAMES",
+            "SURPRISE ME",
+        ];
+        for name in rows {
+            let lines = wrap(help(name), width);
+            assert!(!lines.is_empty(), "{name} is not explained");
+            assert!(lines.len() <= HELP_LINES, "{name}: {lines:?}");
+            assert!(lines.iter().all(|l| l.chars().count() <= width), "{name}");
+        }
+        assert_eq!(wrap("ONE TWO THREE", 7), ["ONE TWO", "THREE"]);
+    }
 
     #[test]
     fn times_are_said_shortly() {

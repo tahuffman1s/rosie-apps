@@ -250,6 +250,22 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         con.mode = Mode::Options;
         return InkApp::with(con);
     }
+    if let Some(page) = name.strip_prefix("options-") {
+        // A page of the options, the cursor on its `INKBOY_DEMO_ROW`th row; over the game
+        // file named by INKBOY_DEMO_FILE, when there is one.
+        let path = std::path::PathBuf::from(std::env::var("INKBOY_DEMO_FILE").unwrap_or_default());
+        if let Some(game) = crate::shelf::game_at(&path) {
+            open(&mut con, &game, now);
+        }
+        con.show_page(
+            &page.to_uppercase(),
+            std::env::var("INKBOY_DEMO_ROW")
+                .ok()
+                .and_then(|r| r.parse().ok())
+                .unwrap_or(0),
+        );
+        return InkApp::with(con);
+    }
     if name == "info" {
         plant_lists(&env.data);
         con.mode = Mode::Info;

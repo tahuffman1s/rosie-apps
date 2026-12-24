@@ -80,6 +80,7 @@ const OPEN: &str = "tap 712 948\nwait 2300\n";
 const RIGHT_TAP: &str = "tap 290 995\n";
 const LEFT_TAP: &str = "tap 90 1008\n";
 const DOWN_TAP: &str = "tap 190 1100\n";
+const UP_TAP: &str = "tap 195 900\n";
 const SELECT: &str = "tap 350 1148\n";
 const RIGHT: &str = "long 290 995\n";
 const UP: &str = "long 195 900\n";
@@ -259,9 +260,42 @@ fn the_options_are_on_the_console_too() {
     let d = tempfile::tempdir().unwrap();
     // SELECT on the shelf: the options; down to CONTROLS and into it, down to the page
     // keys, and switch them.
-    let script = format!("{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
+    let script = format!("{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     assert!(!Settings::load(&d.path().join("data")).page_keys);
+}
+
+/// SPEED's options changed, then RESET: chosen once it only asks, chosen again they are
+/// as they came.
+#[test]
+fn reset_puts_a_page_back_when_chosen_twice() {
+    // Into SPEED; MOTION to BY SPEED, DIRECT DRIVE off, LINES to HALF; down to RESET.
+    let changed = format!(
+        "{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{A}{A}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}"
+    );
+    let as_it_came = Settings::default();
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(
+        run(d.path(), &format!("{changed}{A}wait 200\nkey home\n")).0,
+        0
+    );
+    let s = Settings::load(&d.path().join("data"));
+    assert!(s.by_speed && !s.direct && s.half_lines, "asked only");
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(
+        run(d.path(), &format!("{changed}{A}{A}wait 200\nkey home\n")).0,
+        0
+    );
+    let s = Settings::load(&d.path().join("data"));
+    assert_eq!(
+        (s.quick_looks, s.by_speed, s.direct, s.half_lines),
+        (as_it_came.quick_looks, false, true, false)
+    );
+    // The cursor moved away and back: it asks again.
+    let d = tempfile::tempdir().unwrap();
+    let script = format!("{changed}{A}{UP_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
+    assert_eq!(run(d.path(), &script).0, 0);
+    assert!(Settings::load(&d.path().join("data")).by_speed);
 }
 
 #[test]
@@ -283,12 +317,12 @@ fn the_album_and_the_records_are_looked_at_and_left() {
     std::fs::write(shots.join("Practice 001.png"), file).unwrap();
     // (A keyboard's keys: X is A, Z is B, the arrows.)
     let (a, b, up) = ("typed 45 -\n", "typed 44 -\n", "typed 103 -\n");
-    // The options' fifth row is the album: into it, on to the next picture (the same, of
-    // one), and back; the sixth the records: into them, where A does nothing, and back.
+    // The options' sixth row is the album: into it, on to the next picture (the same, of
+    // one), and back; the seventh the records: into them, where A does nothing, and back.
     // The console is still on: up to CONTROLS, and the page keys switched.
     let script = format!(
         "{BOOT}{SELECT}{}{a}typed 106 -\n{b}{DOWN_TAP}{a}{a}{b}{}{a}{}{a}wait 200\nkey home\n",
-        DOWN_TAP.repeat(4),
+        DOWN_TAP.repeat(5),
         up.repeat(3),
         DOWN_TAP.repeat(3)
     );

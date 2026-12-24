@@ -80,6 +80,16 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   together (A or right opens one, B or left goes back to the row it was opened from):
   - SHELF (on the shelf only): "Sort", "Game art", "Favourite", "Game info", "Find games"
     and "Surprise me", which turns the shelf to a game picked by chance.
+  - Under the rows of every page, three small lines say what the chosen option does and
+    what each of its settings costs or gives.
+  - The pages: PICTURE holds how a game looks (SHADES, GREYS, CONTRAST, SIZE, MOVING IN,
+    REFRESH); SPEED how smoothly it moves and how fast it runs (MOTION, DIRECT DRIVE, RUN
+    AHEAD, LINES, ACCURACY, WAIT STATES, SPEED SHOWN); SYSTEM the rest (the recompiler,
+    the RetroAchievements name, PAUSE AFTER, REWIND, HOURS PLAYED). PICTURE and SPEED
+    each end in RESET, which puts that page's options back as they came: every grey and
+    every line on the whole screen, 30 pictures a second in the direct mode, kept to
+    the console's clock (the best picture that still runs at the game's speed). It is
+    chosen twice: the first time it only asks ("SURE?").
   - PICTURE: SHADES (how dark Advance pictures are, a slider of nine steps: left and
     right, or a finger on a step); and for the Advance's picture GREYS (8, or the Game
     Boy's 4, which some games of few colours and much text look cleaner in) and SIZE:
