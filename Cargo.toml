@@ -51,3 +51,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Inkboy's Advance core is the one place where speed is worth its size.
+[profile.release.package.inkboy-gba]
+opt-level = 3

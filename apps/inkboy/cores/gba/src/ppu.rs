@@ -27,6 +27,14 @@ pub struct Ppu {
     obj_win: [bool; W],
     /// An object of this line blends (so the layer below the top one is wanted).
     any_semi: bool,
+    /// An object put dots in the line's buffers: they are to be cleared before the next
+    /// line, and until then the line has objects.
+    obj_used: bool,
+    /// The objects that can show at all (not hidden, of a shape and a kind there is), in
+    /// their order, each with its top and height: most lines look at a few, not at all
+    /// 128. Made again when the objects were written (`obj_stale`).
+    obj_list: Vec<(u8, u8, u8)>,
+    obj_stale: bool,
     /// The palettes as colours (see [`Ppu::set_colour`]).
     pal: [u16; 512],
     /// What each dot of the line being drawn shows, by the windows.
@@ -86,6 +94,9 @@ impl Ppu {
             obj_semi: [false; W],
             obj_win: [false; W],
             any_semi: false,
+            obj_used: true,
+            obj_list: Vec::new(),
+            obj_stale: true,
             pal: [0; 512],
             win: [0x3F; W],
             version: 0,
@@ -129,6 +140,7 @@ impl Ppu {
     #[inline]
     pub fn oam_changed(&mut self) {
         self.oam_dirty = true;
+        self.obj_stale = true;
         self.changed();
     }
 
@@ -215,35 +227,128 @@ impl Ppu {
             return;
         }
         let mode = dispcnt & 7;
-        // The backgrounds this mode has, of those switched on.
-        let mut drawn = [false; 4];
-        for bg in 0..4 {
-            if dispcnt & (0x100 << bg) == 0 {
-                continue;
-            }
-            let kind = match (mode, bg) {
-                (0, _) | (1, 0) | (1, 1) => 1,
-                (1, 2) | (2, 2) | (2, 3) => 2,
-                (3, 2) | (4, 2) | (5, 2) => 3,
-                _ => continue,
-            };
-            self.bg[bg].fill(CLEAR);
-            drawn[bg] = true;
-            match kind {
-                1 => self.text_bg(io, bg, line),
-                2 => self.affine_bg(io, bg),
-                _ => self.bitmap_bg(io, mode, dispcnt),
+        // The backgrounds this mode has, of those switched on: 1 of tiles, 2 turned, 3 a
+        // bitmap.
+        let mut kinds = [0u8; 4];
+        for (bg, kind) in kinds.iter_mut().enumerate() {
+            if dispcnt & (0x100 << bg) != 0 {
+                *kind = match (mode, bg) {
+                    (0, _) | (1, 0) | (1, 1) => 1,
+                    (1, 2) | (2, 2) | (2, 3) => 2,
+                    (3, 2) | (4, 2) | (5, 2) => 3,
+                    _ => 0,
+                };
             }
         }
-        self.obj.fill(CLEAR);
-        self.obj_prio.fill(4);
-        self.obj_semi.fill(false);
-        self.obj_win.fill(false);
+        // The objects first: whether one of them blends decides how the line is made.
+        if std::mem::take(&mut self.obj_used) {
+            self.obj.fill(CLEAR);
+            self.obj_prio.fill(4);
+            self.obj_semi.fill(false);
+            self.obj_win.fill(false);
+        }
         self.any_semi = false;
         if dispcnt & 0x1000 != 0 {
             self.objects(io, line, dispcnt);
         }
+        let drawn = kinds.map(|k| k != 0);
+        if dispcnt & 0xE000 == 0 && (r16(io, 0x50) >> 6) & 3 == 0 && !self.any_semi {
+            return self.lay(io, line, dispcnt, kinds);
+        }
+        for bg in 0..4 {
+            if drawn[bg] {
+                self.bg[bg].fill(CLEAR);
+                self.background(io, bg, line, kinds[bg], dispcnt, false);
+            }
+        }
         self.compose(io, line, dispcnt, drawn);
+    }
+
+    fn background(
+        &mut self,
+        io: &[u8],
+        bg: usize,
+        line: usize,
+        kind: u8,
+        dispcnt: u16,
+        direct: bool,
+    ) {
+        match kind {
+            1 => self.text_bg(io, bg, line, direct),
+            2 => self.affine_bg(io, bg),
+            _ => self.bitmap_bg(io, dispcnt & 7, dispcnt),
+        }
+    }
+
+    /// The backgrounds from the front: by priority, then by number.
+    fn order(io: &[u8], drawn: [bool; 4]) -> ([(usize, u8); 4], usize) {
+        let mut order = [(0usize, 0u8); 4];
+        let mut n = 0;
+        for p in 0..4u8 {
+            for bg in 0..4 {
+                if drawn[bg] && (r16(io, 0x08 + bg * 2) & 3) as u8 == p {
+                    order[n] = (bg, p);
+                    n += 1;
+                }
+            }
+        }
+        (order, n)
+    }
+
+    /// A line nothing is blended in and nothing cut out of (no windows, no effect, no
+    /// object that blends): each dot is its front layer, so the layers are laid over
+    /// each other from the back, straight into the picture. An object is in front of the
+    /// backgrounds of its priority: after each background come the objects that are
+    /// before it and behind the next one forward.
+    fn lay(&mut self, io: &[u8], line: usize, dispcnt: u16, kinds: [u8; 4]) {
+        let (order, n) = Ppu::order(io, kinds.map(|k| k != 0));
+        let out = line * W;
+        let backdrop = self.pal[0];
+        self.frame[out..out + W].fill(backdrop);
+        // (Priorities as 1 to 4 in `lay_objects`, so that 0 is in front of everything.)
+        let last = if n == 0 { 0 } else { order[n - 1].1 + 1 };
+        self.lay_objects(out, last, 4);
+        for i in (0..n).rev() {
+            let (b, p) = order[i];
+            let mosaic = r16(io, 0x08 + b * 2) & 0x40 != 0 && Ppu::mosaic(io) != (1, 1);
+            if kinds[b] == 1 && !mosaic {
+                self.text_bg(io, b, line, true);
+            } else {
+                self.bg[b].fill(CLEAR);
+                self.background(io, b, line, kinds[b], dispcnt, false);
+                let Ppu { frame, bg, .. } = self;
+                for (f, &c) in frame[out..out + W].iter_mut().zip(bg[b].iter()) {
+                    if c != CLEAR {
+                        *f = c;
+                    }
+                }
+            }
+            let front = if i == 0 { 0 } else { order[i - 1].1 + 1 };
+            self.lay_objects(out, front, p + 1);
+        }
+    }
+
+    /// The line's objects of priority `behind` up to (not with) `before`, over the line
+    /// of the picture at `out`.
+    fn lay_objects(&mut self, out: usize, behind: u8, before: u8) {
+        if !self.obj_used || behind >= before {
+            return;
+        }
+        let Ppu {
+            frame,
+            obj,
+            obj_prio,
+            ..
+        } = self;
+        for ((f, &c), &p) in frame[out..out + W]
+            .iter_mut()
+            .zip(obj.iter())
+            .zip(obj_prio.iter())
+        {
+            if c != CLEAR && p >= behind && p < before {
+                *f = c;
+            }
+        }
     }
 
     fn mosaic(io: &[u8]) -> (usize, usize) {
@@ -252,7 +357,9 @@ impl Ppu {
     }
 
     /// A tile background's line. Without mosaic, a tile's row at a time.
-    fn text_bg(&mut self, io: &[u8], bg: usize, line: usize) {
+    /// `direct`: over the picture's line itself (see [`Ppu::lay`]; not with mosaic), else
+    /// into the background's own line.
+    fn text_bg(&mut self, io: &[u8], bg: usize, line: usize, direct: bool) {
         let cnt = r16(io, 0x08 + bg * 2);
         if cnt & 0x40 != 0 && Ppu::mosaic(io) != (1, 1) {
             return self.text_bg_mosaic(io, bg, line);
@@ -275,9 +382,14 @@ impl Ppu {
             vram,
             pal,
             bg: lines,
+            frame,
             ..
         } = self;
-        let out = &mut lines[bg];
+        let out = if direct {
+            &mut frame[line * W..line * W + W]
+        } else {
+            &mut lines[bg][..]
+        };
         let mut x = 0;
         while x < W {
             let px = (x + hofs) & (w - 1);
@@ -321,8 +433,32 @@ impl Ppu {
                     continue;
                 }
                 let colours = &pal[(entry >> 12) * 16..][..16];
-                for (i, d) in dots.iter_mut().enumerate() {
-                    let n = (row >> (((start + i) ^ flip) * 4)) & 15;
+                // Its dots in the order they come on the screen, from the first wanted.
+                let mut r = if flip != 0 {
+                    let r = row.swap_bytes();
+                    ((r >> 4) & 0x0F0F_0F0F) | ((r & 0x0F0F_0F0F) << 4)
+                } else {
+                    row
+                } >> (start * 4);
+                if let Ok(dots) = <&mut [u16; 8]>::try_from(&mut *dots) {
+                    // A whole tile's row: no dot of it empty, or each looked at.
+                    if (r | r >> 1 | r >> 2 | r >> 3) & 0x1111_1111 == 0x1111_1111 {
+                        for d in dots.iter_mut() {
+                            *d = colours[(r & 15) as usize];
+                            r >>= 4;
+                        }
+                    } else {
+                        for d in dots.iter_mut() {
+                            let n = (r & 15) as usize;
+                            r >>= 4;
+                            *d = if n != 0 { colours[n] } else { *d };
+                        }
+                    }
+                    continue;
+                }
+                for d in dots.iter_mut() {
+                    let n = r & 15;
+                    r >>= 4;
                     if n != 0 {
                         *d = colours[n as usize];
                     }
@@ -664,34 +800,41 @@ impl Ppu {
             let m = r16(io, 0x4C);
             (((m >> 8) & 15) as usize + 1, ((m >> 12) & 15) as usize + 1)
         };
-        for n in 0..128 {
+        if std::mem::take(&mut self.obj_stale) {
+            self.obj_list.clear();
+            for n in 0..128 {
+                let a0 = r16(&self.oam, n * 8) as usize;
+                let a1 = r16(&self.oam, n * 8 + 2) as usize;
+                let affine = a0 & 0x100 != 0;
+                let shape = (a0 >> 14) & 3;
+                if (!affine && a0 & 0x200 != 0) || shape == 3 || (a0 >> 10) & 3 == 3 {
+                    continue;
+                }
+                let h = SIZES[shape][(a1 >> 14) & 3].1;
+                let bh = if affine && a0 & 0x200 != 0 { h * 2 } else { h };
+                self.obj_list.push((n as u8, a0 as u8, bh as u8));
+            }
+        }
+        for at in 0..self.obj_list.len() {
+            let (n, y, bh) = self.obj_list[at];
+            let mut rel = (line + 256 - y as usize) & 0xFF;
+            if rel >= bh as usize {
+                continue;
+            }
+            let n = n as usize;
             let a0 = r16(&self.oam, n * 8) as usize;
             let a1 = r16(&self.oam, n * 8 + 2) as usize;
             let a2 = r16(&self.oam, n * 8 + 4) as usize;
             let affine = a0 & 0x100 != 0;
-            if !affine && a0 & 0x200 != 0 {
-                continue;
-            }
             let shape = (a0 >> 14) & 3;
-            if shape == 3 {
-                continue;
-            }
             let (w, h) = SIZES[shape][(a1 >> 14) & 3];
             let double = affine && a0 & 0x200 != 0;
             let (bw, bh) = if double { (w * 2, h * 2) } else { (w, h) };
-            let y = a0 & 0xFF;
-            let mut rel = (line + 256 - y) & 0xFF;
-            if rel >= bh {
-                continue;
-            }
             let mosaic = a0 & 0x1000 != 0;
             if mosaic {
                 rel -= rel % mh;
             }
             let mode = (a0 >> 10) & 3;
-            if mode == 3 {
-                continue;
-            }
             let deep = a0 & 0x2000 != 0;
             let tile = a2 & 0x3FF;
             if bitmap && tile < 512 {
@@ -734,8 +877,10 @@ impl Ppu {
                 obj_semi,
                 obj_win,
                 any_semi,
+                obj_used,
                 ..
             } = self;
+            *obj_used = true;
             // A dot of it, of colour `idx` of its palette, at `sx` on the screen.
             let mut put = |sx: usize, idx: usize| {
                 if idx == 0 {
@@ -856,17 +1001,7 @@ impl Ppu {
         if windows {
             self.windows(io, line, dispcnt);
         }
-        // The backgrounds from the front: by priority, then by number.
-        let mut order = [(0usize, 0u8); 4];
-        let mut n = 0;
-        for p in 0..4u8 {
-            for bg in 0..4 {
-                if drawn[bg] && (r16(io, 0x08 + bg * 2) & 3) as u8 == p {
-                    order[n] = (bg, p);
-                    n += 1;
-                }
-            }
-        }
+        let (order, n) = Ppu::order(io, drawn);
         let order = &order[..n];
         let backdrop = self.pal[0];
         let out = line * W;
@@ -956,6 +1091,7 @@ impl Ppu {
         self.vram_dirty = ALL_VRAM;
         self.pal_dirty = true;
         self.oam_dirty = true;
+        self.obj_stale = true;
         self.changed();
         s.bytes(&mut self.palette);
         for (c, b) in self.pal.iter_mut().zip(self.palette.chunks_exact(2)) {
@@ -990,8 +1126,12 @@ struct Line {
     oam: Option<Box<[u8; 0x400]>>,
 }
 
+/// Lines are handed over this many at a time: each handing over wakes the thread, which
+/// on the reader costs about as much as drawing a line does.
+const ASIDE_LINES: usize = 16;
+
 enum ToAside {
-    Line(Box<Line>),
+    Lines(Vec<Line>),
     /// The picture is over: the lines drawn, back.
     Done,
 }
@@ -1003,9 +1143,11 @@ enum ToAside {
 /// it, in order.
 struct Aside {
     tx: mpsc::Sender<ToAside>,
-    rx: mpsc::Receiver<Vec<(u8, Box<[u16; W]>)>>,
+    rx: mpsc::Receiver<Vec<(u8, [u16; W])>>,
     /// Lines handed over in this picture.
     sent: usize,
+    /// Lines that came, not handed over yet.
+    waiting: Vec<Line>,
 }
 
 impl Aside {
@@ -1016,30 +1158,33 @@ impl Aside {
             .name("inkboy-gba-draw".into())
             .spawn(move || {
                 let mut p = Ppu::new();
-                let mut lines: Vec<(u8, Box<[u16; W]>)> = Vec::new();
+                let mut lines: Vec<(u8, [u16; W])> = Vec::new();
                 for job in jobs {
                     match job {
-                        ToAside::Line(l) => {
-                            for (block, data) in &l.vram {
-                                let at = *block as usize * 1024;
-                                p.vram[at..at + 1024].copy_from_slice(&data[..]);
-                            }
-                            if let Some(pal) = &l.palette {
-                                p.palette.copy_from_slice(&pal[..]);
-                                for (c, b) in p.pal.iter_mut().zip(p.palette.chunks_exact(2)) {
-                                    *c = u16::from_le_bytes([b[0], b[1]]) & 0x7FFF;
+                        ToAside::Lines(batch) => {
+                            for l in batch {
+                                for (block, data) in &l.vram {
+                                    let at = *block as usize * 1024;
+                                    p.vram[at..at + 1024].copy_from_slice(&data[..]);
                                 }
+                                if let Some(pal) = &l.palette {
+                                    p.palette.copy_from_slice(&pal[..]);
+                                    for (c, b) in p.pal.iter_mut().zip(p.palette.chunks_exact(2)) {
+                                        *c = u16::from_le_bytes([b[0], b[1]]) & 0x7FFF;
+                                    }
+                                }
+                                if let Some(oam) = &l.oam {
+                                    p.oam.copy_from_slice(&oam[..]);
+                                    p.obj_stale = true;
+                                }
+                                p.ref_x = l.ref_x;
+                                p.ref_y = l.ref_y;
+                                let at = l.at as usize;
+                                p.draw_line(&l.io, at);
+                                let mut out = [0u16; W];
+                                out.copy_from_slice(&p.frame[at * W..at * W + W]);
+                                lines.push((l.at, out));
                             }
-                            if let Some(oam) = &l.oam {
-                                p.oam.copy_from_slice(&oam[..]);
-                            }
-                            p.ref_x = l.ref_x;
-                            p.ref_y = l.ref_y;
-                            let at = l.at as usize;
-                            p.draw_line(&l.io, at);
-                            let mut out = Box::new([0u16; W]);
-                            out.copy_from_slice(&p.frame[at * W..at * W + W]);
-                            lines.push((l.at, out));
                         }
                         ToAside::Done => {
                             if done.send(std::mem::take(&mut lines)).is_err() {
@@ -1050,7 +1195,12 @@ impl Aside {
                 }
             })
             .expect("a thread to draw on");
-        Aside { tx, rx, sent: 0 }
+        Aside {
+            tx,
+            rx,
+            sent: 0,
+            waiting: Vec::with_capacity(ASIDE_LINES),
+        }
     }
 
     /// Hand line `at` over, with what changed since the last; false when it is to be drawn
@@ -1083,12 +1233,19 @@ impl Aside {
             palette,
             oam,
         };
-        if self.tx.send(ToAside::Line(Box::new(line))).is_err() {
-            // (What it was to be given is lost with it: drawn here from now on.)
-            return false;
-        }
+        self.waiting.push(line);
         self.sent += 1;
-        true
+        self.waiting.len() < ASIDE_LINES || self.hand_over()
+    }
+
+    /// The lines that wait, to the thread; false when it is gone (what it was to be given
+    /// is lost with it: drawn here from now on).
+    fn hand_over(&mut self) -> bool {
+        if self.waiting.is_empty() {
+            return true;
+        }
+        let batch = std::mem::replace(&mut self.waiting, Vec::with_capacity(ASIDE_LINES));
+        self.tx.send(ToAside::Lines(batch)).is_ok()
     }
 
     /// The lines drawn aside in this picture, into `frame`.
@@ -1096,13 +1253,13 @@ impl Aside {
         if std::mem::take(&mut self.sent) == 0 {
             return;
         }
-        if self.tx.send(ToAside::Done).is_err() {
+        if !self.hand_over() || self.tx.send(ToAside::Done).is_err() {
             return;
         }
         if let Ok(lines) = self.rx.recv() {
             for (at, px) in lines {
                 let at = at as usize * W;
-                frame[at..at + W].copy_from_slice(&*px);
+                frame[at..at + W].copy_from_slice(&px);
             }
         }
     }
@@ -1141,6 +1298,97 @@ fn fade(a: u16, evy: u32, up: bool) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A usual game's screen while it scrolls: three tile backgrounds over each other (the
+    /// front one mostly empty), two dozen objects, no windows, no blend. Each picture is
+    /// drawn whole, from registers that moved on.
+    fn usual(p: &mut Ppu, io: &mut [u8], seed: u64) {
+        let mut seed = seed;
+        let mut rnd = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        for (i, b) in p.vram.iter_mut().enumerate() {
+            // Tiles of the front background (the third block of characters) mostly empty.
+            *b = if (0x8000..0xC000).contains(&i) && (i / 32) % 4 != 0 {
+                0
+            } else {
+                rnd() as u8
+            };
+        }
+        for i in 0..512 {
+            p.pal[i] = rnd() as u16 & 0x7FFF;
+        }
+        for n in 0..128 {
+            // 24 objects of 16 by 32 on the screen, the rest hidden.
+            let (a0, a1, a2) = if n < 24 {
+                (
+                    (rnd() % 150) as u16 | 0x8000,
+                    (rnd() % 230) as u16 | 0x8000,
+                    (rnd() & 0x3FF) as u16 | ((rnd() % 3) as u16) << 10,
+                )
+            } else {
+                (0x0200, 0, 0)
+            };
+            p.oam[n * 8..n * 8 + 2].copy_from_slice(&a0.to_le_bytes());
+            p.oam[n * 8 + 2..n * 8 + 4].copy_from_slice(&a1.to_le_bytes());
+            p.oam[n * 8 + 4..n * 8 + 6].copy_from_slice(&a2.to_le_bytes());
+        }
+        let mut w = |at: usize, v: u16| io[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        w(0x00, 0x1740); // mode 0, backgrounds 0 to 2, objects, their tiles in a row
+        w(0x08, 0x1808); // background 0: in front, its characters the third block
+        w(0x0A, 0x1905); // 1
+        w(0x0C, 0x1A02); // 2: at the back
+    }
+
+    fn fnv(h: &mut u64, frame: &[u16]) {
+        for c in frame {
+            *h = (*h ^ *c as u64).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    }
+
+    /// The usual screen scrolled for `n` pictures: what they hash to.
+    fn scrolled(n: usize) -> u64 {
+        let mut p = Ppu::new();
+        let mut io = vec![0u8; 0x60];
+        usual(&mut p, &mut io, 7);
+        let mut h = 0xCBF2_9CE4_8422_2325;
+        for f in 0..n {
+            for bg in 0..3 {
+                let (x, y) = ((f * (bg + 1) / 2) as u16, (f * (3 - bg) / 3) as u16);
+                io[0x10 + bg * 4..0x12 + bg * 4].copy_from_slice(&x.to_le_bytes());
+                io[0x12 + bg * 4..0x14 + bg * 4].copy_from_slice(&y.to_le_bytes());
+            }
+            // An object walks.
+            p.oam[2] = f as u8;
+            p.oam_changed();
+            for line in 0..H {
+                p.draw_line(&io, line);
+            }
+            fnv(&mut h, &p.frame);
+        }
+        h
+    }
+
+    /// The usual screen comes out as it did when this was written (before its ways were
+    /// made quicker). With `INKBOY_PICTURE_TIME`, how long a picture of it takes.
+    #[test]
+    fn a_usual_screen_scrolling_is_drawn_as_it_was() {
+        let timed = std::env::var_os("INKBOY_PICTURE_TIME").is_some();
+        let n = if timed { 3000 } else { 120 };
+        let t = std::time::Instant::now();
+        let h = scrolled(n);
+        if timed {
+            eprintln!(
+                "a usual picture: {:.1} us",
+                t.elapsed().as_secs_f64() * 1e6 / n as f64
+            );
+        } else {
+            assert_eq!(h, 10887519579913337092);
+        }
+    }
 
     /// The lines that go straight across are the ones the way for any line draws.
     #[test]
