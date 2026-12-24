@@ -93,6 +93,16 @@ fn show_every() -> u64 {
     }
 }
 
+/// And of a game the reader only just keeps up with: with QUICK every other picture of
+/// the game's, which still moves evenly; else [`SHOW_PRESSED_MS`].
+fn show_pressed() -> u64 {
+    if quick_looks() {
+        33
+    } else {
+        SHOW_PRESSED_MS
+    }
+}
+
 pub fn set_rewind(seconds: u32) {
     let moments = seconds as u64 * 1_000_000 / (FRAME_US * REWIND_FRAMES as u64);
     REWIND_MOST.store(
@@ -1128,17 +1138,7 @@ impl Show {
     pub fn flush(&mut self, cx: &mut Ctx, now_ms: u64) {
         // The options' MOTION. QUICK and BY SPEED: a tile may go at every look, and an
         // update is counted in flight for little more than the panel takes.
-        let pace = if quick_looks() {
-            tusche::Pace {
-                gap_ms: 14,
-                flight_ms: 150,
-                max_in_flight: 48,
-                max_rects: 5,
-                ..PACE
-            }
-        } else {
-            PACE
-        };
+        let pace = pace_now();
         if *self.send.sender().pace() != pace {
             self.send.sender().set_pace(pace);
         }
@@ -1197,6 +1197,26 @@ const PACE: tusche::Pace = tusche::Pace {
     max_rects: 6,
     leave: Leave::First,
 };
+
+/// The pace by the options' MOTION. QUICK and BY SPEED: a tile may go at every look, and
+/// so may a picture that changes all over (a map that scrolls is never held until it
+/// stands still: held, it moved ten times a second however often it was looked at). An
+/// update is counted in flight for what the panel takes over it, and a look goes out as
+/// at most three rectangles, so the driver's 64 are not used up.
+fn pace_now() -> tusche::Pace {
+    if quick_looks() {
+        tusche::Pace {
+            gap_ms: 14,
+            settle_ms: None,
+            flight_ms: if direct() { 220 } else { 430 },
+            max_in_flight: 48,
+            max_rects: 3,
+            ..PACE
+        }
+    } else {
+        PACE
+    }
+}
 
 /// Which tiles of the picture go to the panel when: a Tusche presenter, with [`PACE`].
 ///
@@ -1389,7 +1409,7 @@ impl Pace {
             // picture drawn costs it several run undrawn, and the panel shows no more.
             show.due_ms = now_ms
                 + if self.pressed {
-                    SHOW_PRESSED_MS
+                    show_pressed()
                 } else {
                     show_every()
                 };
@@ -1601,6 +1621,41 @@ pub fn fast_effect(grey: &mut [u8], (w, h): (usize, usize), speed: u32, step: u6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A map that scrolls changes all over at every look. How many pictures of it reach
+    /// the panel in a second, by the MOTION.
+    fn scrolled_in_a_second(quick: bool) -> usize {
+        set_motion(quick, false, 0);
+        let mut send = sender();
+        send.sender().set_pace(pace_now());
+        let (w, h) = (1072usize, 1448usize);
+        let mut pixels = vec![0u8; w * h];
+        let mut panel = tusche::Recorder::default();
+        let step = show_every();
+        let mut now = 1000;
+        // The first picture, then a second of scrolling.
+        for look in 0..=(1000 / step) {
+            for i in 0..COLS * ROWS {
+                send.mark(i);
+            }
+            send.looked(COLS * ROWS);
+            send.flush(now, &mut panel, &mut pixels, w, |_, _, _, _| {});
+            if look == 0 {
+                panel.calls.clear();
+            }
+            now += step;
+        }
+        set_motion(false, false, 0);
+        panel.calls.len()
+    }
+
+    #[test]
+    fn a_scrolling_map_goes_out_at_every_look_with_quick() {
+        let steady = scrolled_in_a_second(false);
+        let quick = scrolled_in_a_second(true);
+        assert!((5..=10).contains(&steady), "{steady}");
+        assert!(quick >= 55, "{quick}");
+    }
 
     #[test]
     fn a_tap_lasts_and_opposites_cancel() {
