@@ -54,6 +54,17 @@ static REWIND_MOST: std::sync::atomic::AtomicUsize =
 static QUICK_LOOKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RUN_AHEAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static BY_SPEED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DIRECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The options' DIRECT DRIVE: what moves goes in the display's direct mode where it has
+/// one (else, and with this off, in its fast mode).
+pub fn set_direct(on: bool) {
+    DIRECT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn direct() -> bool {
+    DIRECT.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// The picture looked at 60 times a second and sent at once, or (`by_speed`) at once
 /// where the dots a tile turns have arrived and held where they are on their way (else
@@ -1224,6 +1235,7 @@ fn options() -> Options {
             dot_ms: 120,
             turn_percent: 0,
         }),
+        direct: direct(),
         ..Options::default()
     }
 }

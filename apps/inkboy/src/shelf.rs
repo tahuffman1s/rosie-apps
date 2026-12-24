@@ -466,6 +466,8 @@ pub struct Settings {
     /// The picture while it moves in the panel's quick mode of four greys, not in black
     /// and white dots.
     pub four_greys: bool,
+    /// What moves goes in the display's direct mode where it has one (DIRECT DRIVE).
+    pub direct: bool,
     /// The games with options of their own (by key), where they are unlike the ones above.
     pub games: std::collections::BTreeMap<String, Own>,
 }
@@ -564,6 +566,7 @@ impl Default for Settings {
             by_speed: false,
             run_ahead: 0,
             four_greys: false,
+            direct: true,
             favourites: Default::default(),
             games: Default::default(),
         }

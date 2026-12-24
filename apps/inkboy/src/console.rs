@@ -498,6 +498,7 @@ impl Console {
             self.settings.by_speed,
             self.settings.run_ahead,
         );
+        crate::play::set_direct(self.settings.direct);
     }
 
     /// The game in the middle of the shelf a favourite, or not.
@@ -726,6 +727,7 @@ impl Console {
                         n => n.to_string(),
                     },
                 ),
+                ("DIRECT DRIVE", on(self.settings.direct)),
             ],
             Page::Controls => vec![
                 ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
@@ -1441,6 +1443,11 @@ impl Console {
                     // time the panel takes.
                     "RUN AHEAD" => {
                         self.settings.run_ahead = (self.settings.run_ahead + 1) % 4;
+                        self.apply_options();
+                    }
+                    // The display's direct mode where it has one, or always its fast one.
+                    "DIRECT DRIVE" => {
+                        self.settings.direct = !self.settings.direct;
                         self.apply_options();
                     }
                     // Black and white dots, or the panel's quick mode of four greys.

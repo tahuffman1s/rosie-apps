@@ -736,3 +736,7 @@ changed; they have been tried in the sim only, not on the panel.
 - **RUN AHEAD.** 1 to 3: the picture shown is that many of the game's pictures ahead, with
   the buttons as they are, so that it is on the panel when the game gets there. It costs as
   many pictures run again for each one shown; the game itself is put back each time.
+- **DIRECT DRIVE.** ON (as it comes): where the system has a direct mode (eros 0.2.6 and
+  later, a panel at 10 °C or warmer) the moving picture is sent in it, each dot driven
+  straight to where it should be, in half the fast mode's time. On any other system it
+  changes nothing. OFF: always the fast mode. It does not apply with MOVING IN: 4 GREYS.
