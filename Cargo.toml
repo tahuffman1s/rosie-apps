@@ -35,9 +35,9 @@ repository = "https://github.com/tahuffman1s/rosie-apps"
 # The Rosie SDK. Switch between the path and the git form here only; apps use
 # `rosie-app.workspace = true`, xtask uses it with the `store` feature.
 [workspace.dependencies]
-rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "3fa2dcd" }
-rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "3fa2dcd" }
-rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "3fa2dcd" }
+rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
+rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
+rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
 # Tusche, the dot renderer of Inkboy, Inkfiend and Inkblade (pinned to a commit, as Rosie
 # is), and Rosie's display as its panel.
 tusche = { git = "https://github.com/tahuffman1s/tusche", rev = "27adcfc" }

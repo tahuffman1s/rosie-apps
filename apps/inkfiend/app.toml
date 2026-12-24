@@ -1,6 +1,6 @@
 id          = "eros.inkfiend"
 name        = "Inkfiend"
-version     = "0.1.2"
+version     = "0.1.3"
 exec        = "bin/inkfiend"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"
