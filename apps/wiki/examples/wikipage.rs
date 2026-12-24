@@ -17,22 +17,43 @@ use rosie_wiki::zim::Zim;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let z = Rc::new(Zim::open(std::path::Path::new(&args[1])).expect("open"));
-    let e = z.lookup(&args[2]).and_then(|e| z.resolve(e)).expect("no such entry");
+    let e = z
+        .lookup(&args[2])
+        .and_then(|e| z.resolve(e))
+        .expect("no such entry");
     let html = String::from_utf8_lossy(&z.read(&e).unwrap()).into_owned();
     let base = z.content_path(&e);
     let t0 = std::time::Instant::now();
     let doc = rosie_wiki::html::article(&html, &e.title, &|src| Pictures::has(&z, &base, src));
     let parsed = t0.elapsed();
     let page: usize = args.get(4).and_then(|p| p.parse().ok()).unwrap_or(0);
-    let reading = Rc::new(RefCell::new(Reading { doc: Rc::new(doc), pictures: Pictures::new(z.clone(), base), laid: None }));
-    let typo = Typo { size: TextSize::Medium, serif: true };
+    let reading = Rc::new(RefCell::new(Reading {
+        doc: Rc::new(doc),
+        pictures: Pictures::new(z.clone(), base),
+        laid: None,
+    }));
+    let typo = Typo {
+        size: TextSize::Medium,
+        serif: true,
+    };
     let mut text = Text::new();
     let mut c = Canvas::new(825, 1200);
     c.fill(PAPER);
-    let mut v: PageView<()> = PageView { reading: reading.clone(), typo, page, prev: (), next: (), link: |_| (), r: Rect::new(0, 0, 0, 0) };
+    let mut v: PageView<()> = PageView {
+        reading: reading.clone(),
+        typo,
+        page,
+        prev: (),
+        next: (),
+        link: |_| (),
+        r: Rect::new(0, 0, 0, 0),
+    };
     let mut cx = Ctx { text: &mut text };
     let t1 = std::time::Instant::now();
-    v.layout(&mut cx, Rect::new(MARGIN, 120, 825 - 2 * MARGIN as u32, 1200 - 120 - 8));
+    v.layout(
+        &mut cx,
+        Rect::new(MARGIN, 120, 825 - 2 * MARGIN as u32, 1200 - 120 - 8),
+    );
     let first = t1.elapsed();
     reading.borrow_mut().laid.as_mut().unwrap().finish(cx.text);
     let all = t1.elapsed();
@@ -43,5 +64,8 @@ fn main() {
     let mut enc = png::Encoder::new(std::io::BufWriter::new(f), c.width, c.height);
     enc.set_color(png::ColorType::Grayscale);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(&c.pixels).unwrap();
+    enc.write_header()
+        .unwrap()
+        .write_image_data(&c.pixels)
+        .unwrap();
 }

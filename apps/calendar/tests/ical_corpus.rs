@@ -12,7 +12,12 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "ics"))
-        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read(&p).unwrap()))
+        .map(|p| {
+            (
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                fs::read(&p).unwrap(),
+            )
+        })
         .collect();
     v.sort();
     v
@@ -25,7 +30,11 @@ fn lines_except_edited(ics: &str) -> Vec<String> {
     let mut v: Vec<String> = unfold_bytes(ics.as_bytes())
         .into_iter()
         .filter(|l| {
-            let name = l.split([':', ';']).next().unwrap_or("").to_ascii_uppercase();
+            let name = l
+                .split([':', ';'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_uppercase();
             !SKIP.contains(&name.as_str())
         })
         .collect();
@@ -42,8 +51,23 @@ fn flatten(c: &Component, out: &mut Vec<Prop>) {
 
 /// Properties the event model rewrites (so their exact text may legitimately change).
 const MODELLED: [&str; 17] = [
-    "UID", "DTSTAMP", "DTSTART", "DTEND", "DURATION", "SUMMARY", "DESCRIPTION", "LOCATION", "RRULE", "RDATE", "EXDATE",
-    "RECURRENCE-ID", "TRIGGER", "ACTION", "DUE", "VERSION", "PRODID",
+    "UID",
+    "DTSTAMP",
+    "DTSTART",
+    "DTEND",
+    "DURATION",
+    "SUMMARY",
+    "DESCRIPTION",
+    "LOCATION",
+    "RRULE",
+    "RDATE",
+    "EXDATE",
+    "RECURRENCE-ID",
+    "TRIGGER",
+    "ACTION",
+    "DUE",
+    "VERSION",
+    "PRODID",
 ];
 
 #[test]
@@ -79,14 +103,26 @@ fn unknown_properties_parameters_and_components_survive() {
         for top in parse_components_bytes(written.as_bytes()).unwrap() {
             flatten(&top, &mut after);
         }
-        for p in before.iter().filter(|p| !MODELLED.contains(&p.name.as_str())) {
+        for p in before
+            .iter()
+            .filter(|p| !MODELLED.contains(&p.name.as_str()))
+        {
             let n = |v: &[Prop]| v.iter().filter(|q| *q == p).count();
             assert!(n(&after) >= n(&before), "{name}: lost {:?}", p);
         }
         // parameters on SUMMARY/LOCATION/DESCRIPTION and DTSTART-like properties
-        for p in before.iter().filter(|p| ["SUMMARY", "LOCATION", "DESCRIPTION"].contains(&p.name.as_str())) {
+        for p in before
+            .iter()
+            .filter(|p| ["SUMMARY", "LOCATION", "DESCRIPTION"].contains(&p.name.as_str()))
+        {
             for (k, v) in &p.params {
-                assert!(after.iter().any(|q| q.name == p.name && q.params.iter().any(|(k2, v2)| k2 == k && v2 == v)), "{name}: lost param {k}={v}");
+                assert!(
+                    after
+                        .iter()
+                        .any(|q| q.name == p.name
+                            && q.params.iter().any(|(k2, v2)| k2 == k && v2 == v)),
+                    "{name}: lost param {k}={v}"
+                );
             }
         }
     }
@@ -109,8 +145,15 @@ fn editing_summary_keeps_every_other_line() {
         let mut edited = cal.clone();
         edit_summaries(&mut edited);
         let out = edited.to_ics();
-        assert!(out.contains("EDITED") || cal.events().next().is_none(), "{name}: edit not written");
-        assert_eq!(lines_except_edited(&out), base, "{name}: lines changed by a SUMMARY edit");
+        assert!(
+            out.contains("EDITED") || cal.events().next().is_none(),
+            "{name}: edit not written"
+        );
+        assert_eq!(
+            lines_except_edited(&out),
+            base,
+            "{name}: lines changed by a SUMMARY edit"
+        );
         // and the result is again stable
         let re = Calendar::parse_bytes(out.as_bytes()).unwrap();
         assert_eq!(re, edited, "{name}");
@@ -120,11 +163,21 @@ fn editing_summary_keeps_every_other_line() {
 
 #[test]
 fn vtodo_and_vjournal_are_preserved_verbatim_and_not_events() {
-    let bytes = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/vtodo.ics")).unwrap();
+    let bytes =
+        fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/vtodo.ics"))
+            .unwrap();
     let cal = Calendar::parse_bytes(&bytes).unwrap();
     assert_eq!(cal.events().count(), 1);
     let out = cal.to_ics();
-    for needle in ["BEGIN:VTODO", "DUE;VALUE=DATE:20261210", "SUMMARY:Buy example milk", "STATUS:NEEDS-ACTION", "END:VTODO", "BEGIN:VJOURNAL", "SUMMARY:Journal entry"] {
+    for needle in [
+        "BEGIN:VTODO",
+        "DUE;VALUE=DATE:20261210",
+        "SUMMARY:Buy example milk",
+        "STATUS:NEEDS-ACTION",
+        "END:VTODO",
+        "BEGIN:VJOURNAL",
+        "SUMMARY:Journal entry",
+    ] {
         assert!(out.contains(needle), "{needle}");
     }
     // the VTODO's alarm is not an event alarm and is untouched
@@ -132,27 +185,53 @@ fn vtodo_and_vjournal_are_preserved_verbatim_and_not_events() {
     // nothing from the task is shown
     let tz = rosie_calendar::Tz::fixed(0);
     let evs: Vec<Event> = cal.events().cloned().collect();
-    let occ = rosie_calendar::expand_all(&evs, rosie_calendar::Date::ymd(2026, 12, 1).midnight(), rosie_calendar::Date::ymd(2026, 12, 31).midnight(), &tz);
+    let occ = rosie_calendar::expand_all(
+        &evs,
+        rosie_calendar::Date::ymd(2026, 12, 1).midnight(),
+        rosie_calendar::Date::ymd(2026, 12, 31).midnight(),
+        &tz,
+    );
     assert_eq!(occ.len(), 1);
     assert_eq!(occ[0].summary, "An event next to a task");
 }
 
 #[test]
 fn text_escaping_and_params_decode() {
-    let bytes = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/attendees.ics")).unwrap();
+    let bytes = fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/attendees.ics"),
+    )
+    .unwrap();
     let cal = Calendar::parse_bytes(&bytes).unwrap();
     let e = cal.events().next().unwrap();
     assert_eq!(e.summary, "Review, with commas; and semicolons");
-    assert_eq!(e.description, "Line one\nLine two\nLine three with backslash \\ done");
+    assert_eq!(
+        e.description,
+        "Line one\nLine two\nLine three with backslash \\ done"
+    );
     let top = &parse_components_bytes(&bytes).unwrap()[0];
     let ev = &top.children[0];
     let org = ev.prop("ORGANIZER").unwrap();
     assert_eq!(org.param("CN").as_deref(), Some("Doe, Jane: Example Corp."));
-    let caret = ev.props.iter().find(|p| p.value.contains("caret@")).unwrap();
-    assert_eq!(caret.param("CN").as_deref(), Some("Caret \"quoted\" name\nwith newline ^ caret"));
+    let caret = ev
+        .props
+        .iter()
+        .find(|p| p.value.contains("caret@"))
+        .unwrap();
+    assert_eq!(
+        caret.param("CN").as_deref(),
+        Some("Caret \"quoted\" name\nwith newline ^ caret")
+    );
     // the list-valued parameter keeps both quoted values
-    let deleg = ev.props.iter().find(|p| p.param("DELEGATED-TO").is_some()).unwrap();
-    assert!(deleg.params.iter().any(|(k, v)| k == "DELEGATED-TO" && v == "\"mailto:a@example.org\",\"mailto:b@example.org\""));
+    let deleg = ev
+        .props
+        .iter()
+        .find(|p| p.param("DELEGATED-TO").is_some())
+        .unwrap();
+    assert!(deleg
+        .params
+        .iter()
+        .any(|(k, v)| k == "DELEGATED-TO"
+            && v == "\"mailto:a@example.org\",\"mailto:b@example.org\""));
     let out = cal.to_ics();
     assert!(out.contains("CN=\"Caret ^'quoted^' name^nwith newline ^^ caret\""));
     assert!(out.contains("X-EMPTY:\r\n"));
@@ -160,7 +239,10 @@ fn text_escaping_and_params_decode() {
 
 #[test]
 fn bom_lf_lowercase_and_continuations() {
-    let bytes = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/lf_lowercase_bom.ics")).unwrap();
+    let bytes = fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/lf_lowercase_bom.ics"),
+    )
+    .unwrap();
     assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);
     let cal = Calendar::parse_bytes(&bytes).unwrap();
     let e = cal.events().next().unwrap();
@@ -187,21 +269,42 @@ fn utf8_split_across_folded_lines_is_repaired() {
 
 #[test]
 fn long_base64_attach_folds_and_unfolds() {
-    let bytes = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/folded_utf8.ics")).unwrap();
+    let bytes = fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/folded_utf8.ics"),
+    )
+    .unwrap();
     let cal = Calendar::parse_bytes(&bytes).unwrap();
     let out = cal.to_ics();
-    let attach: Vec<String> = unfold_bytes(out.as_bytes()).into_iter().filter(|l| l.starts_with("ATTACH;")).collect();
+    let attach: Vec<String> = unfold_bytes(out.as_bytes())
+        .into_iter()
+        .filter(|l| l.starts_with("ATTACH;"))
+        .collect();
     assert_eq!(attach.len(), 1);
     assert!(attach[0].len() > 1000);
-    assert!(cal.events().next().unwrap().summary.contains("M\u{fc}nchen"));
+    assert!(cal
+        .events()
+        .next()
+        .unwrap()
+        .summary
+        .contains("M\u{fc}nchen"));
 }
 
 #[test]
 fn nested_unknown_components_survive() {
-    let bytes = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/nested_unknown.ics")).unwrap();
+    let bytes = fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ical/nested_unknown.ics"),
+    )
+    .unwrap();
     let cal = Calendar::parse_bytes(&bytes).unwrap();
     let out = cal.to_ics();
-    for needle in ["BEGIN:X-EXAMPLE-COMPONENT", "BEGIN:X-DEEPER", "X-DEEPEST;P=Q:2", "BEGIN:X-IN-ALARM", "no trigger at all", "X-CALENDAR-LEVEL;X-P=1:kept"] {
+    for needle in [
+        "BEGIN:X-EXAMPLE-COMPONENT",
+        "BEGIN:X-DEEPER",
+        "X-DEEPEST;P=Q:2",
+        "BEGIN:X-IN-ALARM",
+        "no trigger at all",
+        "X-CALENDAR-LEVEL;X-P=1:kept",
+    ] {
         assert!(out.contains(needle), "{needle}");
     }
 }

@@ -451,7 +451,8 @@ impl Cart {
         self.rtc.now = unix;
         if !self.rtc.seeded {
             self.rtc.seeded = true;
-            self.rtc.set_secs((unix + utc_offset).rem_euclid(DAY as i64) as u64);
+            self.rtc
+                .set_secs((unix + utc_offset).rem_euclid(DAY as i64) as u64);
         }
     }
 
@@ -550,7 +551,9 @@ mod tests {
         let mut rom = vec![0u8; 0x8000];
         rom[0x147] = 0x10;
         rom[0x149] = 3;
-        rom[0x14D] = rom[0x134..=0x14C].iter().fold(0u8, |s, b| s.wrapping_sub(*b).wrapping_sub(1));
+        rom[0x14D] = rom[0x134..=0x14C]
+            .iter()
+            .fold(0u8, |s, b| s.wrapping_sub(*b).wrapping_sub(1));
         Cart::new(rom, None).unwrap()
     }
 
@@ -567,7 +570,11 @@ mod tests {
         // An hour and a day later (the game closed), the state it was left at is loaded.
         c.set_clock(now + DAY as i64 + 3600, 2 * 3600);
         c.load(&mut Reader::new(&w.0)).unwrap();
-        assert_eq!(c.rtc.fields()[..4], [45, 7, 0, 2], "the time away is counted");
+        assert_eq!(
+            c.rtc.fields()[..4],
+            [45, 7, 0, 2],
+            "the time away is counted"
+        );
         // A stopped clock is put back as it was.
         c.rtc.write(4, 0x40);
         let mut w = Writer(Vec::new());

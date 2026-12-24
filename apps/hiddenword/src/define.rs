@@ -25,7 +25,10 @@ fn dictionaries(books: &Path) -> Vec<(usize, std::path::PathBuf)> {
         .into_iter()
         .filter_map(|ifo| {
             let name = rosie_dict::info(&ifo).ok()?.name.to_lowercase();
-            WANTED.iter().position(|w| name.contains(w)).map(|rank| (rank, ifo))
+            WANTED
+                .iter()
+                .position(|w| name.contains(w))
+                .map(|rank| (rank, ifo))
         })
         .collect();
     found.sort();
@@ -35,12 +38,21 @@ fn dictionaries(books: &Path) -> Vec<(usize, std::path::PathBuf)> {
 /// Look `word` up. `None`: no dictionary has it (or there is none).
 pub fn define(books: &Path, word: &str) -> Option<Meaning> {
     for (_, ifo) in dictionaries(books) {
-        let Ok(dict) = rosie_dict::Dictionary::open(&ifo) else { continue };
-        let Ok(Some(def)) = dict.define(word) else { continue };
-        let Some(entry) = def.entries.first() else { continue };
+        let Ok(dict) = rosie_dict::Dictionary::open(&ifo) else {
+            continue;
+        };
+        let Ok(Some(def)) = dict.define(word) else {
+            continue;
+        };
+        let Some(entry) = def.entries.first() else {
+            continue;
+        };
         let text = tidy(&entry.text, word);
         if !text.is_empty() {
-            return Some(Meaning { text, source: dict.name.clone() });
+            return Some(Meaning {
+                text,
+                source: dict.name.clone(),
+            });
         }
     }
     None
@@ -49,7 +61,11 @@ pub fn define(books: &Path, word: &str) -> Option<Meaning> {
 /// One paragraph of at most `MAX_CHARS`: the article without a first line that only repeats
 /// the word, cut at a word boundary.
 fn tidy(text: &str, word: &str) -> String {
-    let mut lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     if lines.len() > 1 && lines[0].eq_ignore_ascii_case(word) {
         lines.remove(0);
     }
@@ -68,11 +84,20 @@ mod tests {
 
     #[test]
     fn meanings_are_tidied() {
-        assert_eq!(tidy("crane\n  n 1: a large bird\n\n2: a lifting machine", "crane"), "n 1: a large bird 2: a lifting machine");
+        assert_eq!(
+            tidy(
+                "crane\n  n 1: a large bird\n\n2: a lifting machine",
+                "crane"
+            ),
+            "n 1: a large bird 2: a lifting machine"
+        );
         assert_eq!(tidy("crane", "crane"), "crane");
         let long = "word ".repeat(200);
         let t = tidy(&long, "x");
-        assert!(t.chars().count() <= MAX_CHARS + 1 && t.ends_with("word\u{2026}"), "{t}");
+        assert!(
+            t.chars().count() <= MAX_CHARS + 1 && t.ends_with("word\u{2026}"),
+            "{t}"
+        );
     }
 
     #[test]

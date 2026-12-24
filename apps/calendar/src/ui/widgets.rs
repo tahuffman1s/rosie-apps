@@ -27,8 +27,19 @@ impl<M: Clone> Widget<M> for MonthTile<M> {
         self.r = r;
     }
     fn draw(&self, cx: &mut WCx, c: &mut Canvas) {
-        let r = Rect::new(self.r.x + 2, self.r.y + 2, self.r.w.saturating_sub(4), self.r.h.saturating_sub(4));
-        let fg = if self.today { PAPER } else if self.in_month { INK } else { INK_3 };
+        let r = Rect::new(
+            self.r.x + 2,
+            self.r.y + 2,
+            self.r.w.saturating_sub(4),
+            self.r.h.saturating_sub(4),
+        );
+        let fg = if self.today {
+            PAPER
+        } else if self.in_month {
+            INK
+        } else {
+            INK_3
+        };
         if self.today {
             c.fill_rounded(r, 10.0, INK);
         } else if self.selected {
@@ -37,7 +48,14 @@ impl<M: Clone> Widget<M> for MonthTile<M> {
             c.stroke_rounded(r, 10.0, 1.0, LINE);
         }
         let style = LABEL.color(fg);
-        cx.text.draw(c, &self.day.to_string(), &style, Rect::new(r.x, r.y + 10, r.w, 30), TextAlign::Center, Some(1));
+        cx.text.draw(
+            c,
+            &self.day.to_string(),
+            &style,
+            Rect::new(r.x, r.y + 10, r.w, 30),
+            TextAlign::Center,
+            Some(1),
+        );
         let cy = (r.bottom() - 22) as f32;
         let mid = r.x as f32 + r.w as f32 / 2.0;
         match self.events {
@@ -47,12 +65,26 @@ impl<M: Clone> Widget<M> for MonthTile<M> {
                 let bg = if self.today { INK } else { PAPER };
                 for i in 0..self.events {
                     let m = self.marks.get(i).copied().unwrap_or(Mark::Dot);
-                    m.draw(c, mid + (i as f32 - (n - 1.0) / 2.0) * 18.0, cy, 6.0, fg, bg);
+                    m.draw(
+                        c,
+                        mid + (i as f32 - (n - 1.0) / 2.0) * 18.0,
+                        cy,
+                        6.0,
+                        fg,
+                        bg,
+                    );
                 }
             }
             n => {
                 let cap = CAPTION.color(if self.today { PAPER } else { INK });
-                cx.text.draw(c, &format!("{n}"), &cap, Rect::new(r.x, r.bottom() - 36, r.w, 26), TextAlign::Center, Some(1));
+                cx.text.draw(
+                    c,
+                    &format!("{n}"),
+                    &cap,
+                    Rect::new(r.x, r.bottom() - 36, r.w, 26),
+                    TextAlign::Center,
+                    Some(1),
+                );
             }
         }
     }
@@ -93,24 +125,50 @@ impl<M: Clone> Widget<M> for WeekRow<M> {
             c.stroke_rounded(block, 12.0, 3.0, INK);
         }
         let wd = CAPTION.color(if self.today { PAPER } else { INK_2 });
-        cx.text.draw(c, self.weekday, &wd, Rect::new(block.x, block.y + 8, block.w, 26), TextAlign::Center, Some(1));
+        cx.text.draw(
+            c,
+            self.weekday,
+            &wd,
+            Rect::new(block.x, block.y + 8, block.w, 26),
+            TextAlign::Center,
+            Some(1),
+        );
         let dn = TITLE.color(fg);
-        cx.text.draw(c, &self.day.to_string(), &dn, Rect::new(block.x, block.y + 36, block.w, 40), TextAlign::Center, Some(1));
+        cx.text.draw(
+            c,
+            &self.day.to_string(),
+            &dn,
+            Rect::new(block.x, block.y + 36, block.w, 40),
+            TextAlign::Center,
+            Some(1),
+        );
         let tx = block.right() + 16;
         let tw = (r.right() - tx - 4).max(0) as u32;
         let mut y = r.y + 10;
         if self.lines.is_empty() {
-            cx.text.draw(c, "Nothing planned", &BODY.color(INK_3), Rect::new(tx, y + 22, tw, 34), TextAlign::Left, Some(1));
+            cx.text.draw(
+                c,
+                "Nothing planned",
+                &BODY.color(INK_3),
+                Rect::new(tx, y + 22, tw, 34),
+                TextAlign::Left,
+                Some(1),
+            );
         }
         for (i, (mark, l)) in self.lines.iter().enumerate() {
-            let st = if l.starts_with('+') && i > 0 { CAPTION } else { BODY };
+            let st = if l.starts_with('+') && i > 0 {
+                CAPTION
+            } else {
+                BODY
+            };
             let (mut x, mut w) = (tx, tw);
             if let Some(m) = mark {
                 m.draw(c, tx as f32 + 9.0, y as f32 + 17.0, 7.0, INK, PAPER);
                 x += 26;
                 w = w.saturating_sub(26);
             }
-            cx.text.draw(c, l, &st, Rect::new(x, y, w, 34), TextAlign::Left, Some(1));
+            cx.text
+                .draw(c, l, &st, Rect::new(x, y, w, 34), TextAlign::Left, Some(1));
             y += 34;
         }
         c.fill_rect(Rect::new(r.x, r.bottom() - 1, r.w, 1), LINE);

@@ -12,28 +12,94 @@ const MAX_BLOCKS: usize = 30_000;
 /// Deepest nesting of elements kept; deeper ones are flattened into their parent.
 const MAX_DEPTH: usize = 220;
 
-const VOID: [&str; 14] = ["br", "img", "hr", "meta", "link", "input", "wbr", "col", "source", "area", "base", "embed", "track", "param"];
+const VOID: [&str; 14] = [
+    "br", "img", "hr", "meta", "link", "input", "wbr", "col", "source", "area", "base", "embed",
+    "track", "param",
+];
 /// Elements that end an open paragraph.
 const ENDS_P: [&str; 30] = [
-    "p", "div", "ul", "ol", "dl", "table", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "hr", "figure", "section", "details", "summary",
-    "center", "header", "footer", "aside", "article", "nav", "form", "fieldset", "address", "main", "figcaption",
+    "p",
+    "div",
+    "ul",
+    "ol",
+    "dl",
+    "table",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "blockquote",
+    "pre",
+    "hr",
+    "figure",
+    "section",
+    "details",
+    "summary",
+    "center",
+    "header",
+    "footer",
+    "aside",
+    "article",
+    "nav",
+    "form",
+    "fieldset",
+    "address",
+    "main",
+    "figcaption",
 ];
 /// Elements never shown.
-const SKIP: [&str; 17] =
-    ["head", "script", "style", "noscript", "template", "math", "svg", "audio", "video", "iframe", "object", "form", "button", "input", "select", "map", "nav"];
+const SKIP: [&str; 17] = [
+    "head", "script", "style", "noscript", "template", "math", "svg", "audio", "video", "iframe",
+    "object", "form", "button", "input", "select", "map", "nav",
+];
 /// Classes of page furniture.
 const SKIP_CLASS: [&str; 34] = [
-    "mw-editsection", "navbox", "navbox-styles", "vertical-navbox", "sidebar", "noprint", "metadata", "ambox", "mw-empty-elt", "reflist", "references",
-    "mw-references-wrap", "refbegin", "reference", "mw-ref", "mw-cite-backlink", "catlinks", "printfooter", "toc", "portal", "portalbox", "sistersitebox",
-    "side-box", "authority-control", "shortdescription", "nomobile", "mw-jump-link", "mw-indicators", "stub", "thumbcaption-magnify", "magnify",
-    "mwe-math-mathml-inline", "mwe-math-mathml-display", "mwe-math-mathml-a11y",
+    "mw-editsection",
+    "navbox",
+    "navbox-styles",
+    "vertical-navbox",
+    "sidebar",
+    "noprint",
+    "metadata",
+    "ambox",
+    "mw-empty-elt",
+    "reflist",
+    "references",
+    "mw-references-wrap",
+    "refbegin",
+    "reference",
+    "mw-ref",
+    "mw-cite-backlink",
+    "catlinks",
+    "printfooter",
+    "toc",
+    "portal",
+    "portalbox",
+    "sistersitebox",
+    "side-box",
+    "authority-control",
+    "shortdescription",
+    "nomobile",
+    "mw-jump-link",
+    "mw-indicators",
+    "stub",
+    "thumbcaption-magnify",
+    "magnify",
+    "mwe-math-mathml-inline",
+    "mwe-math-mathml-display",
+    "mwe-math-mathml-a11y",
 ];
 
 // ---------------------------------------------------------------- the tree
 
 /// Parse HTML into a tree, closing what pages leave open (`<p>`, `<li>`, table cells).
 pub fn tree(html: &str) -> Node {
-    let mut stack: Vec<Node> = vec![Node { name: "#root".into(), ..Default::default() }];
+    let mut stack: Vec<Node> = vec![Node {
+        name: "#root".into(),
+        ..Default::default()
+    }];
     fn close(stack: &mut Vec<Node>) {
         if stack.len() > 1 {
             let n = stack.pop().unwrap();
@@ -42,7 +108,12 @@ pub fn tree(html: &str) -> Node {
     }
     // Close open elements down to and including the nearest `name`, not looking past `stop`.
     fn close_to(stack: &mut Vec<Node>, names: &[&str], stop: &[&str]) {
-        let Some(at) = stack.iter().rposition(|n| names.contains(&n.name.as_str()) || stop.contains(&n.name.as_str())) else { return };
+        let Some(at) = stack
+            .iter()
+            .rposition(|n| names.contains(&n.name.as_str()) || stop.contains(&n.name.as_str()))
+        else {
+            return;
+        };
         if names.contains(&stack[at].name.as_str()) {
             while stack.len() > at {
                 close(stack);
@@ -51,22 +122,39 @@ pub fn tree(html: &str) -> Node {
     }
     for t in markup::html(html) {
         match t {
-            Token::Text(s) | Token::CData(s) => stack.last_mut().unwrap().children.push(Child::Text(s)),
+            Token::Text(s) | Token::CData(s) => {
+                stack.last_mut().unwrap().children.push(Child::Text(s))
+            }
             Token::Open { name, attrs, empty } => {
                 let n = name.as_str();
                 const CELLS: [&str; 3] = ["td", "th", "table"];
-                if ENDS_P.contains(&n) || n == "li" || n == "dt" || n == "dd" || n == "tr" || n == "td" || n == "th" {
+                if ENDS_P.contains(&n)
+                    || n == "li"
+                    || n == "dt"
+                    || n == "dd"
+                    || n == "tr"
+                    || n == "td"
+                    || n == "th"
+                {
                     close_to(&mut stack, &["p"], &CELLS);
                 }
                 match n {
                     "li" => close_to(&mut stack, &["li"], &["ul", "ol", "td", "th", "table"]),
-                    "dt" | "dd" => close_to(&mut stack, &["dt", "dd"], &["dl", "td", "th", "table"]),
+                    "dt" | "dd" => {
+                        close_to(&mut stack, &["dt", "dd"], &["dl", "td", "th", "table"])
+                    }
                     "tr" => close_to(&mut stack, &["tr"], &["table"]),
                     "td" | "th" => close_to(&mut stack, &["td", "th"], &["tr", "table"]),
-                    "tbody" | "thead" | "tfoot" => close_to(&mut stack, &["tbody", "thead", "tfoot"], &["table"]),
+                    "tbody" | "thead" | "tfoot" => {
+                        close_to(&mut stack, &["tbody", "thead", "tfoot"], &["table"])
+                    }
                     _ => {}
                 }
-                let node = Node { name, attrs, children: Vec::new() };
+                let node = Node {
+                    name,
+                    attrs,
+                    children: Vec::new(),
+                };
                 if empty || VOID.contains(&node.name.as_str()) || stack.len() > MAX_DEPTH {
                     stack.last_mut().unwrap().children.push(Child::Node(node));
                 } else {
@@ -105,7 +193,13 @@ fn hidden(n: &Node) -> bool {
     if n.name == "sup" && classes(n).any(|c| c.starts_with("reference") || c == "noprint") {
         return true;
     }
-    let style: String = n.attr("style").unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+    let style: String = n
+        .attr("style")
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
     style.contains("display:none") || style.contains("visibility:hidden")
 }
 
@@ -171,10 +265,17 @@ struct Walker<'a> {
 /// A length in `style` (`width: 9.02ex`), in hundredths of its unit.
 fn style_len(style: &str, prop: &str, unit: &str) -> Option<u32> {
     for decl in style.split(';') {
-        let Some((k, v)) = decl.split_once(':') else { continue };
+        let Some((k, v)) = decl.split_once(':') else {
+            continue;
+        };
         if k.trim().eq_ignore_ascii_case(prop) {
             let v = v.trim().strip_suffix(unit)?;
-            return v.trim().parse::<f32>().ok().filter(|f| *f > 0.0 && *f < 1000.0).map(|f| (f * 100.0) as u32);
+            return v
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|f| *f > 0.0 && *f < 1000.0)
+                .map(|f| (f * 100.0) as u32);
         }
     }
     None
@@ -183,7 +284,10 @@ fn style_len(style: &str, prop: &str, unit: &str) -> Option<u32> {
 /// The TeX of a formula as its picture's `alt` has it, without the wrapper.
 fn tex(alt: &str) -> String {
     let t = alt.trim();
-    let t = t.strip_prefix("{\\displaystyle").and_then(|r| r.strip_suffix('}')).unwrap_or(t);
+    let t = t
+        .strip_prefix("{\\displaystyle")
+        .and_then(|r| r.strip_suffix('}'))
+        .unwrap_or(t);
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -227,7 +331,11 @@ impl Walker<'_> {
                 return;
             }
         }
-        self.cur.push(Inline::Text { text: s, style: self.style, link: self.link });
+        self.cur.push(Inline::Text {
+            text: s,
+            style: self.style,
+            link: self.link,
+        });
     }
 
     fn br(&mut self) {
@@ -276,7 +384,11 @@ impl Walker<'_> {
             Run::Para => Block::Para(inl),
             Run::Quote => Block::Quote(inl),
             Run::Note => Block::Note(inl),
-            Run::Item(depth, marker) => Block::Item { depth: *depth, marker: std::mem::take(marker), text: inl },
+            Run::Item(depth, marker) => Block::Item {
+                depth: *depth,
+                marker: std::mem::take(marker),
+                text: inl,
+            },
         };
         self.doc.blocks.push(b);
     }
@@ -289,7 +401,12 @@ impl Walker<'_> {
 
     /// Gather the inline content of `n` alone (a heading, a caption, a cell).
     fn inline_of(&mut self, n: &Node, cell: bool) -> Vec<Inline> {
-        let saved = (std::mem::take(&mut self.cur), self.cell, self.style, self.link);
+        let saved = (
+            std::mem::take(&mut self.cur),
+            self.cell,
+            self.style,
+            self.link,
+        );
         self.cell = cell;
         self.children(n);
         let got = self.take();
@@ -325,7 +442,9 @@ impl Walker<'_> {
     }
 
     fn img(&mut self, n: &Node) {
-        let Some(src) = n.attr("src").filter(|s| !s.is_empty()) else { return };
+        let Some(src) = n.attr("src").filter(|s| !s.is_empty()) else {
+            return;
+        };
         let formula = classes(n).any(|c| c.starts_with("mwe-math-fallback-image"));
         if !(self.has)(src) {
             if formula {
@@ -337,17 +456,29 @@ impl Walker<'_> {
             }
             return;
         }
-        let num = |k: &str| n.attr(k).and_then(|v| v.trim().trim_end_matches("px").parse::<u32>().ok()).filter(|v| *v > 0 && *v < 20_000);
+        let num = |k: &str| {
+            n.attr(k)
+                .and_then(|v| v.trim().trim_end_matches("px").parse::<u32>().ok())
+                .filter(|v| *v > 0 && *v < 20_000)
+        };
         let style = n.attr("style").unwrap_or("");
         let (w, h) = if formula {
-            (style_len(style, "width", "ex").unwrap_or(400), style_len(style, "height", "ex").unwrap_or(250))
+            (
+                style_len(style, "width", "ex").unwrap_or(400),
+                style_len(style, "height", "ex").unwrap_or(250),
+            )
         } else {
             match (num("width"), num("height")) {
                 (Some(w), Some(h)) => (w, h),
                 _ => return,
             }
         };
-        self.cur.push(Inline::Image { src: src.to_string(), w, h, formula });
+        self.cur.push(Inline::Image {
+            src: src.to_string(),
+            w,
+            h,
+            formula,
+        });
     }
 
     /// A picture with its caption (`<figure>`, or the older `div.thumb`).
@@ -355,19 +486,38 @@ impl Walker<'_> {
         self.flush();
         let cap = find(n, "figcaption").or_else(|| find_class(n, "thumbcaption"));
         let caption = cap.map(|c| self.inline_of(c, true)).unwrap_or_default();
-        let num = |img: &Node, k: &str| img.attr(k).and_then(|v| v.trim().parse::<u32>().ok()).filter(|v| *v > 0 && *v < 20_000);
-        let pic = find(n, "img").and_then(|img| Some((img.attr("src").filter(|s| (self.has)(s))?.to_string(), num(img, "width")?, num(img, "height")?)));
+        let num = |img: &Node, k: &str| {
+            img.attr(k)
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .filter(|v| *v > 0 && *v < 20_000)
+        };
+        let pic = find(n, "img").and_then(|img| {
+            Some((
+                img.attr("src").filter(|s| (self.has)(s))?.to_string(),
+                num(img, "width")?,
+                num(img, "height")?,
+            ))
+        });
         let Some((src, w, h)) = pic else {
             // No picture to show. A linked one (the tiles of a main page) leaves its caption
             // as an entry of a list; any other leaves nothing.
             if self.link.is_some() && !caption.is_empty() && !self.cell {
-                self.push(Block::Item { depth: 0, marker: "\u{2022}".into(), text: caption });
+                self.push(Block::Item {
+                    depth: 0,
+                    marker: "\u{2022}".into(),
+                    text: caption,
+                });
             }
             return;
         };
         if self.cell {
             self.br();
-            self.cur.push(Inline::Image { src: src.clone(), w, h, formula: false });
+            self.cur.push(Inline::Image {
+                src: src.clone(),
+                w,
+                h,
+                formula: false,
+            });
             self.br();
             self.cur.extend(caption);
             self.br();
@@ -390,7 +540,10 @@ impl Walker<'_> {
         let saved = self.run.clone();
         self.depth = self.depth.saturating_add(1);
         let depth = self.depth - 1;
-        let mut count = n.attr("start").and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(1);
+        let mut count = n
+            .attr("start")
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .unwrap_or(1);
         for li in n.nodes() {
             if hidden(li) {
                 continue;
@@ -402,7 +555,13 @@ impl Walker<'_> {
             if let Some(v) = li.attr("value").and_then(|s| s.trim().parse::<i64>().ok()) {
                 count = v;
             }
-            let marker = if ordered { format!("{count}.") } else if depth == 0 { "\u{2022}".to_string() } else { "\u{2013}".to_string() };
+            let marker = if ordered {
+                format!("{count}.")
+            } else if depth == 0 {
+                "\u{2022}".to_string()
+            } else {
+                "\u{2013}".to_string()
+            };
             count += 1;
             self.run = Run::Item(depth, marker);
             self.children(li);
@@ -418,7 +577,10 @@ impl Walker<'_> {
             for tr in rows(n) {
                 self.br();
                 let mut first = true;
-                for c in tr.nodes().filter(|c| (c.name == "td" || c.name == "th") && !hidden(c)) {
+                for c in tr
+                    .nodes()
+                    .filter(|c| (c.name == "td" || c.name == "th") && !hidden(c))
+                {
                     if !first && !self.ends_open() {
                         self.text(" \u{b7} ");
                     }
@@ -430,19 +592,35 @@ impl Walker<'_> {
             return;
         }
         self.flush();
-        let mut t = Table { facts: classes(n).any(|c| c.starts_with("infobox")), ..Default::default() };
+        let mut t = Table {
+            facts: classes(n).any(|c| c.starts_with("infobox")),
+            ..Default::default()
+        };
         if let Some(c) = n.nodes().find(|c| c.name == "caption" && !hidden(c)) {
             t.caption = self.inline_of(c, true);
         }
         for tr in rows(n) {
             let mut row = Vec::new();
-            for c in tr.nodes().filter(|c| (c.name == "td" || c.name == "th") && !hidden(c)) {
-                let span = |k: &str| c.attr(k).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(1).clamp(1, 60) as u8;
+            for c in tr
+                .nodes()
+                .filter(|c| (c.name == "td" || c.name == "th") && !hidden(c))
+            {
+                let span = |k: &str| {
+                    c.attr(k)
+                        .and_then(|v| v.trim().parse::<u32>().ok())
+                        .unwrap_or(1)
+                        .clamp(1, 60) as u8
+                };
                 let saved = self.style;
                 self.style = Style::default();
                 let text = self.inline_of(c, true);
                 self.style = saved;
-                row.push(Cell { text, head: c.name == "th", cols: span("colspan"), rows: span("rowspan") });
+                row.push(Cell {
+                    text,
+                    head: c.name == "th",
+                    cols: span("colspan"),
+                    rows: span("rowspan"),
+                });
             }
             if row.iter().any(|c| !c.text.is_empty()) {
                 t.rows.push(row);
@@ -456,7 +634,11 @@ impl Walker<'_> {
                     self.push(Block::Note(t.caption));
                 }
                 for c in t.rows.into_iter().flatten() {
-                    for line in c.text.split(|i| *i == Inline::Break).filter(|l| !l.is_empty()) {
+                    for line in c
+                        .text
+                        .split(|i| *i == Inline::Break)
+                        .filter(|l| !l.is_empty())
+                    {
                         self.push(Block::Para(line.to_vec()));
                     }
                 }
@@ -469,7 +651,10 @@ impl Walker<'_> {
         if hidden(n) {
             return;
         }
-        if n.name == "span" && n.attr("style").is_some_and(|s| s.replace(' ', "").contains("display:inline-block")) {
+        if n.name == "span"
+            && n.attr("style")
+                .is_some_and(|s| s.replace(' ', "").contains("display:inline-block"))
+        {
             self.stacked += 1;
             self.children(n);
             self.stacked -= 1;
@@ -489,7 +674,10 @@ impl Walker<'_> {
                 self.flush();
                 let level = n.name.as_bytes()[1] - b'0';
                 let text = self.inline_of(n, true);
-                let text: Vec<Inline> = text.into_iter().filter(|i| matches!(i, Inline::Text { .. })).collect();
+                let text: Vec<Inline> = text
+                    .into_iter()
+                    .filter(|i| matches!(i, Inline::Text { .. }))
+                    .collect();
                 if text.is_empty() {
                     return;
                 }
@@ -501,7 +689,10 @@ impl Walker<'_> {
                     self.doc.title = plain(&text);
                     self.push(Block::Heading { level, text });
                 } else {
-                    self.push(Block::Heading { level: level.max(2), text });
+                    self.push(Block::Heading {
+                        level: level.max(2),
+                        text,
+                    });
                 }
             }
             "p" => self.block(n, None),
@@ -544,15 +735,25 @@ impl Walker<'_> {
                 self.children(n);
                 self.text("\u{201d}");
             }
-            "div" | "section" | "article" | "main" | "center" | "details" | "summary" | "header" | "footer" | "aside" | "address" | "figcaption" | "body" | "html" | "caption" => {
-                if n.name == "div" && (has_class(n, "thumb") || has_class(n, "thumbinner")) && find(n, "img").is_some() && find_class(n, "thumbcaption").is_some() {
+            "div" | "section" | "article" | "main" | "center" | "details" | "summary"
+            | "header" | "footer" | "aside" | "address" | "figcaption" | "body" | "html"
+            | "caption" => {
+                if n.name == "div"
+                    && (has_class(n, "thumb") || has_class(n, "thumbinner"))
+                    && find(n, "img").is_some()
+                    && find_class(n, "thumbcaption").is_some()
+                {
                     self.figure(n);
-                } else if classes(n).any(|c| matches!(c, "hatnote" | "dablink" | "rellink")) || n.attr("style").is_some_and(|s| s.contains("dashed")) {
+                } else if classes(n).any(|c| matches!(c, "hatnote" | "dablink" | "rellink"))
+                    || n.attr("style").is_some_and(|s| s.contains("dashed"))
+                {
                     // (The dashed frame is the line about the source and the licence that
                     // closes every page.)
                     self.block(n, Some(Run::Note));
                 } else {
-                    let inline = n.attr("style").is_some_and(|s| s.replace(' ', "").contains("display:inline"));
+                    let inline = n
+                        .attr("style")
+                        .is_some_and(|s| s.replace(' ', "").contains("display:inline"));
                     if inline {
                         self.children(n);
                     } else {
@@ -566,7 +767,12 @@ impl Walker<'_> {
 
     fn styled_inl(&mut self, inl: Vec<Inline>) {
         for i in inl {
-            if let Inline::Text { text, mut style, link } = i {
+            if let Inline::Text {
+                text,
+                mut style,
+                link,
+            } = i
+            {
                 style.bold = true;
                 self.cur.push(Inline::Text { text, style, link });
             }
@@ -575,7 +781,10 @@ impl Walker<'_> {
 
     fn anchor(&mut self, n: &Node) {
         let href = n.attr("href").unwrap_or("");
-        let inner = !href.is_empty() && !has_class(n, "new") && !has_class(n, "external") && matches!(crate::doc::target("x", href), Target::Page(..));
+        let inner = !href.is_empty()
+            && !has_class(n, "new")
+            && !has_class(n, "external")
+            && matches!(crate::doc::target("x", href), Target::Page(..));
         if !inner || self.link.is_some() {
             self.children(n);
             return;
@@ -596,7 +805,9 @@ fn rows(table: &Node) -> Vec<&Node> {
     for c in table.nodes() {
         match c.name.as_str() {
             "tr" if !hidden(c) => out.push(c),
-            "thead" | "tbody" | "tfoot" => out.extend(c.nodes().filter(|r| r.name == "tr" && !hidden(r))),
+            "thead" | "tbody" | "tfoot" => {
+                out.extend(c.nodes().filter(|r| r.name == "tr" && !hidden(r)))
+            }
             _ => {}
         }
     }
@@ -640,8 +851,19 @@ fn drop_empty_sections(blocks: &mut Vec<Block>) {
 /// pictures left out).
 pub fn article(html: &str, fallback_title: &str, has: &dyn Fn(&str) -> bool) -> Doc {
     let root = tree(html);
-    let mut w = Walker { doc: Doc::default(), cur: Vec::new(), run: Run::Para, style: Style::default(), link: None, link_ids: HashMap::new(), depth: 0, cell: false, pre: false,
-            stacked: 0, has };
+    let mut w = Walker {
+        doc: Doc::default(),
+        cur: Vec::new(),
+        run: Run::Para,
+        style: Style::default(),
+        link: None,
+        link_ids: HashMap::new(),
+        depth: 0,
+        cell: false,
+        pre: false,
+        stacked: 0,
+        has,
+    };
     // The article is the content element when the page has one, else the body.
     let body = find(&root, "body").unwrap_or(&root);
     w.children(body);
@@ -651,7 +873,11 @@ pub fn article(html: &str, fallback_title: &str, has: &dyn Fn(&str) -> bool) -> 
     if doc.title.is_empty() {
         doc.title = fallback_title.to_string();
         if !doc.title.is_empty() {
-            let text = vec![Inline::Text { text: doc.title.clone(), style: Style::default(), link: None }];
+            let text = vec![Inline::Text {
+                text: doc.title.clone(),
+                style: Style::default(),
+                link: None,
+            }];
             doc.blocks.insert(0, Block::Heading { level: 1, text });
         }
     }
@@ -679,7 +905,12 @@ mod tests {
                 Block::Pre(t) => format!("pre {t}"),
                 Block::Rule => "rule".into(),
                 Block::Figure { src, caption, .. } => format!("fig {src} {}", plain(caption)),
-                Block::Table(t) => format!("table {}x{}{}", t.rows.len(), t.columns(), if t.facts { " facts" } else { "" }),
+                Block::Table(t) => format!(
+                    "table {}x{}{}",
+                    t.rows.len(),
+                    t.columns(),
+                    if t.facts { " facts" } else { "" }
+                ),
             })
             .collect()
     }
@@ -721,9 +952,15 @@ LW 10:31</pre>
         );
         assert_eq!(d.sections(), [(2, "Kinds".to_string(), 3)]);
         // Bold and italic are kept; the link is numbered.
-        let Block::Para(p) = &d.blocks[2] else { panic!() };
-        assert!(p.iter().any(|i| matches!(i, Inline::Text { text, style, .. } if text == "tide" && style.bold)));
-        assert!(p.iter().any(|i| matches!(i, Inline::Text { text, style, .. } if text == "falls" && style.italic)));
+        let Block::Para(p) = &d.blocks[2] else {
+            panic!()
+        };
+        assert!(p.iter().any(
+            |i| matches!(i, Inline::Text { text, style, .. } if text == "tide" && style.bold)
+        ));
+        assert!(p.iter().any(
+            |i| matches!(i, Inline::Text { text, style, .. } if text == "falls" && style.italic)
+        ));
         assert_eq!(d.links, ["Tide_(x)"]);
     }
 
@@ -734,8 +971,18 @@ LW 10:31</pre>
             <table class="wikitable"><caption>Lights</caption><tr><th>Light</th><th>Built</th><th>Height</th></tr><tr><td>A</td><td>1838</td><td rowspan="2">19 m</td></tr><tr><td>B</td><td>1904</td></tr></table>
             <table><tr><td><p>Only a frame around text.</p></td></tr></table>"#,
         );
-        assert_eq!(texts(&d), ["h1 X", "table 3x2 facts", "table 3x3", "p Only a frame around text."]);
-        let Block::Table(t) = &d.blocks[2] else { panic!() };
+        assert_eq!(
+            texts(&d),
+            [
+                "h1 X",
+                "table 3x2 facts",
+                "table 3x3",
+                "p Only a frame around text."
+            ]
+        );
+        let Block::Table(t) = &d.blocks[2] else {
+            panic!()
+        };
         assert_eq!(plain(&t.caption), "Lights");
         assert!(t.rows[0].iter().all(|c| c.head));
         assert_eq!(t.rows[1][2].rows, 2);
@@ -743,10 +990,31 @@ LW 10:31</pre>
 
     #[test]
     fn links_out_of_the_wiki_are_plain_text() {
-        let d = parse(r##"<h1>X</h1><p><a href="Tide#Kinds">in</a> <a href="https://example.org/">out</a> <a href="#top">here</a> <a class="new" href="Missing">red</a></p>"##);
-        let Block::Para(p) = &d.blocks[1] else { panic!() };
-        let linked: Vec<&str> = p.iter().filter_map(|i| if let Inline::Text { text, link: Some(_), .. } = i { Some(text.as_str()) } else { None }).collect();
-        assert!(linked.contains(&"in") && !linked.contains(&"out"), "{linked:?}");
+        let d = parse(
+            r##"<h1>X</h1><p><a href="Tide#Kinds">in</a> <a href="https://example.org/">out</a> <a href="#top">here</a> <a class="new" href="Missing">red</a></p>"##,
+        );
+        let Block::Para(p) = &d.blocks[1] else {
+            panic!()
+        };
+        let linked: Vec<&str> = p
+            .iter()
+            .filter_map(|i| {
+                if let Inline::Text {
+                    text,
+                    link: Some(_),
+                    ..
+                } = i
+                {
+                    Some(text.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert!(
+            linked.contains(&"in") && !linked.contains(&"out"),
+            "{linked:?}"
+        );
         assert_eq!(plain(p), "in out here red");
     }
 
@@ -754,22 +1022,42 @@ LW 10:31</pre>
     fn formulas_and_stacked_indices() {
         // A chemical formula stacks an empty superscript over the subscript with a line
         // break between them: that is not a break of the line.
-        let d = parse(r#"<h1>X</h1><p>SF<span style="display:inline-block;line-height:1em"><sup></sup><br><sub>6</sub></span> and E = mc<sup>2</sup><br>next</p>"#);
-        let Block::Para(p) = &d.blocks[1] else { panic!() };
+        let d = parse(
+            r#"<h1>X</h1><p>SF<span style="display:inline-block;line-height:1em"><sup></sup><br><sub>6</sub></span> and E = mc<sup>2</sup><br>next</p>"#,
+        );
+        let Block::Para(p) = &d.blocks[1] else {
+            panic!()
+        };
         assert_eq!(p.iter().filter(|i| **i == Inline::Break).count(), 1);
-        assert!(p.iter().any(|i| matches!(i, Inline::Text { text, style, .. } if text == "6" && style.shift == -1)));
-        assert!(p.iter().any(|i| matches!(i, Inline::Text { text, style, .. } if text == "2" && style.shift == 1)));
+        assert!(p.iter().any(
+            |i| matches!(i, Inline::Text { text, style, .. } if text == "6" && style.shift == -1)
+        ));
+        assert!(p.iter().any(
+            |i| matches!(i, Inline::Text { text, style, .. } if text == "2" && style.shift == 1)
+        ));
         // A formula whose picture is not in the file is shown as its source.
-        let d = parse(r#"<h1>X</h1><p>Then <span class="mwe-math-element"><img src="gone.svg" class="mwe-math-fallback-image-inline" alt="{\displaystyle a^{2}}"></span> holds.</p>"#);
-        assert!(plain(match &d.blocks[1] { Block::Para(p) => p, _ => panic!() }).contains("a^{2}"));
+        let d = parse(
+            r#"<h1>X</h1><p>Then <span class="mwe-math-element"><img src="gone.svg" class="mwe-math-fallback-image-inline" alt="{\displaystyle a^{2}}"></span> holds.</p>"#,
+        );
+        assert!(plain(match &d.blocks[1] {
+            Block::Para(p) => p,
+            _ => panic!(),
+        })
+        .contains("a^{2}"));
     }
 
     #[test]
     fn a_page_without_a_heading_takes_the_title_of_its_entry() {
         assert_eq!(parse("<p>Just text.</p>").title, "Fallback");
-        assert!(parse("").blocks.iter().all(|b| matches!(b, Block::Heading { .. })));
+        assert!(parse("")
+            .blocks
+            .iter()
+            .all(|b| matches!(b, Block::Heading { .. })));
         // Unclosed and misnested markup does not lose text.
         let d = parse("<h1>X</h1><p>one<p>two <b>three</p><ul><li>four<li>five</ul>");
-        assert_eq!(texts(&d), ["h1 X", "p one", "p two three", "li0 four", "li0 five"]);
+        assert_eq!(
+            texts(&d),
+            ["h1 X", "p one", "p two three", "li0 four", "li0 five"]
+        );
     }
 }

@@ -14,14 +14,14 @@ use rosie_app::Ctx;
 
 use crate::math::{Rng, V2};
 use crate::pace;
-use tusche::present::{Flush, Options, Presenter, Rest};
-use tusche::Join;
 use crate::pad::{self, Btn, Hud, Look, HUD, MENU, PICTURE, SH, SW};
 use crate::raster::{Raster, COLS, H, N, TILE, W};
 use crate::store::Kept;
 use crate::text;
 use crate::world::{length, Phase, Run, Want, World, DT};
 use crate::{raster, scene};
+use tusche::present::{Flush, Options, Presenter, Rest};
+use tusche::Join;
 
 /// How often the picture is drawn and sent (ms).
 pub const LOOK_MS: u64 = 40;
@@ -334,7 +334,14 @@ impl App<'_> {
                 item(Pick::How, "HOW TO PLAY", 12, y2 + 112, 392, 96),
                 item(Pick::Close, "CLOSE", 420, y2 + 112, 392, 96),
                 item(Pick::Dots, format!("DOTS: {dots}"), 12, y2 + 220, 392, 78),
-                item(Pick::Still, format!("STILL: {}", if k.clean { "CLEANED" } else { "AS IT IS" }), 420, y2 + 220, 392, 78),
+                item(
+                    Pick::Still,
+                    format!("STILL: {}", if k.clean { "CLEANED" } else { "AS IT IS" }),
+                    420,
+                    y2 + 220,
+                    392,
+                    78,
+                ),
             ]);
             (vec![best], items)
         };
@@ -500,7 +507,11 @@ To take a line back, end it below the picture.";
         g.hud = g.now_hud();
         pad::hud(&mut self.c, None, g.hud);
         self.show(Rect::new(0, 0, SW as u32, SH as u32), Waveform::Gc16, true);
-        g.show.redrawn(&tusche::Frame { pixels: &self.c.pixels, width: SW as usize, height: SH as usize });
+        g.show.redrawn(&tusche::Frame {
+            pixels: &self.c.pixels,
+            width: SW as usize,
+            height: SH as usize,
+        });
         g.clock = self.now();
         g.next_look = g.clock + self.kept.look_ms();
         g.touched = g.clock;
@@ -638,14 +649,20 @@ To take a line back, end it below the picture.";
         let now = self.now();
         let quick = self.quick();
         let dots = &self.r.dots;
-        let mut panel = tusche_rosie::Display { cx: &mut *self.cx, quick };
-        let done = g.show.flush(now, &mut panel, &mut self.c.pixels, SW as usize, |i, _, _, pixels| {
-            let (x, y) = (i % COLS * TILE, i / COLS * TILE);
-            for row in y..y + TILE {
-                let o = (PICTURE.y as usize + row) * SW as usize + PICTURE.x as usize + x;
-                pixels[o..o + TILE].copy_from_slice(&dots[row * W + x..row * W + x + TILE]);
-            }
-        });
+        let mut panel = tusche_rosie::Display::new(&mut *self.cx, quick);
+        let done = g.show.flush(
+            now,
+            &mut panel,
+            &mut self.c.pixels,
+            SW as usize,
+            |i, _, _, pixels| {
+                let (x, y) = (i % COLS * TILE, i / COLS * TILE);
+                for row in y..y + TILE {
+                    let o = (PICTURE.y as usize + row) * SW as usize + PICTURE.x as usize + x;
+                    pixels[o..o + TILE].copy_from_slice(&dots[row * W + x..row * W + x + TILE]);
+                }
+            },
+        );
         if let (true, Flush::Sent { tiles, updates }) = (self.trace, done) {
             eprintln!("t={now} tiles={tiles} rects={updates}");
         }
@@ -754,7 +771,11 @@ impl Game {
                 tusche::Rect::new(PICTURE.x, PICTURE.y, W as u32, H as u32),
                 TILE as u32,
                 pace::pace(kept.gap_ms()),
-                Options { join: Join::Pieces, rest: kept.clean.then(Rest::default), ..Options::default() },
+                Options {
+                    join: Join::Pieces,
+                    rest: kept.clean.then(Rest::default),
+                    ..Options::default()
+                },
             ),
             pen: None,
             line: None,

@@ -27,7 +27,19 @@ const SUITES: &[(&str, u32)] = &[
 /// How many of each suite passed when last checked, interpreted and recompiled (on an ARM
 /// processor): fewer is a step back.
 const PASSED: &[(u32, u32)] = &[
-    (1552, 1552), (130, 130), (2020, 2020), (936, 936), (90, 90), (140, 140), (93, 93), (72, 72), (615, 615), (1244, 1244), (90, 90), (4, 4), (8, 8),
+    (1552, 1552),
+    (130, 130),
+    (2020, 2020),
+    (936, 936),
+    (90, 90),
+    (140, 140),
+    (93, 93),
+    (72, 72),
+    (615, 615),
+    (1244, 1244),
+    (90, 90),
+    (4, 4),
+    (8, 8),
 ];
 
 #[test]
@@ -44,8 +56,9 @@ fn mgba_official() {
         }
     };
     let mut failed = Vec::new();
-    let only: Option<Vec<usize>> =
-        std::env::var("ONLY").ok().map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect());
+    let only: Option<Vec<usize>> = std::env::var("ONLY")
+        .ok()
+        .map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect());
     for at in 0..SUITES.len() {
         if only.as_ref().is_some_and(|o| !o.contains(&at)) {
             failed.push(0);
@@ -82,7 +95,8 @@ fn mgba_official() {
         println!("SUITE {}\n{text}", SUITES[at].0);
         failed.push(text.matches(": FAIL").count() as u32);
     }
-    let recompiled = cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none();
+    let recompiled =
+        cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none();
     for (i, &(name, total)) in SUITES.iter().enumerate() {
         let passed = total.saturating_sub(failed[i]);
         println!("RESULT {name} {passed}/{total}");

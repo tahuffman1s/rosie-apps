@@ -26,7 +26,10 @@ pub enum FileStatus {
 
 impl FileStatus {
     pub fn is_terminal(&self) -> bool {
-        matches!(self, FileStatus::Done | FileStatus::Failed(_) | FileStatus::Skipped)
+        matches!(
+            self,
+            FileStatus::Done | FileStatus::Failed(_) | FileStatus::Skipped
+        )
     }
 }
 
@@ -43,7 +46,10 @@ pub enum SessionStatus {
 
 impl SessionStatus {
     pub fn is_over(&self) -> bool {
-        !matches!(self, SessionStatus::WaitingForDecision | SessionStatus::Active)
+        !matches!(
+            self,
+            SessionStatus::WaitingForDecision | SessionStatus::Active
+        )
     }
 }
 
@@ -62,7 +68,11 @@ pub struct FileProgress {
 impl FileProgress {
     pub fn fraction(&self) -> f32 {
         if self.size == 0 {
-            if self.status == FileStatus::Done { 1.0 } else { 0.0 }
+            if self.status == FileStatus::Done {
+                1.0
+            } else {
+                0.0
+            }
         } else {
             (self.transferred as f32 / self.size as f32).min(1.0)
         }
@@ -88,10 +98,17 @@ impl Session {
     }
     pub fn fraction(&self) -> f32 {
         let t = self.total_bytes();
-        if t == 0 { 0.0 } else { self.transferred_bytes() as f32 / t as f32 }
+        if t == 0 {
+            0.0
+        } else {
+            self.transferred_bytes() as f32 / t as f32
+        }
     }
     pub fn files_done(&self) -> usize {
-        self.files.iter().filter(|f| f.status == FileStatus::Done).count()
+        self.files
+            .iter()
+            .filter(|f| f.status == FileStatus::Done)
+            .count()
     }
 }
 
@@ -180,7 +197,11 @@ impl State {
     pub(crate) fn upsert_peer(&self, info: DeviceInfo, ip: IpAddr) {
         let mut g = self.lock();
         let seen = Instant::now();
-        match g.peers.iter_mut().find(|p| p.info.fingerprint == info.fingerprint) {
+        match g
+            .peers
+            .iter_mut()
+            .find(|p| p.info.fingerprint == info.fingerprint)
+        {
             Some(p) => {
                 p.info = info;
                 p.ip = ip;
@@ -197,7 +218,13 @@ impl State {
         g.sessions.retain(|o| o.id != s.id);
         g.sessions.push(s);
         // Keep the history short.
-        let over: Vec<usize> = g.sessions.iter().enumerate().filter(|(_, s)| s.status.is_over()).map(|(i, _)| i).collect();
+        let over: Vec<usize> = g
+            .sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.status.is_over())
+            .map(|(i, _)| i)
+            .collect();
         if over.len() > 20 {
             for i in over.iter().take(over.len() - 20).rev() {
                 g.sessions.remove(*i);
@@ -223,7 +250,13 @@ impl State {
     }
 
     /// Update a session's file progress; no-op once the session is over.
-    pub(crate) fn file_progress(&self, id: &str, file_id: &str, transferred: u64, status: FileStatus) {
+    pub(crate) fn file_progress(
+        &self,
+        id: &str,
+        file_id: &str,
+        transferred: u64,
+        status: FileStatus,
+    ) {
         self.with_session(id, |s| {
             if let Some(f) = s.files.iter_mut().find(|f| f.id == file_id) {
                 f.transferred = transferred;
@@ -236,7 +269,11 @@ impl State {
     pub(crate) fn settle(&self, id: &str) {
         self.with_session(id, |s| {
             if s.status == SessionStatus::Active && s.files.iter().all(|f| f.status.is_terminal()) {
-                let failed = s.files.iter().filter(|f| matches!(f.status, FileStatus::Failed(_))).count();
+                let failed = s
+                    .files
+                    .iter()
+                    .filter(|f| matches!(f.status, FileStatus::Failed(_)))
+                    .count();
                 s.status = if failed > 0 {
                     SessionStatus::Failed(format!("{failed} file(s) failed"))
                 } else {

@@ -80,10 +80,15 @@ pub struct Resp {
 
 impl Resp {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
     pub fn etag(&self) -> Option<String> {
-        self.header("etag").map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        self.header("etag")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
     }
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
@@ -107,7 +112,9 @@ pub enum NetError {
     /// Connection refused, unreachable or dropped.
     Connect,
     /// Certificate untrusted/expired/not yet valid, handshake failed.
-    Tls { detail: String },
+    Tls {
+        detail: String,
+    },
     Timeout,
     /// 401.
     Auth,
@@ -147,7 +154,9 @@ impl NetError {
             NetError::Http(s) => format!("Server error (HTTP {s})."),
             NetError::Protocol(s) => format!("Unexpected server reply: {s}."),
             NetError::InsecureNotAllowed => "Plain http:// is blocked. Use https://.".into(),
-            NetError::GoogleUnsupported => "Google Calendar needs OAuth sign-in, which this app does not support.".into(),
+            NetError::GoogleUnsupported => {
+                "Google Calendar needs OAuth sign-in, which this app does not support.".into()
+            }
             NetError::BadInput(s) => s.clone(),
         }
     }
@@ -165,7 +174,10 @@ impl NetError {
 
     /// Worth retrying later without user action.
     pub fn is_transient(&self) -> bool {
-        matches!(self, NetError::Offline | NetError::Connect | NetError::Timeout | NetError::Http(500..=599))
+        matches!(
+            self,
+            NetError::Offline | NetError::Connect | NetError::Timeout | NetError::Http(500..=599)
+        )
     }
 }
 
@@ -249,7 +261,8 @@ impl UreqTransport {
 
     /// One attempt including redirects.
     fn once(&self, req: &Req) -> Result<Resp, NetError> {
-        let mut url = Url::parse(&req.url).map_err(|_| NetError::BadInput("Invalid server address.".into()))?;
+        let mut url = Url::parse(&req.url)
+            .map_err(|_| NetError::BadInput("Invalid server address.".into()))?;
         let first = url.clone();
         let mut send_auth = true;
         let mut hops = 0;
@@ -264,11 +277,19 @@ impl UreqTransport {
                     send_auth = false; // never resumed, even if a later hop comes back
                 }
                 if send_auth {
-                    let tok = base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", c.user, c.pass.expose()));
+                    let tok = base64::engine::general_purpose::STANDARD.encode(format!(
+                        "{}:{}",
+                        c.user,
+                        c.pass.expose()
+                    ));
                     r = r.set("Authorization", &format!("Basic {tok}"));
                 }
             }
-            let result = if req.body.is_empty() && req.method == "GET" { r.call() } else { r.send_bytes(&req.body) };
+            let result = if req.body.is_empty() && req.method == "GET" {
+                r.call()
+            } else {
+                r.send_bytes(&req.body)
+            };
             let resp = match result {
                 Ok(r) => r,
                 Err(ureq::Error::Status(_, r)) => r,
@@ -278,20 +299,30 @@ impl UreqTransport {
             let headers: Vec<(String, String)> = resp
                 .headers_names()
                 .into_iter()
-                .filter_map(|n| resp.header(&n).map(|v| (n.to_ascii_lowercase(), v.to_string())))
+                .filter_map(|n| {
+                    resp.header(&n)
+                        .map(|v| (n.to_ascii_lowercase(), v.to_string()))
+                })
                 .collect();
             let find = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
             let redirect = matches!(status, 301 | 302 | 303 | 307 | 308)
-                && matches!(req.method.as_str(), "GET" | "HEAD" | "PROPFIND" | "REPORT" | "OPTIONS");
+                && matches!(
+                    req.method.as_str(),
+                    "GET" | "HEAD" | "PROPFIND" | "REPORT" | "OPTIONS"
+                );
             if redirect {
                 if let Some(loc) = find("location") {
                     hops += 1;
                     if hops > self.cfg.max_redirects {
                         return Err(NetError::Protocol("too many redirects".into()));
                     }
-                    let next = url.join(&loc).map_err(|_| NetError::Protocol("bad redirect".into()))?;
+                    let next = url
+                        .join(&loc)
+                        .map_err(|_| NetError::Protocol("bad redirect".into()))?;
                     if url.scheme() == "https" && next.scheme() == "http" {
-                        return Err(NetError::Protocol("redirect from https to http refused".into()));
+                        return Err(NetError::Protocol(
+                            "redirect from https to http refused".into(),
+                        ));
                     }
                     url = next;
                     continue;
@@ -305,7 +336,12 @@ impl UreqTransport {
             if body.len() > self.cfg.max_body {
                 return Err(NetError::Protocol("reply too large".into()));
             }
-            return Ok(Resp { status, headers, body, url: url.to_string() });
+            return Ok(Resp {
+                status,
+                headers,
+                body,
+                url: url.to_string(),
+            });
         }
     }
 }
@@ -323,8 +359,15 @@ pub fn registrable_domain(host: &str) -> String {
     if n < 2 {
         return h;
     }
-    let short_sld = matches!(labels[n - 2], "co" | "com" | "org" | "net" | "ac" | "gov" | "edu");
-    let take = if n >= 3 && labels[n - 1].len() == 2 && short_sld { 3 } else { 2 };
+    let short_sld = matches!(
+        labels[n - 2],
+        "co" | "com" | "org" | "net" | "ac" | "gov" | "edu"
+    );
+    let take = if n >= 3 && labels[n - 1].len() == 2 && short_sld {
+        3
+    } else {
+        2
+    };
     labels[n - take..].join(".")
 }
 
@@ -339,13 +382,19 @@ pub fn auth_allowed(first: &Url, next: &Url) -> bool {
         return false;
     }
     match (first.host_str(), next.host_str()) {
-        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b) || registrable_domain(a) == registrable_domain(b),
+        (Some(a), Some(b)) => {
+            a.eq_ignore_ascii_case(b) || registrable_domain(a) == registrable_domain(b)
+        }
         _ => false,
     }
 }
 
 fn retry_after(resp: &Resp) -> Option<Duration> {
-    resp.header("retry-after")?.trim().parse::<u64>().ok().map(|s| Duration::from_secs(s.min(60)))
+    resp.header("retry-after")?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(|s| Duration::from_secs(s.min(60)))
 }
 
 impl Transport for UreqTransport {
@@ -354,10 +403,15 @@ impl Transport for UreqTransport {
         loop {
             let delay = Duration::from_secs(1 << attempt.min(6));
             match self.once(req) {
-                Ok(resp) if matches!(resp.status, 429 | 500 | 502 | 503 | 504) && attempt < self.cfg.max_retries => {
+                Ok(resp)
+                    if matches!(resp.status, 429 | 500 | 502 | 503 | 504)
+                        && attempt < self.cfg.max_retries =>
+                {
                     (self.cfg.sleep)(retry_after(&resp).unwrap_or(delay));
                 }
-                Err(NetError::Timeout) | Err(NetError::Connect) if attempt < self.cfg.max_retries => {
+                Err(NetError::Timeout) | Err(NetError::Connect)
+                    if attempt < self.cfg.max_retries =>
+                {
                     (self.cfg.sleep)(delay);
                 }
                 other => return other,
@@ -367,7 +421,10 @@ impl Transport for UreqTransport {
     }
 }
 
-fn chain_has_kind(e: &(dyn std::error::Error + 'static), f: &dyn Fn(&std::io::Error) -> bool) -> bool {
+fn chain_has_kind(
+    e: &(dyn std::error::Error + 'static),
+    f: &dyn Fn(&std::io::Error) -> bool,
+) -> bool {
     let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
     while let Some(c) = cur {
         if let Some(io) = c.downcast_ref::<std::io::Error>() {
@@ -386,11 +443,16 @@ fn tls_detail(msg: &str) -> Option<String> {
         "certificate not yet valid"
     } else if m.contains("expired") {
         "certificate expired"
-    } else if m.contains("unknownissuer") || m.contains("unknown issuer") || m.contains("untrusted") {
+    } else if m.contains("unknownissuer") || m.contains("unknown issuer") || m.contains("untrusted")
+    {
         "certificate not trusted"
     } else if m.contains("notvalidforname") || m.contains("not valid for name") {
         "certificate is for another name"
-    } else if m.contains("certificate") || m.contains("tls") || m.contains("handshake") || m.contains("rustls") {
+    } else if m.contains("certificate")
+        || m.contains("tls")
+        || m.contains("handshake")
+        || m.contains("rustls")
+    {
         "handshake failed"
     } else {
         return None;
@@ -421,8 +483,12 @@ fn classify(t: &ureq::Transport) -> NetError {
         TooManyRedirects => NetError::Protocol("too many redirects".into()),
         BadStatus | BadHeader => NetError::Protocol("bad HTTP reply".into()),
         _ => {
-            let timed = chain_has_kind(t, &|e| matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock))
-                || text.to_ascii_lowercase().contains("timed out");
+            let timed = chain_has_kind(t, &|e| {
+                matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                )
+            }) || text.to_ascii_lowercase().contains("timed out");
             if timed {
                 NetError::Timeout
             } else if matches!(t.kind(), ConnectionFailed | Io) {
@@ -449,13 +515,18 @@ mod tests {
     fn secret_is_masked() {
         let s = Secret::new("hunter2");
         assert_eq!(format!("{s:?} {s}"), "*** ***");
-        let c = Credentials { user: "u".into(), pass: s };
+        let c = Credentials {
+            user: "u".into(),
+            pass: s,
+        };
         assert!(!format!("{c:?}").contains("hunter2"));
     }
 
     #[test]
     fn clock_message() {
-        let e = NetError::Tls { detail: "certificate not yet valid".into() };
+        let e = NetError::Tls {
+            detail: "certificate not yet valid".into(),
+        };
         assert!(e.message_at(1000).contains("clock is not set"));
         assert!(e.message_at(CLOCK_SANE_AFTER + 1).contains("not yet valid"));
         assert_eq!(NetError::Auth.message_at(0), "Wrong user name or password.");
@@ -469,21 +540,54 @@ mod tests {
         assert_eq!(registrable_domain("127.0.0.1"), "127.0.0.1");
         assert_eq!(registrable_domain("localhost"), "localhost");
         let u = |s: &str| Url::parse(s).unwrap();
-        assert!(auth_allowed(&u("https://example.com/"), &u("https://caldav.example.com/x")));
-        assert!(auth_allowed(&u("https://dav.example.com/"), &u("https://example.com/")));
-        assert!(auth_allowed(&u("https://cal.example.co.uk/"), &u("https://dav.example.co.uk/")));
-        assert!(!auth_allowed(&u("https://a.co.uk/"), &u("https://b.co.uk/")));
-        assert!(!auth_allowed(&u("https://example.com/"), &u("https://example.org/")));
-        assert!(!auth_allowed(&u("https://example.com/"), &u("https://evilexample.com/")));
-        assert!(!auth_allowed(&u("https://example.com/"), &u("https://example.com.evil.net/")));
-        assert!(!auth_allowed(&u("https://example.com/"), &u("http://caldav.example.com/")), "never over http");
-        assert!(!auth_allowed(&u("https://10.0.0.1/"), &u("https://10.0.0.2/")));
-        assert!(auth_allowed(&u("http://127.0.0.1:1/"), &u("http://127.0.0.1:1/y")));
+        assert!(auth_allowed(
+            &u("https://example.com/"),
+            &u("https://caldav.example.com/x")
+        ));
+        assert!(auth_allowed(
+            &u("https://dav.example.com/"),
+            &u("https://example.com/")
+        ));
+        assert!(auth_allowed(
+            &u("https://cal.example.co.uk/"),
+            &u("https://dav.example.co.uk/")
+        ));
+        assert!(!auth_allowed(
+            &u("https://a.co.uk/"),
+            &u("https://b.co.uk/")
+        ));
+        assert!(!auth_allowed(
+            &u("https://example.com/"),
+            &u("https://example.org/")
+        ));
+        assert!(!auth_allowed(
+            &u("https://example.com/"),
+            &u("https://evilexample.com/")
+        ));
+        assert!(!auth_allowed(
+            &u("https://example.com/"),
+            &u("https://example.com.evil.net/")
+        ));
+        assert!(
+            !auth_allowed(&u("https://example.com/"), &u("http://caldav.example.com/")),
+            "never over http"
+        );
+        assert!(!auth_allowed(
+            &u("https://10.0.0.1/"),
+            &u("https://10.0.0.2/")
+        ));
+        assert!(auth_allowed(
+            &u("http://127.0.0.1:1/"),
+            &u("http://127.0.0.1:1/y")
+        ));
     }
 
     #[test]
     fn tls_text() {
-        assert_eq!(tls_detail("invalid peer certificate: UnknownIssuer").as_deref(), Some("certificate not trusted"));
+        assert_eq!(
+            tls_detail("invalid peer certificate: UnknownIssuer").as_deref(),
+            Some("certificate not trusted")
+        );
         assert_eq!(tls_detail("connection refused"), None);
     }
 }

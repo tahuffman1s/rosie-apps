@@ -59,7 +59,11 @@ const NAMES: &[(&str, &str)] = &[
 
 /// The English name of `code`, or the code itself when unknown.
 pub fn name(code: &str) -> &str {
-    NAMES.iter().find(|(c, _)| *c == code).map(|(_, n)| *n).unwrap_or(code)
+    NAMES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, n)| *n)
+        .unwrap_or(code)
 }
 
 #[cfg(test)]
@@ -73,6 +77,9 @@ mod tests {
         let n = codes.len();
         codes.dedup();
         assert_eq!(codes.len(), n);
-        assert!(super::NAMES.windows(2).all(|w| w[0].0 < w[1].0), "keep NAMES sorted");
+        assert!(
+            super::NAMES.windows(2).all(|w| w[0].0 < w[1].0),
+            "keep NAMES sorted"
+        );
     }
 }

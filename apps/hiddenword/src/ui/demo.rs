@@ -24,7 +24,18 @@ fn played(answer: &str, guesses: &[&str], day: Option<i64>) -> Game {
 /// A past of rounds, for the statistics.
 fn history(save: &mut Save) {
     // Ten days, one of them (four days ago) without finding the word.
-    for (i, n) in [(0, 4), (1, 3), (2, 5), (3, 4), (4, 2), (5, 4), (6, 0), (7, 6), (8, 3), (9, 4)] {
+    for (i, n) in [
+        (0, 4),
+        (1, 3),
+        (2, 5),
+        (3, 4),
+        (4, 2),
+        (5, 4),
+        (6, 0),
+        (7, 6),
+        (8, 3),
+        (9, 4),
+    ] {
         let mut g = Game::new("crane", Some(DAY - 10 + i));
         if n == 0 {
             g.guesses = vec!["pilot".to_string(); 6];
@@ -79,7 +90,11 @@ pub fn scene(env: &AppEnv, name: &str) -> WordApp {
             app.save.daily = Some(played("crane", &["stone", "brake"], Some(DAY)));
             show(&mut app, Mode::Daily);
             if name != "play" {
-                app.entry = if name == "typing" { "cra".into() } else { "crnae".into() };
+                app.entry = if name == "typing" {
+                    "cra".into()
+                } else {
+                    "crnae".into()
+                };
             }
             if name == "unknown" {
                 app.note = Some(crate::game::Reject::Unknown.text());
@@ -103,7 +118,11 @@ pub fn scene(env: &AppEnv, name: &str) -> WordApp {
             show(&mut app, Mode::Daily);
         }
         "lost" => {
-            app.save.practice = Some(played("crane", &["stone", "brake", "grape", "frame", "trade", "crate"], None));
+            app.save.practice = Some(played(
+                "crane",
+                &["stone", "brake", "grape", "frame", "trade", "crate"],
+                None,
+            ));
             show(&mut app, Mode::Practice);
         }
         "six" => {

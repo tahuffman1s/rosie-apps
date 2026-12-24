@@ -21,7 +21,10 @@ pub(crate) fn pattern(n: usize) -> Vec<u8> {
 }
 
 pub(crate) fn sha_hex(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// A closure for `fetch_verified`'s space check that always reports `bytes` free.
@@ -88,12 +91,20 @@ impl FakeTransport {
     }
 
     pub(crate) fn set_file(&self, url: &str, bytes: &[u8]) {
-        self.inner.lock().unwrap().files.insert(url.to_string(), (200, bytes.to_vec()));
+        self.inner
+            .lock()
+            .unwrap()
+            .files
+            .insert(url.to_string(), (200, bytes.to_vec()));
     }
 
     /// Answer `url` with a bare status and an empty body (404, 503, ...).
     pub(crate) fn set_status(&self, url: &str, status: u16) {
-        self.inner.lock().unwrap().files.insert(url.to_string(), (status, Vec::new()));
+        self.inner
+            .lock()
+            .unwrap()
+            .files
+            .insert(url.to_string(), (status, Vec::new()));
     }
 
     pub(crate) fn range_416(&self, yes: bool) {
@@ -110,7 +121,11 @@ impl FakeTransport {
     }
 
     pub(crate) fn fail_url(&self, url: &str, e: NetError) {
-        self.inner.lock().unwrap().fail_url.insert(url.to_string(), e);
+        self.inner
+            .lock()
+            .unwrap()
+            .fail_url
+            .insert(url.to_string(), e);
     }
 
     /// The next served body drops (connection reset) after `n` bytes.
@@ -146,7 +161,14 @@ impl Transport for FakeTransport {
         if let Some(e) = g.fail_url.get(url).cloned() {
             return Err(e);
         }
-        let bare = |status| Ok(Response { status, len: Some(0), range_start: None, body: Box::new(io::empty()) });
+        let bare = |status| {
+            Ok(Response {
+                status,
+                len: Some(0),
+                range_start: None,
+                body: Box::new(io::empty()),
+            })
+        };
         let Some((status, data)) = g.files.get(url).cloned() else {
             return bare(404);
         };
@@ -175,7 +197,16 @@ impl Transport for FakeTransport {
         let len = Some(body.len() as u64);
         let range_start = (status == 206).then(|| g.lie_range_start.unwrap_or(start));
         let reset_at = g.cut_next.take();
-        Ok(Response { status, len, range_start, body: Box::new(Body { data: body, pos: 0, reset_at }) })
+        Ok(Response {
+            status,
+            len,
+            range_start,
+            body: Box::new(Body {
+                data: body,
+                pos: 0,
+                reset_at,
+            }),
+        })
     }
 }
 
@@ -196,7 +227,10 @@ mod tests {
         let r = t.get("u", 0).unwrap();
         assert_eq!((r.status, r.len), (200, Some(1000)));
         let r = t.get("u", 400).unwrap();
-        assert_eq!((r.status, r.range_start, r.len), (206, Some(400), Some(600)));
+        assert_eq!(
+            (r.status, r.range_start, r.len),
+            (206, Some(400), Some(600))
+        );
         assert_eq!(read_all(r).unwrap(), data[400..]);
         assert_eq!(t.get("u", 1000).unwrap().status, 416);
         assert_eq!(t.get("nope", 0).unwrap().status, 404);

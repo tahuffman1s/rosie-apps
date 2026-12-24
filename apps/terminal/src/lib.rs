@@ -29,7 +29,10 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn new(cols: u16, rows: u16, scrollback_limit: usize) -> Self {
-        Terminal { parser: vte::Parser::new(), screen: Screen::new(cols, rows, scrollback_limit) }
+        Terminal {
+            parser: vte::Parser::new(),
+            screen: Screen::new(cols, rows, scrollback_limit),
+        }
     }
 
     /// Feed bytes received from the child.

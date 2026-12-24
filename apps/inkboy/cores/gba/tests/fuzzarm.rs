@@ -20,7 +20,10 @@ fn check(name: &str) {
     let mark = word(0);
     if mark == 0x4141_4141 || mark == 0x5454_5454 {
         let text = |a: u32, b: u32| {
-            (a..b).flat_map(|i| word(i).to_le_bytes()).map(|b| b as char).collect::<String>()
+            (a..b)
+                .flat_map(|i| word(i).to_le_bytes())
+                .map(|b| b as char)
+                .collect::<String>()
         };
         let regs: Vec<String> = (4..16).map(|i| format!("{:08x}", word(i))).collect();
         panic!(

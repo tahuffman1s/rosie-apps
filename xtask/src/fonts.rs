@@ -61,8 +61,17 @@ pub fn cache_dir(root: &Path, flags: &Flags) -> PathBuf {
 
 /// Installed file name: `<name>-<Suffix>.<ext lowercased>`; the extension comes from the URL.
 pub fn font_file_name(name: &str, face: Face, url: &str) -> Result<String> {
-    let last = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or("");
-    let ext = last.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).ok_or(format!("{url}: no file extension"))?;
+    let last = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    let ext = last
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .ok_or(format!("{url}: no file extension"))?;
     Ok(format!("{name}-{}.{ext}", face.suffix()))
 }
 
@@ -71,7 +80,10 @@ pub fn licence_file_name(name: &str) -> String {
 }
 
 fn sha_hex(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn agent() -> ureq::Agent {
@@ -95,7 +107,11 @@ fn fetch(agent: &ureq::Agent, url: &str, cache_file: &Path) -> Result<Vec<u8>> {
             Ok(resp) => {
                 let mut buf = Vec::new();
                 use std::io::Read;
-                match resp.into_reader().take(catalog::MAX_FILE_SIZE + 1).read_to_end(&mut buf) {
+                match resp
+                    .into_reader()
+                    .take(catalog::MAX_FILE_SIZE + 1)
+                    .read_to_end(&mut buf)
+                {
                     Ok(_) if !buf.is_empty() && buf.len() as u64 <= catalog::MAX_FILE_SIZE => {
                         if let Some(d) = cache_file.parent() {
                             std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
@@ -119,7 +135,10 @@ pub fn fit_preview(src: &[u8], w: u32, h: u32) -> Vec<u8> {
     let (w, h) = (w as usize, h as usize);
     let ink = |y: usize| src[y * w..(y + 1) * w].iter().any(|&p| p < 200);
     let top = (0..h).find(|&y| ink(y)).unwrap_or(0);
-    let bot = (0..h).rev().find(|&y| ink(y)).unwrap_or(h.saturating_sub(1));
+    let bot = (0..h)
+        .rev()
+        .find(|&y| ink(y))
+        .unwrap_or(h.saturating_sub(1));
     let ink_h = (bot + 1).saturating_sub(top).max(1);
     // Destination row of the ink's first row (may be negative if the ink is taller than the box).
     let dst_top = (oh as i64 - ink_h as i64) / 2;
@@ -153,7 +172,8 @@ fn make_preview(font: &Path, text: &str, who: &str) -> Result<(Vec<u8>, String)>
     // Shrink until the text fits on one line (a wrapped second line would be clipped).
     let mut img = None;
     for px in [PREVIEW_PX, 30.0, 27.0, 24.0, 21.0] {
-        let i = rosie_fonts::sample::render(font, text, px, PREVIEW_W, PREVIEW_H).ok_or(format!("{who}: could not render the preview text"))?;
+        let i = rosie_fonts::sample::render(font, text, px, PREVIEW_W, PREVIEW_H)
+            .ok_or(format!("{who}: could not render the preview text"))?;
         let one_line = (i.height as f32) < px * 1.6;
         img = Some(i);
         if one_line {
@@ -179,7 +199,12 @@ fn rfc3339(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 fn latin(f: &SrcFamily) -> bool {
@@ -188,7 +213,8 @@ fn latin(f: &SrcFamily) -> bool {
 
 pub fn catalogue(root: &Path, cache: &Path) -> Result<()> {
     let dir = root.join("apps/fonts");
-    let text = std::fs::read_to_string(dir.join("catalogue.src.toml")).map_err(|e| format!("catalogue.src.toml: {e}"))?;
+    let text = std::fs::read_to_string(dir.join("catalogue.src.toml"))
+        .map_err(|e| format!("catalogue.src.toml: {e}"))?;
     let src = parse_src(&text)?;
     let ag = agent();
     let mut families = Vec::new();
@@ -207,23 +233,39 @@ pub fn catalogue(root: &Path, cache: &Path) -> Result<()> {
             let who = format!("{} / {file}", sf.id);
             let info = rosie_fonts::fontcheck::check(&path).map_err(|e| format!("{who}: {e}"))?;
             if info.variable {
-                return Err(format!("{who}: variable font; the catalogue needs static faces"));
+                return Err(format!(
+                    "{who}: variable font; the catalogue needs static faces"
+                ));
             }
             if f.face == Face::Regular {
                 regular = Some(path.clone());
                 if latin(sf) {
-                    let face = ttf_parser::Face::parse(&data, 0).map_err(|e| format!("{who}: {e}"))?;
-                    let missing: String = ('a'..='z').filter(|&c| face.glyph_index(c).is_none()).collect();
+                    let face =
+                        ttf_parser::Face::parse(&data, 0).map_err(|e| format!("{who}: {e}"))?;
+                    let missing: String = ('a'..='z')
+                        .filter(|&c| face.glyph_index(c).is_none())
+                        .collect();
                     if !missing.is_empty() {
                         eprintln!("warning: {who}: regular face lacks glyphs for \"{missing}\"");
                     }
                 }
             }
-            files.push(FontFile { face: f.face, file, url: f.url.clone(), sha256: sha_hex(&data), size: data.len() as u64 });
+            files.push(FontFile {
+                face: f.face,
+                file,
+                url: f.url.clone(),
+                sha256: sha_hex(&data),
+                size: data.len() as u64,
+            });
         }
         let lfile = licence_file_name(&sf.name);
         let ldata = fetch(&ag, &sf.licence_url, &cdir.join(&lfile))?;
-        let licence_file = LicenceFile { file: lfile, url: sf.licence_url.clone(), sha256: sha_hex(&ldata), size: ldata.len() as u64 };
+        let licence_file = LicenceFile {
+            file: lfile,
+            url: sf.licence_url.clone(),
+            sha256: sha_hex(&ldata),
+            size: ldata.len() as u64,
+        };
         let regular = regular.ok_or(format!("{}: no regular face", sf.id))?;
         let text = match &sf.sample {
             Some(s) => format!("{}  {s}", sf.name),
@@ -257,7 +299,10 @@ pub fn catalogue(root: &Path, cache: &Path) -> Result<()> {
         ));
         families.push(fam);
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs();
     let doc = serde_json::json!({
         "format": 1,
         "version": src.version,
@@ -271,7 +316,10 @@ pub fn catalogue(root: &Path, cache: &Path) -> Result<()> {
 
     let back = catalog::parse(out.as_bytes()).map_err(|e| e.to_string())?;
     if !back.rejected.is_empty() || back.families.len() != families.len() {
-        return Err(format!("catalogue.json rejected by the app's parser:\n  {}", back.rejected.join("\n  ")));
+        return Err(format!(
+            "catalogue.json rejected by the app's parser:\n  {}",
+            back.rejected.join("\n  ")
+        ));
     }
     // Contact sheet for eyeballing: PNG named by $FONTS_SHEET if set.
     if let Ok(p) = std::env::var("FONTS_SHEET") {
@@ -314,10 +362,14 @@ fn write_sheet(imgs: &[Vec<u8>], path: &Path) -> Result<()> {
 }
 
 pub fn verify(root: &Path, cache: &Path) -> Result<()> {
-    let bytes = std::fs::read(root.join("apps/fonts/catalogue.json")).map_err(|e| format!("catalogue.json: {e}"))?;
+    let bytes = std::fs::read(root.join("apps/fonts/catalogue.json"))
+        .map_err(|e| format!("catalogue.json: {e}"))?;
     let cat = catalog::parse(&bytes).map_err(|e| e.to_string())?;
     if !cat.rejected.is_empty() {
-        return Err(format!("catalogue.json has rejected families:\n  {}", cat.rejected.join("\n  ")));
+        return Err(format!(
+            "catalogue.json has rejected families:\n  {}",
+            cat.rejected.join("\n  ")
+        ));
     }
     let ag = agent();
     let (mut n, mut bad) = (0, Vec::new());
@@ -326,13 +378,22 @@ pub fn verify(root: &Path, cache: &Path) -> Result<()> {
             .files
             .iter()
             .map(|f| (&f.file, &f.url, &f.sha256, f.size))
-            .chain(std::iter::once((&fam.licence_file.file, &fam.licence_file.url, &fam.licence_file.sha256, fam.licence_file.size)));
+            .chain(std::iter::once((
+                &fam.licence_file.file,
+                &fam.licence_file.url,
+                &fam.licence_file.sha256,
+                fam.licence_file.size,
+            )));
         for (file, url, sha, size) in items {
             n += 1;
             match fetch(&ag, url, &cache.join(&fam.id).join(file)) {
                 Err(e) => bad.push(format!("{}/{file}: {e}", fam.id)),
-                Ok(d) if d.len() as u64 != size => bad.push(format!("{}/{file}: size {} != {size}", fam.id, d.len())),
-                Ok(d) if sha_hex(&d) != *sha => bad.push(format!("{}/{file}: sha256 mismatch", fam.id)),
+                Ok(d) if d.len() as u64 != size => {
+                    bad.push(format!("{}/{file}: size {} != {size}", fam.id, d.len()))
+                }
+                Ok(d) if sha_hex(&d) != *sha => {
+                    bad.push(format!("{}/{file}: sha256 mismatch", fam.id))
+                }
                 Ok(_) => {}
             }
         }
@@ -341,7 +402,11 @@ pub fn verify(root: &Path, cache: &Path) -> Result<()> {
         println!("ok: {n} files in {} families", cat.families.len());
         Ok(())
     } else {
-        Err(format!("{} of {n} files failed:\n  {}", bad.len(), bad.join("\n  ")))
+        Err(format!(
+            "{} of {n} files failed:\n  {}",
+            bad.len(),
+            bad.join("\n  ")
+        ))
     }
 }
 
@@ -372,14 +437,29 @@ files = [ { face = "bold-italic", url = "https://e.org/XY-BoldItalic.OTF" } ]
 
     #[test]
     fn real_src_parses() {
-        let t = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../apps/fonts/catalogue.src.toml")).unwrap();
+        let t = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../apps/fonts/catalogue.src.toml"
+        ))
+        .unwrap();
         assert!(!parse_src(&t).unwrap().families.is_empty());
     }
 
     #[test]
     fn names() {
-        assert_eq!(font_file_name("Lora", Face::Medium, "https://e.org/a/Lora-Foo.TTF?raw=1").unwrap(), "Lora-SemiBold.ttf");
-        assert_eq!(font_file_name("Andada Pro", Face::Regular, "https://e.org/AndadaPro-Regular.otf").unwrap(), "Andada Pro-Regular.otf");
+        assert_eq!(
+            font_file_name("Lora", Face::Medium, "https://e.org/a/Lora-Foo.TTF?raw=1").unwrap(),
+            "Lora-SemiBold.ttf"
+        );
+        assert_eq!(
+            font_file_name(
+                "Andada Pro",
+                Face::Regular,
+                "https://e.org/AndadaPro-Regular.otf"
+            )
+            .unwrap(),
+            "Andada Pro-Regular.otf"
+        );
         assert!(font_file_name("A", Face::Bold, "https://e.org/noext").is_err());
         assert_eq!(licence_file_name("Lora"), "Lora-LICENSE.txt");
     }
@@ -393,7 +473,9 @@ files = [ { face = "bold-italic", url = "https://e.org/XY-BoldItalic.OTF" } ]
         }
         let out = fit_preview(&src, 100, 20);
         assert_eq!(out.len(), 560 * 64);
-        let rows: Vec<usize> = (0..64).filter(|&y| out[y * 560..(y + 1) * 560].iter().any(|&p| p < 200)).collect();
+        let rows: Vec<usize> = (0..64)
+            .filter(|&y| out[y * 560..(y + 1) * 560].iter().any(|&p| p < 200))
+            .collect();
         assert_eq!(rows, vec![30, 31, 32, 33]);
         assert_eq!(out[30 * 560 + 3], 0);
         // Wider/taller than the box is cropped, not a panic.

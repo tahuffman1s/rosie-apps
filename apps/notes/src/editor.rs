@@ -186,7 +186,11 @@ impl Editor {
         let (v, _) = self.cursor_visual();
         let l = self.layout.lines[v];
         let last = v + 1 == self.layout.len() || self.layout.lines[v + 1].logical != l.logical;
-        let p = if last || l.end == l.start { l.end } else { l.end - 1 };
+        let p = if last || l.end == l.start {
+            l.end
+        } else {
+            l.end - 1
+        };
         self.buf.set_cursor(p, extend);
         self.follow_cursor();
     }
@@ -206,8 +210,13 @@ impl Editor {
         let p = self.layout.visual_to_pos(target, goal);
         // stay left of a soft-wrap boundary so the cursor does not hop down a line
         let l = self.layout.lines[target];
-        let soft = target + 1 < self.layout.len() && self.layout.lines[target + 1].logical == l.logical;
-        let p = if soft && p == l.end && l.end > l.start { l.end - 1 } else { p };
+        let soft =
+            target + 1 < self.layout.len() && self.layout.lines[target + 1].logical == l.logical;
+        let p = if soft && p == l.end && l.end > l.start {
+            l.end - 1
+        } else {
+            p
+        };
         self.buf.set_cursor_keep_goal(p, extend);
         self.buf.set_goal_col(Some(goal));
         self.follow_cursor();
@@ -217,7 +226,9 @@ impl Editor {
     pub fn tap(&mut self, row: usize, x: f32, extend: bool) {
         self.sync();
         let v = (self.top + row).min(self.layout.len() - 1);
-        let p = self.layout.visual_x_to_pos(self.buf.chars(), v, x, &*self.measure);
+        let p = self
+            .layout
+            .visual_x_to_pos(self.buf.chars(), v, x, &*self.measure);
         self.buf.set_cursor(p, extend);
         self.follow_cursor();
     }
@@ -292,7 +303,11 @@ impl Editor {
         Some(Row {
             visual: v,
             text: chars[l.start..l.end].iter().collect(),
-            kind: self.kinds.get(l.logical).copied().unwrap_or(LineKind::Paragraph),
+            kind: self
+                .kinds
+                .get(l.logical)
+                .copied()
+                .unwrap_or(LineKind::Paragraph),
             first: l.first,
             cursor_col: (cv == v).then_some(ccol),
             selection,
@@ -322,7 +337,9 @@ impl Editor {
         self.sync();
         let now: Vec<Option<u64>> = (0..self.rows).map(|i| self.row_hash(i)).collect();
         let all = self.force_all || self.shown.len() != now.len();
-        let dirty = (0..now.len()).filter(|&i| all || self.shown[i] != now[i]).collect();
+        let dirty = (0..now.len())
+            .filter(|&i| all || self.shown[i] != now[i])
+            .collect();
         self.shown = now;
         self.force_all = false;
         dirty

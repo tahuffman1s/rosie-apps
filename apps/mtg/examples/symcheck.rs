@@ -5,7 +5,9 @@ fn main() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "svg") {
             let svg = std::fs::read(&p).unwrap_or_default();
-            let r = std::panic::catch_unwind(|| rosie_app::rosie_ui::svg::render_grey(&svg, 96).is_some());
+            let r = std::panic::catch_unwind(|| {
+                rosie_app::rosie_ui::svg::render_grey(&svg, 96).is_some()
+            });
             println!("{} {r:?}", p.file_name().unwrap().to_string_lossy());
         }
     }

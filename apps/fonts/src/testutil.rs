@@ -26,7 +26,8 @@ pub fn blob(n: usize) -> Vec<u8> {
 
 /// Bitter-Regular from the Rosie checkout, if present.
 pub fn bitter() -> Option<PathBuf> {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rosie/assets/fonts/Bitter-Regular.ttf");
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../rosie/assets/fonts/Bitter-Regular.ttf");
     p.exists().then_some(p)
 }
 
@@ -36,7 +37,10 @@ impl Read for Cut {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.0.read(buf)?;
         if n == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "cut"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "cut",
+            ));
         }
         Ok(n)
     }
@@ -58,7 +62,10 @@ pub struct FakeTransport(Mutex<Inner>);
 
 impl FakeTransport {
     pub fn new() -> Self {
-        FakeTransport(Mutex::new(Inner { ranges: true, ..Default::default() }))
+        FakeTransport(Mutex::new(Inner {
+            ranges: true,
+            ..Default::default()
+        }))
     }
     pub fn with(self, url: &str, data: Vec<u8>) -> Self {
         self.0.lock().unwrap().files.insert(url.into(), data);
@@ -103,14 +110,29 @@ impl Transport for FakeTransport {
         }
         let empty = || -> Box<dyn Read + Send> { Box::new(Cursor::new(Vec::new())) };
         if let Some(s) = g.status_once.take() {
-            return Ok(Response { status: s, len: None, range_start: None, body: empty() });
+            return Ok(Response {
+                status: s,
+                len: None,
+                range_start: None,
+                body: empty(),
+            });
         }
         let Some(data) = g.files.get(url).cloned() else {
-            return Ok(Response { status: 404, len: None, range_start: None, body: empty() });
+            return Ok(Response {
+                status: 404,
+                len: None,
+                range_start: None,
+                body: empty(),
+            });
         };
         let (status, start) = if from > 0 && g.ranges {
             if from > data.len() as u64 {
-                return Ok(Response { status: 416, len: None, range_start: None, body: empty() });
+                return Ok(Response {
+                    status: 416,
+                    len: None,
+                    range_start: None,
+                    body: empty(),
+                });
             }
             (206, from as usize)
         } else {
@@ -123,7 +145,16 @@ impl Transport for FakeTransport {
             body.truncate(n);
         }
         g.served += body.len() as u64;
-        let body: Box<dyn Read + Send> = if cut.is_some() { Box::new(Cut(Cursor::new(body))) } else { Box::new(Cursor::new(body)) };
-        Ok(Response { status, len, range_start: (status == 206).then_some(start as u64), body })
+        let body: Box<dyn Read + Send> = if cut.is_some() {
+            Box::new(Cut(Cursor::new(body)))
+        } else {
+            Box::new(Cursor::new(body))
+        };
+        Ok(Response {
+            status,
+            len,
+            range_start: (status == 206).then_some(start as u64),
+            body,
+        })
     }
 }

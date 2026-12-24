@@ -42,14 +42,36 @@ impl ServerCertVerifier for PinVerifier {
             _ => Ok(rustls::client::danger::ServerCertVerified::assertion()),
         }
     }
-    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            m,
+            c,
+            d,
+            &self.provider.signature_verification_algorithms,
+        )
     }
-    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            m,
+            c,
+            d,
+            &self.provider.signature_verification_algorithms,
+        )
     }
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
@@ -65,7 +87,12 @@ pub struct Target {
 
 impl From<&Peer> for Target {
     fn from(p: &Peer) -> Target {
-        Target { ip: p.ip, port: p.port(), https: p.info.is_https(), fingerprint: Some(p.info.fingerprint.clone()) }
+        Target {
+            ip: p.ip,
+            port: p.port(),
+            https: p.info.is_https(),
+            fingerprint: Some(p.info.fingerprint.clone()),
+        }
     }
 }
 
@@ -82,7 +109,10 @@ fn connect(t: &Target, timeout: Duration) -> Result<Box<dyn Stream>> {
     let cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinVerifier { expected: t.fingerprint.clone(), provider }))
+        .with_custom_certificate_verifier(Arc::new(PinVerifier {
+            expected: t.fingerprint.clone(),
+            provider,
+        }))
         .with_no_client_auth();
     let name = ServerName::IpAddress(t.ip.into());
     let conn = rustls::ClientConnection::new(Arc::new(cfg), name)?;
@@ -121,9 +151,21 @@ fn request(
     Ok(Response { status, body })
 }
 
-fn json_request(t: &Target, path: &str, v: &impl serde::Serialize, timeout: Duration) -> Result<Response> {
+fn json_request(
+    t: &Target,
+    path: &str,
+    v: &impl serde::Serialize,
+    timeout: Duration,
+) -> Result<Response> {
     let data = serde_json::to_vec(v)?;
-    request(t, path, data.len() as u64, "application/json", timeout, &mut |w| Ok(w.write_all(&data)?))
+    request(
+        t,
+        path,
+        data.len() as u64,
+        "application/json",
+        timeout,
+        &mut |w| Ok(w.write_all(&data)?),
+    )
 }
 
 /// POST /register: tell the peer about us, learn about it. Used by discovery and manual probes.
@@ -138,7 +180,12 @@ pub fn register(t: &Target, own: &DeviceInfo) -> Result<DeviceInfo> {
 }
 
 pub fn guess_mime(name: &str) -> &'static str {
-    match Path::new(name).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+    match Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
         Some("epub") => "application/epub+zip",
         Some("pdf") => "application/pdf",
         Some("txt") => "text/plain",
@@ -186,7 +233,11 @@ impl Client {
             if !md.is_file() {
                 return Err(Error::Other(format!("not a file: {}", p.display())));
             }
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("file")
+                .to_string();
             let mut f = std::fs::File::open(p)?;
             let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
             let mut buf = vec![0u8; 64 * 1024];
@@ -233,7 +284,11 @@ impl Client {
                 .collect(),
             status: SessionStatus::WaitingForDecision,
         });
-        Ok(SendJob { id, target: peer.into(), files })
+        Ok(SendJob {
+            id,
+            target: peer.into(),
+            files,
+        })
     }
 
     /// Prepare-upload (waits for the peer's user), then upload each accepted file.
@@ -253,7 +308,13 @@ impl Client {
     }
 
     /// Convenience: prepare and run.
-    pub fn send_files(&self, peer: &Peer, paths: &[PathBuf], pin: Option<&str>, cancel: &AtomicBool) -> Result<()> {
+    pub fn send_files(
+        &self,
+        peer: &Peer,
+        paths: &[PathBuf],
+        pin: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
         let job = self.prepare_send(peer, paths)?;
         self.run_send(&job, pin, cancel)
     }
@@ -261,7 +322,11 @@ impl Client {
     fn run_inner(&self, job: &SendJob, pin: Option<&str>, cancel: &AtomicBool) -> Result<()> {
         let req = PrepareUploadRequest {
             info: self.own.clone(),
-            files: job.files.iter().map(|(m, _)| (m.id.clone(), m.clone())).collect::<BTreeMap<_, _>>(),
+            files: job
+                .files
+                .iter()
+                .map(|(m, _)| (m.id.clone(), m.clone()))
+                .collect::<BTreeMap<_, _>>(),
         };
         let mut path = format!("{API}/prepare-upload");
         if let Some(p) = pin {
@@ -289,7 +354,9 @@ impl Client {
             }
         });
         for (meta, src) in &job.files {
-            let Some(token) = prep.files.get(&meta.id) else { continue };
+            let Some(token) = prep.files.get(&meta.id) else {
+                continue;
+            };
             if cancel.load(Ordering::Relaxed) {
                 self.send_cancel(job, &prep.session_id);
                 return Err(Error::Cancelled);
@@ -301,7 +368,12 @@ impl Client {
                     return Err(Error::Cancelled);
                 }
                 Err(e) => {
-                    self.state.file_progress(&job.id, &meta.id, 0, FileStatus::Failed(e.to_string()));
+                    self.state.file_progress(
+                        &job.id,
+                        &meta.id,
+                        0,
+                        FileStatus::Failed(e.to_string()),
+                    );
                     self.state.settle(&job.id);
                     return Err(e);
                 }
@@ -312,11 +384,29 @@ impl Client {
     }
 
     fn send_cancel(&self, job: &SendJob, session_id: &str) {
-        let path = format!("{API}/cancel?sessionId={}", http::percent_encode(session_id));
-        let _ = request(&job.target, &path, 0, "application/json", Duration::from_secs(5), &mut |_| Ok(()));
+        let path = format!(
+            "{API}/cancel?sessionId={}",
+            http::percent_encode(session_id)
+        );
+        let _ = request(
+            &job.target,
+            &path,
+            0,
+            "application/json",
+            Duration::from_secs(5),
+            &mut |_| Ok(()),
+        );
     }
 
-    fn upload(&self, job: &SendJob, sid: &str, meta: &FileMeta, src: &Path, token: &str, cancel: &AtomicBool) -> Result<()> {
+    fn upload(
+        &self,
+        job: &SendJob,
+        sid: &str,
+        meta: &FileMeta,
+        src: &Path,
+        token: &str,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
         let path = format!(
             "{API}/upload?sessionId={}&fileId={}&token={}",
             http::percent_encode(sid),
@@ -324,34 +414,44 @@ impl Client {
             http::percent_encode(token)
         );
         let mut file = std::fs::File::open(src)?;
-        self.state.file_progress(&job.id, &meta.id, 0, FileStatus::Transferring);
+        self.state
+            .file_progress(&job.id, &meta.id, 0, FileStatus::Transferring);
         let mut sent = 0u64;
         let mut last = std::time::Instant::now();
-        let r = request(&job.target, &path, meta.size, "application/octet-stream", Duration::from_secs(60), &mut |w| {
-            let mut buf = vec![0u8; 64 * 1024];
-            let mut left = meta.size;
-            while left > 0 {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(Error::Cancelled);
+        let r = request(
+            &job.target,
+            &path,
+            meta.size,
+            "application/octet-stream",
+            Duration::from_secs(60),
+            &mut |w| {
+                let mut buf = vec![0u8; 64 * 1024];
+                let mut left = meta.size;
+                while left > 0 {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Error::Cancelled);
+                    }
+                    let want = buf.len().min(left as usize);
+                    let n = file.read(&mut buf[..want])?;
+                    if n == 0 {
+                        return Err(Error::Other("file shrank while sending".into()));
+                    }
+                    w.write_all(&buf[..n])?;
+                    left -= n as u64;
+                    sent += n as u64;
+                    if last.elapsed() > Duration::from_millis(250) {
+                        last = std::time::Instant::now();
+                        self.state
+                            .file_progress(&job.id, &meta.id, sent, FileStatus::Transferring);
+                    }
                 }
-                let want = buf.len().min(left as usize);
-                let n = file.read(&mut buf[..want])?;
-                if n == 0 {
-                    return Err(Error::Other("file shrank while sending".into()));
-                }
-                w.write_all(&buf[..n])?;
-                left -= n as u64;
-                sent += n as u64;
-                if last.elapsed() > Duration::from_millis(250) {
-                    last = std::time::Instant::now();
-                    self.state.file_progress(&job.id, &meta.id, sent, FileStatus::Transferring);
-                }
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         match r.status {
             200 => {
-                self.state.file_progress(&job.id, &meta.id, meta.size, FileStatus::Done);
+                self.state
+                    .file_progress(&job.id, &meta.id, meta.size, FileStatus::Done);
                 Ok(())
             }
             403 => Err(Error::Cancelled),

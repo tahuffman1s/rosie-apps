@@ -1,11 +1,20 @@
 use super::*;
 
 fn ev(code: u16, down: bool, t: u64) -> RawKey {
-    RawKey { code, down, time_ms: t }
+    RawKey {
+        code,
+        down,
+        time_ms: t,
+    }
 }
 
 fn pr(key: LogicalKey, kind: PressKind, action: Action, t: u64) -> Output {
-    Output::Press { key, kind, action, time_ms: t }
+    Output::Press {
+        key,
+        kind,
+        action,
+        time_ms: t,
+    }
 }
 
 #[test]
@@ -21,8 +30,18 @@ fn defaults_roundtrip_and_stable() {
 #[test]
 fn edited_roundtrip() {
     let mut k = Keymap::defaults();
-    k.set(Context::Reader, LogicalKey::PageForward, PressKind::Long, Action::NextChapter);
-    k.set(Context::Ui, LogicalKey::Power, PressKind::Short, Action::None);
+    k.set(
+        Context::Reader,
+        LogicalKey::PageForward,
+        PressKind::Long,
+        Action::NextChapter,
+    );
+    k.set(
+        Context::Ui,
+        LogicalKey::Power,
+        PressKind::Short,
+        Action::None,
+    );
     k.set_double_press_ms(300).unwrap();
     k.set_long_press_ms(900).unwrap();
     assert_eq!(parse(&serialize(&k)).unwrap().keymap, k);
@@ -31,8 +50,16 @@ fn edited_roundtrip() {
 #[test]
 fn sparse_file_keeps_defaults() {
     let p = parse("version = 1\n[reader]\npage_forward.long = \"next_chapter\" # hi\n").unwrap();
-    assert_eq!(p.keymap.action(Context::Reader, LogicalKey::PageForward, PressKind::Long), Action::NextChapter);
-    assert_eq!(p.keymap.action(Context::Reader, LogicalKey::PageForward, PressKind::Short), Action::NextPage);
+    assert_eq!(
+        p.keymap
+            .action(Context::Reader, LogicalKey::PageForward, PressKind::Long),
+        Action::NextChapter
+    );
+    assert_eq!(
+        p.keymap
+            .action(Context::Reader, LogicalKey::PageForward, PressKind::Short),
+        Action::NextPage
+    );
     assert!(p.warnings.is_empty());
 }
 
@@ -42,7 +69,11 @@ fn unknowns_ignored_with_warnings() {
              home.triple = \"sleep\"\nhome.long = \"fly\"\nplain = \"x\"\n[extra]\na = 1\n";
     let p = parse(t).unwrap();
     assert_eq!(p.warnings.len(), 7, "{:?}", p.warnings);
-    assert_eq!(p.keymap.action(Context::Reader, LogicalKey::Home, PressKind::Long), Action::None);
+    assert_eq!(
+        p.keymap
+            .action(Context::Reader, LogicalKey::Home, PressKind::Long),
+        Action::None
+    );
 }
 
 #[test]
@@ -59,7 +90,8 @@ fn friendly_errors() {
     assert!(e.message.contains("action name"));
     let e = parse("version = 1\n[settings]\nlong_press_ms = 5\n").unwrap_err();
     assert!(e.message.contains("200..3000"));
-    let e = parse("version = 1\n[reader]\nhome.short = \"back\"\nhome.short = \"menu\"\n").unwrap_err();
+    let e =
+        parse("version = 1\n[reader]\nhome.short = \"back\"\nhome.short = \"menu\"\n").unwrap_err();
     assert!(e.message.contains("duplicate"));
     let e = parse("version = 1\nnonsense\n").unwrap_err();
     assert!(e.message.contains("key = value"));
@@ -68,17 +100,29 @@ fn friendly_errors() {
 #[test]
 fn comment_hash_inside_string() {
     let p = parse("version = 1\n[reader]\nhome.short = \"back\" # c\n").unwrap();
-    assert_eq!(p.keymap.action(Context::Reader, LogicalKey::Home, PressKind::Short), Action::Back);
+    assert_eq!(
+        p.keymap
+            .action(Context::Reader, LogicalKey::Home, PressKind::Short),
+        Action::Back
+    );
 }
 
 #[test]
 fn edits_swap_reset() {
     let mut k = Keymap::defaults();
     k.swap_page_keys();
-    assert_eq!(k.action(Context::Ui, LogicalKey::PageBack, PressKind::Short), Action::NextPage);
+    assert_eq!(
+        k.action(Context::Ui, LogicalKey::PageBack, PressKind::Short),
+        Action::NextPage
+    );
     k.swap_page_keys();
     assert!(k.is_default());
-    k.set(Context::Reader, LogicalKey::Home, PressKind::Long, Action::Sleep);
+    k.set(
+        Context::Reader,
+        LogicalKey::Home,
+        PressKind::Long,
+        Action::Sleep,
+    );
     assert!(!k.is_default());
     k.reset(Context::Reader, LogicalKey::Home, PressKind::Long);
     assert!(k.is_default());
@@ -108,23 +152,52 @@ fn codes_map() {
 fn short_press() {
     let mut r = Resolver::new(Keymap::defaults(), Context::Reader);
     assert!(r.feed(ev(104, true, 100)).is_empty());
-    assert_eq!(r.feed(ev(104, false, 200)), vec![pr(LogicalKey::PageForward, PressKind::Short, Action::NextPage, 200)]);
+    assert_eq!(
+        r.feed(ev(104, false, 200)),
+        vec![pr(
+            LogicalKey::PageForward,
+            PressKind::Short,
+            Action::NextPage,
+            200
+        )]
+    );
 }
 
 #[test]
 fn long_press_on_release_and_on_tick() {
     let mut k = Keymap::defaults();
-    k.set(Context::Reader, LogicalKey::PageForward, PressKind::Long, Action::NextChapter);
+    k.set(
+        Context::Reader,
+        LogicalKey::PageForward,
+        PressKind::Long,
+        Action::NextChapter,
+    );
     let mut r = Resolver::new(k.clone(), Context::Reader);
     r.feed(ev(403, true, 0));
     assert_eq!(r.next_deadline(), Some(600));
     assert!(r.tick(599).is_empty());
-    assert_eq!(r.tick(650), vec![pr(LogicalKey::PageForward, PressKind::Long, Action::NextChapter, 600)]);
+    assert_eq!(
+        r.tick(650),
+        vec![pr(
+            LogicalKey::PageForward,
+            PressKind::Long,
+            Action::NextChapter,
+            600
+        )]
+    );
     assert!(r.feed(ev(403, false, 900)).is_empty());
     // without ticks
     let mut r = Resolver::new(k, Context::Reader);
     r.feed(ev(104, true, 0));
-    assert_eq!(r.feed(ev(104, false, 700)), vec![pr(LogicalKey::PageForward, PressKind::Long, Action::NextChapter, 600)]);
+    assert_eq!(
+        r.feed(ev(104, false, 700)),
+        vec![pr(
+            LogicalKey::PageForward,
+            PressKind::Long,
+            Action::NextChapter,
+            600
+        )]
+    );
 }
 
 #[test]
@@ -134,24 +207,43 @@ fn threshold_configurable() {
     let mut r = Resolver::new(k, Context::Ui);
     r.feed(ev(102, true, 0));
     let o = r.feed(ev(102, false, 700));
-    assert_eq!(o, vec![pr(LogicalKey::Home, PressKind::Short, Action::Home, 700)]);
+    assert_eq!(
+        o,
+        vec![pr(LogicalKey::Home, PressKind::Short, Action::Home, 700)]
+    );
 }
 
 #[test]
 fn double_press() {
     let mut k = Keymap::defaults();
     k.set_double_press_ms(300).unwrap();
-    k.set(Context::Reader, LogicalKey::Home, PressKind::Double, Action::ToggleFrontlight);
+    k.set(
+        Context::Reader,
+        LogicalKey::Home,
+        PressKind::Double,
+        Action::ToggleFrontlight,
+    );
     let mut r = Resolver::new(k, Context::Reader);
     r.feed(ev(102, true, 0));
     assert!(r.feed(ev(102, false, 50)).is_empty()); // held back
     r.feed(ev(102, true, 200));
-    assert_eq!(r.feed(ev(102, false, 250)), vec![pr(LogicalKey::Home, PressKind::Double, Action::ToggleFrontlight, 250)]);
+    assert_eq!(
+        r.feed(ev(102, false, 250)),
+        vec![pr(
+            LogicalKey::Home,
+            PressKind::Double,
+            Action::ToggleFrontlight,
+            250
+        )]
+    );
     // single press resolves after the window
     r.feed(ev(102, true, 1000));
     assert!(r.feed(ev(102, false, 1050)).is_empty());
     assert_eq!(r.next_deadline(), Some(1351));
-    assert_eq!(r.tick(1400), vec![pr(LogicalKey::Home, PressKind::Short, Action::Home, 1350)]);
+    assert_eq!(
+        r.tick(1400),
+        vec![pr(LogicalKey::Home, PressKind::Short, Action::Home, 1350)]
+    );
     // other keys unaffected
     r.feed(ev(158, true, 2000));
     assert_eq!(r.feed(ev(158, false, 2010)).len(), 1);
@@ -161,25 +253,50 @@ fn double_press() {
 fn pending_short_flushed_by_other_key_event() {
     let mut k = Keymap::defaults();
     k.set_double_press_ms(300).unwrap();
-    k.set(Context::Reader, LogicalKey::Home, PressKind::Double, Action::Sleep);
+    k.set(
+        Context::Reader,
+        LogicalKey::Home,
+        PressKind::Double,
+        Action::Sleep,
+    );
     let mut r = Resolver::new(k, Context::Reader);
     r.feed(ev(102, true, 0));
     r.feed(ev(102, false, 10));
     let o = r.feed(ev(104, true, 500));
-    assert_eq!(o, vec![pr(LogicalKey::Home, PressKind::Short, Action::Home, 310)]);
+    assert_eq!(
+        o,
+        vec![pr(LogicalKey::Home, PressKind::Short, Action::Home, 310)]
+    );
 }
 
 #[test]
 fn context_matters_and_unknown_code() {
     let mut k = Keymap::defaults();
-    k.set(Context::Ui, LogicalKey::Power, PressKind::Short, Action::None);
+    k.set(
+        Context::Ui,
+        LogicalKey::Power,
+        PressKind::Short,
+        Action::None,
+    );
     let mut r = Resolver::new(k, Context::Ui);
     r.feed(ev(116, true, 0));
-    assert_eq!(r.feed(ev(116, false, 10)), vec![pr(LogicalKey::Power, PressKind::Short, Action::None, 10)]);
+    assert_eq!(
+        r.feed(ev(116, false, 10)),
+        vec![pr(LogicalKey::Power, PressKind::Short, Action::None, 10)]
+    );
     r.set_context(Context::Reader);
     r.feed(ev(116, true, 20));
-    assert_eq!(r.feed(ev(116, false, 30))[0], pr(LogicalKey::Power, PressKind::Short, Action::Sleep, 30));
-    assert_eq!(r.feed(ev(777, true, 40)), vec![Output::Unknown { code: 777, time_ms: 40 }]);
+    assert_eq!(
+        r.feed(ev(116, false, 30))[0],
+        pr(LogicalKey::Power, PressKind::Short, Action::Sleep, 30)
+    );
+    assert_eq!(
+        r.feed(ev(777, true, 40)),
+        vec![Output::Unknown {
+            code: 777,
+            time_ms: 40
+        }]
+    );
 }
 
 #[test]
@@ -216,7 +333,12 @@ fn atomic_write_and_load() {
     let p = dir.join("keymap.toml");
     assert!(load(&p).warnings.is_empty());
     let mut k = Keymap::defaults();
-    k.set(Context::Reader, LogicalKey::Menu, PressKind::Long, Action::RefreshScreen);
+    k.set(
+        Context::Reader,
+        LogicalKey::Menu,
+        PressKind::Long,
+        Action::RefreshScreen,
+    );
     save(&p, &k).unwrap();
     assert!(!dir.join(".keymap.toml.tmp").exists());
     assert_eq!(load(&p).keymap, k);
@@ -230,9 +352,29 @@ fn atomic_write_and_load() {
 #[test]
 fn describes_usb_keyboard_keys() {
     use rosie_app::{Mods, TypedKey};
-    let k = |code, ch, down, repeat, mods| TypedKey { code, down, repeat, mods, ch, time_ms: 0 };
-    let shift = Mods { shift: true, ctrl: true, ..Mods::default() };
-    assert_eq!(app::describe_typed(&k(30, Some('A'), true, false, shift)), "code 30 'A' down shift ctrl");
-    assert_eq!(app::describe_typed(&k(14, None, false, false, Mods::default())), "code 14 up");
-    assert_eq!(app::describe_typed(&k(30, Some('a'), true, true, Mods::default())), "code 30 'a' repeat");
+    let k = |code, ch, down, repeat, mods| TypedKey {
+        code,
+        down,
+        repeat,
+        mods,
+        ch,
+        time_ms: 0,
+    };
+    let shift = Mods {
+        shift: true,
+        ctrl: true,
+        ..Mods::default()
+    };
+    assert_eq!(
+        app::describe_typed(&k(30, Some('A'), true, false, shift)),
+        "code 30 'A' down shift ctrl"
+    );
+    assert_eq!(
+        app::describe_typed(&k(14, None, false, false, Mods::default())),
+        "code 14 up"
+    );
+    assert_eq!(
+        app::describe_typed(&k(30, Some('a'), true, true, Mods::default())),
+        "code 30 'a' repeat"
+    );
 }

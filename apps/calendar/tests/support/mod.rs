@@ -5,7 +5,9 @@ pub mod fake_caldav;
 pub mod tls;
 
 use rosie_calendar::caldav::cache::Cache;
-use rosie_calendar::caldav::http::{HttpConfig, NetError, Req, Resp, Secret, Transport, UreqTransport};
+use rosie_calendar::caldav::http::{
+    HttpConfig, NetError, Req, Resp, Secret, Transport, UreqTransport,
+};
 use rosie_calendar::caldav::session::Session;
 use rosie_calendar::caldav::sync::{sync_calendar, SyncConfig, SyncReport, Target};
 use rosie_calendar::caldav::util::unix_from_civil;
@@ -70,13 +72,31 @@ impl Env {
         let fake = Fake::start();
         let cache = Mutex::new(Cache::load(&dir.path().join("cache")).unwrap());
         let (session, sleeps) = session();
-        let target = Target { url: fake.cal_url(), name: "Personal".into() };
+        let target = Target {
+            url: fake.cal_url(),
+            name: "Personal".into(),
+        };
         let conflict_dir = dir.path().join("local");
-        Env { dir, fake, cache, session, sleeps, target, conflict_dir, now: now(), months: (1, 12) }
+        Env {
+            dir,
+            fake,
+            cache,
+            session,
+            sleeps,
+            target,
+            conflict_dir,
+            now: now(),
+            months: (1, 12),
+        }
     }
 
     pub fn cfg(&self) -> SyncConfig {
-        SyncConfig { conflict_dir: self.conflict_dir.clone(), months_back: self.months.0, months_forward: self.months.1, now: self.now }
+        SyncConfig {
+            conflict_dir: self.conflict_dir.clone(),
+            months_back: self.months.0,
+            months_forward: self.months.1,
+            now: self.now,
+        }
     }
 
     pub fn sync(&self) -> SyncReport {
@@ -89,7 +109,15 @@ impl Env {
 
     /// Summaries of the cached events, sorted.
     pub fn summaries(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.cache.lock().unwrap().events_snapshot().1.iter().map(|e| e.summary.clone()).collect();
+        let mut v: Vec<String> = self
+            .cache
+            .lock()
+            .unwrap()
+            .events_snapshot()
+            .1
+            .iter()
+            .map(|e| e.summary.clone())
+            .collect();
         v.sort();
         v
     }
@@ -99,7 +127,10 @@ impl Env {
         let mut v = vec![];
         if let Ok(rd) = std::fs::read_dir(&self.conflict_dir) {
             for e in rd.flatten() {
-                let cal = rosie_calendar::event::Calendar::parse(&std::fs::read_to_string(e.path()).unwrap()).unwrap();
+                let cal = rosie_calendar::event::Calendar::parse(
+                    &std::fs::read_to_string(e.path()).unwrap(),
+                )
+                .unwrap();
                 v.extend(cal.events().map(|ev| ev.summary.clone()));
             }
         }
@@ -111,7 +142,10 @@ impl Env {
         let mut v = vec![];
         if let Ok(rd) = std::fs::read_dir(&self.conflict_dir) {
             for e in rd.flatten() {
-                let cal = rosie_calendar::event::Calendar::parse(&std::fs::read_to_string(e.path()).unwrap()).unwrap();
+                let cal = rosie_calendar::event::Calendar::parse(
+                    &std::fs::read_to_string(e.path()).unwrap(),
+                )
+                .unwrap();
                 v.extend(cal.events().cloned());
             }
         }
@@ -121,7 +155,8 @@ impl Env {
 
 /// Edit helper: a local event (new UID).
 pub fn local_event(summary: &str, uid: &str) -> rosie_calendar::event::Event {
-    let cal = rosie_calendar::event::Calendar::parse(&ics(uid, summary, "20261215T100000Z")).unwrap();
+    let cal =
+        rosie_calendar::event::Calendar::parse(&ics(uid, summary, "20261215T100000Z")).unwrap();
     let ev = cal.events().next().unwrap().clone();
     ev
 }

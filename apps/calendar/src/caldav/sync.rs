@@ -50,7 +50,10 @@ pub struct SyncConfig {
 
 impl SyncConfig {
     pub fn window(&self) -> (i64, i64) {
-        (self.now - self.months_back as i64 * 30 * DAY, self.now + self.months_forward as i64 * 30 * DAY)
+        (
+            self.now - self.months_back as i64 * 30 * DAY,
+            self.now + self.months_forward as i64 * 30 * DAY,
+        )
     }
 }
 
@@ -103,7 +106,12 @@ fn disk(_: crate::error::Error) -> NetError {
 }
 
 /// Sync one calendar. Never panics on server data; failures land in `report.error`.
-pub fn sync_calendar(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig) -> SyncReport {
+pub fn sync_calendar(
+    s: &Session,
+    cache: &Mutex<Cache>,
+    t: &Target,
+    cfg: &SyncConfig,
+) -> SyncReport {
     let mut rep = SyncReport::default();
     let r = push(s, cache, t, cfg, &mut rep).and_then(|_| pull(s, cache, t, cfg, &mut rep));
     if let Err(e) = r {
@@ -126,7 +134,14 @@ fn next_job(cache: &Mutex<Cache>) -> Option<Job> {
     loop {
         let op = c.outbox.ops.first()?.clone();
         match c.get(op.href()) {
-            Some(e) => return Some(Job { text: e.text(), rev: e.rev, etag: e.etag.clone(), op }),
+            Some(e) => {
+                return Some(Job {
+                    text: e.text(),
+                    rev: e.rev,
+                    etag: e.etag.clone(),
+                    op,
+                })
+            }
             None => {
                 // Stale operation without an entry.
                 c.outbox.remove(op.href());
@@ -136,10 +151,18 @@ fn next_job(cache: &Mutex<Cache>) -> Option<Job> {
 }
 
 fn put_url(t: &Target, href: &str) -> String {
-    resolve(&t.url, href).map(|u| u.to_string()).unwrap_or_else(|| href.to_string())
+    resolve(&t.url, href)
+        .map(|u| u.to_string())
+        .unwrap_or_else(|| href.to_string())
 }
 
-fn push(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig, rep: &mut SyncReport) -> Result<(), NetError> {
+fn push(
+    s: &Session,
+    cache: &Mutex<Cache>,
+    t: &Target,
+    cfg: &SyncConfig,
+    rep: &mut SyncReport,
+) -> Result<(), NetError> {
     while let Some(mut job) = next_job(cache) {
         let href = job.op.href().to_string();
         let url = put_url(t, &href);
@@ -184,7 +207,15 @@ fn push(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig, rep: &m
                         rep.pushed += 1;
                     }
                     401 | 407 => return Err(NetError::Auth),
-                    403 => resolve_conflict(s, cache, t, cfg, &job, "the calendar is read-only on the server", rep)?,
+                    403 => resolve_conflict(
+                        s,
+                        cache,
+                        t,
+                        cfg,
+                        &job,
+                        "the calendar is read-only on the server",
+                        rep,
+                    )?,
                     412 => {
                         let why = if matches!(job.op, Op::Create { .. }) {
                             "an event with this name already exists on the server"
@@ -194,7 +225,15 @@ fn push(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig, rep: &m
                         resolve_conflict(s, cache, t, cfg, &job, why, rep)?;
                     }
                     404 | 410 if matches!(job.op, Op::Update { .. }) => {
-                        resolve_conflict(s, cache, t, cfg, &job, "it was deleted on the server", rep)?;
+                        resolve_conflict(
+                            s,
+                            cache,
+                            t,
+                            cfg,
+                            &job,
+                            "it was deleted on the server",
+                            rep,
+                        )?;
                     }
                     404 if matches!(job.op, Op::Create { .. }) => return Err(NetError::NotFound),
                     st @ (408 | 429 | 500..=599) => return Err(status_error(st)),
@@ -218,8 +257,24 @@ fn push(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig, rep: &m
                         rep.pushed += 1;
                     }
                     401 | 407 => return Err(NetError::Auth),
-                    403 => resolve_conflict(s, cache, t, cfg, &job, "the calendar is read-only on the server", rep)?,
-                    412 => resolve_conflict(s, cache, t, cfg, &job, "it was changed on the server, so it was not deleted", rep)?,
+                    403 => resolve_conflict(
+                        s,
+                        cache,
+                        t,
+                        cfg,
+                        &job,
+                        "the calendar is read-only on the server",
+                        rep,
+                    )?,
+                    412 => resolve_conflict(
+                        s,
+                        cache,
+                        t,
+                        cfg,
+                        &job,
+                        "it was changed on the server, so it was not deleted",
+                        rep,
+                    )?,
                     st @ (408 | 429 | 500..=599) => return Err(status_error(st)),
                     st => {
                         let why = format!("the server refused the delete (HTTP {st})");
@@ -238,7 +293,11 @@ fn fetch_etag(s: &Session, url: &str) -> Result<Option<String>, NetError> {
     match resp.status {
         207 => {
             let ms = xml::parse_multistatus(&resp.text())?;
-            ms.responses.into_iter().find_map(|r| r.props.etag).map(Some).ok_or_else(|| NetError::Protocol("no etag in reply".into()))
+            ms.responses
+                .into_iter()
+                .find_map(|r| r.props.etag)
+                .map(Some)
+                .ok_or_else(|| NetError::Protocol("no etag in reply".into()))
         }
         404 | 410 => Ok(None),
         st => Err(status_error(st)),
@@ -264,7 +323,9 @@ pub fn normalize(text: &str) -> String {
         let up = line.to_ascii_uppercase();
         skipping = ["DTSTAMP", "LAST-MODIFIED", "SEQUENCE", "PRODID", "CREATED"]
             .iter()
-            .any(|p| up.starts_with(p) && matches!(up.as_bytes().get(p.len()), Some(b':') | Some(b';')));
+            .any(|p| {
+                up.starts_with(p) && matches!(up.as_bytes().get(p.len()), Some(b':') | Some(b';'))
+            });
         if !skipping {
             out.push_str(line);
             out.push('\n');
@@ -275,14 +336,19 @@ pub fn normalize(text: &str) -> String {
 
 /// Write the local version as a new event file in the conflict directory.
 fn write_note(cfg: &SyncConfig, calendar: &str, text: &str, why: &str) -> Result<(), NetError> {
-    let mut cal = Calendar::parse(text).map_err(|_| NetError::Protocol("cannot keep the conflicting event".into()))?;
+    let mut cal = Calendar::parse(text)
+        .map_err(|_| NetError::Protocol("cannot keep the conflicting event".into()))?;
     let uid = generate_uid();
     let line = format!("Conflict in calendar \"{calendar}\": {why}.");
     for it in cal.items.iter_mut() {
         if let Item::Event(e) = it {
             e.uid = uid.clone();
             e.summary = format!("Conflict copy: {}", e.summary);
-            e.description = if e.description.is_empty() { line.clone() } else { format!("{}\n{line}", e.description) };
+            e.description = if e.description.is_empty() {
+                line.clone()
+            } else {
+                format!("{}\n{line}", e.description)
+            };
         }
     }
     cal.props.retain(|p| p.name != "METHOD");
@@ -303,15 +369,25 @@ fn resolve_conflict(
     let href = job.op.href().to_string();
     let mut server: Option<(Option<String>, String)> = None;
     let mut batch = 1;
-    fetch_many(s, t, std::slice::from_ref(&href), &mut batch, &mut |items| {
-        for it in items {
-            if let Fetched::Data { etag, text, .. } = it {
-                server = Some((etag, text));
+    fetch_many(
+        s,
+        t,
+        std::slice::from_ref(&href),
+        &mut batch,
+        &mut |items| {
+            for it in items {
+                if let Fetched::Data { etag, text, .. } = it {
+                    server = Some((etag, text));
+                }
             }
-        }
-    })?;
+        },
+    )?;
     let is_delete = matches!(job.op, Op::Delete { .. });
-    let why = if server.is_none() && matches!(job.op, Op::Update { .. }) { "it was deleted on the server" } else { why };
+    let why = if server.is_none() && matches!(job.op, Op::Update { .. }) {
+        "it was deleted on the server"
+    } else {
+        why
+    };
     // A retried create that already arrived is not a conflict.
     if !is_delete {
         if let Some((etag, text)) = &server {
@@ -348,7 +424,11 @@ fn resolve_conflict(
 // ---------------------------------------------------------------- fetching
 
 enum Fetched {
-    Data { href: String, etag: Option<String>, text: String },
+    Data {
+        href: String,
+        etag: Option<String>,
+        text: String,
+    },
     Gone(String),
 }
 
@@ -392,7 +472,11 @@ fn fetch_many(
             if matches!(r.status, Some(404) | Some(410)) {
                 out.push(Fetched::Gone(href));
             } else if let Some(text) = r.props.calendar_data {
-                out.push(Fetched::Data { href, etag: r.props.etag, text });
+                out.push(Fetched::Data {
+                    href,
+                    etag: r.props.etag,
+                    text,
+                });
             }
         }
         sink(out);
@@ -402,14 +486,21 @@ fn fetch_many(
 }
 
 /// Fetch and store; counts into the report.
-fn fetch_and_store(s: &Session, cache: &Mutex<Cache>, t: &Target, hrefs: &[String], rep: &mut SyncReport) -> Result<(), NetError> {
+fn fetch_and_store(
+    s: &Session,
+    cache: &Mutex<Cache>,
+    t: &Target,
+    hrefs: &[String],
+    rep: &mut SyncReport,
+) -> Result<(), NetError> {
     let mut batch = FIRST_BATCH;
     let mut store_err = None;
     let r = fetch_many(s, t, hrefs, &mut batch, &mut |items| {
         let mut c = lk(cache);
         for it in items {
             match it {
-                Fetched::Data { href, etag, text } => match c.remote_put(&href, etag, &text, false) {
+                Fetched::Data { href, etag, text } => match c.remote_put(&href, etag, &text, false)
+                {
                     Change::Added => rep.added += 1,
                     Change::Changed => rep.changed += 1,
                     Change::Same => {}
@@ -436,14 +527,24 @@ fn fetch_state(s: &Session, t: &Target) -> Result<(Option<String>, Option<String
     match resp.status {
         207 => {
             let ms = xml::parse_multistatus(&resp.text())?;
-            let p = ms.responses.into_iter().next().map(|r| r.props).unwrap_or_default();
+            let p = ms
+                .responses
+                .into_iter()
+                .next()
+                .map(|r| r.props)
+                .unwrap_or_default();
             Ok((p.ctag, p.sync_token))
         }
         st => Err(status_error(st)),
     }
 }
 
-fn query_list(s: &Session, t: &Target, from: i64, to: i64) -> Result<Vec<(String, Option<String>)>, NetError> {
+fn query_list(
+    s: &Session,
+    t: &Target,
+    from: i64,
+    to: i64,
+) -> Result<Vec<(String, Option<String>)>, NetError> {
     let resp = s.report(&t.url, &xml::calendar_query(from, to))?;
     if resp.status != 207 {
         return Err(status_error(resp.status));
@@ -453,12 +554,19 @@ fn query_list(s: &Session, t: &Target, from: i64, to: i64) -> Result<Vec<(String
     Ok(ms
         .responses
         .into_iter()
-        .filter(|r| r.status.map(|s| (200..300).contains(&s)).unwrap_or(true) && href_key(&t.url, &r.href) != me)
+        .filter(|r| {
+            r.status.map(|s| (200..300).contains(&s)).unwrap_or(true)
+                && href_key(&t.url, &r.href) != me
+        })
         .map(|r| (canon_href(&t.url, &r.href), r.props.etag))
         .collect())
 }
 
-fn finish(cache: &Mutex<Cache>, cfg: &SyncConfig, f: impl FnOnce(&mut Cache)) -> Result<(), NetError> {
+fn finish(
+    cache: &Mutex<Cache>,
+    cfg: &SyncConfig,
+    f: impl FnOnce(&mut Cache),
+) -> Result<(), NetError> {
     let mut c = lk(cache);
     f(&mut c);
     c.meta.last_sync = cfg.now;
@@ -479,8 +587,13 @@ fn full_resync(
     let mut fetch = vec![];
     {
         let mut c = lk(cache);
-        let listed_set: std::collections::HashSet<&str> = listed.iter().map(|(h, _)| h.as_str()).collect();
-        let stale: Vec<String> = c.iter().filter(|(h, e)| !e.dirty && !e.deleted && !listed_set.contains(h.as_str())).map(|(h, _)| h.clone()).collect();
+        let listed_set: std::collections::HashSet<&str> =
+            listed.iter().map(|(h, _)| h.as_str()).collect();
+        let stale: Vec<String> = c
+            .iter()
+            .filter(|(h, e)| !e.dirty && !e.deleted && !listed_set.contains(h.as_str()))
+            .map(|(h, _)| h.clone())
+            .collect();
         for h in stale {
             if c.remote_remove(&h, false) {
                 rep.removed += 1;
@@ -505,13 +618,26 @@ fn full_resync(
     })
 }
 
-fn pull(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig, rep: &mut SyncReport) -> Result<(), NetError> {
+fn pull(
+    s: &Session,
+    cache: &Mutex<Cache>,
+    t: &Target,
+    cfg: &SyncConfig,
+    rep: &mut SyncReport,
+) -> Result<(), NetError> {
     let (token, no_sc, window, ctag) = {
         let c = lk(cache);
-        (c.meta.sync_token.clone(), c.meta.no_sync_collection, c.meta.window, c.meta.ctag.clone())
+        (
+            c.meta.sync_token.clone(),
+            c.meta.no_sync_collection,
+            c.meta.window,
+            c.meta.ctag.clone(),
+        )
     };
     let (from, to) = cfg.window();
-    let stale = window.map(|w| (from - w.0).abs() > WINDOW_SLACK || (to - w.1).abs() > WINDOW_SLACK).unwrap_or(true);
+    let stale = window
+        .map(|w| (from - w.0).abs() > WINDOW_SLACK || (to - w.1).abs() > WINDOW_SLACK)
+        .unwrap_or(true);
     if stale {
         let state = fetch_state(s, t)?;
         return full_resync(s, cache, t, cfg, state, rep);
@@ -542,7 +668,14 @@ enum Inc {
     Unsupported,
 }
 
-fn incremental(s: &Session, cache: &Mutex<Cache>, t: &Target, cfg: &SyncConfig, mut token: String, rep: &mut SyncReport) -> Result<Inc, NetError> {
+fn incremental(
+    s: &Session,
+    cache: &Mutex<Cache>,
+    t: &Target,
+    cfg: &SyncConfig,
+    mut token: String,
+    rep: &mut SyncReport,
+) -> Result<Inc, NetError> {
     let me = href_key(&t.url, &t.url);
     for _ in 0..100 {
         let resp = s.report(&t.url, &xml::sync_collection(Some(&token)))?;

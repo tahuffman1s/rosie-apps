@@ -22,7 +22,6 @@ pub struct Pty {
     exited: Option<i32>,
 }
 
-
 fn last() -> io::Error {
     io::Error::last_os_error()
 }
@@ -51,7 +50,8 @@ impl Pty {
         }
         let exe = find_exe(argv[0])
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "command not found"))?;
-        let c_exe = CString::new(exe).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let c_exe =
+            CString::new(exe).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         let c_args: Vec<CString> = argv
             .iter()
             .map(|a| CString::new(*a))
@@ -83,7 +83,12 @@ impl Pty {
                 libc::close(m);
                 return Err(e);
             }
-            let ws = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
+            let ws = libc::winsize {
+                ws_row: rows,
+                ws_col: cols,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            };
             libc::ioctl(m, libc::TIOCSWINSZ, &ws);
             libc::fcntl(m, libc::F_SETFD, libc::FD_CLOEXEC);
             let fl = libc::fcntl(m, libc::F_GETFL);
@@ -113,7 +118,11 @@ impl Pty {
                 libc::execve(c_exe.as_ptr(), argp.as_ptr(), envp.as_ptr());
                 libc::_exit(127);
             }
-            Ok(Pty { master: m, pid, exited: None })
+            Ok(Pty {
+                master: m,
+                pid,
+                exited: None,
+            })
         }
     }
 
@@ -152,7 +161,11 @@ impl Pty {
 
     /// Wait up to `ms` for output to be readable (or the child side to close).
     pub fn wait_readable(&self, ms: i32) -> bool {
-        let mut p = libc::pollfd { fd: self.master, events: libc::POLLIN, revents: 0 };
+        let mut p = libc::pollfd {
+            fd: self.master,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         unsafe { libc::poll(&mut p, 1, ms) > 0 }
     }
 
@@ -168,7 +181,11 @@ impl Pty {
             match e.raw_os_error() {
                 Some(libc::EINTR) => {}
                 Some(libc::EAGAIN) => {
-                    let mut p = libc::pollfd { fd: self.master, events: libc::POLLOUT, revents: 0 };
+                    let mut p = libc::pollfd {
+                        fd: self.master,
+                        events: libc::POLLOUT,
+                        revents: 0,
+                    };
                     unsafe { libc::poll(&mut p, 1, 100) };
                 }
                 _ => return Err(e),
@@ -178,7 +195,12 @@ impl Pty {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
-        let ws = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
+        let ws = libc::winsize {
+            ws_row: rows,
+            ws_col: cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
         if unsafe { libc::ioctl(self.master, libc::TIOCSWINSZ, &ws) } < 0 {
             return Err(last());
         }
@@ -324,7 +346,10 @@ mod tests {
         }
         let all: Vec<String> = (0..10).map(|r| s.term.screen.row_text(r)).collect();
         // Typed-ahead input may be echoed before the prompt, so "42" can follow "$ ".
-        assert!(all.iter().any(|l| l.trim_start_matches("$ ") == "42"), "{all:?}");
+        assert!(
+            all.iter().any(|l| l.trim_start_matches("$ ") == "42"),
+            "{all:?}"
+        );
     }
 
     #[test]

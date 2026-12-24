@@ -13,7 +13,10 @@ fn fixed_now() -> i64 {
 }
 
 fn opts() -> Options {
-    Options { now: fixed_now, ..Options::default() }
+    Options {
+        now: fixed_now,
+        ..Options::default()
+    }
 }
 
 fn real_factory() -> TransportFactory {
@@ -42,7 +45,11 @@ fn open(d: &Dirs, f: TransportFactory) -> CalDav {
 }
 
 /// Poll until `pick` accepts an event (all events seen are kept in `seen`).
-fn wait_for<T>(svc: &CalDav, seen: &mut Vec<ServiceEvent>, mut pick: impl FnMut(&ServiceEvent) -> Option<T>) -> T {
+fn wait_for<T>(
+    svc: &CalDav,
+    seen: &mut Vec<ServiceEvent>,
+    mut pick: impl FnMut(&ServiceEvent) -> Option<T>,
+) -> T {
     let end = Instant::now() + Duration::from_secs(15);
     loop {
         for e in svc.poll() {
@@ -66,13 +73,25 @@ fn add_account(svc: &CalDav, f: &Fake, seen: &mut Vec<ServiceEvent>) -> String {
     })
 }
 
-fn sync_and_wait(svc: &CalDav, seen: &mut Vec<ServiceEvent>) -> rosie_calendar::caldav::sync::SyncReport {
+fn sync_and_wait(
+    svc: &CalDav,
+    seen: &mut Vec<ServiceEvent>,
+) -> rosie_calendar::caldav::sync::SyncReport {
     assert!(svc.start_sync(None));
-    wait_for(svc, seen, |e| if let ServiceEvent::SyncDone(r) = e { Some(r.clone()) } else { None })
+    wait_for(svc, seen, |e| {
+        if let ServiceEvent::SyncDone(r) = e {
+            Some(r.clone())
+        } else {
+            None
+        }
+    })
 }
 
 fn personal(svc: &CalDav) -> CalendarInfo {
-    svc.calendars().into_iter().find(|c| c.name == "Personal & Co").unwrap()
+    svc.calendars()
+        .into_iter()
+        .find(|c| c.name == "Personal & Co")
+        .unwrap()
 }
 
 fn all_files(dir: &Path) -> Vec<PathBuf> {
@@ -106,20 +125,33 @@ fn add_sync_edit_push_end_to_end() {
     assert_eq!(cals.len(), 2);
     let p = personal(&svc);
     assert!(p.writable && p.visible && p.last_sync == 0 && p.event_count == 0);
-    let work = svc.calendars().into_iter().find(|c| c.name == "Work").unwrap();
+    let work = svc
+        .calendars()
+        .into_iter()
+        .find(|c| c.name == "Work")
+        .unwrap();
     assert!(!work.writable);
 
-    assert!(svc.should_auto_sync(now()), "first sync right after opening");
+    assert!(
+        svc.should_auto_sync(now()),
+        "first sync right after opening"
+    );
     let rep = sync_and_wait(&svc, &mut seen);
     assert_eq!((rep.error.clone(), rep.added), (None, 2));
     assert!(seen.contains(&ServiceEvent::Changed));
     assert!(!svc.is_syncing());
     let p = personal(&svc);
-    assert_eq!((p.event_count, p.last_sync, p.last_error.clone()), (2, now(), None));
+    assert_eq!(
+        (p.event_count, p.last_sync, p.last_error.clone()),
+        (2, now(), None)
+    );
     let snap = svc.events(&p.id).unwrap();
     assert_eq!(snap.events.len(), 2);
     let again = svc.events(&p.id).unwrap();
-    assert!(Arc::ptr_eq(&snap.events, &again.events) && snap.generation == again.generation, "snapshot is cached");
+    assert!(
+        Arc::ptr_eq(&snap.events, &again.events) && snap.generation == again.generation,
+        "snapshot is cached"
+    );
     assert!(!svc.should_auto_sync(now() + 60));
     assert!(svc.should_auto_sync(now() + 15 * 60));
 
@@ -130,7 +162,10 @@ fn add_sync_edit_push_end_to_end() {
     assert_eq!(svc.events(&p.id).unwrap().events.len(), 3);
     assert_eq!(personal(&svc).pending, 1);
     assert!(!f.has("local-1"));
-    assert!(!svc.should_auto_sync(now() + 1) && svc.should_auto_sync(now() + 5), "a few seconds after the edit");
+    assert!(
+        !svc.should_auto_sync(now() + 1) && svc.should_auto_sync(now() + 5),
+        "a few seconds after the edit"
+    );
     assert!(svc.create_event(&p.id, &ev).is_err(), "duplicate uid");
     let rep = sync_and_wait(&svc, &mut seen);
     assert_eq!((rep.error, rep.pushed), (None, 1));
@@ -157,17 +192,43 @@ fn add_sync_edit_push_end_to_end() {
     f.remove_event("s2");
     let rep = sync_and_wait(&svc, &mut seen);
     assert_eq!((rep.changed, rep.removed), (1, 1));
-    let titles: Vec<String> = svc.events(&p.id).unwrap().events.iter().map(|e| e.summary.clone()).collect();
+    let titles: Vec<String> = svc
+        .events(&p.id)
+        .unwrap()
+        .events
+        .iter()
+        .map(|e| e.summary.clone())
+        .collect();
     assert_eq!(titles, vec!["Server one edited"]);
 
     // hide, remove
     svc.set_visible(&work.id, false).unwrap();
-    assert!(!svc.calendars().iter().find(|c| c.id == work.id).unwrap().visible);
+    assert!(
+        !svc.calendars()
+            .iter()
+            .find(|c| c.id == work.id)
+            .unwrap()
+            .visible
+    );
     let svc2 = open(&d, real_factory());
-    assert!(!svc2.calendars().iter().find(|c| c.id == work.id).unwrap().visible, "persisted");
+    assert!(
+        !svc2
+            .calendars()
+            .iter()
+            .find(|c| c.id == work.id)
+            .unwrap()
+            .visible,
+        "persisted"
+    );
     svc2.remove_account(&acc).unwrap();
     assert!(svc2.accounts().is_empty() && svc2.calendars().is_empty());
-    assert!(all_files(&d.base).iter().all(|p| p.file_name().unwrap() == "accounts.json"), "{:?}", all_files(&d.base));
+    assert!(
+        all_files(&d.base)
+            .iter()
+            .all(|p| p.file_name().unwrap() == "accounts.json"),
+        "{:?}",
+        all_files(&d.base)
+    );
 }
 
 #[test]
@@ -182,8 +243,10 @@ fn offline_edits_survive_reopen_and_replay_later() {
         add_account(&svc, &f, &mut seen);
         sync_and_wait(&svc, &mut seen);
         id = personal(&svc).id;
-        svc.create_event(&id, &local_event("Offline A", "off-a")).unwrap();
-        svc.create_event(&id, &local_event("Offline B", "off-b")).unwrap();
+        svc.create_event(&id, &local_event("Offline A", "off-a"))
+            .unwrap();
+        svc.create_event(&id, &local_event("Offline B", "off-b"))
+            .unwrap();
         svc.delete_event(&id, "s1").unwrap();
     }
     {
@@ -194,7 +257,13 @@ fn offline_edits_survive_reopen_and_replay_later() {
         let rep = sync_and_wait(&svc, &mut seen);
         assert_eq!(rep.error, Some(NetError::Connect));
         assert!(personal(&svc).last_error.is_some());
-        let titles: Vec<String> = svc.events(&id).unwrap().events.iter().map(|e| e.summary.clone()).collect();
+        let titles: Vec<String> = svc
+            .events(&id)
+            .unwrap()
+            .events
+            .iter()
+            .map(|e| e.summary.clone())
+            .collect();
         assert_eq!(titles.len(), 2, "{titles:?}");
         assert!(!f.has("off-a") && f.has("s1"));
     }
@@ -237,7 +306,11 @@ fn edits_made_during_a_running_sync_are_kept() {
     let entered = Arc::new(AtomicBool::new(false));
     let (h2, e2) = (hold.clone(), entered.clone());
     let factory: TransportFactory = Arc::new(move |allow| {
-        Arc::new(Gate { inner: ureq_transport(allow).0, hold: h2.clone(), entered: e2.clone() }) as Arc<dyn Transport>
+        Arc::new(Gate {
+            inner: ureq_transport(allow).0,
+            hold: h2.clone(),
+            entered: e2.clone(),
+        }) as Arc<dyn Transport>
     });
     let svc = open(&d, factory);
     let mut seen = vec![];
@@ -256,16 +329,35 @@ fn edits_made_during_a_running_sync_are_kept() {
         std::thread::sleep(Duration::from_millis(2));
     }
     // the worker is inside a network call: the UI thread can still edit and read
-    svc.create_event(&id, &local_event("During sync", "during")).unwrap();
+    svc.create_event(&id, &local_event("During sync", "during"))
+        .unwrap();
     assert_eq!(svc.events(&id).unwrap().events.len(), 2);
     hold.store(false, Ordering::SeqCst);
-    let rep = wait_for(&svc, &mut seen, |e| if let ServiceEvent::SyncDone(r) = e { Some(r.clone()) } else { None });
+    let rep = wait_for(&svc, &mut seen, |e| {
+        if let ServiceEvent::SyncDone(r) = e {
+            Some(r.clone())
+        } else {
+            None
+        }
+    });
     assert_eq!(rep.error, None);
-    let mut titles: Vec<String> = svc.events(&id).unwrap().events.iter().map(|e| e.summary.clone()).collect();
+    let mut titles: Vec<String> = svc
+        .events(&id)
+        .unwrap()
+        .events
+        .iter()
+        .map(|e| e.summary.clone())
+        .collect();
     titles.sort();
-    assert_eq!(titles, vec!["During sync", "Server one edited", "Server two"]);
+    assert_eq!(
+        titles,
+        vec!["During sync", "Server one edited", "Server two"]
+    );
     assert_eq!(personal(&svc).pending, 1);
-    assert!(svc.should_auto_sync(now() + 5), "the edit made during the sync schedules another one");
+    assert!(
+        svc.should_auto_sync(now() + 5),
+        "the edit made during the sync schedules another one"
+    );
     let rep = sync_and_wait(&svc, &mut seen);
     assert_eq!((rep.error, rep.pushed), (None, 1));
     assert!(f.has("during"));
@@ -282,19 +374,37 @@ fn password_is_stored_privately_and_never_leaks() {
     sync_and_wait(&svc, &mut seen);
     let sec = d.base.join("secrets").join(format!("{acc}.secret"));
     assert_eq!(std::fs::read_to_string(&sec).unwrap(), PASS);
-    assert_eq!(std::fs::metadata(&sec).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(std::fs::metadata(d.base.join("secrets")).unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(
+        std::fs::metadata(&sec).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        std::fs::metadata(d.base.join("secrets"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
     // not in any other file, not in Debug output, not in events
     for p in all_files(&d.base) {
         if p != sec {
-            assert!(!std::fs::read_to_string(&p).unwrap_or_default().contains(PASS), "{p:?}");
+            assert!(
+                !std::fs::read_to_string(&p)
+                    .unwrap_or_default()
+                    .contains(PASS),
+                "{p:?}"
+            );
         }
     }
     let accounts_json = std::fs::read_to_string(d.base.join("accounts.json")).unwrap();
     assert!(accounts_json.contains("alice") && !accounts_json.contains(PASS));
     assert!(!format!("{:?} {:?} {:?}", svc.accounts(), svc.calendars(), seen).contains(PASS));
     // no temp files left behind next to the secret
-    assert_eq!(std::fs::read_dir(d.base.join("secrets")).unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read_dir(d.base.join("secrets")).unwrap().count(),
+        1
+    );
     svc.remove_account(&acc).unwrap();
     assert!(!sec.exists());
 }
@@ -307,12 +417,27 @@ fn add_account_failures_are_reported_and_save_nothing() {
     let mut seen = vec![];
     let mut attempt = |input: String, user: &str, pass: &str, http: bool| -> NetError {
         svc.start_add_account(&input, user, pass, http);
-        wait_for(&svc, &mut seen, |e| if let ServiceEvent::AccountError(err) = e { Some(err.clone()) } else { None })
+        wait_for(&svc, &mut seen, |e| {
+            if let ServiceEvent::AccountError(err) = e {
+                Some(err.clone())
+            } else {
+                None
+            }
+        })
     };
     assert_eq!(attempt(f.url("/"), USER, "wrong", true), NetError::Auth);
-    assert_eq!(attempt(f.url("/"), USER, PASS, false), NetError::InsecureNotAllowed);
-    assert_eq!(attempt("me@gmail.com".into(), "me@gmail.com", "x", true), NetError::GoogleUnsupported);
-    assert!(matches!(attempt(f.url("/"), "", PASS, true), NetError::BadInput(_)), "user name is required");
+    assert_eq!(
+        attempt(f.url("/"), USER, PASS, false),
+        NetError::InsecureNotAllowed
+    );
+    assert_eq!(
+        attempt("me@gmail.com".into(), "me@gmail.com", "x", true),
+        NetError::GoogleUnsupported
+    );
+    assert!(
+        matches!(attempt(f.url("/"), "", PASS, true), NetError::BadInput(_)),
+        "user name is required"
+    );
     drop(attempt);
     assert!(svc.accounts().is_empty());
     assert!(all_files(&d.base).is_empty(), "{:?}", all_files(&d.base));
@@ -323,23 +448,45 @@ fn test_connection_saves_nothing_and_duplicates_are_refused() {
     let f = Fake::start();
     let d = dirs();
     let mut o = opts();
-    o.discover.domain_overrides.insert("example.test".into(), f.url("/.well-known/caldav"));
+    o.discover
+        .domain_overrides
+        .insert("example.test".into(), f.url("/.well-known/caldav"));
     let svc = CalDav::open_with(&d.base, &d.local, real_factory(), o).unwrap();
     let mut seen = vec![];
     svc.start_test("alice@example.test", USER, PASS, true);
-    let names = wait_for(&svc, &mut seen, |e| if let ServiceEvent::TestOk(n) = e { Some(n.clone()) } else { None });
+    let names = wait_for(&svc, &mut seen, |e| {
+        if let ServiceEvent::TestOk(n) = e {
+            Some(n.clone())
+        } else {
+            None
+        }
+    });
     assert_eq!(names, vec!["Personal & Co", "Work"]);
     assert!(svc.accounts().is_empty() && all_files(&d.base).is_empty());
     // e-mail input with an empty user name uses the address as user name, which the fake rejects
     svc.start_add_account("alice@example.test", "", PASS, true);
-    let err = wait_for(&svc, &mut seen, |e| if let ServiceEvent::AccountError(err) = e { Some(err.clone()) } else { None });
+    let err = wait_for(&svc, &mut seen, |e| {
+        if let ServiceEvent::AccountError(err) = e {
+            Some(err.clone())
+        } else {
+            None
+        }
+    });
     assert_eq!(err, NetError::Auth);
     // by e-mail with the right user name
     svc.start_add_account("alice@example.test", USER, PASS, true);
-    wait_for(&svc, &mut seen, |e| matches!(e, ServiceEvent::AccountAdded(_)).then_some(()));
+    wait_for(&svc, &mut seen, |e| {
+        matches!(e, ServiceEvent::AccountAdded(_)).then_some(())
+    });
     assert_eq!(svc.accounts()[0].label, "alice@example.test");
     svc.start_add_account(&f.url("/"), USER, PASS, true);
-    let err = wait_for(&svc, &mut seen, |e| if let ServiceEvent::AccountError(err) = e { Some(err.clone()) } else { None });
+    let err = wait_for(&svc, &mut seen, |e| {
+        if let ServiceEvent::AccountError(err) = e {
+            Some(err.clone())
+        } else {
+            None
+        }
+    });
     assert!(matches!(err, NetError::Protocol(_)), "{err:?}");
     assert_eq!(svc.accounts().len(), 1);
 }
@@ -372,17 +519,31 @@ fn set_tz_adds_vtimezone_and_stamps() {
     let plain = f.raw(&f.path_of("plain").unwrap()).unwrap();
     assert!(!plain.contains("BEGIN:VTIMEZONE"));
     let text = f.raw(&f.path_of("paris1").unwrap()).unwrap();
-    assert!(text.contains("BEGIN:VTIMEZONE") && text.contains("TZID:Europe/Paris"), "{text}");
+    assert!(
+        text.contains("BEGIN:VTIMEZONE") && text.contains("TZID:Europe/Paris"),
+        "{text}"
+    );
     assert!(text.contains("DTSTAMP:20261210T120000Z"), "{text}");
     assert!(!text.contains("LAST-MODIFIED"));
     // update refreshes DTSTAMP and sets LAST-MODIFIED (replacing an old one)
-    let mut ev = svc.events(&id).unwrap().events.iter().find(|e| e.uid == "paris1").unwrap().clone();
+    let mut ev = svc
+        .events(&id)
+        .unwrap()
+        .events
+        .iter()
+        .find(|e| e.uid == "paris1")
+        .unwrap()
+        .clone();
     ev.summary = "Paris 2".into();
     svc.update_event(&id, &ev).unwrap();
     svc.update_event(&id, &ev).unwrap();
     sync_and_wait(&svc, &mut seen);
     let text = f.raw(&f.path_of("paris1").unwrap()).unwrap();
-    assert_eq!(text.matches("LAST-MODIFIED:20261210T120000Z").count(), 1, "{text}");
+    assert_eq!(
+        text.matches("LAST-MODIFIED:20261210T120000Z").count(),
+        1,
+        "{text}"
+    );
     assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1);
 }
 
@@ -398,7 +559,10 @@ fn register_timezones_resolves_custom_tzids() {
     let tz = rosie_calendar::tz::Tz::fixed(0);
     assert!(!tz.is_known("Custom Zone"));
     sync_and_wait(&svc, &mut seen);
-    assert_eq!(svc.calendars().iter().map(|c| c.event_count).sum::<usize>(), 1);
+    assert_eq!(
+        svc.calendars().iter().map(|c| c.event_count).sum::<usize>(),
+        1
+    );
     svc.register_timezones(&tz);
     assert!(tz.is_known("Custom Zone"));
 }

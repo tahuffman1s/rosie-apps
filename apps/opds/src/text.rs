@@ -3,8 +3,9 @@
 /// The Unicode character of a Windows-1252 byte in 0x80..=0x9F (undefined ones map to U+FFFD).
 pub fn cp1252(b: u8) -> char {
     const HIGH: [char; 32] = [
-        '€', '\u{fffd}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{fffd}', 'Ž', '\u{fffd}', '\u{fffd}', '‘', '’', '“', '”',
-        '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{fffd}', 'ž', 'Ÿ',
+        '€', '\u{fffd}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{fffd}', 'Ž',
+        '\u{fffd}', '\u{fffd}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ',
+        '\u{fffd}', 'ž', 'Ÿ',
     ];
     match b {
         0x80..=0x9f => HIGH[(b - 0x80) as usize],
@@ -24,7 +25,8 @@ fn charset_by_name(name: &str) -> Option<Charset> {
     let n = name.trim().trim_matches(['"', '\'']).to_ascii_lowercase();
     match n.as_str() {
         "utf-8" | "utf8" | "us-ascii" | "ascii" => Some(Charset::Utf8),
-        "iso-8859-1" | "iso8859-1" | "latin1" | "latin-1" | "windows-1252" | "cp1252" | "iso-8859-15" => Some(Charset::Latin1),
+        "iso-8859-1" | "iso8859-1" | "latin1" | "latin-1" | "windows-1252" | "cp1252"
+        | "iso-8859-15" => Some(Charset::Latin1),
         "utf-16" | "utf-16le" => Some(Charset::Utf16Le),
         "utf-16be" => Some(Charset::Utf16Be),
         _ => None,
@@ -36,12 +38,25 @@ fn value_after<'a>(s: &'a str, key: &str) -> Option<&'a str> {
     let at = s.to_ascii_lowercase().find(key)? + key.len();
     let v = s[at..].trim_start().strip_prefix('=')?.trim_start();
     let v = v.trim_start_matches(['"', '\'']);
-    let end = v.find(|c: char| c == '"' || c == '\'' || c == ';' || c == '>' || c == '?' || c.is_whitespace()).unwrap_or(v.len());
+    let end = v
+        .find(|c: char| {
+            c == '"' || c == '\'' || c == ';' || c == '>' || c == '?' || c.is_whitespace()
+        })
+        .unwrap_or(v.len());
     Some(&v[..end])
 }
 
 fn utf16(body: &[u8], le: bool) -> String {
-    let units: Vec<u16> = body.chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+    let units: Vec<u16> = body
+        .chunks_exact(2)
+        .map(|c| {
+            if le {
+                u16::from_le_bytes([c[0], c[1]])
+            } else {
+                u16::from_be_bytes([c[0], c[1]])
+            }
+        })
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -79,7 +94,10 @@ pub fn decode(body: &[u8], content_type: &str) -> String {
 /// Collapse every run of whitespace (no-break spaces too) to one space and trim.
 pub fn squash(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for w in s.split(|c: char| c.is_whitespace() || c == '\u{a0}' || c == '\u{feff}').filter(|w| !w.is_empty()) {
+    for w in s
+        .split(|c: char| c.is_whitespace() || c == '\u{a0}' || c == '\u{feff}')
+        .filter(|w| !w.is_empty())
+    {
         if !out.is_empty() {
             out.push(' ');
         }
@@ -128,13 +146,31 @@ mod tests {
         assert_eq!(decode(b"\xef\xbb\xbfhi", ""), "hi");
         assert_eq!(decode(b"\xff\xfeh\x00i\x00", ""), "hi");
         assert_eq!(decode(b"\xfe\xff\x00h\x00i", ""), "hi");
-        assert_eq!(decode(b"caf\xe9 \x93x\x94", "text/xml; charset=ISO-8859-1"), "café “x”");
-        assert_eq!(decode(b"<?xml version='1.0' encoding='windows-1252'?><a>\x80</a>", "text/xml"), "<?xml version='1.0' encoding='windows-1252'?><a>€</a>");
-        assert_eq!(decode(b"<meta charset=\"latin1\">\xfc", "text/html"), "<meta charset=\"latin1\">ü");
+        assert_eq!(
+            decode(b"caf\xe9 \x93x\x94", "text/xml; charset=ISO-8859-1"),
+            "café “x”"
+        );
+        assert_eq!(
+            decode(
+                b"<?xml version='1.0' encoding='windows-1252'?><a>\x80</a>",
+                "text/xml"
+            ),
+            "<?xml version='1.0' encoding='windows-1252'?><a>€</a>"
+        );
+        assert_eq!(
+            decode(b"<meta charset=\"latin1\">\xfc", "text/html"),
+            "<meta charset=\"latin1\">ü"
+        );
         // Valid UTF-8 mislabelled as Latin-1 stays UTF-8.
-        assert_eq!(decode("café".as_bytes(), "text/xml; charset=iso-8859-1"), "café");
+        assert_eq!(
+            decode("café".as_bytes(), "text/xml; charset=iso-8859-1"),
+            "café"
+        );
         // Unknown set: lossy UTF-8.
-        assert_eq!(decode(b"a\xffb", "text/xml; charset=shift_jis"), "a\u{fffd}b");
+        assert_eq!(
+            decode(b"a\xffb", "text/xml; charset=shift_jis"),
+            "a\u{fffd}b"
+        );
         assert_eq!(decode("plain ✓".as_bytes(), ""), "plain ✓");
     }
 

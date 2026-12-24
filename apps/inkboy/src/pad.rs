@@ -22,7 +22,12 @@ pub const SCALE: i32 = 5;
 pub const BEZEL: Rect = Rect::new(0, 0, 825, 884);
 /// Where the picture is: room for the Game Boy's at five panel dots a game dot. A picture of
 /// another size is placed in it by its [`View`].
-pub const PICTURE: Rect = Rect::new(12, 104, (W as i32 * SCALE) as u32, (H as i32 * SCALE) as u32);
+pub const PICTURE: Rect = Rect::new(
+    12,
+    104,
+    (W as i32 * SCALE) as u32,
+    (H as i32 * SCALE) as u32,
+);
 
 /// The sizes of picture a machine can have: the Game Boy's, the Game Boy Advance's.
 const SIZES: [(usize, usize); 2] = [(W, H), (240, 160)];
@@ -78,7 +83,16 @@ impl View {
     pub fn sharp(w: usize, h: usize) -> View {
         let full = View::full(w, h);
         let (pw, ph) = (w * 3, h * 3);
-        View { w, h, num: 3, den: 1, x0: full.x0 + (full.pw - pw) / 2, y0: full.y0 + (full.ph - ph) / 2, pw, ph }
+        View {
+            w,
+            h,
+            num: 3,
+            den: 1,
+            x0: full.x0 + (full.pw - pw) / 2,
+            y0: full.y0 + (full.ph - ph) / 2,
+            pw,
+            ph,
+        }
     }
 
     /// Whether each game dot is three panel dots: [`sharp`](Self::sharp).
@@ -94,13 +108,25 @@ impl View {
         let (num, den) = (num / g, den / g);
         let (pw, ph) = ((w * num).div_ceil(den), (h * num).div_ceil(den));
         // At the top, as a console's screen is, the room left over under it.
-        View { w, h, num, den, x0: (aw - pw) / 2, y0: 0, pw, ph }
+        View {
+            w,
+            h,
+            num,
+            den,
+            x0: (aw - pw) / 2,
+            y0: 0,
+            pw,
+            ph,
+        }
     }
 
     /// The picture whose greys are `len` long: the Game Boy's unless another size has as
     /// many.
     pub fn for_len(len: usize) -> View {
-        let (w, h) = SIZES.into_iter().find(|(w, h)| w * h == len).unwrap_or((W, H));
+        let (w, h) = SIZES
+            .into_iter()
+            .find(|(w, h)| w * h == len)
+            .unwrap_or((W, H));
         View::of(w, h)
     }
 
@@ -137,7 +163,11 @@ impl View {
 }
 
 fn gcd(a: usize, b: usize) -> usize {
-    if b == 0 { a } else { gcd(b, a % b) }
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
 }
 
 /// The strip of the glass under the picture that holds the console's name.
@@ -228,14 +258,17 @@ const R_KEY: Rect = Rect::new(825 - 150, 694, 150, 60);
 const SHOULDER_EDGE: i32 = 16;
 const SHOULDER_HELD: i32 = 6;
 
-
 /// Where the buttons under the front are, on the Game Boy.
 const CONTROLS: Rect = Rect::new(0, 884, 825, 316);
 
 /// How far up the buttons are on a look: on the Advance, whose front is shorter, they are
 /// in the middle of the controller between its shoulder buttons and its bottom.
 fn rise(look: Look) -> i32 {
-    if look == Look::Advance { 72 } else { 0 }
+    if look == Look::Advance {
+        72
+    } else {
+        0
+    }
 }
 
 fn raised(r: Rect, look: Look) -> Rect {
@@ -245,7 +278,13 @@ fn raised(r: Rect, look: Look) -> Rect {
 /// Draw with `f` some of the buttons, in `area` where they are on the Game Boy, into `c`
 /// where they are on `look`; returns where that is. With `over`, only what `f` drew
 /// (not the body's grey) is put on what is there.
-fn at_controls(c: &mut Canvas, look: Look, area: Rect, over: bool, f: impl FnOnce(&mut Canvas)) -> Rect {
+fn at_controls(
+    c: &mut Canvas,
+    look: Look,
+    area: Rect,
+    over: bool,
+    f: impl FnOnce(&mut Canvas),
+) -> Rect {
     let up = rise(look);
     if up == 0 {
         f(c);
@@ -278,7 +317,12 @@ fn at_controls(c: &mut Canvas, look: Look, area: Rect, over: bool, f: impl FnOnc
 pub fn game_area(look: Look) -> Rect {
     if look == Look::Advance {
         let v = View::full(240, 160);
-        Rect::new(PICTURE.x + v.x0 as i32, PICTURE.y + v.y0 as i32, v.pw as u32, v.ph as u32)
+        Rect::new(
+            PICTURE.x + v.x0 as i32,
+            PICTURE.y + v.y0 as i32,
+            v.pw as u32,
+            v.ph as u32,
+        )
     } else {
         PICTURE
     }
@@ -436,7 +480,14 @@ fn key(c: &mut Canvas, r: Rect, s: &str, down: bool) {
 /// bottom left), its word `size` big.
 pub fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 4], size: i32) {
     let (face_grey, mark) = face_and_mark();
-    let face = |dx: i32| Rect::new(r.x + dx, r.y + dx, r.w - KEY_LIFT as u32, r.h - KEY_LIFT as u32);
+    let face = |dx: i32| {
+        Rect::new(
+            r.x + dx,
+            r.y + dx,
+            r.w - KEY_LIFT as u32,
+            r.h - KEY_LIFT as u32,
+        )
+    };
     let round = |c: &mut Canvas, at: Rect, grey: Option<u8>| {
         let rad = (at.h as i32 / 2) & !3;
         let radii = corners.map(|on| if on { rad } else { 0 });
@@ -453,7 +504,8 @@ pub fn key_shaped(c: &mut Canvas, r: Rect, s: &str, down: bool, corners: [bool; 
                             let (px, py) = (at.x + x, at.y + y);
                             // The 2-dot checkerboard of `shade`, by place on the screen.
                             let dark = ((px - at.x) / 2 + (py - at.y) / 2) % 2 == 1;
-                            c.pixels[(py * c.width as i32 + px) as usize] = if dark { INK } else { PAPER };
+                            c.pixels[(py * c.width as i32 + px) as usize] =
+                                if dark { INK } else { PAPER };
                         }
                     }
                 }
@@ -481,12 +533,24 @@ fn draw_shoulders(c: &mut Canvas, down: u16) {
 fn shoulder(c: &mut Canvas, r: Rect, s: &str, down: bool, radii: [i32; 4]) {
     plate(c, r, radii, 4, INK);
     let edge = if down { SHOULDER_HELD } else { SHOULDER_EDGE };
-    let face = Rect::new(r.x, r.bottom() - edge - (r.h as i32 - SHOULDER_EDGE), r.w, r.h - SHOULDER_EDGE as u32);
+    let face = Rect::new(
+        r.x,
+        r.bottom() - edge - (r.h as i32 - SHOULDER_EDGE),
+        r.w,
+        r.h - SHOULDER_EDGE as u32,
+    );
     plate(c, face, radii.map(|v| v.min(face.h as i32 / 2)), 4, PAPER);
     // A line across the face, as the ridge of the real one.
     let y = face.y + face.h as i32 - 10;
     c.fill_rect(Rect::new(face.x + 16, y, face.w - 32, 2), INK);
-    pixel::mid_of(c, s, Rect::new(face.x, face.y, face.w, face.h - 10), 3, INK, true);
+    pixel::mid_of(
+        c,
+        s,
+        Rect::new(face.x, face.y, face.w, face.h - 10),
+        3,
+        INK,
+        true,
+    );
 }
 
 /// MENU, pressed or not; returns its place.
@@ -498,7 +562,11 @@ pub fn draw_rewind_key(c: &mut Canvas, down: bool, look: Look) -> Rect {
 /// Where a key of the bottom row (rewind, SELECT, START, fast forward) is on a look: on an
 /// Advance, at the bottom of its controller (above its edge), not moved up with the rest.
 fn bottom(r: Rect, look: Look) -> Rect {
-    if look == Look::Advance { Rect::new(r.x, r.y - 14, r.w, r.h) } else { r }
+    if look == Look::Advance {
+        Rect::new(r.x, r.y - 14, r.w, r.h)
+    } else {
+        r
+    }
 }
 
 /// A key of the bottom row drawn where it is on a look; returns where.
@@ -527,7 +595,12 @@ pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
 /// The screenshot key alone, up or down; returns its place.
 pub fn draw_shot(c: &mut Canvas, down: bool, look: Look) -> Rect {
     let (x, y) = shot_at(look);
-    let r = Rect::new(x - MENU_R, y - MENU_R, 2 * MENU_R as u32 + 8, 2 * MENU_R as u32 + 8);
+    let r = Rect::new(
+        x - MENU_R,
+        y - MENU_R,
+        2 * MENU_R as u32 + 8,
+        2 * MENU_R as u32 + 8,
+    );
     c.fill_rect(r, BODY_GREY);
     shot_key(c, (x, y), down);
     r
@@ -563,9 +636,6 @@ pub fn draw_turbo(c: &mut Canvas, a: bool, on: bool, look: Look) -> Rect {
     })
 }
 
-
-
-
 /// Where the turbo toggle of the button at `at` lies, as an angle round it (degrees, from
 /// the right, down positive): A's up and to its right, B's up and to its left, as a
 /// GameCube pad's X and Y beside its A.
@@ -573,7 +643,11 @@ fn turbo_side(at: (i32, i32)) -> f32 {
     // (Away from the other button: mirrored with them for the left hand.)
     let outer = if at.0 > 412 { -45.0 } else { -135.0 };
     let inner = if at.0 > 412 { -135.0 } else { -45.0 };
-    if at == a_at() { outer } else { inner }
+    if at == a_at() {
+        outer
+    } else {
+        inner
+    }
 }
 
 /// How far an angle is from another, either way round (degrees).
@@ -596,7 +670,12 @@ fn turbo_area(at: (i32, i32)) -> Rect {
         }
     }
     let (x0, y0) = (x0 as i32 - 2, y0 as i32 - 2);
-    Rect::new(x0, y0, (x1 as i32 - x0) as u32 + LIFT as u32 + 4, (y1 as i32 - y0) as u32 + LIFT as u32 + 4)
+    Rect::new(
+        x0,
+        y0,
+        (x1 as i32 - x0) as u32 + LIFT as u32 + 4,
+        (y1 as i32 - y0) as u32 + LIFT as u32 + 4,
+    )
 }
 
 /// Whether `x, y` is on the turbo toggle of the button at `at` (a little round it).
@@ -620,10 +699,15 @@ fn in_bean(at: (i32, i32), off: i32, x: i32, y: i32) -> bool {
         return true;
     }
     let (mid, cap) = ((r0 + r1) / 2.0, (r1 - r0) / 2.0);
-    [side - TURBO_SPAN / 2.0, side + TURBO_SPAN / 2.0].iter().any(|a| {
-        let (ex, ey) = (cx + mid * a.to_radians().cos(), cy + mid * a.to_radians().sin());
-        (x as f32 - ex).powi(2) + (y as f32 - ey).powi(2) <= cap * cap
-    })
+    [side - TURBO_SPAN / 2.0, side + TURBO_SPAN / 2.0]
+        .iter()
+        .any(|a| {
+            let (ex, ey) = (
+                cx + mid * a.to_radians().cos(),
+                cy + mid * a.to_radians().sin(),
+            );
+            (x as f32 - ex).powi(2) + (y as f32 - ey).powi(2) <= cap * cap
+        })
 }
 
 /// A turbo toggle: a chunky bean beside the button at `at`, a little apart from it,
@@ -648,15 +732,21 @@ fn turbo_key(c: &mut Canvas, at: (i32, i32), on: bool) {
     // the bean turns.
     let side = turbo_side(at).to_radians();
     let mid = (TURBO_IN + TURBO_OUT) as f32 / 2.0;
-    let (tx, ty) = ((at.0 + off) as f32 + mid * side.cos(), (at.1 + off) as f32 + mid * side.sin());
+    let (tx, ty) = (
+        (at.0 + off) as f32 + mid * side.cos(),
+        (at.1 + off) as f32 + mid * side.sin(),
+    );
     bolt(c, tx as i32 - 7, ty as i32 - 12, PAPER);
 }
-
 
 /// Where MENU's middle is on a look: on an Advance, just under its controller's raised
 /// edge (where the screen's own place is, not moved up with the other buttons).
 fn menu_at(look: Look) -> (i32, i32) {
-    if look == Look::Advance { (MENU_AT.0, bezel(look).bottom() + 40 + 6 + MENU_R) } else { MENU_AT }
+    if look == Look::Advance {
+        (MENU_AT.0, bezel(look).bottom() + 40 + 6 + MENU_R)
+    } else {
+        MENU_AT
+    }
 }
 
 /// Where the screenshot key's middle is on a look: beside MENU.
@@ -688,12 +778,25 @@ fn shot_key(c: &mut Canvas, (x, y): (i32, i32), down: bool) {
 /// The square MENU is drawn in, with its shadow, on a look.
 fn menu_area(look: Look) -> Rect {
     let (x, y) = menu_at(look);
-    Rect::new(x - MENU_R, y - MENU_R, 2 * MENU_R as u32 + 8, 2 * MENU_R as u32 + 8)
+    Rect::new(
+        x - MENU_R,
+        y - MENU_R,
+        2 * MENU_R as u32 + 8,
+        2 * MENU_R as u32 + 8,
+    )
 }
 
 /// A lightning bolt 14 dots wide and 24 high, its top left at `x, y`.
 fn bolt(c: &mut Canvas, x: i32, y: i32, grey: u8) {
-    const SHAPE: [(f32, f32); 7] = [(8.0, 0.0), (1.0, 14.0), (6.5, 14.0), (4.0, 24.0), (13.0, 9.0), (7.5, 9.0), (11.0, 0.0)];
+    const SHAPE: [(f32, f32); 7] = [
+        (8.0, 0.0),
+        (1.0, 14.0),
+        (6.5, 14.0),
+        (4.0, 24.0),
+        (13.0, 9.0),
+        (7.5, 9.0),
+        (11.0, 0.0),
+    ];
     let w = c.width as i32;
     for dy in 0..24 {
         for dx in 0..14 {
@@ -750,7 +853,15 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
         let left = inset(radii[0], top).max(inset(radii[3], bottom));
         let right = inset(radii[1], top).max(inset(radii[2], bottom));
         let h = step.min(r.bottom() - y);
-        c.fill_rect(Rect::new(r.x + left, y, (r.w as i32 - left - right).max(0) as u32, h as u32), grey);
+        c.fill_rect(
+            Rect::new(
+                r.x + left,
+                y,
+                (r.w as i32 - left - right).max(0) as u32,
+                h as u32,
+            ),
+            grey,
+        );
         y += step;
     }
 }
@@ -834,11 +945,29 @@ fn draw_controller(c: &mut Canvas, top: i32) {
     pixel::checker(c, Rect::new(0, top + 26, w as u32, 14), 2, INK_3, BODY_GREY);
     // The sides: lit on the left, in shade on the right, and the shaded underside.
     c.fill_rect(Rect::new(0, top + 10, 4, (h - top - 10) as u32), LINE);
-    pixel::checker(c, Rect::new(4, top + 16, 6, (h - top - 16) as u32), 2, LINE, BODY_GREY);
+    pixel::checker(
+        c,
+        Rect::new(4, top + 16, 6, (h - top - 16) as u32),
+        2,
+        LINE,
+        BODY_GREY,
+    );
     c.fill_rect(Rect::new(w - 6, top + 10, 6, (h - top - 10) as u32), INK);
-    pixel::checker(c, Rect::new(w - 14, top + 10, 8, (h - top - 10) as u32), 2, INK, BODY_GREY);
+    pixel::checker(
+        c,
+        Rect::new(w - 14, top + 10, 8, (h - top - 10) as u32),
+        2,
+        INK,
+        BODY_GREY,
+    );
     c.fill_rect(Rect::new(0, h - 6, w as u32, 6), INK);
-    pixel::checker(c, Rect::new(6, h - 14, (w - 20) as u32, 8), 2, INK, BODY_GREY);
+    pixel::checker(
+        c,
+        Rect::new(6, h - 14, (w - 20) as u32, 8),
+        2,
+        INK,
+        BODY_GREY,
+    );
 }
 
 /// The grey of the console's body, the first console's, for every game.
@@ -893,7 +1022,9 @@ pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], lo
         draw_controller(c, bezel(look).bottom());
     }
     let gb = look != Look::Advance;
-    at_controls(c, look, CONTROLS, true, |c| draw_buttons(c, down, fast, turbo, gb));
+    at_controls(c, look, CONTROLS, true, |c| {
+        draw_buttons(c, down, fast, turbo, gb)
+    });
     if !gb {
         draw_shoulders(c, down);
         menu_key(c, menu_at(look), false);
@@ -905,7 +1036,12 @@ pub fn draw_controls(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], lo
 /// The bottom row: rewind, SELECT, START and fast forward, where they are on a look.
 fn draw_bottom_row(c: &mut Canvas, down: u16, fast: bool, look: Look) {
     key(c, bottom(REW, look), "\u{25c0}\u{25c0}", false);
-    key(c, bottom(SELECT, look), "SELECT", down & button::SELECT != 0);
+    key(
+        c,
+        bottom(SELECT, look),
+        "SELECT",
+        down & button::SELECT != 0,
+    );
     key(c, bottom(START, look), "START", down & button::START != 0);
     key(c, bottom(FAST, look), "\u{25b6}\u{25b6}", fast);
 }
@@ -925,11 +1061,30 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], gb: boo
     // its shadow. Held, it tips towards the shadow, and the arms held turn grey.
     let dirs = down & 0x0F;
     let (x, y) = dpad();
-    let across = |dx: i32, dy: i32| Rect::new(x - ARM + dx, y - ARM_W / 2 + dy, 2 * ARM as u32, ARM_W as u32);
-    let along = |dx: i32, dy: i32| Rect::new(x - ARM_W / 2 + dx, y - ARM + dy, ARM_W as u32, 2 * ARM as u32);
+    let across = |dx: i32, dy: i32| {
+        Rect::new(
+            x - ARM + dx,
+            y - ARM_W / 2 + dy,
+            2 * ARM as u32,
+            ARM_W as u32,
+        )
+    };
+    let along = |dx: i32, dy: i32| {
+        Rect::new(
+            x - ARM_W / 2 + dx,
+            y - ARM + dy,
+            ARM_W as u32,
+            2 * ARM as u32,
+        )
+    };
     // The shadow, its stepped corners as the cross's own: under where the pad stands, and
     // where it tips to, so that tipping uncovers only shadow.
-    for r in [across(0, 0), along(0, 0), across(LIFT, LIFT), along(LIFT, LIFT)] {
+    for r in [
+        across(0, 0),
+        along(0, 0),
+        across(LIFT, LIFT),
+        along(LIFT, LIFT),
+    ] {
         shade(c, Rect::new(r.x + 8, r.y, r.w - 16, r.h));
         shade(c, Rect::new(r.x, r.y + 8, r.w, r.h - 16));
     }
@@ -948,10 +1103,20 @@ fn draw_buttons(c: &mut Canvas, down: u16, fast: bool, turbo: [bool; 2], gb: boo
             let half = ARM - ARM_W / 2;
             let r = if dx != 0 {
                 let x0 = if dx > 0 { x + ARM_W / 2 } else { x - ARM + 8 };
-                Rect::new(x0, y - ARM_W / 2 + 8, (half - 8) as u32, (ARM_W - 16) as u32)
+                Rect::new(
+                    x0,
+                    y - ARM_W / 2 + 8,
+                    (half - 8) as u32,
+                    (ARM_W - 16) as u32,
+                )
             } else {
                 let y0 = if dy > 0 { y + ARM_W / 2 } else { y - ARM + 8 };
-                Rect::new(x - ARM_W / 2 + 8, y0, (ARM_W - 16) as u32, (half - 8) as u32)
+                Rect::new(
+                    x - ARM_W / 2 + 8,
+                    y0,
+                    (ARM_W - 16) as u32,
+                    (half - 8) as u32,
+                )
             };
             shade(c, r);
         }
@@ -997,9 +1162,18 @@ fn disc_shade(c: &mut Canvas, cx: i32, cy: i32, radius: i32, cell: i32) {
     let n = radius / cell;
     for row in -n..n {
         let my = row * cell + cell / 2;
-        let half = (((radius * radius - my * my).max(0) as f32).sqrt() / cell as f32).round() as i32;
+        let half =
+            (((radius * radius - my * my).max(0) as f32).sqrt() / cell as f32).round() as i32;
         if half > 0 {
-            shade(c, Rect::new(cx - half * cell, cy + row * cell, (2 * half * cell) as u32, cell as u32));
+            shade(
+                c,
+                Rect::new(
+                    cx - half * cell,
+                    cy + row * cell,
+                    (2 * half * cell) as u32,
+                    cell as u32,
+                ),
+            );
         }
     }
 }
@@ -1010,7 +1184,12 @@ pub fn pressed_areas(was: u16, now: u16, look: Look) -> Vec<Rect> {
     let mut out = Vec::new();
     if changed & 0x0F != 0 {
         let reach = ARM + LIFT;
-        out.push(Rect::new(dpad().0 - ARM, dpad().1 - ARM, (ARM + reach) as u32, (ARM + reach) as u32));
+        out.push(Rect::new(
+            dpad().0 - ARM,
+            dpad().1 - ARM,
+            (ARM + reach) as u32,
+            (ARM + reach) as u32,
+        ));
     }
     for (bit, at) in [(button::A, a_at()), (button::B, b_at())] {
         if changed & bit != 0 {
@@ -1040,8 +1219,19 @@ pub fn pressed_areas(was: u16, now: u16, look: Look) -> Vec<Rect> {
 /// edges stay sharp.
 pub fn paint(pixels: &mut [u8], width: usize, grey: &[u8], rect: Rect) {
     let r = rect.intersect(&PICTURE);
-    let at = ((r.x - PICTURE.x) as usize, (r.y - PICTURE.y) as usize, r.w as usize, r.h as usize);
-    paint_at(pixels, width, (PICTURE.x as usize, PICTURE.y as usize), grey, at);
+    let at = (
+        (r.x - PICTURE.x) as usize,
+        (r.y - PICTURE.y) as usize,
+        r.w as usize,
+        r.h as usize,
+    );
+    paint_at(
+        pixels,
+        width,
+        (PICTURE.x as usize, PICTURE.y as usize),
+        grey,
+        at,
+    );
 }
 
 /// The patterns a game dot's grey is shown as (Tusche's): the 5 by 5 one whose dots are
@@ -1071,13 +1261,36 @@ pub fn paint_at(
     area: (usize, usize, usize, usize),
 ) {
     let v = View::for_len(grey.len());
-    let view = tusche::View { w: v.w, h: v.h, num: v.num, den: v.den, phase: 0, x0: v.x0, y0: v.y0, pw: v.pw, ph: v.ph };
+    let view = tusche::View {
+        w: v.w,
+        h: v.h,
+        num: v.num,
+        den: v.den,
+        phase: 0,
+        x0: v.x0,
+        y0: v.y0,
+        pw: v.pw,
+        ph: v.ph,
+    };
     let (spread, centre) = patterns();
-    let mut target = Target { pixels, stride: width, origin };
+    let mut target = Target {
+        pixels,
+        stride: width,
+        origin,
+    };
     let levels = if four() { 4 } else { 2 };
     if v.threes() {
         // The pattern is the game dot's own: it lies from the picture's corner.
-        tusche::paint_levels(&mut target, grey, &view, centre, (v.x0, v.y0), area, 0, levels);
+        tusche::paint_levels(
+            &mut target,
+            grey,
+            &view,
+            centre,
+            (v.x0, v.y0),
+            area,
+            0,
+            levels,
+        );
     } else {
         tusche::paint_levels(&mut target, grey, &view, spread, (0, 0), area, 255, levels);
     }
@@ -1131,7 +1344,12 @@ mod tests {
     }
 
     /// [`paint_at`] as it is said: each panel dot asked which game dot it shows.
-    fn paint_plainly(pixels: &mut [u8], width: usize, grey: &[u8], (ax, ay, aw, ah): (usize, usize, usize, usize)) {
+    fn paint_plainly(
+        pixels: &mut [u8],
+        width: usize,
+        grey: &[u8],
+        (ax, ay, aw, ah): (usize, usize, usize, usize),
+    ) {
         let v = View::for_len(grey.len());
         for py in ay..ay + ah {
             for px in ax..ax + aw {
@@ -1169,9 +1387,18 @@ mod tests {
             seed ^= seed << 5;
             seed
         };
-        let grey: Vec<u8> = (0..240 * 160).map(|_| [0, 85, 170, 255, 128, 40][next() as usize % 6]).collect();
+        let grey: Vec<u8> = (0..240 * 160)
+            .map(|_| [0, 85, 170, 255, 128, 40][next() as usize % 6])
+            .collect();
         let (w, h) = (PICTURE.w as usize, PICTURE.h as usize);
-        let areas = [(0, 0, w, h), (40, 80, 40, 40), (760, 520, 40, 40), (3, 7, 11, 13), (0, 500, 800, 220), (797, 0, 3, 720)];
+        let areas = [
+            (0, 0, w, h),
+            (40, 80, 40, 40),
+            (760, 520, 40, 40),
+            (3, 7, 11, 13),
+            (0, 500, 800, 220),
+            (797, 0, 3, 720),
+        ];
         for area in areas {
             let (mut a, mut b) = (vec![7u8; w * h], vec![7u8; w * h]);
             paint_at(&mut a, w, (0, 0), &grey, area);
@@ -1183,7 +1410,11 @@ mod tests {
     #[test]
     fn fingers_find_their_buttons() {
         assert_eq!(hit(400, 400, Look::GameBoy), Hit::Screen(388, 296));
-        assert_eq!(hit(400, 70, Look::GameBoy), Hit::Menu, "the front above the screen");
+        assert_eq!(
+            hit(400, 70, Look::GameBoy),
+            Hit::Menu,
+            "the front above the screen"
+        );
         assert_eq!(hit(379, 916, Look::GameBoy), Hit::Menu);
         assert_eq!(hit(445, 916, Look::GameBoy), Hit::Shot);
         let (mx, my) = menu_at(Look::Advance);
@@ -1201,7 +1432,10 @@ mod tests {
         assert_eq!(hit(90, 1008, Look::GameBoy), Hit::Buttons(button::LEFT));
         assert_eq!(hit(195, 900, Look::GameBoy), Hit::Buttons(button::UP));
         assert_eq!(hit(190, 1100, Look::GameBoy), Hit::Buttons(button::DOWN));
-        assert_eq!(hit(270, 923, Look::GameBoy), Hit::Buttons(button::UP | button::RIGHT));
+        assert_eq!(
+            hit(270, 923, Look::GameBoy),
+            Hit::Buttons(button::UP | button::RIGHT)
+        );
         assert_eq!(hit(190, 1003, Look::GameBoy), Hit::Buttons(0));
         assert_eq!(hit(650, 1190, Look::GameBoy), Hit::Buttons(0));
         // On the Advance, L and R are tabs under the glass; while a menu shows, the glass
@@ -1263,10 +1497,34 @@ mod tests {
     fn a_wider_picture_fills_the_width_on_white() {
         let v = View::of(240, 160);
         // Ten panel dots for three game dots: 800 across, 534 down, at the top.
-        assert_eq!(v, View { w: 240, h: 160, num: 10, den: 3, x0: 0, y0: 0, pw: 800, ph: 534 });
+        assert_eq!(
+            v,
+            View {
+                w: 240,
+                h: 160,
+                num: 10,
+                den: 3,
+                x0: 0,
+                y0: 0,
+                pw: 800,
+                ph: 534
+            }
+        );
         assert_eq!(View::for_len(240 * 160), v);
         assert_eq!(View::for_len(W * H), View::of(W, H));
-        assert_eq!(View::of(W, H), View { w: W, h: H, num: 5, den: 1, x0: 0, y0: 0, pw: 800, ph: 720 });
+        assert_eq!(
+            View::of(W, H),
+            View {
+                w: W,
+                h: H,
+                num: 5,
+                den: 1,
+                x0: 0,
+                y0: 0,
+                pw: 800,
+                ph: 720
+            }
+        );
         // A tile of 40 panel dots shows the game dots it touches; the white around none.
         assert_eq!(v.dots_across(0, 40), (0, 12));
         assert_eq!(v.dots_across(40, 80), (12, 24));
@@ -1295,5 +1553,4 @@ mod tests {
         let i = (PICTURE.y as usize + 300) * 825 + PICTURE.x as usize;
         assert_eq!(adv[i + 100..i + 140], gb[i + 100..i + 140]);
     }
-
 }

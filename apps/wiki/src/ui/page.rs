@@ -58,7 +58,11 @@ impl Typo {
     }
 
     fn family(&self) -> Family {
-        if self.serif { Family::Serif } else { Family::Sans }
+        if self.serif {
+            Family::Serif
+        } else {
+            Family::Sans
+        }
     }
 
     pub fn style(&self, kind: Kind) -> TextStyle {
@@ -70,7 +74,9 @@ impl Typo {
             Kind::Heading(3) => TextStyle::new(family, pt + 1.5, 700, 1.25),
             Kind::Heading(_) => TextStyle::new(family, pt, 700, 1.3),
             Kind::Quote => TextStyle::new(family, pt, 400, lh).color(INK_2),
-            Kind::Note | Kind::Figure => TextStyle::new(family, (pt - 2.0).max(9.0), 400, 1.32).color(INK_2),
+            Kind::Note | Kind::Figure => {
+                TextStyle::new(family, (pt - 2.0).max(9.0), 400, 1.32).color(INK_2)
+            }
             Kind::Pre => TextStyle::new(Family::Mono, (pt - 2.5).max(8.5), 400, 1.3),
             Kind::Table => TextStyle::new(Family::Sans, (pt - 2.0).max(9.0), 400, 1.28),
             Kind::Para | Kind::Item | Kind::Rule => TextStyle::new(family, pt, 400, lh),
@@ -125,9 +131,22 @@ fn run_style(base: TextStyle, s: Style) -> TextStyle {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     /// One line of text in one style, from (x, y) on, `w` wide.
-    Text { x: i32, y: i32, w: u32, text: String, style: TextStyle },
-    Fill { r: Rect, grey: u8 },
-    Image { r: Rect, src: String, formula: bool },
+    Text {
+        x: i32,
+        y: i32,
+        w: u32,
+        text: String,
+        style: TextStyle,
+    },
+    Fill {
+        r: Rect,
+        grey: u8,
+    },
+    Image {
+        r: Rect,
+        src: String,
+        formula: bool,
+    },
 }
 
 impl Op {
@@ -177,8 +196,20 @@ struct Line {
 }
 
 enum Atom {
-    Word { text: String, st: Style, link: Option<u32>, glue: bool, w: u32 },
-    Img { src: String, w: u32, h: u32, formula: bool, glue: bool },
+    Word {
+        text: String,
+        st: Style,
+        link: Option<u32>,
+        glue: bool,
+        w: u32,
+    },
+    Img {
+        src: String,
+        w: u32,
+        h: u32,
+        formula: bool,
+        glue: bool,
+    },
     Break,
 }
 
@@ -198,7 +229,10 @@ impl Atom {
 }
 
 fn style_key(s: &TextStyle) -> u64 {
-    (s.family as u64) | ((s.size_pt * 16.0) as u64) << 8 | (s.weight as u64) << 32 | (s.italic as u64) << 48
+    (s.family as u64)
+        | ((s.size_pt * 16.0) as u64) << 8
+        | (s.weight as u64) << 32
+        | (s.italic as u64) << 48
 }
 
 /// Widths of words already measured: an article says "the" a thousand times.
@@ -224,8 +258,13 @@ impl Widths {
 
     fn space(&mut self, text: &mut Text, style: &TextStyle) -> u32 {
         *self.spaces.entry(style_key(style)).or_insert_with(|| {
-            let (with, without) = (text.width("n n n n n n n n n", style), text.width("nnnnnnnnn", style));
-            ((with.saturating_sub(without)) as f32 / 8.0).round().max(2.0) as u32
+            let (with, without) = (
+                text.width("n n n n n n n n n", style),
+                text.width("nnnnnnnnn", style),
+            );
+            ((with.saturating_sub(without)) as f32 / 8.0)
+                .round()
+                .max(2.0) as u32
         })
     }
 }
@@ -263,8 +302,16 @@ impl Setter<'_> {
                         let ex = base.px() * 0.5 / 100.0;
                         (w, h) = (w * ex, h * ex);
                     }
-                    let fit = (width as f32 / w).min(self.page_h as f32 * 0.5 / h).min(1.0);
-                    out.push(Atom::Img { src: src.clone(), w: (w * fit).round().max(1.0) as u32, h: (h * fit).round().max(1.0) as u32, formula: *formula, glue: !spaced });
+                    let fit = (width as f32 / w)
+                        .min(self.page_h as f32 * 0.5 / h)
+                        .min(1.0);
+                    out.push(Atom::Img {
+                        src: src.clone(),
+                        w: (w * fit).round().max(1.0) as u32,
+                        h: (h * fit).round().max(1.0) as u32,
+                        formula: *formula,
+                        glue: !spaced,
+                    });
                     spaced = false;
                 }
                 Inline::Text { text, style, link } => {
@@ -282,7 +329,13 @@ impl Setter<'_> {
                         first = false;
                         let w = self.widths.word(self.text, word, &st);
                         if w <= width {
-                            out.push(Atom::Word { text: word.to_string(), st: *style, link: *link, glue: !spaced, w });
+                            out.push(Atom::Word {
+                                text: word.to_string(),
+                                st: *style,
+                                link: *link,
+                                glue: !spaced,
+                                w,
+                            });
                         } else {
                             // One endless word (an address): cut it where the line ends.
                             let mut rest = word;
@@ -292,7 +345,9 @@ impl Setter<'_> {
                                 let mut pw = self.widths.word(self.text, rest, &st);
                                 while pw > width && end > 1 {
                                     // Shorten in proportion, then by a character at a time.
-                                    let guess = ((end as u64 * width as u64 / pw.max(1) as u64) as usize).clamp(1, end - 1);
+                                    let guess = ((end as u64 * width as u64 / pw.max(1) as u64)
+                                        as usize)
+                                        .clamp(1, end - 1);
                                     end = guess;
                                     while !rest.is_char_boundary(end) {
                                         end -= 1;
@@ -304,7 +359,13 @@ impl Setter<'_> {
                                     }
                                     pw = self.text.width(&rest[..end], &st);
                                 }
-                                out.push(Atom::Word { text: rest[..end].to_string(), st: *style, link: *link, glue, w: pw.min(width) });
+                                out.push(Atom::Word {
+                                    text: rest[..end].to_string(),
+                                    st: *style,
+                                    link: *link,
+                                    glue,
+                                    w: pw.min(width),
+                                });
                                 rest = &rest[end..];
                                 glue = false;
                             }
@@ -363,9 +424,26 @@ impl Setter<'_> {
 
     /// Place the atoms of one line. Words that follow each other in one style are drawn as
     /// one piece of text, so their spacing is the font's own.
-    fn line(&mut self, atoms: &[Atom], base: &TextStyle, space: u32, width: u32, align: Al) -> Line {
+    fn line(
+        &mut self,
+        atoms: &[Atom],
+        base: &TextStyle,
+        space: u32,
+        width: u32,
+        align: Al,
+    ) -> Line {
         let base_h = line_h(base);
-        let tallest = atoms.iter().map(|a| if let Atom::Img { h, .. } = a { *h + 4 } else { 0 }).max().unwrap_or(0);
+        let tallest = atoms
+            .iter()
+            .map(|a| {
+                if let Atom::Img { h, .. } = a {
+                    *h + 4
+                } else {
+                    0
+                }
+            })
+            .max()
+            .unwrap_or(0);
         let h = base_h.max(tallest);
         let top = ((h - base_h) / 2) as i32;
         let (mut ops, mut links) = (Vec::new(), Vec::new());
@@ -377,15 +455,32 @@ impl Setter<'_> {
             }
             match &atoms[i] {
                 Atom::Break => i += 1,
-                Atom::Img { src, w, h: ih, formula, .. } => {
-                    ops.push(Op::Image { r: Rect::new(x, (h as i32 - *ih as i32) / 2, *w, *ih), src: src.clone(), formula: *formula });
+                Atom::Img {
+                    src,
+                    w,
+                    h: ih,
+                    formula,
+                    ..
+                } => {
+                    ops.push(Op::Image {
+                        r: Rect::new(x, (h as i32 - *ih as i32) / 2, *w, *ih),
+                        src: src.clone(),
+                        formula: *formula,
+                    });
                     x += *w as i32;
                     i += 1;
                 }
                 Atom::Word { text, st, link, .. } => {
                     let mut run = text.clone();
                     let mut j = i + 1;
-                    while let Some(Atom::Word { text: t, st: s2, link: l2, glue, .. }) = atoms.get(j) {
+                    while let Some(Atom::Word {
+                        text: t,
+                        st: s2,
+                        link: l2,
+                        glue,
+                        ..
+                    }) = atoms.get(j)
+                    {
                         if s2 != st || l2 != link {
                             break;
                         }
@@ -396,17 +491,35 @@ impl Setter<'_> {
                         j += 1;
                     }
                     let style = run_style(*base, *st);
-                    let w = if j == i + 1 { atoms[i].width() } else { self.text.width(&run, &style) };
+                    let w = if j == i + 1 {
+                        atoms[i].width()
+                    } else {
+                        self.text.width(&run, &style)
+                    };
                     let rh = line_h(&style);
-                    let y = top + if st.shift < 0 { base_h as i32 - rh as i32 } else { 0 };
+                    let y = top
+                        + if st.shift < 0 {
+                            base_h as i32 - rh as i32
+                        } else {
+                            0
+                        };
                     if let Some(l) = link {
                         // A quiet line under the words: enough to find a link, not enough
                         // to make a page of them hard to read.
                         let under = top + (base_h as f32 * 0.5 + base.px() * 0.42).round() as i32;
-                        ops.push(Op::Fill { r: Rect::new(x, under, w, 1), grey: INK_3 });
+                        ops.push(Op::Fill {
+                            r: Rect::new(x, under, w, 1),
+                            grey: INK_3,
+                        });
                         links.push((Rect::new(x, 0, w, h), *l));
                     }
-                    ops.push(Op::Text { x, y, w, text: run, style });
+                    ops.push(Op::Text {
+                        x,
+                        y,
+                        w,
+                        text: run,
+                        style,
+                    });
                     x += w as i32;
                     i = j;
                 }
@@ -431,7 +544,14 @@ impl Setter<'_> {
                     best = best.max(x);
                     x = 0;
                 }
-                a => x += a.width() + if i == 0 || a.glue() || x == 0 { 0 } else { space },
+                a => {
+                    x += a.width()
+                        + if i == 0 || a.glue() || x == 0 {
+                            0
+                        } else {
+                            space
+                        }
+                }
             }
             if x >= cap {
                 return cap;
@@ -442,7 +562,12 @@ impl Setter<'_> {
 
     /// The widest single word (a column is not made narrower than its longest word, within reason).
     fn widest_word(&mut self, inl: &[Inline], base: &TextStyle, cap: u32) -> u32 {
-        self.atoms(inl, base, cap).iter().map(Atom::width).max().unwrap_or(0).min(cap)
+        self.atoms(inl, base, cap)
+            .iter()
+            .map(Atom::width)
+            .max()
+            .unwrap_or(0)
+            .min(cap)
     }
 
     fn rows_of(lines: Vec<Line>, x: i32, block: usize) -> Vec<Row> {
@@ -455,7 +580,15 @@ impl Setter<'_> {
                 l.links.iter_mut().for_each(|(r, _)| r.x += x);
                 // No single line of a paragraph alone at the foot or the head of a page.
                 let keep = n >= 2 && (i == 0 || (n >= 3 && i == n - 2));
-                Row { h: l.h, gap: 0, ops: l.ops, links: l.links, keep, block, first: i == 0 }
+                Row {
+                    h: l.h,
+                    gap: 0,
+                    ops: l.ops,
+                    links: l.links,
+                    keep,
+                    block,
+                    first: i == 0,
+                }
             })
             .collect()
     }
@@ -464,31 +597,71 @@ impl Setter<'_> {
     fn block(&mut self, b: &Block, index: usize, width: u32) -> (Kind, Vec<Row>) {
         match b {
             Block::Heading { level, text } => {
-                let kind = if *level == 1 { Kind::Title } else { Kind::Heading(*level) };
+                let kind = if *level == 1 {
+                    Kind::Title
+                } else {
+                    Kind::Heading(*level)
+                };
                 let lines = self.flow(text, &self.typo.style(kind), width, Al::Left);
                 let mut rows = Self::rows_of(lines, 0, index);
                 rows.iter_mut().for_each(|r| r.keep = true);
                 (kind, rows)
             }
-            Block::Para(t) => (Kind::Para, Self::rows_of(self.flow(t, &self.typo.style(Kind::Para), width, Al::Left), 0, index)),
-            Block::Note(t) => (Kind::Note, Self::rows_of(self.flow(t, &self.typo.style(Kind::Note), width, Al::Left), 0, index)),
+            Block::Para(t) => (
+                Kind::Para,
+                Self::rows_of(
+                    self.flow(t, &self.typo.style(Kind::Para), width, Al::Left),
+                    0,
+                    index,
+                ),
+            ),
+            Block::Note(t) => (
+                Kind::Note,
+                Self::rows_of(
+                    self.flow(t, &self.typo.style(Kind::Note), width, Al::Left),
+                    0,
+                    index,
+                ),
+            ),
             Block::Quote(t) => {
-                let lines = self.flow(t, &self.typo.style(Kind::Quote), width.saturating_sub(INDENT as u32), Al::Left);
+                let lines = self.flow(
+                    t,
+                    &self.typo.style(Kind::Quote),
+                    width.saturating_sub(INDENT as u32),
+                    Al::Left,
+                );
                 let mut rows = Self::rows_of(lines, INDENT, index);
                 for r in &mut rows {
-                    r.ops.push(Op::Fill { r: Rect::new(6, 0, 4, r.h), grey: LINE });
+                    r.ops.push(Op::Fill {
+                        r: Rect::new(6, 0, 4, r.h),
+                        grey: LINE,
+                    });
                 }
                 (Kind::Quote, rows)
             }
-            Block::Item { depth, marker, text } => {
+            Block::Item {
+                depth,
+                marker,
+                text,
+            } => {
                 let style = self.typo.style(Kind::Item);
                 let depth = (*depth).min(5) as i32;
-                let mw = if marker.is_empty() { 0 } else { self.widths.word(self.text, marker, &style) as i32 };
+                let mw = if marker.is_empty() {
+                    0
+                } else {
+                    self.widths.word(self.text, marker, &style) as i32
+                };
                 let x = INDENT * depth + (mw + 10).max(INDENT);
                 let lines = self.flow(text, &style, (width as i32 - x).max(120) as u32, Al::Left);
                 let mut rows = Self::rows_of(lines, x, index);
                 if let (Some(first), false) = (rows.first_mut(), marker.is_empty()) {
-                    first.ops.push(Op::Text { x: x - mw - 10, y: 0, w: mw as u32, text: marker.clone(), style });
+                    first.ops.push(Op::Text {
+                        x: x - mw - 10,
+                        y: 0,
+                        w: mw as u32,
+                        text: marker.clone(),
+                        style,
+                    });
                 }
                 (Kind::Item, rows)
             }
@@ -500,24 +673,73 @@ impl Setter<'_> {
                 let mut rows = Vec::new();
                 for line in t.lines() {
                     let chars: Vec<char> = line.replace('\t', "    ").chars().collect();
-                    for piece in if chars.is_empty() { vec![&chars[..]] } else { chars.chunks(per).collect() } {
+                    for piece in if chars.is_empty() {
+                        vec![&chars[..]]
+                    } else {
+                        chars.chunks(per).collect()
+                    } {
                         let s: String = piece.iter().collect();
                         let first = rows.is_empty();
-                        rows.push(Row { h, gap: 0, ops: vec![Op::Text { x: M, y: 0, w: width - M as u32, text: s, style }], links: Vec::new(), keep: false, block: index, first });
+                        rows.push(Row {
+                            h,
+                            gap: 0,
+                            ops: vec![Op::Text {
+                                x: M,
+                                y: 0,
+                                w: width - M as u32,
+                                text: s,
+                                style,
+                            }],
+                            links: Vec::new(),
+                            keep: false,
+                            block: index,
+                            first,
+                        });
                     }
                 }
                 (Kind::Pre, rows)
             }
             Block::Rule => {
-                let ops = vec![Op::Fill { r: Rect::new(width as i32 / 4, 4, width / 2, 1), grey: LINE }];
-                (Kind::Rule, vec![Row { h: 9, gap: 0, ops, links: Vec::new(), keep: false, block: index, first: true }])
+                let ops = vec![Op::Fill {
+                    r: Rect::new(width as i32 / 4, 4, width / 2, 1),
+                    grey: LINE,
+                }];
+                (
+                    Kind::Rule,
+                    vec![Row {
+                        h: 9,
+                        gap: 0,
+                        ops,
+                        links: Vec::new(),
+                        keep: false,
+                        block: index,
+                        first: true,
+                    }],
+                )
             }
             Block::Figure { src, w, h, caption } => {
                 // Pictures are stored small (for a phone's column); here they may grow some.
-                let scale = (width as f32 / *w as f32).min(self.page_h as f32 * 0.5 / *h as f32).min(1.6);
-                let (pw, ph) = ((*w as f32 * scale).round().max(1.0) as u32, (*h as f32 * scale).round().max(1.0) as u32);
+                let scale = (width as f32 / *w as f32)
+                    .min(self.page_h as f32 * 0.5 / *h as f32)
+                    .min(1.6);
+                let (pw, ph) = (
+                    (*w as f32 * scale).round().max(1.0) as u32,
+                    (*h as f32 * scale).round().max(1.0) as u32,
+                );
                 let r = Rect::new((width as i32 - pw as i32) / 2, 0, pw, ph);
-                let mut rows = vec![Row { h: ph, gap: 0, ops: vec![Op::Image { r, src: src.clone(), formula: false }], links: Vec::new(), keep: !caption.is_empty(), block: index, first: true }];
+                let mut rows = vec![Row {
+                    h: ph,
+                    gap: 0,
+                    ops: vec![Op::Image {
+                        r,
+                        src: src.clone(),
+                        formula: false,
+                    }],
+                    links: Vec::new(),
+                    keep: !caption.is_empty(),
+                    block: index,
+                    first: true,
+                }];
                 let lines = self.flow(caption, &self.typo.style(Kind::Figure), width, Al::Center);
                 let mut cap = Self::rows_of(lines, 0, index);
                 if let Some(c) = cap.first_mut() {
@@ -534,7 +756,13 @@ impl Setter<'_> {
     // ---------------------------------------------------------------- tables
 
     /// One cell set `w` wide (text only, padding outside): its lines stacked, and its height.
-    fn cell(&mut self, c: &Cell, style: &TextStyle, w: u32, align: Al) -> (Vec<Op>, Vec<(Rect, u32)>, u32) {
+    fn cell(
+        &mut self,
+        c: &Cell,
+        style: &TextStyle,
+        w: u32,
+        align: Al,
+    ) -> (Vec<Op>, Vec<(Rect, u32)>, u32) {
         let st = if c.head { style.weight(600) } else { *style };
         let (mut ops, mut links, mut y) = (Vec::new(), Vec::new(), 0i32);
         for mut l in self.flow(&c.text, &st, w, align) {
@@ -548,8 +776,19 @@ impl Setter<'_> {
     }
 
     /// A table row from cells already placed: (x, width, cell). A rule is drawn under it.
-    fn table_row(&mut self, cells: &[(i32, u32, &Cell, Al)], style: &TextStyle, width: u32, index: usize, first: bool) -> Row {
-        let mut row = Row { block: index, first, ..Default::default() };
+    fn table_row(
+        &mut self,
+        cells: &[(i32, u32, &Cell, Al)],
+        style: &TextStyle,
+        width: u32,
+        index: usize,
+        first: bool,
+    ) -> Row {
+        let mut row = Row {
+            block: index,
+            first,
+            ..Default::default()
+        };
         let mut tall = 0u32;
         let mut parts = Vec::new();
         for (x, w, c, al) in cells {
@@ -568,7 +807,10 @@ impl Setter<'_> {
             row.ops.extend(ops);
             row.links.extend(links);
         }
-        row.ops.push(Op::Fill { r: Rect::new(0, row.h as i32 - 1, width, 1), grey: LINE });
+        row.ops.push(Op::Fill {
+            r: Rect::new(0, row.h as i32 - 1, width, 1),
+            grey: LINE,
+        });
         row
     }
 
@@ -583,7 +825,18 @@ impl Setter<'_> {
         // A rule above the first row closes the table at the top.
         let top = |rows: &mut Vec<Row>| {
             let first = rows.is_empty();
-            rows.push(Row { h: 1, gap: if first { 0 } else { 4 }, ops: vec![Op::Fill { r: Rect::new(0, 0, width, 1), grey: LINE }], links: Vec::new(), keep: true, block: index, first });
+            rows.push(Row {
+                h: 1,
+                gap: if first { 0 } else { 4 },
+                ops: vec![Op::Fill {
+                    r: Rect::new(0, 0, width, 1),
+                    grey: LINE,
+                }],
+                links: Vec::new(),
+                keep: true,
+                block: index,
+                first,
+            });
         };
         let cols = t.columns();
         if t.facts || cols == 2 {
@@ -598,11 +851,35 @@ impl Setter<'_> {
             for r in &t.rows {
                 let first = rows.is_empty();
                 let row = match r.as_slice() {
-                    [a, b] => self.table_row(&[(0, name_w, a, Al::Left), (name_w as i32, width - name_w, b, Al::Left)], &style, width, index, first),
+                    [a, b] => self.table_row(
+                        &[
+                            (0, name_w, a, Al::Left),
+                            (name_w as i32, width - name_w, b, Al::Left),
+                        ],
+                        &style,
+                        width,
+                        index,
+                        first,
+                    ),
                     // One cell across: a title, a picture or a heading inside the box.
                     cells => {
                         let w = width / cells.len().max(1) as u32;
-                        let placed: Vec<_> = cells.iter().enumerate().map(|(i, c)| ((i as u32 * w) as i32, w, c, if cells.len() == 1 { Al::Center } else { Al::Left })).collect();
+                        let placed: Vec<_> = cells
+                            .iter()
+                            .enumerate()
+                            .map(|(i, c)| {
+                                (
+                                    (i as u32 * w) as i32,
+                                    w,
+                                    c,
+                                    if cells.len() == 1 {
+                                        Al::Center
+                                    } else {
+                                        Al::Left
+                                    },
+                                )
+                            })
+                            .collect();
                         self.table_row(&placed, &style, width, index, first)
                     }
                 };
@@ -632,7 +909,12 @@ impl Setter<'_> {
             held.iter_mut().for_each(|h| *h = h.saturating_sub(1));
             grid.push(placed);
         }
-        let cols = grid.iter().flatten().map(|(col, c)| col + c.cols.max(1) as usize).max().unwrap_or(0);
+        let cols = grid
+            .iter()
+            .flatten()
+            .map(|(col, c)| col + c.cols.max(1) as usize)
+            .max()
+            .unwrap_or(0);
         let pad = 2 * CELL_X as u32;
         if cols == 0 || width / (cols as u32) < MIN_COL {
             return self.records(t, index, width, rows);
@@ -645,7 +927,8 @@ impl Setter<'_> {
             want[*col] = want[*col].max(self.natural(&c.text, &st, cap) + pad);
             need[*col] = need[*col].max(self.widest_word(&c.text, &st, cap / 2) + pad);
         }
-        want.iter_mut().for_each(|w| *w = (*w).max(MIN_COL.min(width / cols as u32)));
+        want.iter_mut()
+            .for_each(|w| *w = (*w).max(MIN_COL.min(width / cols as u32)));
         let total: u32 = want.iter().sum();
         let mut w = want.clone();
         if total > width {
@@ -671,11 +954,14 @@ impl Setter<'_> {
             }
             w[cols - 1] += width - used;
         }
-        let x_of: Vec<i32> = w.iter().scan(0i32, |x, cw| {
-            let at = *x;
-            *x += *cw as i32;
-            Some(at)
-        }).collect();
+        let x_of: Vec<i32> = w
+            .iter()
+            .scan(0i32, |x, cw| {
+                let at = *x;
+                *x += *cw as i32;
+                Some(at)
+            })
+            .collect();
         let table_w: u32 = w.iter().sum();
         top(&mut rows);
         if let Some(Op::Fill { r, .. }) = rows.last_mut().and_then(|r| r.ops.first_mut()) {
@@ -688,7 +974,16 @@ impl Setter<'_> {
                 .map(|(col, c)| {
                     let end = (col + c.cols.max(1) as usize).min(cols);
                     let cw: u32 = w[*col..end].iter().sum();
-                    (x_of[*col], cw, *c, if c.cols > 1 && c.head { Al::Center } else { Al::Left })
+                    (
+                        x_of[*col],
+                        cw,
+                        *c,
+                        if c.cols > 1 && c.head {
+                            Al::Center
+                        } else {
+                            Al::Left
+                        },
+                    )
                 })
                 .collect();
             let first = rows.is_empty();
@@ -704,7 +999,12 @@ impl Setter<'_> {
     fn records(&mut self, t: &Table, index: usize, width: u32, mut rows: Vec<Row>) -> Vec<Row> {
         let style = self.typo.style(Kind::Table);
         let head: Vec<String> = match t.rows.first() {
-            Some(r) if r.iter().all(|c| c.head) => r.iter().flat_map(|c| std::iter::repeat_n(crate::doc::plain(&c.text), c.cols.max(1) as usize)).collect(),
+            Some(r) if r.iter().all(|c| c.head) => r
+                .iter()
+                .flat_map(|c| {
+                    std::iter::repeat_n(crate::doc::plain(&c.text), c.cols.max(1) as usize)
+                })
+                .collect(),
             _ => Vec::new(),
         };
         let skip = usize::from(!head.is_empty());
@@ -719,9 +1019,26 @@ impl Setter<'_> {
                 }
                 let mut inl: Vec<Inline> = Vec::new();
                 if let Some(n) = name {
-                    inl.push(Inline::Text { text: format!("{n}: "), style: Style { bold: true, ..Default::default() }, link: None });
+                    inl.push(Inline::Text {
+                        text: format!("{n}: "),
+                        style: Style {
+                            bold: true,
+                            ..Default::default()
+                        },
+                        link: None,
+                    });
                 }
-                inl.extend(c.text.iter().map(|i| if *i == Inline::Break { Inline::Text { text: " \u{b7} ".into(), style: Style::default(), link: None } } else { i.clone() }));
+                inl.extend(c.text.iter().map(|i| {
+                    if *i == Inline::Break {
+                        Inline::Text {
+                            text: " \u{b7} ".into(),
+                            style: Style::default(),
+                            link: None,
+                        }
+                    } else {
+                        i.clone()
+                    }
+                }));
                 let lines = self.flow(&inl, &style, width.saturating_sub(CELL_X as u32), Al::Left);
                 let mut set = Self::rows_of(lines, CELL_X, index);
                 if let Some(f) = set.first_mut() {
@@ -733,7 +1050,18 @@ impl Setter<'_> {
                 any = true;
             }
             if any {
-                rows.push(Row { h: CELL_Y as u32 + 1, gap: 0, ops: vec![Op::Fill { r: Rect::new(0, CELL_Y, width, 1), grey: LINE }], links: Vec::new(), keep: false, block: index, first: false });
+                rows.push(Row {
+                    h: CELL_Y as u32 + 1,
+                    gap: 0,
+                    ops: vec![Op::Fill {
+                        r: Rect::new(0, CELL_Y, width, 1),
+                        grey: LINE,
+                    }],
+                    links: Vec::new(),
+                    keep: false,
+                    block: index,
+                    first: false,
+                });
             }
         }
         rows
@@ -760,11 +1088,27 @@ pub struct Layouter {
 impl Layouter {
     pub fn new(doc: Rc<Doc>, typo: Typo, w: u32, h: u32) -> Layouter {
         let n = doc.blocks.len();
-        Layouter { doc, typo, w, h, next: 0, before: None, cur: Vec::new(), y: 0, pages: Vec::new(), done: false, widths: Widths::default(), starts: vec![u32::MAX; n] }
+        Layouter {
+            doc,
+            typo,
+            w,
+            h,
+            next: 0,
+            before: None,
+            cur: Vec::new(),
+            y: 0,
+            pages: Vec::new(),
+            done: false,
+            widths: Widths::default(),
+            starts: vec![u32::MAX; n],
+        }
     }
 
     fn close_page(&mut self) {
-        let mut page = Page { block: self.cur.first().map_or(0, |r| r.block), ..Default::default() };
+        let mut page = Page {
+            block: self.cur.first().map_or(0, |r| r.block),
+            ..Default::default()
+        };
         let mut y = 0i32;
         let at = self.pages.len() as u32;
         for (i, mut r) in std::mem::take(&mut self.cur).into_iter().enumerate() {
@@ -823,7 +1167,13 @@ impl Layouter {
             self.done = true;
             return false;
         };
-        let (kind, mut rows) = Setter { text, widths: &mut self.widths, typo: self.typo, page_h: self.h }.block(b, self.next, self.w);
+        let (kind, mut rows) = Setter {
+            text,
+            widths: &mut self.widths,
+            typo: self.typo,
+            page_h: self.h,
+        }
+        .block(b, self.next, self.w);
         if let Some(first) = rows.first_mut() {
             first.gap = self.before.map_or(0, |k| self.typo.gap(k, kind));
             first.first = true;
@@ -861,7 +1211,12 @@ impl Layouter {
             self.step(text);
         }
         // A block that set to nothing (an empty table): the next one that begins somewhere.
-        self.starts.get(block..).into_iter().flatten().find(|p| **p != u32::MAX).map_or(self.pages.len().saturating_sub(1), |p| *p as usize)
+        self.starts
+            .get(block..)
+            .into_iter()
+            .flatten()
+            .find(|p| **p != u32::MAX)
+            .map_or(self.pages.len().saturating_sub(1), |p| *p as usize)
     }
 
     /// Set for about `budget`; true when all is set.
@@ -888,6 +1243,11 @@ impl Layouter {
             let dy = (r.y - y).max(y - r.bottom()).max(0);
             dx.max(dy)
         };
-        p.links.iter().map(|(r, l)| (dist(r), *l, *r)).filter(|(d, _, _)| *d <= REACH).min_by_key(|(d, _, _)| *d).map(|(_, l, r)| (l, r))
+        p.links
+            .iter()
+            .map(|(r, l)| (dist(r), *l, *r))
+            .filter(|(d, _, _)| *d <= REACH)
+            .min_by_key(|(d, _, _)| *d)
+            .map(|(_, l, r)| (l, r))
     }
 }

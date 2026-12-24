@@ -3,9 +3,6 @@
 
 use crate::keymap::*;
 use crate::press::{Output, RawKey, TestView};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
 use crate::{format, KEYMAP_PATH};
 use rosie_app::rosie_platform::{nav_key, Key};
 use rosie_app::rosie_ui::icons::Icon;
@@ -13,7 +10,10 @@ use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::theme::*;
 use rosie_app::rosie_ui::widget::*;
 use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp, TypedKey};
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 use std::time::Instant;
 
 const PER_PAGE: usize = 8;
@@ -22,7 +22,11 @@ const PER_PAGE: usize = 8;
 pub enum Screen {
     Main,
     Key(LogicalKey),
-    Picker { key: LogicalKey, kind: PressKind, page: usize },
+    Picker {
+        key: LogicalKey,
+        kind: PressKind,
+        page: usize,
+    },
     Settings,
     Test,
     Confirm,
@@ -100,7 +104,14 @@ pub fn describe_typed(k: &TypedKey) -> String {
     } else {
         " down"
     };
-    for (on, name) in [(k.mods.shift, "shift"), (k.mods.ctrl, "ctrl"), (k.mods.alt, "alt"), (k.mods.altgr, "altgr"), (k.mods.meta, "meta"), (k.mods.caps_lock, "caps")] {
+    for (on, name) in [
+        (k.mods.shift, "shift"),
+        (k.mods.ctrl, "ctrl"),
+        (k.mods.alt, "alt"),
+        (k.mods.altgr, "altgr"),
+        (k.mods.meta, "meta"),
+        (k.mods.caps_lock, "caps"),
+    ] {
         if on {
             s += " ";
             s += name;
@@ -165,7 +176,10 @@ impl Buttons {
 
     fn ctx_bar(&self, on: impl Fn(usize) -> Msg + 'static) -> El<Msg> {
         let labels = Context::ALL.iter().map(|c| c.label().to_string()).collect();
-        let sel = Context::ALL.iter().position(|c| *c == self.ctx).unwrap_or(0);
+        let sel = Context::ALL
+            .iter()
+            .position(|c| *c == self.ctx)
+            .unwrap_or(0);
         segmented(labels, sel, on).el()
     }
 
@@ -189,7 +203,10 @@ impl Buttons {
                 }
                 note.push_str(&self.status);
                 if !self.warnings.is_empty() {
-                    note.push_str(&format!(" {} warning(s) reading keymap.toml.", self.warnings.len()));
+                    note.push_str(&format!(
+                        " {} warning(s) reading keymap.toml.",
+                        self.warnings.len()
+                    ));
                 }
                 let rows = vec![
                     pad(self.ctx_bar(Msg::Ctx)),
@@ -206,7 +223,10 @@ impl Buttons {
                         .flex(1, primary("Save", Msg::Save).el())
                         .el()),
                 ];
-                ("Buttons".into(), column(rows).gap(M).padding(Insets::xy(0, M)).el())
+                (
+                    "Buttons".into(),
+                    column(rows).gap(M).padding(Insets::xy(0, M)).el(),
+                )
             }
             Screen::Key(key) => {
                 let mut list = column(vec![]);
@@ -219,7 +239,9 @@ impl Buttons {
                                 PressKind::Double if self.map.double_press_ms == 0 => {
                                     "Off: turn on in Settings".into()
                                 }
-                                PressKind::Double => format!("Within {} ms", self.map.double_press_ms),
+                                PressKind::Double => {
+                                    format!("Within {} ms", self.map.double_press_ms)
+                                }
                                 PressKind::Short => "Quick tap".into(),
                             })
                             .trailing(Trailing::Text(a.label().into()))
@@ -228,7 +250,10 @@ impl Buttons {
                     );
                 }
                 let body = column(vec![
-                    column(vec![]).padding(Insets::xy(MARGIN, 0)).push(self.ctx_bar(Msg::Ctx)).el(),
+                    column(vec![])
+                        .padding(Insets::xy(MARGIN, 0))
+                        .push(self.ctx_bar(Msg::Ctx))
+                        .el(),
                     list.el(),
                 ])
                 .gap(M)
@@ -246,13 +271,17 @@ impl Buttons {
                     }
                     list = list.push(r.el());
                 }
-                let body = column(vec![]).gap(M).padding(Insets::xy(0, M)).push(list.el()).push(
-                    padding(
-                        Insets::xy(MARGIN, 0),
-                        pager(page.min(pages - 1), pages, Msg::Page(-1), Msg::Page(1)).el(),
-                    )
-                    .el(),
-                );
+                let body = column(vec![])
+                    .gap(M)
+                    .padding(Insets::xy(0, M))
+                    .push(list.el())
+                    .push(
+                        padding(
+                            Insets::xy(MARGIN, 0),
+                            pager(page.min(pages - 1), pages, Msg::Page(-1), Msg::Page(1)).el(),
+                        )
+                        .el(),
+                    );
                 (format!("{}: {}", key.label(), kind.label()), body.el())
             }
             Screen::Settings => {
@@ -299,7 +328,11 @@ impl Buttons {
                 let mut hist = column(vec![]).gap(S);
                 for o in self.test.history().iter().rev().take(6) {
                     let l = TestView::describe(o);
-                    hist = hist.push(label(format!("{}: {}", l.title, l.detail), BODY).lines(1).el());
+                    hist = hist.push(
+                        label(format!("{}: {}", l.title, l.detail), BODY)
+                            .lines(1)
+                            .el(),
+                    );
                 }
                 let mut typed_hist = column(vec![]).gap(S);
                 if !self.typed_log.is_empty() {
@@ -328,7 +361,10 @@ impl Buttons {
             }
             Screen::Confirm => {
                 let body = column(vec![
-                    label("Save your changes before leaving?", HEADLINE).center().lines(3).el(),
+                    label("Save your changes before leaving?", HEADLINE)
+                        .center()
+                        .lines(3)
+                        .el(),
                     primary("Save and leave", Msg::SaveExit).el(),
                     secondary("Leave without saving", Msg::Discard).el(),
                     quiet("Keep editing", Msg::Cancel).el(),
@@ -348,7 +384,10 @@ impl Buttons {
 }
 
 fn step(values: &[u32], cur: u32, delta: i32) -> u32 {
-    let i = values.iter().position(|v| *v >= cur).unwrap_or(values.len() - 1) as i32;
+    let i = values
+        .iter()
+        .position(|v| *v >= cur)
+        .unwrap_or(values.len() - 1) as i32;
     values[(i + delta).clamp(0, values.len() as i32 - 1) as usize]
 }
 
@@ -449,7 +488,11 @@ impl RosieApp for Buttons {
                 if let Screen::Picker { key, kind, page } = self.screen {
                     let pages = Action::ALL.len().div_ceil(PER_PAGE);
                     let np = (page as i32 + d).clamp(0, pages as i32 - 1) as usize;
-                    self.screen = Screen::Picker { key, kind, page: np };
+                    self.screen = Screen::Picker {
+                        key,
+                        kind,
+                        page: np,
+                    };
                 }
                 content
             }
@@ -503,7 +546,11 @@ impl RosieApp for Buttons {
             Msg::KeyEv(k, down, t) => {
                 self.clock = (t, Instant::now());
                 let before = self.test.count();
-                self.test.feed(RawKey { code: code_for(k), down, time_ms: t });
+                self.test.feed(RawKey {
+                    code: code_for(k),
+                    down,
+                    time_ms: t,
+                });
                 if self.test.count() != before {
                     *self.results.borrow_mut() = self.test.history().to_vec();
                     content

@@ -11,11 +11,21 @@ pub struct Snap {
 
 impl Snap {
     pub fn writer() -> Snap {
-        Snap { data: Vec::new(), pos: 0, reading: false, short: false }
+        Snap {
+            data: Vec::new(),
+            pos: 0,
+            reading: false,
+            short: false,
+        }
     }
 
     pub fn reader(data: &[u8]) -> Snap {
-        Snap { data: data.to_vec(), pos: 0, reading: true, short: false }
+        Snap {
+            data: data.to_vec(),
+            pos: 0,
+            reading: true,
+            short: false,
+        }
     }
 
     pub fn reading(&self) -> bool {

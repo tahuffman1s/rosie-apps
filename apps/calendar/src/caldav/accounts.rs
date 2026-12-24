@@ -79,7 +79,10 @@ static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Fresh account id (`a` + 8 hex digits).
 pub fn new_account_id(seed: &str) -> String {
     let n = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let h = fnv64(format!("{seed}/{nanos}/{n}/{}", std::process::id()).as_bytes());
     format!("a{:08x}", h & 0xffff_ffff)
 }
@@ -103,11 +106,18 @@ impl AccountStore {
     pub fn load(base: &Path) -> Result<AccountStore> {
         let path = base.join("accounts.json");
         let accounts = match std::fs::read_to_string(&path) {
-            Ok(s) => serde_json::from_str::<File>(&s).map_err(|e| Error::Parse(format!("accounts.json: {e}")))?.accounts,
+            Ok(s) => {
+                serde_json::from_str::<File>(&s)
+                    .map_err(|e| Error::Parse(format!("accounts.json: {e}")))?
+                    .accounts
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
             Err(e) => return Err(e.into()),
         };
-        Ok(AccountStore { base: base.to_path_buf(), accounts })
+        Ok(AccountStore {
+            base: base.to_path_buf(),
+            accounts,
+        })
     }
 
     pub fn base(&self) -> &Path {
@@ -116,7 +126,10 @@ impl AccountStore {
 
     pub fn save(&self) -> Result<()> {
         std::fs::create_dir_all(&self.base)?;
-        let f = File { version: 1, accounts: self.accounts.clone() };
+        let f = File {
+            version: 1,
+            accounts: self.accounts.clone(),
+        };
         let json = serde_json::to_vec_pretty(&f).map_err(|e| Error::Invalid(e.to_string()))?;
         write_atomic(&self.base.join("accounts.json"), &json)
     }

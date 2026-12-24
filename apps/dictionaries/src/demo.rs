@@ -22,7 +22,12 @@ impl Transport for NoNet {
 
 /// Writes `<dir>/<base>.ifo/.idx/.dict` (plain, `sametypesequence=m`) with `entries`
 /// (headword, article), sorted as StarDict wants.
-pub fn write_stardict(dir: &Path, base: &str, bookname: &str, entries: &[(&str, &str)]) -> io::Result<()> {
+pub fn write_stardict(
+    dir: &Path,
+    base: &str,
+    bookname: &str,
+    entries: &[(&str, &str)],
+) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut v: Vec<(&str, &str)> = entries.to_vec();
     v.sort_by(|a, b| crate::unpack::stardict_cmp(a.0.as_bytes(), b.0.as_bytes()));
@@ -63,7 +68,8 @@ pub fn seed_installed(paths: &Paths, id: &str, name: &str) -> io::Result<()> {
         edition: "3.0-39".into(),
         licence: "WordNet-3.0".into(),
         licence_url: "https://wordnet.princeton.edu/license-and-commercial-use".into(),
-        attribution: "WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved.".into(),
+        attribution: "WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved."
+            .into(),
         homepage: "https://wordnet.princeton.edu/".into(),
         url: "https://deb.debian.org/debian/pool/main/w/wordnet/dict-wn_3.0-39_all.deb".into(),
         sha256: "bb4f2b19b6130443c432ccb3eb44d4888d440aae6f8b5ac5d196c13ae66207b2".into(),
@@ -74,18 +80,34 @@ pub fn seed_installed(paths: &Paths, id: &str, name: &str) -> io::Result<()> {
         docs: vec!["copyright".into()],
     };
     fs::write(dir.join(install::ABOUT), install::about_text(&rec))?;
-    fs::write(dir.join(install::RECORD), serde_json::to_vec_pretty(&rec).unwrap())
+    fs::write(
+        dir.join(install::RECORD),
+        serde_json::to_vec_pretty(&rec).unwrap(),
+    )
 }
 
 pub fn app(env: &AppEnv, scene: &str) -> DictApp {
     let paths = Paths::new(&crate::app::books_root(env), &env.data);
-    let free_bytes: u64 = if scene == "nospace" { 18_000_000 } else { 5_200_000_000 };
+    let free_bytes: u64 = if scene == "nospace" {
+        18_000_000
+    } else {
+        5_200_000_000
+    };
     let free: FreeFn = Arc::new(move |_: &Path| Ok(free_bytes));
-    if matches!(scene, "installed" | "lookup" | "licence" | "remove" | "detail-installed" | "language") {
+    if matches!(
+        scene,
+        "installed" | "lookup" | "licence" | "remove" | "detail-installed" | "language"
+    ) {
         let _ = seed_installed(&paths, "wordnet", "WordNet 3.0");
     }
     let mut a = DictApp::with(paths, Arc::new(NoNet), free, false);
-    let first_bilingual = a.catalogue().dictionaries.iter().find(|d| !d.monolingual() && d.from == "eng").map(|d| d.id.clone()).unwrap_or_default();
+    let first_bilingual = a
+        .catalogue()
+        .dictionaries
+        .iter()
+        .find(|d| !d.monolingual() && d.from == "eng")
+        .map(|d| d.id.clone())
+        .unwrap_or_default();
     match scene {
         "language" => a.apply(Msg::OpenLanguage("eng".into())),
         "detail" => {

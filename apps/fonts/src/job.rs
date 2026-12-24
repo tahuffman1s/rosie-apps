@@ -31,14 +31,26 @@ impl Job {
     fn spawn(
         family_id: &str,
         total: u64,
-        run: impl FnOnce(&Mutex<JobState>, &AtomicBool, &Mutex<Option<Catalogue>>) -> Result<(), String> + Send + 'static,
+        run: impl FnOnce(&Mutex<JobState>, &AtomicBool, &Mutex<Option<Catalogue>>) -> Result<(), String>
+            + Send
+            + 'static,
     ) -> Job {
-        let state = Arc::new(Mutex::new(JobState { family_id: family_id.into(), total, ..Default::default() }));
-        let job = Job { state: state.clone(), cancel: Arc::new(AtomicBool::new(false)), catalogue: Arc::new(Mutex::new(None)) };
+        let state = Arc::new(Mutex::new(JobState {
+            family_id: family_id.into(),
+            total,
+            ..Default::default()
+        }));
+        let job = Job {
+            state: state.clone(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            catalogue: Arc::new(Mutex::new(None)),
+        };
         let (cancel, cat) = (job.cancel.clone(), job.catalogue.clone());
         std::thread::spawn(move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&state, &cancel, &cat)))
-                .unwrap_or_else(|_| Err("Something went wrong.".into()));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run(&state, &cancel, &cat)
+            }))
+            .unwrap_or_else(|_| Err("Something went wrong.".into()));
             let mut g = lock(&state);
             g.cancelled = cancel.load(Ordering::Relaxed) && r.is_err();
             g.finished = Some(r);
@@ -46,20 +58,35 @@ impl Job {
         job
     }
 
-    pub fn start_install(installer: Arc<Installer>, family: Family, transport: Arc<dyn Transport + Send + Sync>) -> Job {
-        Job::spawn(&family.id.clone(), family.total_size(), move |st, cancel, _| {
-            installer
-                .install(&family, &*transport, &mut |p| {
-                    let mut g = lock(st);
-                    g.done = p.done;
-                    g.total = p.total;
-                }, cancel)
-                .map_err(|e| e.message())
-        })
+    pub fn start_install(
+        installer: Arc<Installer>,
+        family: Family,
+        transport: Arc<dyn Transport + Send + Sync>,
+    ) -> Job {
+        Job::spawn(
+            &family.id.clone(),
+            family.total_size(),
+            move |st, cancel, _| {
+                installer
+                    .install(
+                        &family,
+                        &*transport,
+                        &mut |p| {
+                            let mut g = lock(st);
+                            g.done = p.done;
+                            g.total = p.total;
+                        },
+                        cancel,
+                    )
+                    .map_err(|e| e.message())
+            },
+        )
     }
 
     pub fn start_remove(installer: Arc<Installer>, family: Family) -> Job {
-        Job::spawn(&family.id.clone(), 0, move |_, _, _| installer.remove(&family).map_err(|e| e.message()))
+        Job::spawn(&family.id.clone(), 0, move |_, _, _| {
+            installer.remove(&family).map_err(|e| e.message())
+        })
     }
 
     /// Fetch the signed catalogue; a newer one is available from `take_catalogue()` afterwards.
@@ -71,7 +98,9 @@ impl Job {
         current_version: u64,
     ) -> Job {
         Job::spawn("", 0, move |_, _, out| {
-            let r = crate::refresh::refresh(&*transport, &base, &pubkey, &cache_dir, current_version).map_err(|e| e.message())?;
+            let r =
+                crate::refresh::refresh(&*transport, &base, &pubkey, &cache_dir, current_version)
+                    .map_err(|e| e.message())?;
             *lock(out) = r;
             Ok(())
         })
@@ -115,10 +144,27 @@ mod tests {
         t.put("https://h/a", font.to_vec());
         t.put("https://h/l", b"lic".to_vec());
         Family {
-            id: "zed".into(), name: "Zed".into(), category: Category::Mono, scripts: vec![], designer: String::new(),
-            description: String::new(), licence: "OFL".into(), homepage: String::new(),
-            licence_file: LicenceFile { file: "Zed-LICENSE.txt".into(), url: "https://h/l".into(), sha256: sha(b"lic"), size: 3 },
-            files: vec![FontFile { face: Face::Regular, file: "Zed-Regular.ttf".into(), url: "https://h/a".into(), sha256: sha(font), size: font.len() as u64 }],
+            id: "zed".into(),
+            name: "Zed".into(),
+            category: Category::Mono,
+            scripts: vec![],
+            designer: String::new(),
+            description: String::new(),
+            licence: "OFL".into(),
+            homepage: String::new(),
+            licence_file: LicenceFile {
+                file: "Zed-LICENSE.txt".into(),
+                url: "https://h/l".into(),
+                sha256: sha(b"lic"),
+                size: 3,
+            },
+            files: vec![FontFile {
+                face: Face::Regular,
+                file: "Zed-Regular.ttf".into(),
+                url: "https://h/a".into(),
+                sha256: sha(font),
+                size: font.len() as u64,
+            }],
             preview: None,
             sample: None,
         }

@@ -13,7 +13,13 @@ const PAGES: [&str; 3] = [
     "1234567890!#$%&*+=?/:;~^()[]{}",
 ];
 /// The keys under the letters: their label, first column and width in columns.
-const BOTTOM: [(&str, usize, usize); 5] = [("ABC", 0, 1), ("abc", 1, 1), ("123", 2, 1), ("DEL", 3, 3), ("OK", 6, 4)];
+const BOTTOM: [(&str, usize, usize); 5] = [
+    ("ABC", 0, 1),
+    ("abc", 1, 1),
+    ("123", 2, 1),
+    ("DEL", 3, 3),
+    ("OK", 6, 4),
+];
 /// The letters a row, and the rows (the last the keys under the letters).
 const COLS: usize = 10;
 const ROWS: i32 = 4;
@@ -50,7 +56,8 @@ impl Keyboard {
     pub fn step(&mut self, d: Dir) -> bool {
         let letters = PAGES[0].len();
         let col_of = |k: usize| BOTTOM[k - letters].1;
-        let key_at = |col: usize| letters + BOTTOM.iter().rposition(|(_, c, _)| *c <= col).unwrap_or(0);
+        let key_at =
+            |col: usize| letters + BOTTOM.iter().rposition(|(_, c, _)| *c <= col).unwrap_or(0);
         let last = letters + BOTTOM.len() - 1;
         let at = self.at;
         self.at = match d {
@@ -60,9 +67,21 @@ impl Keyboard {
             Dir::Down if at >= letters => at,
             Dir::Down if at >= letters - COLS => key_at(at % COLS),
             Dir::Down => at + COLS,
-            Dir::Left if at >= letters => if at == letters { last } else { at - 1 },
+            Dir::Left if at >= letters => {
+                if at == letters {
+                    last
+                } else {
+                    at - 1
+                }
+            }
             Dir::Left => at / COLS * COLS + (at % COLS + COLS - 1) % COLS,
-            Dir::Right if at >= letters => if at == last { letters } else { at + 1 },
+            Dir::Right if at >= letters => {
+                if at == last {
+                    letters
+                } else {
+                    at + 1
+                }
+            }
             Dir::Right => at / COLS * COLS + (at % COLS + 1) % COLS,
         };
         true
@@ -99,25 +118,50 @@ impl Keyboard {
 
     /// Drawn across `x`..`x + w`, its bottom at `bottom`, leaving `room` dots of the screen
     /// above it; where each key is (to touch), by number.
-    pub fn draw(&self, l: &mut Lcd, x: i32, w: i32, bottom: i32, room: i32) -> Vec<((i32, i32, i32, i32), usize)> {
+    pub fn draw(
+        &self,
+        l: &mut Lcd,
+        x: i32,
+        w: i32,
+        bottom: i32,
+        room: i32,
+    ) -> Vec<((i32, i32, i32, i32), usize)> {
         let kw = (w - 24) / COLS as i32;
         let kh = Self::key_h(l.h, room);
         let top = bottom - kh * ROWS;
         let mut out = Vec::new();
-        let mut key = |l: &mut Lcd, col: usize, row: i32, cols: usize, label: &str, chosen: bool, k: usize| {
+        let mut key = |l: &mut Lcd,
+                       col: usize,
+                       row: i32,
+                       cols: usize,
+                       label: &str,
+                       chosen: bool,
+                       k: usize| {
             let (kx, ky) = (x + 12 + col as i32 * kw, top + row * kh);
             let (ww, hh) = (cols as i32 * kw - 6, kh - 6);
             l.rect(kx, ky, ww, hh, true);
             if !chosen {
                 l.rect(kx + 2, ky + 2, ww - 4, hh - 4, false);
             }
-            let size = if label.chars().count() > 1 || hh < 50 { 3 } else { 4 };
+            let size = if label.chars().count() > 1 || hh < 50 {
+                3
+            } else {
+                4
+            };
             l.text_mid(label, kx, ww, ky + (hh - 7 * size) / 2, size, !chosen);
             out.push(((kx, ky, ww + 6, hh + 6), k));
             (kx, ky, ww, hh)
         };
         for (i, c) in PAGES[self.page].chars().enumerate() {
-            key(l, i % COLS, (i / COLS) as i32, 1, &c.to_string(), self.at == i, i);
+            key(
+                l,
+                i % COLS,
+                (i / COLS) as i32,
+                1,
+                &c.to_string(),
+                self.at == i,
+                i,
+            );
         }
         let letters = PAGES[0].len();
         for (k, (label, col, cols)) in BOTTOM.iter().enumerate() {

@@ -128,7 +128,13 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { refresh_on_open: true, keep: Keep::default(), text_size: TextSize::default(), serif: true, unread_only: true }
+        Settings {
+            refresh_on_open: true,
+            keep: Keep::default(),
+            text_size: TextSize::default(),
+            serif: true,
+            unread_only: true,
+        }
     }
 }
 
@@ -175,7 +181,11 @@ pub struct Subs {
 
 impl Default for Subs {
     fn default() -> Self {
-        Subs { version: VERSION, next_id: 1, feeds: Vec::new() }
+        Subs {
+            version: VERSION,
+            next_id: 1,
+            feeds: Vec::new(),
+        }
     }
 }
 
@@ -187,9 +197,13 @@ pub fn same_url(a: &str, b: &str) -> bool {
 
 impl Subs {
     pub fn load(dir: &Path) -> Subs {
-        let mut s: Subs = read_json(&dir.join("feeds.json")).filter(|s: &Subs| s.version == VERSION).unwrap_or_default();
+        let mut s: Subs = read_json(&dir.join("feeds.json"))
+            .filter(|s: &Subs| s.version == VERSION)
+            .unwrap_or_default();
         s.feeds.truncate(MAX_FEEDS);
-        s.next_id = s.next_id.max(s.feeds.iter().map(|f| f.id + 1).max().unwrap_or(1));
+        s.next_id = s
+            .next_id
+            .max(s.feeds.iter().map(|f| f.id + 1).max().unwrap_or(1));
         s
     }
 
@@ -221,8 +235,18 @@ impl Subs {
         }
         let id = self.next_id;
         self.next_id += 1;
-        let title = if title.trim().is_empty() { crate::url::host_of(url) } else { title.trim().to_string() };
-        self.feeds.push(Sub { id, title, url: url.to_string(), site_url: site_url.to_string(), ..Sub::default() });
+        let title = if title.trim().is_empty() {
+            crate::url::host_of(url)
+        } else {
+            title.trim().to_string()
+        };
+        self.feeds.push(Sub {
+            id,
+            title,
+            url: url.to_string(),
+            site_url: site_url.to_string(),
+            ..Sub::default()
+        });
         Some(id)
     }
 
@@ -269,7 +293,11 @@ pub struct FeedFile {
 
 impl Default for FeedFile {
     fn default() -> Self {
-        FeedFile { version: VERSION, entries: Vec::new(), known: Vec::new() }
+        FeedFile {
+            version: VERSION,
+            entries: Vec::new(),
+            known: Vec::new(),
+        }
     }
 }
 
@@ -290,7 +318,9 @@ fn content_path(dir: &Path, id: u32) -> PathBuf {
 }
 
 pub fn load_feed(dir: &Path, id: u32) -> FeedFile {
-    read_json(&feed_path(dir, id)).filter(|f: &FeedFile| f.version == VERSION).unwrap_or_default()
+    read_json(&feed_path(dir, id))
+        .filter(|f: &FeedFile| f.version == VERSION)
+        .unwrap_or_default()
 }
 
 pub fn save_feed(dir: &Path, id: u32, f: &FeedFile) -> io::Result<()> {
@@ -313,7 +343,9 @@ pub fn remove_feed(dir: &Path, id: u32) {
 
 /// Delete article files (and leftover `.tmp` files) of feeds that are not subscribed.
 pub fn prune(dir: &Path, subs: &Subs) {
-    let Ok(rd) = std::fs::read_dir(dir.join("feeds")) else { return };
+    let Ok(rd) = std::fs::read_dir(dir.join("feeds")) else {
+        return;
+    };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let id: Option<u32> = name.split('.').next().and_then(|s| s.parse().ok());
@@ -345,7 +377,13 @@ fn clip_body(html: &str) -> String {
 ///   that a body replaced by the page's full text stays.
 /// - The newest `keep` articles are kept. Older ones that the feed still lists are
 ///   remembered by key only (`known`); older ones it no longer lists are forgotten.
-pub fn merge(file: &mut FeedFile, contents: &mut Contents, parsed: &ParsedFeed, now: i64, keep: usize) -> Merged {
+pub fn merge(
+    file: &mut FeedFile,
+    contents: &mut Contents,
+    parsed: &ParsedFeed,
+    now: i64,
+    keep: usize,
+) -> Merged {
     let mut out = Merged::default();
     let mut listed: Vec<u64> = Vec::with_capacity(parsed.entries.len());
     for (i, p) in parsed.entries.iter().enumerate() {
@@ -379,7 +417,15 @@ pub fn merge(file: &mut FeedFile, contents: &mut Contents, parsed: &ParsedFeed, 
             Some(t) if t <= now + 3600 => t.min(now),
             _ => now - i as i64,
         };
-        file.entries.push(Entry { key: key.clone(), title, url: p.url.clone(), author: p.author.clone(), published, read: false, full: false });
+        file.entries.push(Entry {
+            key: key.clone(),
+            title,
+            url: p.url.clone(),
+            author: p.author.clone(),
+            published,
+            read: false,
+            full: false,
+        });
         if !p.html.is_empty() {
             contents.insert(key, clip_body(&p.html));
         }
@@ -428,13 +474,25 @@ fn entry_title(p: &ParsedEntry) -> String {
 
 /// Unread and total counts of a feed file.
 pub fn counts(file: &FeedFile) -> (usize, usize) {
-    (file.entries.iter().filter(|e| !e.read).count(), file.entries.len())
+    (
+        file.entries.iter().filter(|e| !e.read).count(),
+        file.entries.len(),
+    )
 }
 
 /// A file name that FAT32 takes: no `\ / : * ? " < > |` or control characters, no leading
 /// or trailing dots and spaces, at most `max` characters; "untitled" when nothing is left.
 pub fn safe_name(s: &str, max: usize) -> String {
-    let cleaned: String = s.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
+    let cleaned: String = s
+        .chars()
+        .map(|c| {
+            if c.is_control() || "\\/:*?\"<>|".contains(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
     let cleaned = crate::text::squash(&cleaned);
     let cut: String = cleaned.chars().take(max).collect();
     let cut = cut.trim_matches(|c: char| c == '.' || c == ' ').to_string();
@@ -451,11 +509,24 @@ mod tests {
     use crate::feed::Format;
 
     fn entry(id: &str, t: Option<i64>, html: &str) -> ParsedEntry {
-        ParsedEntry { id: id.into(), title: format!("T {id}"), url: format!("https://e.com/{id}"), published: t, author: String::new(), html: html.into() }
+        ParsedEntry {
+            id: id.into(),
+            title: format!("T {id}"),
+            url: format!("https://e.com/{id}"),
+            published: t,
+            author: String::new(),
+            html: html.into(),
+        }
     }
 
     fn feed(entries: Vec<ParsedEntry>) -> ParsedFeed {
-        ParsedFeed { format: Format::Rss, title: "F".into(), site_url: String::new(), description: String::new(), entries }
+        ParsedFeed {
+            format: Format::Rss,
+            title: "F".into(),
+            site_url: String::new(),
+            description: String::new(),
+            entries,
+        }
     }
 
     const NOW: i64 = 1_797_000_000;
@@ -463,10 +534,32 @@ mod tests {
     #[test]
     fn new_articles_are_unread_and_sorted_newest_first() {
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        let m = merge(&mut f, &mut c, &feed(vec![entry("a", Some(NOW - 300), "<p>A</p>"), entry("b", Some(NOW - 100), ""), entry("c", None, "C")]), NOW, 10);
-        assert_eq!(m, Merged { new: 3, changed: true });
+        let m = merge(
+            &mut f,
+            &mut c,
+            &feed(vec![
+                entry("a", Some(NOW - 300), "<p>A</p>"),
+                entry("b", Some(NOW - 100), ""),
+                entry("c", None, "C"),
+            ]),
+            NOW,
+            10,
+        );
+        assert_eq!(
+            m,
+            Merged {
+                new: 3,
+                changed: true
+            }
+        );
         // "c" has no date: it counts as seen now, so it sorts first.
-        assert_eq!(f.entries.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["T c", "T b", "T a"]);
+        assert_eq!(
+            f.entries
+                .iter()
+                .map(|e| e.title.as_str())
+                .collect::<Vec<_>>(),
+            ["T c", "T b", "T a"]
+        );
         assert!(f.entries.iter().all(|e| !e.read));
         assert_eq!(c.len(), 2);
         assert_eq!(counts(&f), (3, 3));
@@ -475,22 +568,54 @@ mod tests {
     #[test]
     fn a_second_fetch_keeps_read_marks_and_adds_only_new() {
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        merge(&mut f, &mut c, &feed(vec![entry("a", Some(NOW - 300), "one")]), NOW, 10);
+        merge(
+            &mut f,
+            &mut c,
+            &feed(vec![entry("a", Some(NOW - 300), "one")]),
+            NOW,
+            10,
+        );
         f.entries[0].read = true;
-        let m = merge(&mut f, &mut c, &feed(vec![entry("b", Some(NOW - 10), "two"), entry("a", Some(NOW - 300), "one, edited")]), NOW, 10);
-        assert_eq!(m, Merged { new: 1, changed: true });
+        let m = merge(
+            &mut f,
+            &mut c,
+            &feed(vec![
+                entry("b", Some(NOW - 10), "two"),
+                entry("a", Some(NOW - 300), "one, edited"),
+            ]),
+            NOW,
+            10,
+        );
+        assert_eq!(
+            m,
+            Merged {
+                new: 1,
+                changed: true
+            }
+        );
         assert_eq!(f.entries.len(), 2);
         assert!(f.entries.iter().find(|e| e.title == "T a").unwrap().read);
         assert_eq!(c[&key_of("a")], "one, edited");
         // Nothing new, nothing changed.
-        let m = merge(&mut f, &mut c, &feed(vec![entry("b", Some(NOW - 10), "two"), entry("a", Some(NOW - 300), "one, edited")]), NOW, 10);
+        let m = merge(
+            &mut f,
+            &mut c,
+            &feed(vec![
+                entry("b", Some(NOW - 10), "two"),
+                entry("a", Some(NOW - 300), "one, edited"),
+            ]),
+            NOW,
+            10,
+        );
         assert_eq!(m, Merged::default());
     }
 
     #[test]
     fn trimmed_articles_still_listed_do_not_come_back() {
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        let all: Vec<ParsedEntry> = (0..8).map(|i| entry(&format!("e{i}"), Some(NOW - 100 * i), "x")).collect();
+        let all: Vec<ParsedEntry> = (0..8)
+            .map(|i| entry(&format!("e{i}"), Some(NOW - 100 * i), "x"))
+            .collect();
         let m = merge(&mut f, &mut c, &feed(all.clone()), NOW, 3);
         assert_eq!(m.new, 3);
         assert_eq!(f.entries.len(), 3);
@@ -507,46 +632,93 @@ mod tests {
     #[test]
     fn a_full_text_body_is_not_overwritten_by_the_summary() {
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        merge(&mut f, &mut c, &feed(vec![entry("a", Some(NOW), "summary")]), NOW, 10);
+        merge(
+            &mut f,
+            &mut c,
+            &feed(vec![entry("a", Some(NOW), "summary")]),
+            NOW,
+            10,
+        );
         f.entries[0].full = true;
         c.insert(key_of("a"), "<p>the whole article</p>".into());
-        merge(&mut f, &mut c, &feed(vec![entry("a", Some(NOW), "summary v2")]), NOW, 10);
+        merge(
+            &mut f,
+            &mut c,
+            &feed(vec![entry("a", Some(NOW), "summary v2")]),
+            NOW,
+            10,
+        );
         assert_eq!(c[&key_of("a")], "<p>the whole article</p>");
     }
 
     #[test]
     fn odd_dates_duplicates_and_missing_titles() {
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        let mut untitled = entry("u", None, "<p>Just some text of a post without a title.</p>");
+        let mut untitled = entry(
+            "u",
+            None,
+            "<p>Just some text of a post without a title.</p>",
+        );
         untitled.title.clear();
         let mut bare = entry("v", None, "");
         bare.title.clear();
-        let m = merge(&mut f, &mut c, &feed(vec![entry("future", Some(NOW + 10 * 86_400), ""), entry("future", Some(NOW), "dup"), untitled, bare]), NOW, 10);
+        let m = merge(
+            &mut f,
+            &mut c,
+            &feed(vec![
+                entry("future", Some(NOW + 10 * 86_400), ""),
+                entry("future", Some(NOW), "dup"),
+                untitled,
+                bare,
+            ]),
+            NOW,
+            10,
+        );
         assert_eq!(m.new, 3);
         assert!(f.entries.iter().all(|e| e.published <= NOW));
-        assert!(f.entries.iter().any(|e| e.title == "Just some text of a post without a title."));
+        assert!(f
+            .entries
+            .iter()
+            .any(|e| e.title == "Just some text of a post without a title."));
         assert!(f.entries.iter().any(|e| e.title == "(no title)"));
     }
 
     #[test]
     fn huge_bodies_are_clipped() {
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        merge(&mut f, &mut c, &feed(vec![entry("a", Some(NOW), &"é".repeat(MAX_BODY))]), NOW, 10);
+        merge(
+            &mut f,
+            &mut c,
+            &feed(vec![entry("a", Some(NOW), &"é".repeat(MAX_BODY))]),
+            NOW,
+            10,
+        );
         assert!(c[&key_of("a")].len() <= MAX_BODY);
     }
 
     #[test]
     fn subscriptions() {
         let mut s = Subs::default();
-        let a = s.add("A", "https://example.com/feed", "https://example.com/").unwrap();
-        assert_eq!(s.add("A again", "http://www.example.com/feed/", ""), Some(a));
+        let a = s
+            .add("A", "https://example.com/feed", "https://example.com/")
+            .unwrap();
+        assert_eq!(
+            s.add("A again", "http://www.example.com/feed/", ""),
+            Some(a)
+        );
         let b = s.add("", "https://other.org/rss.xml", "").unwrap();
         assert_ne!(a, b);
         assert_eq!(s.get(b).unwrap().title, "other.org");
         assert!(s.remove(a) && !s.remove(a));
         let c = s.add("C", "https://example.com/feed", "").unwrap();
         assert!(c > b, "ids are not reused");
-        s.feeds = (0..MAX_FEEDS as u32).map(|i| Sub { id: i + 10, url: format!("https://e.com/{i}"), ..Sub::default() }).collect();
+        s.feeds = (0..MAX_FEEDS as u32)
+            .map(|i| Sub {
+                id: i + 10,
+                url: format!("https://e.com/{i}"),
+                ..Sub::default()
+            })
+            .collect();
         assert_eq!(s.add("X", "https://full.example/feed", ""), None);
     }
 
@@ -558,7 +730,13 @@ mod tests {
         s.save(d.path()).unwrap();
         assert_eq!(Subs::load(d.path()), s);
         let (mut f, mut c) = (FeedFile::default(), Contents::new());
-        merge(&mut f, &mut c, &feed(vec![entry("a", Some(NOW), "body")]), NOW, 10);
+        merge(
+            &mut f,
+            &mut c,
+            &feed(vec![entry("a", Some(NOW), "body")]),
+            NOW,
+            10,
+        );
         save_feed(d.path(), id, &f).unwrap();
         save_contents(d.path(), id, &c).unwrap();
         assert_eq!(load_feed(d.path(), id), f);
@@ -566,25 +744,42 @@ mod tests {
         // Corrupt, wrong version, missing.
         std::fs::write(d.path().join("feeds.json"), b"{not json").unwrap();
         assert_eq!(Subs::load(d.path()), Subs::default());
-        std::fs::write(d.path().join("feeds/7.json"), b"{\"version\":99,\"entries\":[{\"key\":\"x\"}]}").unwrap();
+        std::fs::write(
+            d.path().join("feeds/7.json"),
+            b"{\"version\":99,\"entries\":[{\"key\":\"x\"}]}",
+        )
+        .unwrap();
         assert_eq!(load_feed(d.path(), 7), FeedFile::default());
         assert_eq!(load_feed(d.path(), 12345), FeedFile::default());
         assert!(load_contents(d.path(), 12345).is_empty());
         // Prune removes files of unknown feeds and leftovers; keeps the subscribed one.
         std::fs::write(d.path().join("feeds/9.json.tmp"), b"x").unwrap();
         prune(d.path(), &s);
-        let left: Vec<String> = std::fs::read_dir(d.path().join("feeds")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let left: Vec<String> = std::fs::read_dir(d.path().join("feeds"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(left.len(), 2, "{left:?}");
         remove_feed(d.path(), id);
-        assert_eq!(std::fs::read_dir(d.path().join("feeds")).unwrap().count(), 0);
-        let st = Settings { serif: false, keep: Keep::N200, ..Settings::default() };
+        assert_eq!(
+            std::fs::read_dir(d.path().join("feeds")).unwrap().count(),
+            0
+        );
+        let st = Settings {
+            serif: false,
+            keep: Keep::N200,
+            ..Settings::default()
+        };
         st.save(d.path()).unwrap();
         assert_eq!(Settings::load(d.path()), st);
     }
 
     #[test]
     fn safe_names() {
-        assert_eq!(safe_name("What is 2/3 of a \"thing\"? <Part 1>", 40), "What is 2 3 of a thing Part 1");
+        assert_eq!(
+            safe_name("What is 2/3 of a \"thing\"? <Part 1>", 40),
+            "What is 2 3 of a thing Part 1"
+        );
         assert_eq!(safe_name("  ..hidden..  ", 40), "hidden");
         assert_eq!(safe_name("???", 40), "untitled");
         assert_eq!(safe_name("abcdefgh", 4), "abcd");

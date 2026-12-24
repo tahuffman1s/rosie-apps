@@ -75,15 +75,25 @@ impl Format {
         let m = mime.split(';').next().unwrap_or("").trim();
         Some(match m {
             "application/epub+zip" | "application/epub" => Format::Epub,
-            "application/x-fictionbook+xml" | "application/fb2+xml" | "text/fb2+xml" | "application/x-fictionbook" | "application/fb2" => Format::Fb2,
-            "application/fb2+zip" | "application/x-zip-compressed-fb2" | "application/fb2.zip" => Format::Fbz,
+            "application/x-fictionbook+xml"
+            | "application/fb2+xml"
+            | "text/fb2+xml"
+            | "application/x-fictionbook"
+            | "application/fb2" => Format::Fb2,
+            "application/fb2+zip" | "application/x-zip-compressed-fb2" | "application/fb2.zip" => {
+                Format::Fbz
+            }
             "application/x-mobipocket-ebook" => Format::Mobi,
-            "application/vnd.amazon.ebook" | "application/vnd.amazon.mobi8-ebook" | "application/x-mobi8-ebook" => Format::Azw3,
+            "application/vnd.amazon.ebook"
+            | "application/vnd.amazon.mobi8-ebook"
+            | "application/x-mobi8-ebook" => Format::Azw3,
             "application/pdf" => Format::Pdf,
             "image/vnd.djvu" | "image/x-djvu" | "image/djvu" | "application/djvu" => Format::Djvu,
             "application/x-cbz" | "application/vnd.comicbook+zip" => Format::Cbz,
             "application/x-cbr" | "application/vnd.comicbook-rar" => Format::Cbr,
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Format::Docx,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
+                Format::Docx
+            }
             "application/vnd.oasis.opendocument.text" => Format::Odt,
             "application/rtf" | "text/rtf" => Format::Rtf,
             "text/plain" => Format::Txt,
@@ -92,7 +102,11 @@ impl Format {
     }
 
     fn from_href(href: &str) -> Option<Format> {
-        let path = href.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+        let path = href
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let name = path.rsplit('/').next().unwrap_or("");
         if name.ends_with(".fb2.zip") {
             return Some(Format::Fbz);
@@ -135,9 +149,16 @@ impl File {
     pub fn label(&self) -> String {
         let t = self.title.trim();
         // A catalog's own name is only worth showing when it says more than the format.
-        if t.is_empty() || t.eq_ignore_ascii_case(self.format.label()) || t.eq_ignore_ascii_case(self.format.ext()) || t.chars().count() > 28 {
+        if t.is_empty()
+            || t.eq_ignore_ascii_case(self.format.label())
+            || t.eq_ignore_ascii_case(self.format.ext())
+            || t.chars().count() > 28
+        {
             self.format.label().to_string()
-        } else if t.to_ascii_lowercase().contains(&self.format.label().to_ascii_lowercase()) {
+        } else if t
+            .to_ascii_lowercase()
+            .contains(&self.format.label().to_ascii_lowercase())
+        {
             t.to_string()
         } else {
             format!("{} ({t})", self.format.label())
@@ -180,7 +201,11 @@ impl Entry {
 
     /// The picture to show: the cover, else the thumbnail.
     pub fn picture(&self) -> &str {
-        if self.thumb.is_empty() { &self.cover } else { &self.thumb }
+        if self.thumb.is_empty() {
+            &self.cover
+        } else {
+            &self.thumb
+        }
     }
 }
 
@@ -222,10 +247,16 @@ pub fn parse(body: &str, base: &str) -> Result<Feed, NotOpds> {
         "feed" => Ok(parse_atom(&root, base.as_ref())),
         "entry" => {
             let e = atom_entry(&root, base.as_ref());
-            Ok(Feed { title: e.title.clone(), entries: vec![e], ..Feed::default() })
+            Ok(Feed {
+                title: e.title.clone(),
+                entries: vec![e],
+                ..Feed::default()
+            })
         }
         "html" => Err(NotOpds::Html),
-        _ if start.len() >= 14 && start[..14].eq_ignore_ascii_case("<!doctype html") => Err(NotOpds::Html),
+        _ if start.len() >= 14 && start[..14].eq_ignore_ascii_case("<!doctype html") => {
+            Err(NotOpds::Html)
+        }
         _ => Err(NotOpds::Other),
     }
 }
@@ -242,7 +273,10 @@ fn kids<'a>(n: &'a Node, name: &'a str) -> impl Iterator<Item = &'a Node> {
 }
 
 fn kid_text(n: &Node, name: &str) -> String {
-    kids(n, name).map(|c| squash(&c.text())).find(|t| !t.is_empty()).unwrap_or_default()
+    kids(n, name)
+        .map(|c| squash(&c.text()))
+        .find(|t| !t.is_empty())
+        .unwrap_or_default()
 }
 
 fn join(base: Option<&Url>, href: &str) -> Option<String> {
@@ -270,7 +304,22 @@ pub fn plain(s: &str) -> String {
             match t {
                 Token::Text(t) | Token::CData(t) => out.push_str(&t),
                 Token::Open { name, .. } | Token::Close { name } => {
-                    if matches!(name.as_str(), "p" | "br" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol") {
+                    if matches!(
+                        name.as_str(),
+                        "p" | "br"
+                            | "div"
+                            | "li"
+                            | "tr"
+                            | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "h5"
+                            | "h6"
+                            | "blockquote"
+                            | "ul"
+                            | "ol"
+                    ) {
                         out.push('\n');
                     }
                 }
@@ -291,7 +340,11 @@ pub fn plain(s: &str) -> String {
 fn date_part(s: &str) -> String {
     let s = s.trim();
     let d = s.split(['T', ' ']).next().unwrap_or("");
-    if d.len() >= 4 && d.as_bytes()[..4].iter().all(u8::is_ascii_digit) { d.to_string() } else { String::new() }
+    if d.len() >= 4 && d.as_bytes()[..4].iter().all(u8::is_ascii_digit) {
+        d.to_string()
+    } else {
+        String::new()
+    }
 }
 
 fn search_of(rel: &str, mime: &str, href: &str, base: Option<&Url>) -> Option<Search> {
@@ -302,7 +355,11 @@ fn search_of(rel: &str, mime: &str, href: &str, base: Option<&Url>) -> Option<Se
         // A template is not a URL yet: join what is before the first brace.
         let at = href.find('{').unwrap_or(href.len());
         let (head, tail) = href.split_at(at);
-        let head = if head.is_empty() { base.map(|b| b.to_string())? } else { join(base, head)? };
+        let head = if head.is_empty() {
+            base.map(|b| b.to_string())?
+        } else {
+            join(base, head)?
+        };
         // `Url` printed a path for a bare origin; keep the template as written after it.
         return Some(Search::Template(format!("{head}{tail}")));
     }
@@ -319,7 +376,10 @@ fn parse_atom(root: &Node, base: Option<&Url>) -> Feed {
         None => Url::parse(b),
     });
     let base = moved.as_ref().or(base);
-    let mut feed = Feed { title: kid_text(root, "title"), ..Feed::default() };
+    let mut feed = Feed {
+        title: kid_text(root, "title"),
+        ..Feed::default()
+    };
     for l in kids(root, "link") {
         let rel = l.attr("rel").unwrap_or("").to_ascii_lowercase();
         let mime = l.attr("type").unwrap_or("").to_ascii_lowercase();
@@ -334,30 +394,58 @@ fn parse_atom(root: &Node, base: Option<&Url>) -> Feed {
             _ => {}
         }
     }
-    feed.entries = kids(root, "entry").take(MAX_ENTRIES).map(|e| atom_entry(e, base)).filter(|e| !e.title.is_empty() || e.nav.is_some() || !e.files.is_empty()).collect();
+    feed.entries = kids(root, "entry")
+        .take(MAX_ENTRIES)
+        .map(|e| atom_entry(e, base))
+        .filter(|e| !e.title.is_empty() || e.nav.is_some() || !e.files.is_empty())
+        .collect();
     feed
 }
 
 fn atom_entry(n: &Node, base: Option<&Url>) -> Entry {
-    let mut e = Entry { id: kid_text(n, "id"), title: kid_text(n, "title"), ..Entry::default() };
+    let mut e = Entry {
+        id: kid_text(n, "id"),
+        title: kid_text(n, "title"),
+        ..Entry::default()
+    };
     for a in kids(n, "author") {
         let name = kid_text(a, "name");
-        let name = if name.is_empty() { squash(&a.text()) } else { name };
+        let name = if name.is_empty() {
+            squash(&a.text())
+        } else {
+            name
+        };
         if !name.is_empty() && !e.authors.contains(&name) {
             e.authors.push(name);
         }
     }
-    let body = kids(n, "content").chain(kids(n, "summary")).map(|c| plain(&c.text())).find(|t| !t.is_empty());
+    let body = kids(n, "content")
+        .chain(kids(n, "summary"))
+        .map(|c| plain(&c.text()))
+        .find(|t| !t.is_empty());
     e.summary = body.unwrap_or_default();
     for c in kids(n, "category") {
-        let t = squash(c.attr("label").filter(|l| !l.trim().is_empty()).or(c.attr("term")).unwrap_or(""));
+        let t = squash(
+            c.attr("label")
+                .filter(|l| !l.trim().is_empty())
+                .or(c.attr("term"))
+                .unwrap_or(""),
+        );
         if !t.is_empty() && !e.categories.contains(&t) && e.categories.len() < 12 {
             e.categories.push(t);
         }
     }
     e.language = kid_text(n, "language");
     e.publisher = kid_text(n, "publisher");
-    e.published = [kid_text(n, "issued"), kid_text(n, "date"), kid_text(n, "published")].iter().map(|d| date_part(d)).find(|d| !d.is_empty()).unwrap_or_default();
+    e.published = [
+        kid_text(n, "issued"),
+        kid_text(n, "date"),
+        kid_text(n, "published"),
+    ]
+    .iter()
+    .map(|d| date_part(d))
+    .find(|d| !d.is_empty())
+    .unwrap_or_default();
 
     // Shelves the entry links to: (rank, title, address); the lowest rank is where it leads.
     let mut shelves: Vec<(u8, String, String)> = Vec::new();
@@ -365,13 +453,18 @@ fn atom_entry(n: &Node, base: Option<&Url>) -> Entry {
     for l in kids(n, "link") {
         let rel = l.attr("rel").unwrap_or("").to_ascii_lowercase();
         let mime = l.attr("type").unwrap_or("").to_ascii_lowercase();
-        let Some(href) = join(base, l.attr("href").unwrap_or("")) else { continue };
+        let Some(href) = join(base, l.attr("href").unwrap_or("")) else {
+            continue;
+        };
         let title = squash(l.attr("title").unwrap_or(""));
         if rel.contains("thumbnail") {
             if e.thumb.is_empty() {
                 e.thumb = href;
             }
-        } else if rel.starts_with("http://opds-spec.org/image") || rel.starts_with("http://opds-spec.org/cover") || rel == "x-stanza-cover-image" {
+        } else if rel.starts_with("http://opds-spec.org/image")
+            || rel.starts_with("http://opds-spec.org/cover")
+            || rel == "x-stanza-cover-image"
+        {
             if e.cover.is_empty() {
                 e.cover = href;
             }
@@ -381,7 +474,11 @@ fn atom_entry(n: &Node, base: Option<&Url>) -> Entry {
             match Format::of(&mime, &href) {
                 Some(format) if free => {
                     if !e.files.iter().any(|f| f.href == href) {
-                        e.files.push(File { href, format, title });
+                        e.files.push(File {
+                            href,
+                            format,
+                            title,
+                        });
                     }
                 }
                 _ => e.locked |= !free,
@@ -390,7 +487,11 @@ fn atom_entry(n: &Node, base: Option<&Url>) -> Entry {
             let rank = match rel.as_str() {
                 "subsection" | "" | "http://opds-spec.org/subsection" => 0,
                 "alternate" | "collection" => 1,
-                r if r.starts_with("http://opds-spec.org/sort") || r.starts_with("http://opds-spec.org/") => 2,
+                r if r.starts_with("http://opds-spec.org/sort")
+                    || r.starts_with("http://opds-spec.org/") =>
+                {
+                    2
+                }
                 "related" => 3,
                 "self" | "up" | "start" => continue,
                 _ => 4,
@@ -400,7 +501,11 @@ fn atom_entry(n: &Node, base: Option<&Url>) -> Entry {
             // Plain Atom feeds of books (not OPDS proper) carry the file as an enclosure.
             if let Some(format) = Format::of(&mime, &href) {
                 acquisition = true;
-                e.files.push(File { href, format, title });
+                e.files.push(File {
+                    href,
+                    format,
+                    title,
+                });
             }
         }
     }
@@ -412,7 +517,12 @@ fn atom_entry(n: &Node, base: Option<&Url>) -> Entry {
             e.nav = Some(shelves.remove(0).2);
         }
     } else {
-        e.related = shelves.into_iter().filter(|s| !s.1.is_empty()).map(|s| (s.1, s.2)).take(MAX_RELATED).collect();
+        e.related = shelves
+            .into_iter()
+            .filter(|s| !s.1.is_empty())
+            .map(|s| (s.1, s.2))
+            .take(MAX_RELATED)
+            .collect();
     }
     e
 }
@@ -426,14 +536,20 @@ fn s<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
-    v.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    v.get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 /// A `rel` that is a string or a list of them.
 fn rels(v: &Value) -> Vec<String> {
     match v.get("rel") {
         Some(Value::String(r)) => r.split_whitespace().map(str::to_ascii_lowercase).collect(),
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -447,7 +563,9 @@ fn names(v: Option<&Value>, out: &mut Vec<String>) {
             match v.get("name") {
                 Some(Value::String(n)) => out.push(squash(n)),
                 // A name per language: take any.
-                Some(Value::Object(m)) => out.extend(m.values().find_map(Value::as_str).map(squash)),
+                Some(Value::Object(m)) => {
+                    out.extend(m.values().find_map(Value::as_str).map(squash))
+                }
                 _ => {}
             }
         }
@@ -461,7 +579,11 @@ fn names(v: Option<&Value>, out: &mut Vec<String>) {
 fn title_of(meta: &Value) -> String {
     match meta.get("title") {
         Some(Value::String(t)) => squash(t),
-        Some(Value::Object(m)) => m.values().find_map(Value::as_str).map(squash).unwrap_or_default(),
+        Some(Value::Object(m)) => m
+            .values()
+            .find_map(Value::as_str)
+            .map(squash)
+            .unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -472,16 +594,29 @@ fn json_nav(v: &Value, base: Option<&Url>) -> Option<Entry> {
         return None;
     }
     let href = join(base, s(v, "href"))?;
-    Some(Entry { title: squash(s(v, "title")), nav: Some(href), ..Entry::default() })
+    Some(Entry {
+        title: squash(s(v, "title")),
+        nav: Some(href),
+        ..Entry::default()
+    })
 }
 
 fn json_book(v: &Value, base: Option<&Url>) -> Entry {
     let meta = v.get("metadata").unwrap_or(&Value::Null);
-    let mut e = Entry { id: s(meta, "identifier").to_string(), title: title_of(meta), summary: plain(s(meta, "description")), ..Entry::default() };
+    let mut e = Entry {
+        id: s(meta, "identifier").to_string(),
+        title: title_of(meta),
+        summary: plain(s(meta, "description")),
+        ..Entry::default()
+    };
     names(meta.get("author"), &mut e.authors);
     e.language = match meta.get("language") {
         Some(Value::String(l)) => l.clone(),
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", "),
         _ => String::new(),
     };
     let mut publisher = Vec::new();
@@ -493,16 +628,24 @@ fn json_book(v: &Value, base: Option<&Url>) -> Entry {
     subjects.truncate(12);
     e.categories = subjects;
     for l in list(v, "links") {
-        let Some(href) = join(base, s(l, "href")) else { continue };
+        let Some(href) = join(base, s(l, "href")) else {
+            continue;
+        };
         let (mime, rel) = (s(l, "type"), rels(l));
-        let acq = rel.iter().find_map(|r| r.strip_prefix("http://opds-spec.org/acquisition"));
+        let acq = rel
+            .iter()
+            .find_map(|r| r.strip_prefix("http://opds-spec.org/acquisition"));
         // "self" is the publication's own manifest; a link without a rel to a book file is the book.
         let free = match acq {
             Some(kind) => matches!(kind, "" | "/" | "/open-access" | "/sample"),
             None => rel.is_empty() || rel.iter().any(|r| r == "enclosure"),
         };
         match Format::of(mime, &href) {
-            Some(format) if free => e.files.push(File { href, format, title: squash(s(l, "title")) }),
+            Some(format) if free => e.files.push(File {
+                href,
+                format,
+                title: squash(s(l, "title")),
+            }),
             _ => e.locked |= acq.is_some() && !free,
         }
     }
@@ -510,7 +653,14 @@ fn json_book(v: &Value, base: Option<&Url>) -> Entry {
     e.locked &= e.files.is_empty();
     // The smallest picture is enough for a page of the reader; the first is the fallback.
     let imgs = list(v, "images");
-    let pick = imgs.iter().filter(|i| i.get("width").and_then(Value::as_u64).is_some_and(|w| (150..=800).contains(&w))).min_by_key(|i| i.get("width").and_then(Value::as_u64));
+    let pick = imgs
+        .iter()
+        .filter(|i| {
+            i.get("width")
+                .and_then(Value::as_u64)
+                .is_some_and(|w| (150..=800).contains(&w))
+        })
+        .min_by_key(|i| i.get("width").and_then(Value::as_u64));
     if let Some(href) = pick.or(imgs.first()).and_then(|i| join(base, s(i, "href"))) {
         e.cover = href;
     }
@@ -518,16 +668,33 @@ fn json_book(v: &Value, base: Option<&Url>) -> Entry {
 }
 
 fn json_part(v: &Value, base: Option<&Url>, out: &mut Vec<Entry>) {
-    out.extend(list(v, "navigation").iter().filter_map(|n| json_nav(n, base)));
-    out.extend(list(v, "publications").iter().map(|p| json_book(p, base)).filter(|e| !e.title.is_empty()));
+    out.extend(
+        list(v, "navigation")
+            .iter()
+            .filter_map(|n| json_nav(n, base)),
+    );
+    out.extend(
+        list(v, "publications")
+            .iter()
+            .map(|p| json_book(p, base))
+            .filter(|e| !e.title.is_empty()),
+    );
 }
 
 fn parse_json(body: &str, base: Option<&Url>) -> Option<Feed> {
     let v: Value = serde_json::from_str(body).ok()?;
-    if !v.is_object() || (v.get("metadata").is_none() && v.get("links").is_none() && v.get("publications").is_none() && v.get("navigation").is_none()) {
+    if !v.is_object()
+        || (v.get("metadata").is_none()
+            && v.get("links").is_none()
+            && v.get("publications").is_none()
+            && v.get("navigation").is_none())
+    {
         return None;
     }
-    let mut feed = Feed { title: title_of(v.get("metadata").unwrap_or(&Value::Null)), ..Feed::default() };
+    let mut feed = Feed {
+        title: title_of(v.get("metadata").unwrap_or(&Value::Null)),
+        ..Feed::default()
+    };
     for l in list(&v, "links") {
         let rel = rels(l);
         let href = s(l, "href");
@@ -535,14 +702,22 @@ fn parse_json(body: &str, base: Option<&Url>) -> Option<Feed> {
             feed.next = join(base, href);
         }
         if feed.search.is_none() {
-            feed.search = search_of(&rel.join(" "), &s(l, "type").to_ascii_lowercase(), href, base);
+            feed.search = search_of(
+                &rel.join(" "),
+                &s(l, "type").to_ascii_lowercase(),
+                href,
+                base,
+            );
         }
     }
     json_part(&v, base, &mut feed.entries);
     for g in list(&v, "groups") {
         // A group with a link of its own is a shelf; else its contents are listed.
         let title = title_of(g.get("metadata").unwrap_or(&Value::Null));
-        let own = list(g, "links").iter().find(|l| rels(l).iter().any(|r| r == "self")).and_then(|l| json_nav(l, base));
+        let own = list(g, "links")
+            .iter()
+            .find(|l| rels(l).iter().any(|r| r == "self"))
+            .and_then(|l| json_nav(l, base));
         match own {
             Some(mut e) if !title.is_empty() => {
                 e.title = title;
@@ -584,8 +759,15 @@ pub fn search_url(template: &str, terms: &str) -> Option<String> {
         rest = &rest[close + 1..];
         if let Some(vars) = inner.strip_prefix(['?', '&']) {
             // RFC 6570 form expansion: only the search variable is given a value.
-            let name = vars.split(',').map(|v| v.trim_end_matches('*')).find(|v| matches!(*v, "query" | "q" | "searchTerms" | "search"))?;
-            out.push(if inner.starts_with('?') && !out.contains('?') { '?' } else { '&' });
+            let name = vars
+                .split(',')
+                .map(|v| v.trim_end_matches('*'))
+                .find(|v| matches!(*v, "query" | "q" | "searchTerms" | "search"))?;
+            out.push(if inner.starts_with('?') && !out.contains('?') {
+                '?'
+            } else {
+                '&'
+            });
             out.push_str(&format!("{name}={q}"));
             used = true;
             continue;
@@ -616,7 +798,9 @@ pub fn opensearch_template(body: &str, base: &str) -> Option<String> {
     let mut best: Option<(u8, String)> = None;
     for u in kids(&root, "url") {
         let mime = u.attr("type").unwrap_or("").to_ascii_lowercase();
-        let Some(t) = u.attr("template").filter(|t| t.contains("{searchTerms")) else { continue };
+        let Some(t) = u.attr("template").filter(|t| t.contains("{searchTerms")) else {
+            continue;
+        };
         let rank = if mime.contains("opds-catalog") {
             0
         } else if mime.contains("atom+xml") {
@@ -647,10 +831,22 @@ mod tests {
 
     #[test]
     fn formats_by_type_and_by_address() {
-        assert_eq!(Format::of("application/epub+zip", "https://x/1"), Some(Format::Epub));
-        assert_eq!(Format::of("Application/PDF; charset=binary", "https://x/1"), Some(Format::Pdf));
-        assert_eq!(Format::of("application/octet-stream", "https://x/a/Book.FB2.zip?x=1"), Some(Format::Fbz));
-        assert_eq!(Format::of("", "https://x/get/book.azw3"), Some(Format::Azw3));
+        assert_eq!(
+            Format::of("application/epub+zip", "https://x/1"),
+            Some(Format::Epub)
+        );
+        assert_eq!(
+            Format::of("Application/PDF; charset=binary", "https://x/1"),
+            Some(Format::Pdf)
+        );
+        assert_eq!(
+            Format::of("application/octet-stream", "https://x/a/Book.FB2.zip?x=1"),
+            Some(Format::Fbz)
+        );
+        assert_eq!(
+            Format::of("", "https://x/get/book.azw3"),
+            Some(Format::Azw3)
+        );
         assert_eq!(Format::of("text/html", "https://x/buy"), None);
         assert_eq!(Format::of("application/zip", "https://x/a.zip"), None);
         assert_eq!(Format::Fbz.ext(), "fb2.zip");
@@ -686,25 +882,54 @@ mod tests {
 </feed>"#;
         let f = parse(xml, BASE).unwrap();
         assert_eq!(f.title, "New & noteworthy");
-        assert_eq!(f.next.as_deref(), Some("https://books.example/opds/new?page=2"));
-        assert_eq!(f.search, Some(Search::Description("https://books.example/opds/search.xml".into())));
+        assert_eq!(
+            f.next.as_deref(),
+            Some("https://books.example/opds/new?page=2")
+        );
+        assert_eq!(
+            f.search,
+            Some(Search::Description(
+                "https://books.example/opds/search.xml".into()
+            ))
+        );
         assert_eq!(f.entries.len(), 2);
         let shelf = &f.entries[0];
         assert!(!shelf.is_book());
-        assert_eq!(shelf.nav.as_deref(), Some("https://books.example/opds/popular"));
+        assert_eq!(
+            shelf.nav.as_deref(),
+            Some("https://books.example/opds/popular")
+        );
         assert_eq!(shelf.summary, "The most read");
         let b = &f.entries[1];
         assert!(b.is_book());
         assert_eq!(b.author_line(), "Herman Melville");
         assert_eq!(b.summary, "Call me Ishmael.\nCafé");
-        assert_eq!((b.language.as_str(), b.published.as_str()), ("en", "1851-10-18"));
+        assert_eq!(
+            (b.language.as_str(), b.published.as_str()),
+            ("en", "1851-10-18")
+        );
         assert_eq!(b.categories, ["Sea stories", "whales"]);
         assert_eq!(b.picture(), "https://books.example/covers/2701.t.jpg");
-        assert_eq!(b.files.iter().map(|f| (f.format, f.href.as_str())).collect::<Vec<_>>(), [(Format::Epub, "https://books.example/get/2701.epub"), (Format::Pdf, "https://books.example/get/2701.pdf")]);
+        assert_eq!(
+            b.files
+                .iter()
+                .map(|f| (f.format, f.href.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (Format::Epub, "https://books.example/get/2701.epub"),
+                (Format::Pdf, "https://books.example/get/2701.pdf")
+            ]
+        );
         assert_eq!(b.files[0].label(), "EPUB3 with images");
         assert_eq!(b.files[1].label(), "PDF");
         assert!(!b.locked, "there are free files");
-        assert_eq!(b.related, [("More by Herman Melville".to_string(), "https://books.example/opds/author/9".to_string())]);
+        assert_eq!(
+            b.related,
+            [(
+                "More by Herman Melville".to_string(),
+                "https://books.example/opds/author/9".to_string()
+            )]
+        );
     }
 
     #[test]
@@ -717,7 +942,10 @@ mod tests {
 
     #[test]
     fn a_web_page_is_not_a_catalog() {
-        assert_eq!(parse("<!DOCTYPE html><html><body>Sign in</body></html>", BASE), Err(NotOpds::Html));
+        assert_eq!(
+            parse("<!DOCTYPE html><html><body>Sign in</body></html>", BASE),
+            Err(NotOpds::Html)
+        );
         assert_eq!(parse("<rss><channel/></rss>", BASE), Err(NotOpds::Other));
         assert_eq!(parse("", BASE), Err(NotOpds::Other));
         assert_eq!(parse("{\"error\":1}", BASE), Err(NotOpds::Other));
@@ -741,23 +969,71 @@ mod tests {
         let f = parse(json, "https://lib.example/opds2").unwrap();
         assert_eq!(f.title, "Library");
         assert_eq!(f.next.as_deref(), Some("https://lib.example/opds2?page=2"));
-        assert_eq!(f.search, Some(Search::Template("https://lib.example/opds2/search{?query,title}".into())));
-        assert_eq!(f.entries.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["New", "Emma", "Staff picks"]);
+        assert_eq!(
+            f.search,
+            Some(Search::Template(
+                "https://lib.example/opds2/search{?query,title}".into()
+            ))
+        );
+        assert_eq!(
+            f.entries
+                .iter()
+                .map(|e| e.title.as_str())
+                .collect::<Vec<_>>(),
+            ["New", "Emma", "Staff picks"]
+        );
         let b = &f.entries[1];
-        assert_eq!((b.author_line().as_str(), b.summary.as_str(), b.cover.as_str()), ("Jane Austen", "Handsome, clever, and rich.", "https://lib.example/c/emma.jpg"));
+        assert_eq!(
+            (
+                b.author_line().as_str(),
+                b.summary.as_str(),
+                b.cover.as_str()
+            ),
+            (
+                "Jane Austen",
+                "Handsome, clever, and rich.",
+                "https://lib.example/c/emma.jpg"
+            )
+        );
         assert_eq!(b.categories, ["Fiction", "Classics"]);
         assert_eq!(b.files.len(), 1);
-        assert_eq!(f.entries[2].nav.as_deref(), Some("https://lib.example/opds2/picks"));
+        assert_eq!(
+            f.entries[2].nav.as_deref(),
+            Some("https://lib.example/opds2/picks")
+        );
     }
 
     #[test]
     fn search_addresses() {
-        assert_eq!(search_url("https://x.org/s?q={searchTerms}&p={startPage?}&l={language?}", "moby dick & co").as_deref(), Some("https://x.org/s?q=moby%20dick%20%26%20co&p=1&l=*"));
-        assert_eq!(search_url("https://x.org/search/{searchTerms}", "é").as_deref(), Some("https://x.org/search/%C3%A9"));
-        assert_eq!(search_url("https://x.org/s{?query,title}", "a b").as_deref(), Some("https://x.org/s?query=a%20b"));
-        assert_eq!(search_url("https://x.org/s?x=1{&query}", "a").as_deref(), Some("https://x.org/s?x=1&query=a"));
-        assert_eq!(search_url("https://x.org/s?q={opds:searchTerms}", "a").as_deref(), Some("https://x.org/s?q=a"));
-        assert_eq!(search_url("https://x.org/s", "a"), None, "nowhere to put the terms");
+        assert_eq!(
+            search_url(
+                "https://x.org/s?q={searchTerms}&p={startPage?}&l={language?}",
+                "moby dick & co"
+            )
+            .as_deref(),
+            Some("https://x.org/s?q=moby%20dick%20%26%20co&p=1&l=*")
+        );
+        assert_eq!(
+            search_url("https://x.org/search/{searchTerms}", "é").as_deref(),
+            Some("https://x.org/search/%C3%A9")
+        );
+        assert_eq!(
+            search_url("https://x.org/s{?query,title}", "a b").as_deref(),
+            Some("https://x.org/s?query=a%20b")
+        );
+        assert_eq!(
+            search_url("https://x.org/s?x=1{&query}", "a").as_deref(),
+            Some("https://x.org/s?x=1&query=a")
+        );
+        assert_eq!(
+            search_url("https://x.org/s?q={opds:searchTerms}", "a").as_deref(),
+            Some("https://x.org/s?q=a")
+        );
+        assert_eq!(
+            search_url("https://x.org/s", "a"),
+            None,
+            "nowhere to put the terms"
+        );
         assert_eq!(search_url("https://x.org/s?q={searchTerms", "a"), None);
     }
 
@@ -769,9 +1045,15 @@ mod tests {
             <Url type="application/atom+xml" template="/opds/search?q={searchTerms}"/>
             <Url type="application/atom+xml;profile=opds-catalog" template="https://x.org/opds/find/{searchTerms}"/>
         </OpenSearchDescription>"#;
-        assert_eq!(opensearch_template(doc, "https://x.org/opds/osd.xml").as_deref(), Some("https://x.org/opds/find/{searchTerms}"));
+        assert_eq!(
+            opensearch_template(doc, "https://x.org/opds/osd.xml").as_deref(),
+            Some("https://x.org/opds/find/{searchTerms}")
+        );
         let rel = r#"<OpenSearchDescription><Url type="application/atom+xml" template="search?q={searchTerms}"/></OpenSearchDescription>"#;
-        assert_eq!(opensearch_template(rel, "https://x.org/opds/osd.xml").as_deref(), Some("https://x.org/opds/search?q={searchTerms}"));
+        assert_eq!(
+            opensearch_template(rel, "https://x.org/opds/osd.xml").as_deref(),
+            Some("https://x.org/opds/search?q={searchTerms}")
+        );
         assert_eq!(opensearch_template("<html/>", "https://x.org/"), None);
     }
 
@@ -779,12 +1061,20 @@ mod tests {
     fn a_search_template_in_the_feed_itself() {
         let xml = r#"<feed><title>T</title><link rel="search" type="application/atom+xml" href="/opds/search/{searchTerms}"/>
             <link rel="search" href="/osd.xml" type="application/opensearchdescription+xml"/></feed>"#;
-        assert_eq!(parse(xml, BASE).unwrap().search, Some(Search::Template("https://books.example/opds/search/{searchTerms}".into())));
+        assert_eq!(
+            parse(xml, BASE).unwrap().search,
+            Some(Search::Template(
+                "https://books.example/opds/search/{searchTerms}".into()
+            ))
+        );
     }
 
     #[test]
     fn plain_text_of_html() {
-        assert_eq!(plain("One<br/>two <b>bold</b>\n\n<ul><li>a</li><li>b</li></ul>"), "One\ntwo bold\na\nb");
+        assert_eq!(
+            plain("One<br/>two <b>bold</b>\n\n<ul><li>a</li><li>b</li></ul>"),
+            "One\ntwo bold\na\nb"
+        );
         assert_eq!(plain("Tom &amp; Jerry"), "Tom & Jerry");
     }
 }

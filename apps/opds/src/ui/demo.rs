@@ -39,10 +39,17 @@ impl FixtureTransport {
         }
         let Some(path) = req.url.strip_prefix("https://books.example") else {
             // Any other host is a web site without a catalog.
-            return if req.url.starts_with("http://") { Err(NetError::Offline) } else { Ok(("page.html", "text/html")) };
+            return if req.url.starts_with("http://") {
+                Err(NetError::Offline)
+            } else {
+                Ok(("page.html", "text/html"))
+            };
         };
         let atom = "application/atom+xml;profile=opds-catalog";
-        let member = req.auth.as_ref().is_some_and(|a| (a.user.as_str(), a.pass.as_str()) == MEMBER);
+        let member = req
+            .auth
+            .as_ref()
+            .is_some_and(|a| (a.user.as_str(), a.pass.as_str()) == MEMBER);
         Ok(match path {
             "/opds" | "/opds/" => ("root.xml", atom),
             "/opds/new" | "/opds/popular" => ("new.xml", atom),
@@ -52,7 +59,11 @@ impl FixtureTransport {
             "/opds/private" => return Err(NetError::Login),
             "/" | "" => ("page.html", "text/html"),
             p if p.starts_with("/opds/search?q=") => {
-                if p.to_ascii_lowercase().contains("whale") { ("search.xml", atom) } else { ("empty.xml", atom) }
+                if p.to_ascii_lowercase().contains("whale") {
+                    ("search.xml", atom)
+                } else {
+                    ("empty.xml", atom)
+                }
             }
             p if p.starts_with("/opds/author/") => ("search.xml", atom),
             p if p.starts_with("/covers/") => ("cover.png", "image/png"),
@@ -64,11 +75,21 @@ impl FixtureTransport {
 impl Transport for FixtureTransport {
     fn get(&self, req: &Request, _max: usize) -> Result<Response, NetError> {
         let (file, content_type) = self.file(req)?;
-        let body = std::fs::read(fixture_dir().join(file)).map_err(|e| NetError::Other(e.to_string()))?;
-        Ok(Response { url: req.url.clone(), content_type: content_type.into(), body })
+        let body =
+            std::fs::read(fixture_dir().join(file)).map_err(|e| NetError::Other(e.to_string()))?;
+        Ok(Response {
+            url: req.url.clone(),
+            content_type: content_type.into(),
+            body,
+        })
     }
 
-    fn download(&self, req: &Request, to: &mut dyn Write, progress: &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<Head, NetError> {
+    fn download(
+        &self,
+        req: &Request,
+        to: &mut dyn Write,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<Head, NetError> {
         if self.offline {
             return Err(NetError::Offline);
         }
@@ -78,7 +99,10 @@ impl Transport for FixtureTransport {
         // The address is part of the file, so two books differ.
         let body = [BOOK_BYTES, req.url.as_bytes()].concat();
         crate::net::copy(&body[..], to, Some(body.len() as u64), progress)?;
-        Ok(Head { content_type: "application/epub+zip".into(), length: Some(body.len() as u64) })
+        Ok(Head {
+            content_type: "application/epub+zip".into(),
+            length: Some(body.len() as u64),
+        })
     }
 }
 
@@ -89,20 +113,45 @@ pub struct CurlTransport;
 
 impl CurlTransport {
     fn run(req: &Request, extra: &[&str]) -> Result<(u16, String, Vec<u8>), NetError> {
-        let ua = concat!("rosie-opds/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)");
+        let ua = concat!(
+            "rosie-opds/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/tahuffman1s/rosie-apps)"
+        );
         let mut cmd = std::process::Command::new("curl");
-        cmd.args(["-sS", "-L", "--max-redirs", "5", "--compressed", "-A", ua, "-w", "\n%{http_code} %{content_type}"]).args(extra);
+        cmd.args([
+            "-sS",
+            "-L",
+            "--max-redirs",
+            "5",
+            "--compressed",
+            "-A",
+            ua,
+            "-w",
+            "\n%{http_code} %{content_type}",
+        ])
+        .args(extra);
         if let Some(a) = &req.auth {
             cmd.args(["-H", &format!("Authorization: {}", a.header())]);
         }
-        let out = cmd.args(["--", &req.url]).output().map_err(|e| NetError::Other(e.to_string()))?;
+        let out = cmd
+            .args(["--", &req.url])
+            .output()
+            .map_err(|e| NetError::Other(e.to_string()))?;
         if !out.status.success() {
             return Err(NetError::Offline);
         }
-        let at = out.stdout.iter().rposition(|b| *b == b'\n').ok_or(NetError::Other("curl".into()))?;
+        let at = out
+            .stdout
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .ok_or(NetError::Other("curl".into()))?;
         let tail = String::from_utf8_lossy(&out.stdout[at + 1..]).to_string();
         let (status, ctype) = tail.split_once(' ').unwrap_or((&tail, ""));
-        let status: u16 = status.trim().parse().map_err(|_| NetError::Other("curl".into()))?;
+        let status: u16 = status
+            .trim()
+            .parse()
+            .map_err(|_| NetError::Other("curl".into()))?;
         match status {
             200..=299 => Ok((status, ctype.trim().to_string(), out.stdout[..at].to_vec())),
             401 => Err(NetError::Login),
@@ -117,13 +166,25 @@ impl Transport for CurlTransport {
         if body.len() > max {
             return Err(NetError::TooLarge);
         }
-        Ok(Response { url: req.url.clone(), content_type, body })
+        Ok(Response {
+            url: req.url.clone(),
+            content_type,
+            body,
+        })
     }
 
-    fn download(&self, req: &Request, to: &mut dyn Write, progress: &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<Head, NetError> {
+    fn download(
+        &self,
+        req: &Request,
+        to: &mut dyn Write,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<Head, NetError> {
         let (_, content_type, body) = Self::run(req, &[])?;
         crate::net::copy(&body[..], to, Some(body.len() as u64), progress)?;
-        Ok(Head { content_type: content_type.to_ascii_lowercase(), length: Some(body.len() as u64) })
+        Ok(Head {
+            content_type: content_type.to_ascii_lowercase(),
+            length: Some(body.len() as u64),
+        })
     }
 }
 
@@ -153,20 +214,39 @@ impl OpdsApp {
     fn demo_shelf(&mut self, title: &str, path: &str, file: &str) {
         let url = format!("https://books.example{path}");
         let feed = fixture_feed(file, &url);
-        self.shelves.push(Shelf { title: title.into(), how: How::Url(url), feed: Load::Ready(Rc::new(feed)), more: Load::Idle, page: 0, login_failed: false });
+        self.shelves.push(Shelf {
+            title: title.into(),
+            how: How::Url(url),
+            feed: Load::Ready(Rc::new(feed)),
+            more: Load::Idle,
+            page: 0,
+            login_failed: false,
+        });
         self.screen = Screen::Browse;
     }
 
     /// Pretend the file of the open book was downloaded before.
     fn demo_saved(&mut self, entry: usize, file: usize) {
         let feed = fixture_feed("new.xml", "https://books.example/opds/new");
-        let Some(e) = feed.entries.get(entry) else { return };
+        let Some(e) = feed.entries.get(entry) else {
+            return;
+        };
         let Some(f) = e.files.get(file) else { return };
         let dir = self.books_dir();
         let _ = std::fs::create_dir_all(&dir);
-        let path = dir.join(format!("{}.{}", crate::store::book_stem(&e.title, &e.authors[0]), f.format.ext()));
+        let path = dir.join(format!(
+            "{}.{}",
+            crate::store::book_stem(&e.title, &e.authors[0]),
+            f.format.ext()
+        ));
         let _ = std::fs::write(&path, BOOK_BYTES);
-        self.downloads.add(Saved { title: e.title.clone(), author: e.author_line(), path, href: f.href.clone(), from: "Harbour Library".into() });
+        self.downloads.add(Saved {
+            title: e.title.clone(),
+            author: e.author_line(),
+            path,
+            href: f.href.clone(),
+            from: "Harbour Library".into(),
+        });
         self.downloads.save(&self.data);
     }
 }
@@ -174,7 +254,13 @@ impl OpdsApp {
 /// The app set up for the scene `name` (see the top of this file for the list).
 pub fn scene(env: &AppEnv, name: &str) -> OpdsApp {
     let live = name.strip_prefix("live:");
-    let transport: Arc<dyn Transport> = if live.is_some() { Arc::new(CurlTransport) } else { Arc::new(FixtureTransport { offline: name == "offline" }) };
+    let transport: Arc<dyn Transport> = if live.is_some() {
+        Arc::new(CurlTransport)
+    } else {
+        Arc::new(FixtureTransport {
+            offline: name == "offline",
+        })
+    };
     let mut app = OpdsApp::new(env, Worker::new(transport));
     app.sim = true;
     if let Some(address) = live {
@@ -187,8 +273,19 @@ pub fn scene(env: &AppEnv, name: &str) -> OpdsApp {
         return app;
     }
     let id = app.add_fixture_catalog();
-    let _ = app.sources.put("Project Gutenberg", "https://m.gutenberg.org/ebooks.opds/", None);
-    let _ = app.sources.put("Calibre at home", "http://192.168.1.20:8080/opds", Some(crate::net::Auth { user: "sam".into(), pass: "x".into() }));
+    let _ = app.sources.put(
+        "Project Gutenberg",
+        "https://m.gutenberg.org/ebooks.opds/",
+        None,
+    );
+    let _ = app.sources.put(
+        "Calibre at home",
+        "http://192.168.1.20:8080/opds",
+        Some(crate::net::Auth {
+            user: "sam".into(),
+            pass: "x".into(),
+        }),
+    );
     let browse = |app: &mut OpdsApp| {
         let s = app.sources.get(id).cloned().unwrap_or_default();
         app.enter(s.id, s.title.clone(), s.url.clone(), s.auth());
@@ -208,7 +305,11 @@ pub fn scene(env: &AppEnv, name: &str) -> OpdsApp {
                     let _ = app.submit();
                 }
                 "add-login" => {
-                    app.fields = ["http://192.168.1.20:8080/opds".into(), "sam".into(), "secret".into()];
+                    app.fields = [
+                        "http://192.168.1.20:8080/opds".into(),
+                        "sam".into(),
+                        "secret".into(),
+                    ];
                     app.phase = AddPhase::Failed(NetError::Login.message());
                 }
                 "notcatalog" => {
@@ -237,7 +338,11 @@ pub fn scene(env: &AppEnv, name: &str) -> OpdsApp {
         }
         "results" | "noresults" => {
             browse(&mut app);
-            app.query = if name == "results" { "whale".into() } else { "zeppelin".into() };
+            app.query = if name == "results" {
+                "whale".into()
+            } else {
+                "zeppelin".into()
+            };
             let _ = app.run_search();
         }
         "books" | "books-2" | "book" | "book-saved" | "downloading" | "locked" => {
@@ -266,7 +371,12 @@ pub fn scene(env: &AppEnv, name: &str) -> OpdsApp {
                 let progress = Arc::new(Progress::default());
                 progress.set(1_310_720, Some(3_565_158));
                 if let Some(o) = app.open.as_mut() {
-                    o.dl = Dl::Running { file: 0, tag: 0, progress, shown: 0 };
+                    o.dl = Dl::Running {
+                        file: 0,
+                        tag: 0,
+                        progress,
+                        shown: 0,
+                    };
                 }
             }
         }
@@ -293,7 +403,13 @@ pub fn run_job(offline: bool, job: Job) -> Done {
 
 /// A login for the fixture library.
 pub fn fixture_login(member: bool) -> Login {
-    Login { catalog: ROOT.into(), auth: member.then(|| crate::net::Auth { user: MEMBER.0.into(), pass: MEMBER.1.into() }) }
+    Login {
+        catalog: ROOT.into(),
+        auth: member.then(|| crate::net::Auth {
+            user: MEMBER.0.into(),
+            pass: MEMBER.1.into(),
+        }),
+    }
 }
 
 /// The search of the fixture library, as its root feed gives it.

@@ -29,10 +29,20 @@ pub fn check_bytes(data: &[u8]) -> Result<FontInfo, String> {
     }
     use ttf_parser::name_id;
     let find = |id: u16| {
-        face.names().into_iter().filter(|n| n.name_id == id).find_map(|n| n.to_string()).filter(|s| !s.trim().is_empty())
+        face.names()
+            .into_iter()
+            .filter(|n| n.name_id == id)
+            .find_map(|n| n.to_string())
+            .filter(|s| !s.trim().is_empty())
     };
-    let family = find(name_id::TYPOGRAPHIC_FAMILY).or_else(|| find(name_id::FAMILY)).unwrap_or_default();
-    Ok(FontInfo { family, glyphs, variable: face.is_variable() })
+    let family = find(name_id::TYPOGRAPHIC_FAMILY)
+        .or_else(|| find(name_id::FAMILY))
+        .unwrap_or_default();
+    Ok(FontInfo {
+        family,
+        glyphs,
+        variable: face.is_variable(),
+    })
 }
 
 #[cfg(test)]
@@ -41,7 +51,9 @@ mod tests {
 
     #[test]
     fn bitter_passes() {
-        let Some(p) = crate::testutil::bitter() else { return };
+        let Some(p) = crate::testutil::bitter() else {
+            return;
+        };
         let info = check(&p).unwrap();
         assert_eq!(info.family, "Bitter");
         assert!(info.glyphs > 100);
@@ -49,7 +61,9 @@ mod tests {
 
     #[test]
     fn random_bytes_fail() {
-        let junk: Vec<u8> = (0..4096u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        let junk: Vec<u8> = (0..4096u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect();
         assert!(check_bytes(&junk).is_err());
         assert!(check_bytes(b"").is_err());
         let d = tempfile::tempdir().unwrap();

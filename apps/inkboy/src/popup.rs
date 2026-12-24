@@ -116,14 +116,29 @@ pub fn draw(grey: &mut [u8], (w, h): (usize, usize), p: &Popup, t: u64) {
     match &p.badge {
         Some(img) => {
             let dots = small(img, badge as u32);
-            pixel::frame(&mut c, Rect::new(bx - 1, by - 1, badge as u32 + 2, badge as u32 + 2), 1, 0, 255);
+            pixel::frame(
+                &mut c,
+                Rect::new(bx - 1, by - 1, badge as u32 + 2, badge as u32 + 2),
+                1,
+                0,
+                255,
+            );
             for (i, v) in dots.iter().enumerate() {
-                c.fill_rect(Rect::new(bx + (i as i32 % badge), by + (i as i32 / badge), 1, 1), *v);
+                c.fill_rect(
+                    Rect::new(bx + (i as i32 % badge), by + (i as i32 / badge), 1, 1),
+                    *v,
+                );
             }
         }
         None => {
             let scale = badge / 12;
-            pixel::sprite(&mut c, &TROPHY, bx + (badge - 12 * scale) / 2, by + (badge - 12 * scale) / 2, scale);
+            pixel::sprite(
+                &mut c,
+                &TROPHY,
+                bx + (badge - 12 * scale) / 2,
+                by + (badge - 12 * scale) / 2,
+                scale,
+            );
         }
     }
     // The words.
@@ -138,7 +153,13 @@ pub fn draw(grey: &mut [u8], (w, h): (usize, usize), p: &Popup, t: u64) {
     // Stars round it, lit in turn, once it is up.
     if rise(t) >= 1.0 {
         let step = (t / (2 * STEP_MS)) as i32;
-        let spots = [(pad + 2, y - 4), (pad + bw - 3, y - 4), (pad + bw / 2, y - 6), (pad + bw / 4, y - 3), (pad + 3 * bw / 4, y - 5)];
+        let spots = [
+            (pad + 2, y - 4),
+            (pad + bw - 3, y - 4),
+            (pad + bw / 2, y - 6),
+            (pad + bw / 4, y - 3),
+            (pad + 3 * bw / 4, y - 5),
+        ];
         for (i, (sx, sy)) in spots.iter().enumerate() {
             if *sy > 3 {
                 twinkle(&mut c, *sx, *sy, (i as i32 + step) % 2 == 0);
@@ -161,7 +182,12 @@ mod tests {
         assert!(!showing(SHOW_MS));
         let (w, h) = (160, 144);
         let mut grey = vec![128u8; w * h];
-        let p = Popup { head: "ACHIEVEMENT!".into(), title: "First Light".into(), foot: "+5 POINTS".into(), badge: None };
+        let p = Popup {
+            head: "ACHIEVEMENT!".into(),
+            title: "First Light".into(),
+            foot: "+5 POINTS".into(),
+            badge: None,
+        };
         draw(&mut grey, (w, h), &p, 2000);
         // Black and white where it is, the game above it as it was.
         assert_eq!(grey[10 * w + 80], 128);

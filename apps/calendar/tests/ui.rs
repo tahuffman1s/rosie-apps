@@ -10,13 +10,25 @@ use std::path::Path;
 
 fn tap(x: i32, y: i32, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 400;
-    let e = |phase, time_ms| vec![Event::Touch { id: 0, phase, x, y, time_ms }];
+    let e = |phase, time_ms| {
+        vec![Event::Touch {
+            id: 0,
+            phase,
+            x,
+            y,
+            time_ms,
+        }]
+    };
     vec![e(TouchPhase::Down, *t), e(TouchPhase::Up, *t + 60)]
 }
 
 fn key(k: Key, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 400;
-    vec![vec![Event::Key { key: k, down: true, time_ms: *t }]]
+    vec![vec![Event::Key {
+        key: k,
+        down: true,
+        time_ms: *t,
+    }]]
 }
 
 fn env_for(root: &Path) -> AppEnv {
@@ -64,7 +76,14 @@ fn create_edit_and_delete_events() {
     let mut s = vec![];
     s.extend(tap(DEC10.0, DEC10.1, &mut t)); // day view
     s.extend(tap(412, 1150, &mut t)); // Add event (keyboard opens on the title)
-    for (x, y) in [(249, 1000), (522, 1078), (376, 922), (237, 1155), (237, 1155), (229, 922)] {
+    for (x, y) in [
+        (249, 1000),
+        (522, 1078),
+        (376, 922),
+        (237, 1155),
+        (237, 1155),
+        (229, 922),
+    ] {
         s.extend(tap(x, y, &mut t)); // d n t, cursor left twice, e
     }
     s.extend(tap(174, 1155, &mut t)); // hide keyboard
@@ -77,7 +96,8 @@ fn create_edit_and_delete_events() {
     let evs = store.events();
     assert_eq!(evs.len(), 1);
     assert_eq!(evs[0].summary, "dent");
-    let text = fs::read_to_string(fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path()).unwrap();
+    let text =
+        fs::read_to_string(fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path()).unwrap();
     assert!(text.contains("DTSTART:20261210T100000"), "{text}");
 
     // Open it from the day view and delete it.
@@ -96,8 +116,22 @@ fn typed(code: u16, ch: Option<char>, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 100;
     let mods = Default::default();
     vec![
-        vec![Event::Typed { code, down: true, repeat: false, mods, ch, time_ms: *t }],
-        vec![Event::Typed { code, down: false, repeat: false, mods, ch: None, time_ms: *t + 20 }],
+        vec![Event::Typed {
+            code,
+            down: true,
+            repeat: false,
+            mods,
+            ch,
+            time_ms: *t,
+        }],
+        vec![Event::Typed {
+            code,
+            down: false,
+            repeat: false,
+            mods,
+            ch: None,
+            time_ms: *t + 20,
+        }],
     ]
 }
 
@@ -109,7 +143,11 @@ fn usb_keyboard_types_the_title() {
     let dir = root.path().join("eros/calendar");
     fs::create_dir_all(&dir).unwrap();
     let mut t = 1000;
-    let mut s = vec![vec![Event::Devices { keyboards: 1, pointers: 0, time_ms: t }]];
+    let mut s = vec![vec![Event::Devices {
+        keyboards: 1,
+        pointers: 0,
+        time_ms: t,
+    }]];
     s.extend(tap(DEC10.0, DEC10.1, &mut t)); // day view
     s.extend(tap(412, 1150, &mut t)); // Add event (focus on the title)
     for (code, c) in [(32, 'd'), (18, 'e'), (49, 'n'), (20, 't'), (20, 't')] {
@@ -151,7 +189,11 @@ fn due_reminder_shows_a_banner() {
     let dir = root.path().join("eros/calendar");
     fs::create_dir_all(&dir).unwrap();
     let alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\n";
-    fs::write(dir.join("m.ics"), ics("m", "Call Mum", "20261208T094500", alarm)).unwrap();
+    fs::write(
+        dir.join("m.ics"),
+        ics("m", "Call Mum", "20261208T094500", alarm),
+    )
+    .unwrap();
     fs::create_dir_all(root.path().join("data")).unwrap();
     fs::write(root.path().join("data/last-check"), "1796719260\n").unwrap(); // one hour earlier
     let mut t = 1000;
@@ -189,9 +231,18 @@ fn new_event_is_written_in_the_zone_from_the_timezone_file() {
     s.extend(key(Key::Home, &mut t));
     let (code, _) = run_in(env, root.path(), s);
     assert_eq!(code, 0);
-    let text = fs::read_to_string(fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path()).unwrap();
-    assert!(text.contains("DTSTART;TZID=Europe/Paris:20261210T"), "{text}");
-    assert!(text.contains("BEGIN:VTIMEZONE") && text.contains("TZID:Europe/Paris") && text.contains("BEGIN:DAYLIGHT"), "{text}");
+    let text =
+        fs::read_to_string(fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path()).unwrap();
+    assert!(
+        text.contains("DTSTART;TZID=Europe/Paris:20261210T"),
+        "{text}"
+    );
+    assert!(
+        text.contains("BEGIN:VTIMEZONE")
+            && text.contains("TZID:Europe/Paris")
+            && text.contains("BEGIN:DAYLIGHT"),
+        "{text}"
+    );
     let store = Store::open(&dir).unwrap();
     assert_eq!(store.events().len(), 1);
 }

@@ -34,7 +34,13 @@ fn saved(root: &Path) -> Save {
 
 /// The centre of a key of the basic pad (4 by 5).
 fn basic(label: &str) -> String {
-    const ROWS: [[&str; 4]; 5] = [["C", "<", "%", "/"], ["7", "8", "9", "*"], ["4", "5", "6", "-"], ["1", "2", "3", "+"], ["n", "0", ".", "="]];
+    const ROWS: [[&str; 4]; 5] = [
+        ["C", "<", "%", "/"],
+        ["7", "8", "9", "*"],
+        ["4", "5", "6", "-"],
+        ["1", "2", "3", "+"],
+        ["n", "0", ".", "="],
+    ];
     let (r, c) = find(&ROWS, label);
     format!("{} {}", 130 + c * 188, 590 + r * 131)
 }
@@ -78,15 +84,26 @@ fn a_sum_on_the_basic_keys_is_kept_in_the_history() {
     let script = taps(&["1", "2", "*", "3", "=", "+", "4", "%", "="], basic) + "key home\n";
     assert_eq!(run(d.path(), &script), 0);
     let s = saved(d.path());
-    let h: Vec<(&str, f64)> = s.calc.history.iter().map(|e| (e.expr.as_str(), e.value)).collect();
+    let h: Vec<(&str, f64)> = s
+        .calc
+        .history
+        .iter()
+        .map(|e| (e.expr.as_str(), e.value))
+        .collect();
     assert_eq!(h, [("Ans+4%", 37.44), ("12×3", 36.0)]);
-    assert_eq!((s.calc.ans, s.calc.done, s.scientific), (37.44, true, false));
+    assert_eq!(
+        (s.calc.ans, s.calc.done, s.scientific),
+        (37.44, true, false)
+    );
 }
 
 #[test]
 fn a_long_press_on_backspace_clears_and_home_keeps_what_was_typed() {
     let d = tempfile::tempdir().unwrap();
-    let script = taps(&["9", "8", "7", "<"], basic) + &format!("long {}\n", basic("<")) + &taps(&["5", "n", "-", "2"], basic) + "key home\n";
+    let script = taps(&["9", "8", "7", "<"], basic)
+        + &format!("long {}\n", basic("<"))
+        + &taps(&["5", "n", "-", "2"], basic)
+        + "key home\n";
     assert_eq!(run(d.path(), &script), 0);
     let s = saved(d.path());
     assert_eq!((s.calc.text(), s.calc.history.len()), ("−5−2".into(), 0));
@@ -96,7 +113,12 @@ fn a_long_press_on_backspace_clears_and_home_keeps_what_was_typed() {
 fn scientific_keys_in_degrees_and_radians() {
     let d = tempfile::tempdir().unwrap();
     let mut script = String::from(SCIENTIFIC);
-    script += &taps(&["sin", "3", "0", ")", "+", "sqrt", "1", "6", "=", "pi", "sq", "="], sci);
+    script += &taps(
+        &[
+            "sin", "3", "0", ")", "+", "sqrt", "1", "6", "=", "pi", "sq", "=",
+        ],
+        sci,
+    );
     script += RADIANS;
     script += &taps(&["cos", "pi", "="], sci);
     script += "key home\n";
@@ -104,7 +126,12 @@ fn scientific_keys_in_degrees_and_radians() {
     let s = saved(d.path());
     assert!(s.scientific);
     assert_eq!(s.calc.angle, Angle::Rad);
-    let h: Vec<(&str, f64)> = s.calc.history.iter().map(|e| (e.expr.as_str(), e.value)).collect();
+    let h: Vec<(&str, f64)> = s
+        .calc
+        .history
+        .iter()
+        .map(|e| (e.expr.as_str(), e.value))
+        .collect();
     let pi2 = std::f64::consts::PI * std::f64::consts::PI;
     assert_eq!(h, [("cos(π", -1.0), ("π²", pi2), ("sin(30)+√(16", 4.5)]);
 }
@@ -112,12 +139,27 @@ fn scientific_keys_in_degrees_and_radians() {
 #[test]
 fn a_usb_keyboard_types_sums() {
     let d = tempfile::tempdir().unwrap();
-    let chars = |s: &str| s.chars().map(|c| format!("typed 30 {c}\n")).collect::<String>();
+    let chars = |s: &str| {
+        s.chars()
+            .map(|c| format!("typed 30 {c}\n"))
+            .collect::<String>()
+    };
     // Esc clears what is typed, Backspace takes back a key, Enter gives the answer.
-    let script = chars("99") + "typed 1 -\n" + &chars("7*66") + "typed 14 -\n" + "typed 28 -\n" + &chars("/2=") + "key home\n";
+    let script = chars("99")
+        + "typed 1 -\n"
+        + &chars("7*66")
+        + "typed 14 -\n"
+        + "typed 28 -\n"
+        + &chars("/2=")
+        + "key home\n";
     assert_eq!(run(d.path(), &script), 0);
     let s = saved(d.path());
-    let h: Vec<(&str, f64)> = s.calc.history.iter().map(|e| (e.expr.as_str(), e.value)).collect();
+    let h: Vec<(&str, f64)> = s
+        .calc
+        .history
+        .iter()
+        .map(|e| (e.expr.as_str(), e.value))
+        .collect();
     assert_eq!(h, [("Ans÷2", 21.0), ("7×6", 42.0)]);
 }
 

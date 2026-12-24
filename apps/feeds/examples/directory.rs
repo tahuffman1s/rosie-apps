@@ -12,7 +12,10 @@ use rosie_feeds::net::{system_unix, UreqTransport};
 use rosie_feeds::worker::{fetch_feed, FeedReq, Update};
 
 fn main() {
-    let all: Vec<(String, directory::Entry)> = directory::topics().iter().flat_map(|t| t.feeds.iter().map(|e| (t.name.clone(), e.clone()))).collect();
+    let all: Vec<(String, directory::Entry)> = directory::topics()
+        .iter()
+        .flat_map(|t| t.feeds.iter().map(|e| (t.name.clone(), e.clone())))
+        .collect();
     let total = all.len();
     let queue = Arc::new(Mutex::new(VecDeque::from(all)));
     let bad = Arc::new(Mutex::new(Vec::new()));
@@ -22,16 +25,32 @@ fn main() {
             std::thread::spawn(move || {
                 let t = UreqTransport::new();
                 loop {
-                    let Some((topic, e)) = queue.lock().unwrap().pop_front() else { break };
-                    let req = FeedReq { id: 0, url: e.url.clone(), etag: None, last_modified: None };
+                    let Some((topic, e)) = queue.lock().unwrap().pop_front() else {
+                        break;
+                    };
+                    let req = FeedReq {
+                        id: 0,
+                        url: e.url.clone(),
+                        etag: None,
+                        last_modified: None,
+                    };
                     let line = match fetch_feed(&t, &system_unix, &req) {
                         Ok(Update::Parsed { feed, .. }) if !feed.entries.is_empty() => {
-                            println!("ok   {:3} articles  {} ({})", feed.entries.len(), e.name, feed.title);
+                            println!(
+                                "ok   {:3} articles  {} ({})",
+                                feed.entries.len(),
+                                e.name,
+                                feed.title
+                            );
                             continue;
                         }
-                        Ok(Update::Parsed { .. }) => format!("EMPTY  [{topic}] {} {}", e.name, e.url),
+                        Ok(Update::Parsed { .. }) => {
+                            format!("EMPTY  [{topic}] {} {}", e.name, e.url)
+                        }
                         Ok(Update::NotModified) => continue,
-                        Err(err) => format!("FAIL   [{topic}] {} {}: {}", e.name, e.url, err.message()),
+                        Err(err) => {
+                            format!("FAIL   [{topic}] {} {}: {}", e.name, e.url, err.message())
+                        }
                     };
                     bad.lock().unwrap().push(line);
                 }

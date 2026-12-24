@@ -70,7 +70,10 @@ pub struct Auth {
 impl Auth {
     /// The value of the `Authorization` header.
     pub fn header(&self) -> String {
-        format!("Basic {}", base64(format!("{}:{}", self.user, self.pass).as_bytes()))
+        format!(
+            "Basic {}",
+            base64(format!("{}:{}", self.user, self.pass).as_bytes())
+        )
     }
 }
 
@@ -79,11 +82,21 @@ pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -96,7 +109,10 @@ pub struct Request {
 
 impl Request {
     pub fn new(url: &str, auth: Option<Auth>) -> Request {
-        Request { url: url.to_string(), auth }
+        Request {
+            url: url.to_string(),
+            auth,
+        }
     }
 }
 
@@ -127,18 +143,27 @@ pub trait Transport: Send + Sync {
 
     /// Stream a file into `to`. `progress(bytes so far, total if known)` is called as the
     /// body arrives; when it returns false the download stops with [`NetError::Cancelled`].
-    fn download(&self, req: &Request, to: &mut dyn Write, progress: &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<Head, NetError>;
+    fn download(
+        &self,
+        req: &Request,
+        to: &mut dyn Write,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<Head, NetError>;
 }
 
 /// The login to send with a request for `url`: only to the catalog's own host and port, so a
 /// cover or a book kept elsewhere never sees the password.
 pub fn auth_for(url: &str, catalog: &str, auth: &Option<Auth>) -> Option<Auth> {
     let (u, c) = (Url::parse(url)?, Url::parse(catalog)?);
-    (u.authority == c.authority && (u.scheme == c.scheme || u.scheme == "https")).then(|| auth.clone()).flatten()
+    (u.authority == c.authority && (u.scheme == c.scheme || u.scheme == "https"))
+        .then(|| auth.clone())
+        .flatten()
 }
 
 fn system_unix() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// The real transport: ureq with rustls.
@@ -149,22 +174,41 @@ pub struct UreqTransport {
 }
 
 const ACCEPT: &str = "application/atom+xml;profile=opds-catalog, application/atom+xml;q=0.9, application/opds+json;q=0.8, application/xml;q=0.7, */*;q=0.5";
-const UA: &str = concat!("rosie-opds/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)");
+const UA: &str = concat!(
+    "rosie-opds/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/tahuffman1s/rosie-apps)"
+);
 
 impl Default for UreqTransport {
     fn default() -> Self {
-        let base = || ureq::AgentBuilder::new().user_agent(UA).timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(30)).redirects(5);
-        UreqTransport { agent: base().timeout(Duration::from_secs(60)).build(), slow: base().build() }
+        let base = || {
+            ureq::AgentBuilder::new()
+                .user_agent(UA)
+                .timeout_connect(Duration::from_secs(10))
+                .timeout_read(Duration::from_secs(30))
+                .redirects(5)
+        };
+        UreqTransport {
+            agent: base().timeout(Duration::from_secs(60)).build(),
+            slow: base().build(),
+        }
     }
 }
 
 fn classify(kind: ureq::ErrorKind, text: &str) -> NetError {
     let l = text.to_ascii_lowercase();
-    if ["certificate", "tls", "handshake", "notvalidyet", "expired"].iter().any(|k| l.contains(k)) {
+    if ["certificate", "tls", "handshake", "notvalidyet", "expired"]
+        .iter()
+        .any(|k| l.contains(k))
+    {
         NetError::Tls(text.to_string())
     } else if l.contains("timed out") || l.contains("timeout") || l.contains("would block") {
         NetError::Timeout
-    } else if matches!(kind, ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed) {
+    } else if matches!(
+        kind,
+        ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed
+    ) {
         NetError::Offline
     } else {
         NetError::Other(text.to_string())
@@ -172,7 +216,12 @@ fn classify(kind: ureq::ErrorKind, text: &str) -> NetError {
 }
 
 impl UreqTransport {
-    fn call(&self, agent: &ureq::Agent, req: &Request, accept: &str) -> Result<ureq::Response, NetError> {
+    fn call(
+        &self,
+        agent: &ureq::Agent,
+        req: &Request,
+        accept: &str,
+    ) -> Result<ureq::Response, NetError> {
         if req.url.starts_with("https://") && system_unix() < CLOCK_SET_AFTER {
             return Err(NetError::ClockNotSet);
         }
@@ -192,7 +241,11 @@ impl UreqTransport {
 /// `content_type()` drops the charset parameter; put a declared one back.
 fn full_type(resp: &ureq::Response) -> String {
     let (t, c) = (resp.content_type().to_string(), resp.charset().to_string());
-    if c.eq_ignore_ascii_case("utf-8") { t } else { format!("{t}; charset={c}") }
+    if c.eq_ignore_ascii_case("utf-8") {
+        t
+    } else {
+        format!("{t}; charset={c}")
+    }
 }
 
 impl Transport for UreqTransport {
@@ -200,17 +253,34 @@ impl Transport for UreqTransport {
         let resp = self.call(&self.agent, req, ACCEPT)?;
         let (url, content_type) = (resp.get_url().to_string(), full_type(&resp));
         let mut body = Vec::new();
-        resp.into_reader().take(max_bytes as u64 + 1).read_to_end(&mut body).map_err(|e| classify(ureq::ErrorKind::Io, &e.to_string()))?;
+        resp.into_reader()
+            .take(max_bytes as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| classify(ureq::ErrorKind::Io, &e.to_string()))?;
         if body.len() > max_bytes {
             return Err(NetError::TooLarge);
         }
-        Ok(Response { url, content_type, body })
+        Ok(Response {
+            url,
+            content_type,
+            body,
+        })
     }
 
-    fn download(&self, req: &Request, to: &mut dyn Write, progress: &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<Head, NetError> {
+    fn download(
+        &self,
+        req: &Request,
+        to: &mut dyn Write,
+        progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<Head, NetError> {
         let resp = self.call(&self.slow, req, "*/*")?;
-        let length = resp.header("Content-Length").and_then(|l| l.trim().parse::<u64>().ok());
-        let head = Head { content_type: resp.content_type().to_ascii_lowercase(), length };
+        let length = resp
+            .header("Content-Length")
+            .and_then(|l| l.trim().parse::<u64>().ok());
+        let head = Head {
+            content_type: resp.content_type().to_ascii_lowercase(),
+            length,
+        };
         if length.is_some_and(|l| l > MAX_BOOK) {
             return Err(NetError::TooLarge);
         }
@@ -220,7 +290,12 @@ impl Transport for UreqTransport {
 }
 
 /// Copy a body into a file in pieces, reporting progress.
-pub fn copy(mut from: impl Read, to: &mut dyn Write, total: Option<u64>, progress: &mut dyn FnMut(u64, Option<u64>) -> bool) -> Result<u64, NetError> {
+pub fn copy(
+    mut from: impl Read,
+    to: &mut dyn Write,
+    total: Option<u64>,
+    progress: &mut dyn FnMut(u64, Option<u64>) -> bool,
+) -> Result<u64, NetError> {
     let mut buf = vec![0u8; 64 << 10];
     let mut got = 0u64;
     loop {
@@ -230,7 +305,8 @@ pub fn copy(mut from: impl Read, to: &mut dyn Write, total: Option<u64>, progres
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(classify(ureq::ErrorKind::Io, &e.to_string())),
         };
-        to.write_all(&buf[..n]).map_err(|e| NetError::Disk(e.to_string()))?;
+        to.write_all(&buf[..n])
+            .map_err(|e| NetError::Disk(e.to_string()))?;
         got += n as u64;
         if got > MAX_BOOK {
             return Err(NetError::TooLarge);
@@ -252,18 +328,34 @@ mod tests {
         assert_eq!(base64(b"f"), "Zg==");
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-        assert_eq!(Auth { user: "Aladdin".into(), pass: "open sesame".into() }.header(), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
+        assert_eq!(
+            Auth {
+                user: "Aladdin".into(),
+                pass: "open sesame".into()
+            }
+            .header(),
+            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+        );
     }
 
     #[test]
     fn the_password_goes_only_to_the_catalog() {
-        let a = Some(Auth { user: "u".into(), pass: "p".into() });
+        let a = Some(Auth {
+            user: "u".into(),
+            pass: "p".into(),
+        });
         let cat = "http://nas.local:8083/opds";
         assert!(auth_for("http://nas.local:8083/opds/new", cat, &a).is_some());
         assert!(auth_for("https://nas.local:8083/get/1.epub", cat, &a).is_some());
-        assert!(auth_for("http://nas.local:9000/cover.jpg", cat, &a).is_none(), "another port is another server");
+        assert!(
+            auth_for("http://nas.local:9000/cover.jpg", cat, &a).is_none(),
+            "another port is another server"
+        );
         assert!(auth_for("https://covers.example/1.jpg", cat, &a).is_none());
-        assert!(auth_for("http://nas.local/x", "https://nas.local/opds", &a).is_none(), "never from https down to http");
+        assert!(
+            auth_for("http://nas.local/x", "https://nas.local/opds", &a).is_none(),
+            "never from https down to http"
+        );
         assert!(auth_for("http://nas.local:8083/opds", cat, &None).is_none());
     }
 
@@ -272,16 +364,42 @@ mod tests {
         let data = vec![7u8; 200_000];
         let mut out = Vec::new();
         let mut seen = Vec::new();
-        assert_eq!(copy(&data[..], &mut out, Some(200_000), &mut |g, t| { seen.push((g, t)); true }), Ok(200_000));
+        assert_eq!(
+            copy(&data[..], &mut out, Some(200_000), &mut |g, t| {
+                seen.push((g, t));
+                true
+            }),
+            Ok(200_000)
+        );
         assert_eq!(out.len(), 200_000);
         assert_eq!(seen.last(), Some(&(200_000, Some(200_000))));
         let mut out = Vec::new();
-        assert_eq!(copy(&data[..], &mut out, None, &mut |_, _| false), Err(NetError::Cancelled));
+        assert_eq!(
+            copy(&data[..], &mut out, None, &mut |_, _| false),
+            Err(NetError::Cancelled)
+        );
     }
 
     #[test]
     fn every_error_has_a_message() {
-        for e in [NetError::Offline, NetError::ClockNotSet, NetError::Timeout, NetError::Login, NetError::Http(404), NetError::Http(403), NetError::Http(429), NetError::Http(503), NetError::Http(418), NetError::TooLarge, NetError::Tls("x".into()), NetError::NotCatalog, NetError::NotBook, NetError::Cancelled, NetError::Disk("x".into()), NetError::Other("x".into())] {
+        for e in [
+            NetError::Offline,
+            NetError::ClockNotSet,
+            NetError::Timeout,
+            NetError::Login,
+            NetError::Http(404),
+            NetError::Http(403),
+            NetError::Http(429),
+            NetError::Http(503),
+            NetError::Http(418),
+            NetError::TooLarge,
+            NetError::Tls("x".into()),
+            NetError::NotCatalog,
+            NetError::NotBook,
+            NetError::Cancelled,
+            NetError::Disk("x".into()),
+            NetError::Other("x".into()),
+        ] {
             assert!(e.message().ends_with('.'), "{e:?}");
         }
     }

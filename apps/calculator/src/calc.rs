@@ -77,7 +77,14 @@ pub struct Calc {
 
 impl Default for Calc {
     fn default() -> Self {
-        Calc { pieces: vec![], ans: 0.0, done: false, angle: Angle::Deg, history: vec![], error: None }
+        Calc {
+            pieces: vec![],
+            ans: 0.0,
+            done: false,
+            angle: Angle::Deg,
+            history: vec![],
+            error: None,
+        }
     }
 }
 
@@ -99,7 +106,12 @@ fn is_const(p: &str) -> bool {
 
 /// A digit, a point, or a whole number put in from the history (`1.5E−7`).
 fn is_number(p: &str) -> bool {
-    !p.is_empty() && p.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '.') && p.chars().all(|c| c.is_ascii_digit() || c == '.' || c == 'E' || c == '−')
+    !p.is_empty()
+        && p.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || c == '.')
+        && p.chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == 'E' || c == '−')
 }
 
 /// Whether a piece ends something that has a value (a number, a constant, a group, a postfix
@@ -143,12 +155,28 @@ impl Calc {
 
     /// Parentheses open and not yet closed.
     fn open_count(&self) -> i32 {
-        self.pieces.iter().map(|p| if opens(p) { 1 } else if p == ")" { -1 } else { 0 }).sum()
+        self.pieces
+            .iter()
+            .map(|p| {
+                if opens(p) {
+                    1
+                } else if p == ")" {
+                    -1
+                } else {
+                    0
+                }
+            })
+            .sum()
     }
 
     /// The pieces of the number being typed.
     fn current_number(&self) -> String {
-        let n = self.pieces.iter().rev().take_while(|p| is_number(p)).count();
+        let n = self
+            .pieces
+            .iter()
+            .rev()
+            .take_while(|p| is_number(p))
+            .count();
         self.pieces[self.pieces.len() - n..].concat()
     }
 
@@ -175,7 +203,13 @@ impl Calc {
             }
             None
         } else if is_number(last) {
-            Some(i - self.pieces[..i].iter().rev().take_while(|p| is_number(p)).count())
+            Some(
+                i - self.pieces[..i]
+                    .iter()
+                    .rev()
+                    .take_while(|p| is_number(p))
+                    .count(),
+            )
         } else if is_const(last) {
             Some(i - 1)
         } else {
@@ -227,7 +261,10 @@ impl Calc {
             Key::Func(f) => {
                 self.fresh();
                 // 2 then 10^( must not read as 210^(.
-                if f.starts_with(|c: char| c.is_ascii_digit()) && self.last().is_some_and(is_number) && !self.push("×") {
+                if f.starts_with(|c: char| c.is_ascii_digit())
+                    && self.last().is_some_and(is_number)
+                    && !self.push("×")
+                {
                     return false;
                 }
                 self.push(f)
@@ -345,7 +382,13 @@ impl Calc {
         match eval(&text, self.ans, self.angle) {
             Ok(v) => {
                 self.ans = v;
-                self.history.insert(0, Entry { expr: text, value: v });
+                self.history.insert(
+                    0,
+                    Entry {
+                        expr: text,
+                        value: v,
+                    },
+                );
                 self.history.truncate(HISTORY);
                 self.done = true;
             }
@@ -423,10 +466,20 @@ mod tests {
         let c = typed("12+3*4=");
         assert!(c.done);
         assert_eq!(c.ans, 24.0);
-        assert_eq!(c.history, [Entry { expr: "12+3×4".into(), value: 24.0 }]);
+        assert_eq!(
+            c.history,
+            [Entry {
+                expr: "12+3×4".into(),
+                value: 24.0
+            }]
+        );
         assert_eq!(typed("12+3*4").preview(), Some(24.0));
         assert_eq!(typed("12").preview(), None, "a number alone has no preview");
-        assert_eq!(typed("s30").preview().map(format::plain).as_deref(), Some("0.5"), "the open parenthesis counts as closed");
+        assert_eq!(
+            typed("s30").preview().map(format::plain).as_deref(),
+            Some("0.5"),
+            "the open parenthesis counts as closed"
+        );
     }
 
     #[test]
@@ -445,7 +498,11 @@ mod tests {
         assert_eq!(c.text(), "−Ans");
         let mut c = typed("2+3=");
         keys(&mut c, "b");
-        assert_eq!((c.text(), c.done), ("2+3".into(), false), "⌫ brings the expression back to change");
+        assert_eq!(
+            (c.text(), c.done),
+            ("2+3".into(), false),
+            "⌫ brings the expression back to change"
+        );
         keys(&mut c, "b");
         assert_eq!(c.text(), "2+");
     }
@@ -522,14 +579,24 @@ mod tests {
         assert_eq!(typed("!").text(), "");
         assert_eq!(typed("5+!").text(), "5+");
         assert_eq!(typed("5!").text(), "5!");
-        assert_eq!(typed("1=c%").text(), "Ans%", "with a history, Ans comes first");
+        assert_eq!(
+            typed("1=c%").text(),
+            "Ans%",
+            "with a history, Ans comes first"
+        );
     }
 
     #[test]
     fn an_error_is_shown_until_the_next_key() {
         let mut c = typed("1/0=");
-        assert_eq!((c.error, c.done, c.history.len()), (Some(CalcError::DivZero), false, 0));
-        assert!(c.press(Key::Close), "the key clears the error even when it adds nothing");
+        assert_eq!(
+            (c.error, c.done, c.history.len()),
+            (Some(CalcError::DivZero), false, 0)
+        );
+        assert!(
+            c.press(Key::Close),
+            "the key clears the error even when it adds nothing"
+        );
         assert_eq!(c.error, None);
         let c = typed("1+=");
         assert_eq!(c.error, Some(CalcError::Syntax));

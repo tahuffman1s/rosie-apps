@@ -94,7 +94,10 @@ pub fn load_login(data: &Path) -> Option<Login> {
 }
 
 pub fn save_login(data: &Path, l: &Login) {
-    write_atomic(&dir(data).join("login.json"), &serde_json::to_vec(l).unwrap_or_default());
+    write_atomic(
+        &dir(data).join("login.json"),
+        &serde_json::to_vec(l).unwrap_or_default(),
+    );
 }
 
 pub fn forget_login(data: &Path) {
@@ -105,11 +108,13 @@ pub fn forget_login(data: &Path) {
 
 pub fn md5(data: &[u8]) -> [u8; 16] {
     const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
-        14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10,
-        15, 21, 6, 10, 15, 21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
     ];
-    let k: Vec<u32> = (0..64).map(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32).collect();
+    let k: Vec<u32> = (0..64)
+        .map(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32)
+        .collect();
     let mut msg = data.to_vec();
     let bits = (data.len() as u64).wrapping_mul(8);
     msg.push(0x80);
@@ -117,9 +122,17 @@ pub fn md5(data: &[u8]) -> [u8; 16] {
         msg.push(0);
     }
     msg.extend_from_slice(&bits.to_le_bytes());
-    let (mut a0, mut b0, mut c0, mut d0) = (0x6745_2301u32, 0xefcd_ab89u32, 0x98ba_dcfeu32, 0x1032_5476u32);
+    let (mut a0, mut b0, mut c0, mut d0) = (
+        0x6745_2301u32,
+        0xefcd_ab89u32,
+        0x98ba_dcfeu32,
+        0x1032_5476u32,
+    );
     for chunk in msg.chunks(64) {
-        let m: Vec<u32> = chunk.chunks(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
+        let m: Vec<u32> = chunk
+            .chunks(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
         let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
         for i in 0..64 {
             let (f, g) = match i / 16 {
@@ -158,13 +171,20 @@ pub type Ask<'a> = &'a dyn Fn(&[(&str, &str)]) -> Result<serde_json::Value, Opti
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent(concat!("Inkboy/", env!("CARGO_PKG_VERSION"), " (Linux; PocketBook) rosie-inkboy"))
+        .user_agent(concat!(
+            "Inkboy/",
+            env!("CARGO_PKG_VERSION"),
+            " (Linux; PocketBook) rosie-inkboy"
+        ))
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .build()
 }
 
-fn ask_server(agent: &ureq::Agent, form: &[(&str, &str)]) -> Result<serde_json::Value, Option<String>> {
+fn ask_server(
+    agent: &ureq::Agent,
+    form: &[(&str, &str)],
+) -> Result<serde_json::Value, Option<String>> {
     if crate::art::now_s() < crate::art::CLOCK_SET_AFTER {
         return Err(None);
     }
@@ -175,10 +195,16 @@ fn ask_server(agent: &ureq::Agent, form: &[(&str, &str)]) -> Result<serde_json::
         Err(_) => return Err(None),
     };
     let mut body = Vec::new();
-    resp.into_reader().take(16 << 20).read_to_end(&mut body).map_err(|_| None)?;
+    resp.into_reader()
+        .take(16 << 20)
+        .read_to_end(&mut body)
+        .map_err(|_| None)?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|_| None)?;
     if v["Success"].as_bool() == Some(false) {
-        let why = v["Error"].as_str().unwrap_or("The server said no.").to_string();
+        let why = v["Error"]
+            .as_str()
+            .unwrap_or("The server said no.")
+            .to_string();
         return Err(Some(why));
     }
     Ok(v)
@@ -189,9 +215,10 @@ pub fn log_in_now(user: &str, password: &str) -> Result<Login, String> {
     let agent = agent();
     match ask_server(&agent, &[("r", "login2"), ("u", user), ("p", password)]) {
         Ok(v) => match v["Token"].as_str() {
-            Some(t) if !t.is_empty() => {
-                Ok(Login { user: v["User"].as_str().unwrap_or(user).to_string(), token: t.to_string() })
-            }
+            Some(t) if !t.is_empty() => Ok(Login {
+                user: v["User"].as_str().unwrap_or(user).to_string(),
+                token: t.to_string(),
+            }),
             _ => Err("NO TOKEN CAME BACK".to_string()),
         },
         Err(Some(why)) => Err(why),
@@ -202,9 +229,11 @@ pub fn log_in_now(user: &str, password: &str) -> Result<Login, String> {
 /// Log in with a password, on a thread of its own.
 pub fn log_in(user: String, password: String) -> Receiver<Result<Login, String>> {
     let (tx, rx) = channel();
-    let _ = std::thread::Builder::new().name("inkboy-ra-login".into()).spawn(move || {
-        let _ = tx.send(log_in_now(&user, &password));
-    });
+    let _ = std::thread::Builder::new()
+        .name("inkboy-ra-login".into())
+        .spawn(move || {
+            let _ = tx.send(log_in_now(&user, &password));
+        });
     rx
 }
 
@@ -224,7 +253,10 @@ pub fn load_pending(data: &Path) -> Vec<Pending> {
 }
 
 fn save_pending(data: &Path, p: &[Pending]) {
-    write_atomic(&pending_file(data), &serde_json::to_vec(p).unwrap_or_default());
+    write_atomic(
+        &pending_file(data),
+        &serde_json::to_vec(p).unwrap_or_default(),
+    );
 }
 
 /// The kept set of a game (with what was earned).
@@ -247,7 +279,10 @@ fn is_achievement(id: u32) -> bool {
 }
 
 pub fn keep_set(data: &Path, set: &Set) {
-    write_atomic(&set_file(data, &set.hash), &serde_json::to_vec(set).unwrap_or_default());
+    write_atomic(
+        &set_file(data, &set.hash),
+        &serde_json::to_vec(set).unwrap_or_default(),
+    );
 }
 
 /// The fields of an award, with its signature (as rcheevos signs it).
@@ -300,17 +335,23 @@ fn send_pending(data: &Path, ask: Ask, login: &Login, now: u64) {
 pub fn earn(data: &Path, login: Login, id: u32, hash: String, net: bool) {
     let data = data.to_path_buf();
     let now = crate::art::now_s();
-    let p = Pending { id, hash, when: now };
-    let _ = std::thread::Builder::new().name("inkboy-ra-award".into()).spawn(move || {
-        let agent = agent();
-        let ask = |f: &[(&str, &str)]| ask_server(&agent, f);
-        if net && award(&ask, &login, &p, now).is_ok() {
-            return;
-        }
-        let mut all = load_pending(&data);
-        all.push(p);
-        save_pending(&data, &all);
-    });
+    let p = Pending {
+        id,
+        hash,
+        when: now,
+    };
+    let _ = std::thread::Builder::new()
+        .name("inkboy-ra-award".into())
+        .spawn(move || {
+            let agent = agent();
+            let ask = |f: &[(&str, &str)]| ask_server(&agent, f);
+            if net && award(&ask, &login, &p, now).is_ok() {
+                return;
+            }
+            let mut all = load_pending(&data);
+            all.push(p);
+            save_pending(&data, &all);
+        });
 }
 
 /// The achievements of the game, from the server (`None`: offline).
@@ -321,10 +362,18 @@ fn fetch_set(ask: Ask, login: &Login, hash: &str) -> Result<Option<Set>, String>
         Err(None) => return Ok(None),
     };
     if id == 0 {
-        return Ok(Some(Set { hash: hash.to_string(), ..Set::default() }));
+        return Ok(Some(Set {
+            hash: hash.to_string(),
+            ..Set::default()
+        }));
     }
     let g = id.to_string();
-    let patch = match ask(&[("r", "patch"), ("u", &login.user), ("t", &login.token), ("g", &g)]) {
+    let patch = match ask(&[
+        ("r", "patch"),
+        ("u", &login.user),
+        ("t", &login.token),
+        ("g", &g),
+    ]) {
         Ok(v) => v,
         Err(Some(why)) => return Err(why),
         Err(None) => return Ok(None),
@@ -393,12 +442,22 @@ fn decode_badge(bytes: &[u8]) -> Option<GreyImage> {
         let (v, a) = match ch {
             1 => (p[0] as u32, 255),
             2 => (p[0] as u32, p[1] as u32),
-            3 => ((p[0] as u32 * 30 + p[1] as u32 * 59 + p[2] as u32 * 11) / 100, 255),
-            _ => ((p[0] as u32 * 30 + p[1] as u32 * 59 + p[2] as u32 * 11) / 100, p[3] as u32),
+            3 => (
+                (p[0] as u32 * 30 + p[1] as u32 * 59 + p[2] as u32 * 11) / 100,
+                255,
+            ),
+            _ => (
+                (p[0] as u32 * 30 + p[1] as u32 * 59 + p[2] as u32 * 11) / 100,
+                p[3] as u32,
+            ),
         };
         pixels.push(((v * a + 255 * (255 - a)) / 255) as u8);
     }
-    Some(GreyImage { width: w as u32, height: h as u32, pixels })
+    Some(GreyImage {
+        width: w as u32,
+        height: h as u32,
+        pixels,
+    })
 }
 
 /// An achievement's picture, kept or fetched (and kept).
@@ -421,55 +480,58 @@ fn badge(data: &Path, name: &str, net: bool, agent: &ureq::Agent) -> Option<Grey
 pub fn start(game: Game, data: &Path, login: Login, net: bool) -> Receiver<News> {
     let data = data.to_path_buf();
     let (tx, rx) = channel();
-    let _ = std::thread::Builder::new().name("inkboy-ra".into()).spawn(move || {
-        let Some(bytes) = game.path.as_ref().and_then(|p| std::fs::read(p).ok()) else {
-            let _ = tx.send(News::None);
-            return;
-        };
-        let hash = hex(&md5(&bytes));
-        drop(bytes);
-        let agent = agent();
-        let ask = |f: &[(&str, &str)]| ask_server(&agent, f);
-        let mut set = kept_set(&data, &hash);
-        if let Some(s) = &set {
-            if tx.send(News::Set(s.clone())).is_err() {
+    let _ = std::thread::Builder::new()
+        .name("inkboy-ra".into())
+        .spawn(move || {
+            let Some(bytes) = game.path.as_ref().and_then(|p| std::fs::read(p).ok()) else {
+                let _ = tx.send(News::None);
                 return;
+            };
+            let hash = hex(&md5(&bytes));
+            drop(bytes);
+            let agent = agent();
+            let ask = |f: &[(&str, &str)]| ask_server(&agent, f);
+            let mut set = kept_set(&data, &hash);
+            if let Some(s) = &set {
+                if tx.send(News::Set(s.clone())).is_err() {
+                    return;
+                }
             }
-        }
-        if net {
-            send_pending(&data, &ask, &login, crate::art::now_s());
-            match fetch_set(&ask, &login, &hash) {
-                Ok(Some(mut fresh)) => {
-                    // Earned here offline, not yet told: still earned.
-                    let waiting: BTreeSet<u32> = load_pending(&data).iter().map(|p| p.id).collect();
-                    for a in &mut fresh.achievements {
-                        a.earned |= waiting.contains(&a.id);
+            if net {
+                send_pending(&data, &ask, &login, crate::art::now_s());
+                match fetch_set(&ask, &login, &hash) {
+                    Ok(Some(mut fresh)) => {
+                        // Earned here offline, not yet told: still earned.
+                        let waiting: BTreeSet<u32> =
+                            load_pending(&data).iter().map(|p| p.id).collect();
+                        for a in &mut fresh.achievements {
+                            a.earned |= waiting.contains(&a.id);
+                        }
+                        keep_set(&data, &fresh);
+                        if tx.send(News::Set(fresh.clone())).is_err() {
+                            return;
+                        }
+                        set = Some(fresh);
                     }
-                    keep_set(&data, &fresh);
-                    if tx.send(News::Set(fresh.clone())).is_err() {
+                    Ok(None) => {}
+                    Err(why) => {
+                        let _ = tx.send(News::Refused(why));
                         return;
                     }
-                    set = Some(fresh);
-                }
-                Ok(None) => {}
-                Err(why) => {
-                    let _ = tx.send(News::Refused(why));
-                    return;
                 }
             }
-        }
-        let Some(set) = set.filter(|s| !s.achievements.is_empty()) else {
-            let _ = tx.send(News::None);
-            return;
-        };
-        for a in &set.achievements {
-            if let Some(img) = badge(&data, &a.badge, net, &agent) {
-                if tx.send(News::Badge(a.badge.clone(), img)).is_err() {
-                    return;
+            let Some(set) = set.filter(|s| !s.achievements.is_empty()) else {
+                let _ = tx.send(News::None);
+                return;
+            };
+            for a in &set.achievements {
+                if let Some(img) = badge(&data, &a.badge, net, &agent) {
+                    if tx.send(News::Badge(a.badge.clone(), img)).is_err() {
+                        return;
+                    }
                 }
             }
-        }
-    });
+        });
     rx
 }
 
@@ -480,14 +542,20 @@ mod tests {
     #[test]
     fn md5_is_md5() {
         assert_eq!(hex(&md5(b"")), "d41d8cd98f00b204e9800998ecf8427e");
-        assert_eq!(hex(&md5(b"The quick brown fox jumps over the lazy dog")), "9e107d9d372bb6826bd81d3542a419d6");
+        assert_eq!(
+            hex(&md5(b"The quick brown fox jumps over the lazy dog")),
+            "9e107d9d372bb6826bd81d3542a419d6"
+        );
         let long = vec![b'a'; 1000];
         assert_eq!(hex(&md5(&long)), "cabe45dcc9ae5b66ba86600cca6b8ba8");
     }
 
     #[test]
     fn an_award_is_signed_as_rcheevos_signs_it() {
-        let l = Login { user: "Player".into(), token: "tok".into() };
+        let l = Login {
+            user: "Player".into(),
+            token: "tok".into(),
+        };
         let f = award_form(&l, 1234, "abc", 0);
         let v = &f.iter().find(|(k, _)| k == "v").unwrap().1;
         assert_eq!(*v, hex(&md5(b"1234Player0")));
@@ -499,28 +567,41 @@ mod tests {
 
     #[test]
     fn a_set_comes_with_what_was_earned() {
-        let l = Login { user: "Player".into(), token: "tok".into() };
+        let l = Login {
+            user: "Player".into(),
+            token: "tok".into(),
+        };
         let ask = |f: &[(&str, &str)]| -> Result<serde_json::Value, Option<String>> {
             let r = f.iter().find(|(k, _)| *k == "r").unwrap().1;
             Ok(match r {
                 "gameid" => serde_json::json!({"Success": true, "GameID": 77}),
-                "patch" => serde_json::json!({"Success": true, "PatchData": {"ID": 77, "Title": "Lantern Cove",
+                "patch" => {
+                    serde_json::json!({"Success": true, "PatchData": {"ID": 77, "Title": "Lantern Cove",
                     "Achievements": [
                         {"ID": 1, "Title": "First Light", "Description": "Light it", "Points": 5, "BadgeName": "00001", "MemAddr": "0xH0001=1", "Flags": 3},
                         {"ID": 2, "Title": "Draft", "Description": "", "Points": 0, "BadgeName": "00002", "MemAddr": "0xH0002=1", "Flags": 5},
                         {"ID": 3, "Title": "Deep Water", "Description": "Swim", "Points": 10, "BadgeName": "00003", "MemAddr": "0xH0003=1", "Flags": 3},
                         {"ID": 101000001, "Title": "Warning: Unknown Emulator", "Description": "", "Points": 0, "BadgeName": "00000", "MemAddr": "1=1", "Flags": 3}
-                    ]}}),
-                "startsession" => serde_json::json!({"Success": true, "Unlocks": [{"ID": 3, "When": 1}], "HardcoreUnlocks": []}),
+                    ]}})
+                }
+                "startsession" => {
+                    serde_json::json!({"Success": true, "Unlocks": [{"ID": 3, "When": 1}], "HardcoreUnlocks": []})
+                }
                 r => panic!("{r}"),
             })
         };
         let set = fetch_set(&ask, &l, "abc").unwrap().unwrap();
         assert_eq!(set.title, "Lantern Cove");
-        assert_eq!(set.achievements.len(), 2, "the unofficial one and the server's note are left out");
+        assert_eq!(
+            set.achievements.len(),
+            2,
+            "the unofficial one and the server's note are left out"
+        );
         assert_eq!(set.earned(), (1, 10));
         assert_eq!(set.points(), 15);
-        let refused = |_: &[(&str, &str)]| -> Result<serde_json::Value, Option<String>> { Err(Some("Invalid token".into())) };
+        let refused = |_: &[(&str, &str)]| -> Result<serde_json::Value, Option<String>> {
+            Err(Some("Invalid token".into()))
+        };
         assert_eq!(fetch_set(&refused, &l, "abc"), Err("Invalid token".into()));
     }
 }

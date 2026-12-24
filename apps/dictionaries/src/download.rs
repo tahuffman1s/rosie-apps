@@ -15,7 +15,10 @@ const CHUNK: usize = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DownloadError {
     Net(NetError),
-    NoSpace { need: u64, have: u64 },
+    NoSpace {
+        need: u64,
+        have: u64,
+    },
     /// SHA-256 of the finished file did not match.
     Checksum,
     /// The server sent more bytes than the catalogue says.
@@ -29,10 +32,18 @@ impl DownloadError {
         match self {
             DownloadError::Net(e) => e.message(),
             DownloadError::NoSpace { need, have } => {
-                format!("Not enough free space: {} needed, {} available.", mib(*need), mib(*have))
+                format!(
+                    "Not enough free space: {} needed, {} available.",
+                    mib(*need),
+                    mib(*have)
+                )
             }
-            DownloadError::Checksum => "The downloaded file is damaged (checksum mismatch). Try again.".into(),
-            DownloadError::TooLarge => "The server sent more data than expected. The download was discarded.".into(),
+            DownloadError::Checksum => {
+                "The downloaded file is damaged (checksum mismatch). Try again.".into()
+            }
+            DownloadError::TooLarge => {
+                "The server sent more data than expected. The download was discarded.".into()
+            }
             DownloadError::Cancelled => "Download cancelled.".into(),
             DownloadError::Io(s) => format!("Could not save the file: {s}"),
         }
@@ -67,7 +78,11 @@ fn io_err(e: io::Error) -> DownloadError {
 /// (or its nearest existing ancestor).
 pub fn free_space(path: &Path) -> io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
-    let mut p: PathBuf = if path.as_os_str().is_empty() { PathBuf::from(".") } else { path.to_path_buf() };
+    let mut p: PathBuf = if path.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        path.to_path_buf()
+    };
     while !p.exists() {
         match p.parent() {
             Some(q) if !q.as_os_str().is_empty() => p = q.to_path_buf(),
@@ -125,7 +140,11 @@ fn try_next_mirror(e: &DownloadError) -> bool {
     matches!(
         e,
         DownloadError::Net(
-            NetError::Offline | NetError::Timeout | NetError::Http(404) | NetError::Http(410) | NetError::Http(500..=599)
+            NetError::Offline
+                | NetError::Timeout
+                | NetError::Http(404)
+                | NetError::Http(410)
+                | NetError::Http(500..=599)
         )
     )
 }
@@ -167,13 +186,17 @@ pub fn fetch_verified(
         let _ = fs::remove_file(&part);
         part_len = 0;
     }
-    let need = (size - part_len).saturating_add(extra_need).saturating_add(SPACE_MARGIN);
+    let need = (size - part_len)
+        .saturating_add(extra_need)
+        .saturating_add(SPACE_MARGIN);
     let have = free(parent).map_err(io_err)?;
     if have < need {
         return Err(DownloadError::NoSpace { need, have });
     }
     if urls.is_empty() {
-        return Err(DownloadError::Net(NetError::Other("no download address".into())));
+        return Err(DownloadError::Net(NetError::Other(
+            "no download address".into(),
+        )));
     }
 
     let mut last = DownloadError::Net(NetError::Offline);
@@ -181,7 +204,9 @@ pub fn fetch_verified(
         if cancel.load(Ordering::Relaxed) {
             return Err(DownloadError::Cancelled);
         }
-        match attempt(t, url, size, &sha256, dest, &part, extra_need, free, progress, cancel) {
+        match attempt(
+            t, url, size, &sha256, dest, &part, extra_need, free, progress, cancel,
+        ) {
             Ok(()) => return Ok(()),
             Err(e) if try_next_mirror(&e) => last = e,
             Err(e) => return Err(e),
@@ -291,7 +316,9 @@ fn attempt(
             return Err(match io_err(e) {
                 DownloadError::NoSpace { .. } => {
                     let have = dest.parent().and_then(|p| free(p).ok()).unwrap_or(0);
-                    let need = (size - done).saturating_add(extra_need).saturating_add(SPACE_MARGIN);
+                    let need = (size - done)
+                        .saturating_add(extra_need)
+                        .saturating_add(SPACE_MARGIN);
                     DownloadError::NoSpace { need, have }
                 }
                 other => other,
@@ -303,7 +330,10 @@ fn attempt(
     }
     if done < size {
         let _ = out.flush();
-        return Err(NetError::Other("The connection ended before the download was complete.".into()).into());
+        return Err(NetError::Other(
+            "The connection ended before the download was complete.".into(),
+        )
+        .into());
     }
     out.sync_all().map_err(io_err)?;
     drop(out);
@@ -345,7 +375,12 @@ mod tests {
         let data = pattern(SIZE);
         let sha = sha_hex(&data);
         let t = FakeTransport::new().with_file(URL, &data);
-        Fx { dir: tempfile::tempdir().unwrap(), data, sha, t }
+        Fx {
+            dir: tempfile::tempdir().unwrap(),
+            data,
+            sha,
+            t,
+        }
     }
 
     impl Fx {
@@ -354,7 +389,17 @@ mod tests {
         }
         fn run(&self, urls: &[&str], free: u64, cancel: &AtomicBool) -> Result<(), DownloadError> {
             let urls: Vec<String> = urls.iter().map(|s| s.to_string()).collect();
-            fetch_verified(&self.t, &urls, SIZE as u64, &self.sha, &self.dest(), 0, &free_fn(free), &mut |_| {}, cancel)
+            fetch_verified(
+                &self.t,
+                &urls,
+                SIZE as u64,
+                &self.sha,
+                &self.dest(),
+                0,
+                &free_fn(free),
+                &mut |_| {},
+                cancel,
+            )
         }
         fn go(&self) -> Result<(), DownloadError> {
             self.run(&[URL], 1 << 30, &AtomicBool::new(false))
@@ -369,8 +414,18 @@ mod tests {
         let f = fx();
         let mut seen = Vec::new();
         let urls = [URL.to_string()];
-        fetch_verified(&f.t, &urls, SIZE as u64, &f.sha, &f.dest(), 0, &free_fn(1 << 30), &mut |d| seen.push(d), &AtomicBool::new(false))
-            .unwrap();
+        fetch_verified(
+            &f.t,
+            &urls,
+            SIZE as u64,
+            &f.sha,
+            &f.dest(),
+            0,
+            &free_fn(1 << 30),
+            &mut |d| seen.push(d),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert_eq!(fs::read(f.dest()).unwrap(), f.data);
         assert!(!f.part().exists());
         assert_eq!(*seen.last().unwrap(), SIZE as u64);
@@ -409,7 +464,10 @@ mod tests {
         f.t.range_416(true);
         f.go().unwrap();
         assert_eq!(fs::read(f.dest()).unwrap(), f.data);
-        assert_eq!(f.t.requests(), vec![(URL.to_string(), 50_000), (URL.to_string(), 0)]);
+        assert_eq!(
+            f.t.requests(),
+            vec![(URL.to_string(), 50_000), (URL.to_string(), 0)]
+        );
     }
 
     #[test]
@@ -420,7 +478,10 @@ mod tests {
         // Every ranged answer lies: restart from 0 (a plain 200) succeeds.
         f.go().unwrap();
         assert_eq!(fs::read(f.dest()).unwrap(), f.data);
-        assert_eq!(f.t.requests(), vec![(URL.to_string(), 50_000), (URL.to_string(), 0)]);
+        assert_eq!(
+            f.t.requests(),
+            vec![(URL.to_string(), 50_000), (URL.to_string(), 0)]
+        );
     }
 
     #[test]
@@ -493,7 +554,13 @@ mod tests {
     fn no_space_before_any_request() {
         let f = fx();
         let r = f.run(&[URL], 1000, &AtomicBool::new(false));
-        assert_eq!(r, Err(DownloadError::NoSpace { need: SIZE as u64 + SPACE_MARGIN, have: 1000 }));
+        assert_eq!(
+            r,
+            Err(DownloadError::NoSpace {
+                need: SIZE as u64 + SPACE_MARGIN,
+                have: 1000
+            })
+        );
         assert_eq!(f.t.request_count(), 0);
         assert!(!f.part().exists());
     }
@@ -503,8 +570,24 @@ mod tests {
         let f = fx();
         fs::write(f.part(), &f.data[..100_000]).unwrap();
         let urls = [URL.to_string()];
-        let r = fetch_verified(&f.t, &urls, SIZE as u64, &f.sha, &f.dest(), 5000, &free_fn(0), &mut |_| {}, &AtomicBool::new(false));
-        assert_eq!(r, Err(DownloadError::NoSpace { need: 200_000 + 5000 + SPACE_MARGIN, have: 0 }));
+        let r = fetch_verified(
+            &f.t,
+            &urls,
+            SIZE as u64,
+            &f.sha,
+            &f.dest(),
+            5000,
+            &free_fn(0),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        assert_eq!(
+            r,
+            Err(DownloadError::NoSpace {
+                need: 200_000 + 5000 + SPACE_MARGIN,
+                have: 0
+            })
+        );
         assert_eq!(f.t.request_count(), 0);
     }
 
@@ -540,7 +623,10 @@ mod tests {
         f.t.set_file(M2, &f.data);
         f.t.set_status(URL, 404);
         f.run(&[URL, M2], 1 << 30, &AtomicBool::new(false)).unwrap();
-        assert_eq!(f.t.requests(), vec![(URL.to_string(), 0), (M2.to_string(), 0)]);
+        assert_eq!(
+            f.t.requests(),
+            vec![(URL.to_string(), 0), (M2.to_string(), 0)]
+        );
         assert_eq!(fs::read(f.dest()).unwrap(), f.data);
     }
 
@@ -552,7 +638,8 @@ mod tests {
         f.t.fail_url(URL, NetError::Offline);
         f.t.set_status(M2, 503);
         f.t.set_file(M3, &f.data);
-        f.run(&[URL, M2, M3], 1 << 30, &AtomicBool::new(false)).unwrap();
+        f.run(&[URL, M2, M3], 1 << 30, &AtomicBool::new(false))
+            .unwrap();
         assert_eq!(f.t.request_count(), 3);
     }
 
@@ -562,7 +649,10 @@ mod tests {
         const M2: &str = "https://b.example/d";
         f.t.set_file(M2, &f.data);
         f.sha = sha_hex(b"nope");
-        assert_eq!(f.run(&[URL, M2], 1 << 30, &AtomicBool::new(false)), Err(DownloadError::Checksum));
+        assert_eq!(
+            f.run(&[URL, M2], 1 << 30, &AtomicBool::new(false)),
+            Err(DownloadError::Checksum)
+        );
         assert_eq!(f.t.request_count(), 1);
     }
 
@@ -571,7 +661,11 @@ mod tests {
         let f = fx();
         f.t.set_status(URL, 404);
         f.t.fail_url("https://b.example/x", NetError::Offline);
-        let r = f.run(&[URL, "https://b.example/x"], 1 << 30, &AtomicBool::new(false));
+        let r = f.run(
+            &[URL, "https://b.example/x"],
+            1 << 30,
+            &AtomicBool::new(false),
+        );
         assert_eq!(r, Err(DownloadError::Net(NetError::Offline)));
     }
 
@@ -588,7 +682,10 @@ mod tests {
         f.t.fail_with(Some(NetError::Offline));
         let e = f.go().unwrap_err();
         assert_eq!(e, DownloadError::Net(NetError::Offline));
-        assert_eq!(e.message(), "No internet connection. Turn on Wi-Fi and try again.");
+        assert_eq!(
+            e.message(),
+            "No internet connection. Turn on Wi-Fi and try again."
+        );
     }
 
     #[test]
@@ -598,6 +695,9 @@ mod tests {
         assert!(free_space(&d.path().join("not/yet/there")).unwrap() > 0);
         let p = d.path().join("f");
         fs::write(&p, b"abc").unwrap();
-        assert_eq!(sha256_file(&p).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_file(&p).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

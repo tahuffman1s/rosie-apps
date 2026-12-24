@@ -11,8 +11,8 @@
 //! Every local edit rewrites the whole `cache.json` (a few hundred KB for thousands of
 //! events); that keeps the on-disk state consistent with a single rename.
 
-use crate::event::{Calendar, Event};
 use crate::error::{Error, Result};
+use crate::event::{Calendar, Event};
 use crate::store::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -88,9 +88,17 @@ struct DiskCache {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Op {
-    Create { href: String },
-    Update { href: String, if_match: Option<String> },
-    Delete { href: String, if_match: Option<String> },
+    Create {
+        href: String,
+    },
+    Update {
+        href: String,
+        if_match: Option<String>,
+    },
+    Delete {
+        href: String,
+        if_match: Option<String>,
+    },
 }
 
 impl Op {
@@ -137,14 +145,22 @@ impl Outbox {
             return Queued::Queued;
         };
         let merged = match (&self.ops[i], op) {
-            (Op::Create { .. }, Op::Update { .. }) | (Op::Create { .. }, Op::Create { .. }) => return Queued::Queued,
+            (Op::Create { .. }, Op::Update { .. }) | (Op::Create { .. }, Op::Create { .. }) => {
+                return Queued::Queued
+            }
             (Op::Create { .. }, Op::Delete { .. }) => {
                 self.ops.remove(i);
                 return Queued::Cancelled;
             }
-            (Op::Update { if_match, .. }, Op::Delete { href, .. }) => Op::Delete { href, if_match: if_match.clone() },
+            (Op::Update { if_match, .. }, Op::Delete { href, .. }) => Op::Delete {
+                href,
+                if_match: if_match.clone(),
+            },
             (Op::Update { .. }, _) => return Queued::Queued,
-            (Op::Delete { if_match, .. }, Op::Create { href }) => Op::Update { href, if_match: if_match.clone() },
+            (Op::Delete { if_match, .. }, Op::Create { href }) => Op::Update {
+                href,
+                if_match: if_match.clone(),
+            },
             (Op::Delete { .. }, _) => return Queued::Queued,
         };
         self.ops[i] = merged;
@@ -195,7 +211,17 @@ impl Cache {
                             Ok(cal) => (Some(cal), None),
                             Err(_) => (None, Some(e.ics)),
                         };
-                        c.entries.insert(href, Entry { etag: e.etag, cal, raw, dirty: e.dirty, deleted: e.deleted, rev: 1 });
+                        c.entries.insert(
+                            href,
+                            Entry {
+                                etag: e.etag,
+                                cal,
+                                raw,
+                                dirty: e.dirty,
+                                deleted: e.deleted,
+                                rev: 1,
+                            },
+                        );
                     }
                 }
                 Err(_) => {
@@ -227,9 +253,15 @@ impl Cache {
             .collect();
         for (href, deleted, etag) in missing {
             let op = match (deleted, &etag) {
-                (true, _) => Op::Delete { href, if_match: etag },
+                (true, _) => Op::Delete {
+                    href,
+                    if_match: etag,
+                },
                 (false, None) => Op::Create { href },
-                (false, Some(_)) => Op::Update { href, if_match: etag },
+                (false, Some(_)) => Op::Update {
+                    href,
+                    if_match: etag,
+                },
             };
             c.outbox.ops.push(op);
         }
@@ -243,9 +275,21 @@ impl Cache {
     /// Write `cache.json` atomically.
     pub fn save(&self) -> Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        let mut d = DiskCache { version: 1, meta: self.meta.clone(), resources: BTreeMap::new() };
+        let mut d = DiskCache {
+            version: 1,
+            meta: self.meta.clone(),
+            resources: BTreeMap::new(),
+        };
         for (h, e) in &self.entries {
-            d.resources.insert(h.clone(), DiskEntry { etag: e.etag.clone(), ics: e.text(), dirty: e.dirty, deleted: e.deleted });
+            d.resources.insert(
+                h.clone(),
+                DiskEntry {
+                    etag: e.etag.clone(),
+                    ics: e.text(),
+                    dirty: e.dirty,
+                    deleted: e.deleted,
+                },
+            );
         }
         let json = serde_json::to_vec(&d).map_err(|e| Error::Invalid(e.to_string()))?;
         write_atomic(&self.dir.join("cache.json"), &json)
@@ -285,7 +329,13 @@ impl Cache {
     pub fn href_for_uid(&self, uid: &str) -> Option<String> {
         self.entries
             .iter()
-            .find(|(_, e)| !e.deleted && e.cal.as_ref().map(|c| c.events().any(|ev| ev.uid == uid)).unwrap_or(false))
+            .find(|(_, e)| {
+                !e.deleted
+                    && e.cal
+                        .as_ref()
+                        .map(|c| c.events().any(|ev| ev.uid == uid))
+                        .unwrap_or(false)
+            })
             .map(|(h, _)| h.clone())
     }
 
@@ -319,7 +369,13 @@ impl Cache {
     }
 
     /// Store a server copy (clean). Does nothing to dirty entries unless `force`.
-    pub fn remote_put(&mut self, href: &str, etag: Option<String>, text: &str, force: bool) -> Change {
+    pub fn remote_put(
+        &mut self,
+        href: &str,
+        etag: Option<String>,
+        text: &str,
+        force: bool,
+    ) -> Change {
         let existing = self.entries.get(href);
         if let Some(e) = existing {
             if (e.dirty || e.deleted) && !force {
@@ -336,7 +392,17 @@ impl Cache {
         if force {
             self.outbox.remove(href);
         }
-        self.entries.insert(href.to_string(), Entry { etag, cal, raw, dirty: false, deleted: false, rev });
+        self.entries.insert(
+            href.to_string(),
+            Entry {
+                etag,
+                cal,
+                raw,
+                dirty: false,
+                deleted: false,
+                rev,
+            },
+        );
         if change != Change::Same {
             self.touch();
         }
@@ -368,19 +434,36 @@ impl Cache {
 
     /// Local create: entry plus `Create` op.
     pub fn local_create(&mut self, href: &str, cal: Calendar) {
-        self.entries.insert(href.to_string(), Entry { etag: None, cal: Some(cal), raw: None, dirty: true, deleted: false, rev: 1 });
-        self.outbox.push(Op::Create { href: href.to_string() });
+        self.entries.insert(
+            href.to_string(),
+            Entry {
+                etag: None,
+                cal: Some(cal),
+                raw: None,
+                dirty: true,
+                deleted: false,
+                rev: 1,
+            },
+        );
+        self.outbox.push(Op::Create {
+            href: href.to_string(),
+        });
         self.touch();
     }
 
     /// Local update of an existing resource.
     pub fn local_update(&mut self, href: &str, cal: Calendar) -> bool {
-        let Some(e) = self.entries.get_mut(href) else { return false };
+        let Some(e) = self.entries.get_mut(href) else {
+            return false;
+        };
         e.cal = Some(cal);
         e.raw = None;
         e.dirty = true;
         e.rev += 1;
-        let op = Op::Update { href: href.to_string(), if_match: e.etag.clone() };
+        let op = Op::Update {
+            href: href.to_string(),
+            if_match: e.etag.clone(),
+        };
         self.outbox.push(op);
         self.touch();
         true
@@ -389,9 +472,14 @@ impl Cache {
     /// Local delete: tombstone plus `Delete` op, or nothing at all for a resource
     /// that was never sent.
     pub fn local_delete(&mut self, href: &str) -> bool {
-        let Some(e) = self.entries.get_mut(href) else { return false };
+        let Some(e) = self.entries.get_mut(href) else {
+            return false;
+        };
         let etag = e.etag.clone();
-        match self.outbox.push(Op::Delete { href: href.to_string(), if_match: etag }) {
+        match self.outbox.push(Op::Delete {
+            href: href.to_string(),
+            if_match: etag,
+        }) {
             Queued::Cancelled => {
                 self.entries.remove(href);
             }
@@ -418,7 +506,10 @@ impl Cache {
             self.outbox.remove(href);
         } else {
             for o in self.outbox.ops.iter_mut().filter(|o| o.href() == href) {
-                *o = Op::Update { href: href.to_string(), if_match: etag.clone() };
+                *o = Op::Update {
+                    href: href.to_string(),
+                    if_match: etag.clone(),
+                };
             }
         }
     }
@@ -449,15 +540,39 @@ mod tests {
         let mut o = Outbox::default();
         let h = |s: &str| s.to_string();
         o.push(Op::Create { href: h("/a") });
-        o.push(Op::Update { href: h("/a"), if_match: None });
+        o.push(Op::Update {
+            href: h("/a"),
+            if_match: None,
+        });
         assert_eq!(o.ops, vec![Op::Create { href: h("/a") }]);
-        assert_eq!(o.push(Op::Delete { href: h("/a"), if_match: None }), Queued::Cancelled);
+        assert_eq!(
+            o.push(Op::Delete {
+                href: h("/a"),
+                if_match: None
+            }),
+            Queued::Cancelled
+        );
         assert!(o.is_empty());
-        o.push(Op::Update { href: h("/b"), if_match: Some(h("e1")) });
+        o.push(Op::Update {
+            href: h("/b"),
+            if_match: Some(h("e1")),
+        });
         o.push(Op::Create { href: h("/c") });
-        o.push(Op::Update { href: h("/b"), if_match: Some(h("e2")) });
-        o.push(Op::Delete { href: h("/b"), if_match: Some(h("e2")) });
-        assert_eq!(o.ops[0], Op::Delete { href: h("/b"), if_match: Some(h("e1")) });
+        o.push(Op::Update {
+            href: h("/b"),
+            if_match: Some(h("e2")),
+        });
+        o.push(Op::Delete {
+            href: h("/b"),
+            if_match: Some(h("e2")),
+        });
+        assert_eq!(
+            o.ops[0],
+            Op::Delete {
+                href: h("/b"),
+                if_match: Some(h("e1"))
+            }
+        );
         assert_eq!(o.ops[1], Op::Create { href: h("/c") });
     }
 
@@ -465,19 +580,33 @@ mod tests {
     fn roundtrip_and_flags() {
         let d = tempfile::tempdir().unwrap();
         let mut c = Cache::load(d.path()).unwrap();
-        assert_eq!(c.remote_put("/c/a.ics", Some("\"1\"".into()), &ics("a"), false), Change::Added);
-        assert_eq!(c.remote_put("/c/a.ics", Some("\"1\"".into()), &ics("a"), false), Change::Same);
+        assert_eq!(
+            c.remote_put("/c/a.ics", Some("\"1\"".into()), &ics("a"), false),
+            Change::Added
+        );
+        assert_eq!(
+            c.remote_put("/c/a.ics", Some("\"1\"".into()), &ics("a"), false),
+            Change::Same
+        );
         c.local_create("/c/b.ics", Calendar::parse(&ics("b")).unwrap());
         c.meta.sync_token = Some("tok".into());
         c.save_all().unwrap();
         let mut c2 = Cache::load(d.path()).unwrap();
         assert_eq!(c2.meta.sync_token.as_deref(), Some("tok"));
         assert_eq!(c2.live_count(), 2);
-        assert_eq!(c2.outbox.ops, vec![Op::Create { href: "/c/b.ics".into() }]);
+        assert_eq!(
+            c2.outbox.ops,
+            vec![Op::Create {
+                href: "/c/b.ics".into()
+            }]
+        );
         assert!(c2.get("/c/b.ics").unwrap().dirty);
         assert_eq!(c2.events_snapshot().1.len(), 2);
         // dirty entries are not overwritten by the server copy
-        assert_eq!(c2.remote_put("/c/b.ics", Some("\"9\"".into()), &ics("b"), false), Change::Same);
+        assert_eq!(
+            c2.remote_put("/c/b.ics", Some("\"9\"".into()), &ics("b"), false),
+            Change::Same
+        );
         assert!(!c2.remote_remove("/c/b.ics", false));
         assert_eq!(c2.href_for_uid("a").as_deref(), Some("/c/a.ics"));
         // delete of a never-sent resource leaves nothing behind
@@ -494,7 +623,13 @@ mod tests {
         c.local_update("/c/a.ics", Calendar::parse(&ics("a")).unwrap());
         c.mark_pushed("/c/a.ics", rev, Some("\"5\"".into()));
         assert!(c.get("/c/a.ics").unwrap().dirty);
-        assert_eq!(c.outbox.ops, vec![Op::Update { href: "/c/a.ics".into(), if_match: Some("\"5\"".into()) }]);
+        assert_eq!(
+            c.outbox.ops,
+            vec![Op::Update {
+                href: "/c/a.ics".into(),
+                if_match: Some("\"5\"".into())
+            }]
+        );
     }
 
     #[test]

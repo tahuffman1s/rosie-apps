@@ -10,7 +10,9 @@ impl CalApp {
     pub(super) fn edit_view(&self, cx: &Ctx, ed: &Editor) -> El<Msg> {
         let field = |f: Focus, value: &str, ph: &str| {
             let on = ed.focus == f;
-            let mut t = text_field(value, ph).focused(on).on_tap_at(move |i| Msg::Focus(f, i));
+            let mut t = text_field(value, ph)
+                .focused(on)
+                .on_tap_at(move |i| Msg::Focus(f, i));
             if on {
                 t = t.cursor(ed.cursor);
             }
@@ -19,7 +21,11 @@ impl CalApp {
         let title_f = field(Focus::Title, &ed.title, "Title");
         let loc_f = field(Focus::Location, &ed.location, "Location");
         let desc_f = field(Focus::Description, &ed.description, "Description");
-        let head = if ed.base.is_some() { "Edit event" } else { "New event" };
+        let head = if ed.base.is_some() {
+            "Edit event"
+        } else {
+            "New event"
+        };
         if let Some(p) = &self.probe {
             let mut p = p.borrow_mut();
             p.screen = "edit";
@@ -31,7 +37,11 @@ impl CalApp {
             p.notice = self.notice.clone().unwrap_or_default();
         }
         if ed.focus != Focus::None {
-            let label_txt = if ed.focus == Focus::Description { "Done" } else { "Next" };
+            let label_txt = if ed.focus == Focus::Description {
+                "Done"
+            } else {
+                "Next"
+            };
             let col = column(vec![])
                 .gap(S)
                 .padding(Insets::new(S, MARGIN, 0, MARGIN))
@@ -41,11 +51,24 @@ impl CalApp {
             // The fields keep the page margin; the keyboard goes edge to edge, as in every app.
             let col = column(vec![]).push(col.el()).spacer();
             // A USB keyboard types into the field (`RosieApp::typed`): no on-screen keyboard.
-            let col = if cx.has_keyboard() { col } else { col.push(keyboard(ed.kb, Msg::Key).cursor_keys(true).enter_label(label_txt).el()) };
+            let col = if cx.has_keyboard() {
+                col
+            } else {
+                col.push(
+                    keyboard(ed.kb, Msg::Key)
+                        .cursor_keys(true)
+                        .enter_label(label_txt)
+                        .el(),
+                )
+            };
             return app_frame(cx, head, Msg::CancelEdit, col.el());
         }
         let step = |name: &str, value: String, btns: Vec<(&str, Msg)>| -> El<Msg> {
-            let mut r = row(vec![]).gap(S).cross(Cross::Center).fixed(110, label(name, BODY).el()).flex(1, label(value, BODY).lines(1).el());
+            let mut r = row(vec![])
+                .gap(S)
+                .cross(Cross::Center)
+                .fixed(110, label(name, BODY).el())
+                .flex(1, label(value, BODY).lines(1).el());
             for (t, m) in btns {
                 r = r.item(Size::Auto, secondary(t, m).el());
             }
@@ -70,11 +93,24 @@ impl CalApp {
         let d = ed.date;
         rows = rows.fixed(
             BUTTON_H,
-            step("Date", format!("{} {} {}", d.weekday().short_name(), d.day, &MONTHS[d.month as usize - 1][..3]), vec![("-1d", Msg::DayStep(-1)), ("+1d", Msg::DayStep(1))]),
+            step(
+                "Date",
+                format!(
+                    "{} {} {}",
+                    d.weekday().short_name(),
+                    d.day,
+                    &MONTHS[d.month as usize - 1][..3]
+                ),
+                vec![("-1d", Msg::DayStep(-1)), ("+1d", Msg::DayStep(1))],
+            ),
         );
         rows = rows.fixed(
             BUTTON_H,
-            step("Month", format!("{} {}", &MONTHS[d.month as usize - 1][..3], d.year), vec![("-1m", Msg::MonthStep(-1)), ("+1m", Msg::MonthStep(1))]),
+            step(
+                "Month",
+                format!("{} {}", &MONTHS[d.month as usize - 1][..3], d.year),
+                vec![("-1m", Msg::MonthStep(-1)), ("+1m", Msg::MonthStep(1))],
+            ),
         );
         if !ed.all_day {
             rows = rows.fixed(
@@ -82,18 +118,51 @@ impl CalApp {
                 step(
                     "Start",
                     ed.start_text(),
-                    vec![("-1h", Msg::StartStep(-60)), ("+1h", Msg::StartStep(60)), ("-15m", Msg::StartStep(-15)), ("+15m", Msg::StartStep(15))],
+                    vec![
+                        ("-1h", Msg::StartStep(-60)),
+                        ("+1h", Msg::StartStep(60)),
+                        ("-15m", Msg::StartStep(-15)),
+                        ("+15m", Msg::StartStep(15)),
+                    ],
                 ),
             );
-            rows = rows.fixed(BUTTON_H, step("Length", ed.length_text(), vec![("-30m", Msg::LengthStep(-30)), ("+30m", Msg::LengthStep(30))]));
+            rows = rows.fixed(
+                BUTTON_H,
+                step(
+                    "Length",
+                    ed.length_text(),
+                    vec![
+                        ("-30m", Msg::LengthStep(-30)),
+                        ("+30m", Msg::LengthStep(30)),
+                    ],
+                ),
+            );
         } else {
-            rows = rows.fixed(BUTTON_H, step("Length", ed.length_text(), vec![("-1d", Msg::LengthStep(-1)), ("+1d", Msg::LengthStep(1))]));
+            rows = rows.fixed(
+                BUTTON_H,
+                step(
+                    "Length",
+                    ed.length_text(),
+                    vec![("-1d", Msg::LengthStep(-1)), ("+1d", Msg::LengthStep(1))],
+                ),
+            );
         }
         let pick = |name: &str, value: String, m: Msg| -> El<Msg> {
-            row(vec![]).gap(S).cross(Cross::Center).fixed(110, label(name, BODY).el()).flex(1, secondary(value, m).el()).el()
+            row(vec![])
+                .gap(S)
+                .cross(Cross::Center)
+                .fixed(110, label(name, BODY).el())
+                .flex(1, secondary(value, m).el())
+                .el()
         };
-        rows = rows.fixed(BUTTON_H, pick("Repeat", repeat_text(ed.repeat).into(), Msg::CycleRepeat));
-        rows = rows.fixed(BUTTON_H, pick("Remind", reminder_text(ed.reminder()), Msg::CycleReminder));
+        rows = rows.fixed(
+            BUTTON_H,
+            pick("Repeat", repeat_text(ed.repeat).into(), Msg::CycleRepeat),
+        );
+        rows = rows.fixed(
+            BUTTON_H,
+            pick("Remind", reminder_text(ed.reminder()), Msg::CycleReminder),
+        );
         if ed.targets.len() > 1 {
             rows = rows.fixed(
                 BUTTON_H,
@@ -102,7 +171,10 @@ impl CalApp {
                     .cross(Cross::Center)
                     .fixed(110, label("Calendar", BODY).el())
                     .fixed(44, mark_view(ed.cal).el())
-                    .flex(1, secondary(self.remote.name_of(ed.cal), Msg::CycleCalendar).el())
+                    .flex(
+                        1,
+                        secondary(self.remote.name_of(ed.cal), Msg::CycleCalendar).el(),
+                    )
                     .el(),
             );
         }
@@ -131,14 +203,44 @@ impl CalApp {
             .gap(XL)
             .padding(Insets::xy(MARGIN, XXL))
             .push(label("Delete this event?", TITLE).center().el())
-            .push(label(if name.is_empty() { "(untitled)".to_string() } else { name }, BODY).lines(2).center().el());
+            .push(
+                label(
+                    if name.is_empty() {
+                        "(untitled)".to_string()
+                    } else {
+                        name
+                    },
+                    BODY,
+                )
+                .lines(2)
+                .center()
+                .el(),
+            );
         if cal != 0 {
-            col = col.push(label(format!("It will also be deleted from {} on the server.", self.remote.name_of(cal)), CAPTION).lines(2).center().el());
+            col = col.push(
+                label(
+                    format!(
+                        "It will also be deleted from {} on the server.",
+                        self.remote.name_of(cal)
+                    ),
+                    CAPTION,
+                )
+                .lines(2)
+                .center()
+                .el(),
+            );
         }
         if repeats {
-            col = col.push(label("It repeats: every occurrence is deleted.", CAPTION).center().el());
+            col = col.push(
+                label("It repeats: every occurrence is deleted.", CAPTION)
+                    .center()
+                    .el(),
+            );
         }
-        col = col.push(primary("Delete", Msg::ConfirmDelete).el()).push(secondary("Keep", Msg::CancelEdit).el()).spacer();
+        col = col
+            .push(primary("Delete", Msg::ConfirmDelete).el())
+            .push(secondary("Keep", Msg::CancelEdit).el())
+            .spacer();
         app_frame(cx, "Delete event", Msg::CancelEdit, col.el())
     }
 
@@ -164,14 +266,41 @@ impl CalApp {
             }
         };
         let line = |k: &str, v: String| -> El<Msg> {
-            row(vec![]).gap(S).fixed(110, label(k, CAPTION).el()).flex(1, label(v, BODY).lines(3).el()).el()
+            row(vec![])
+                .gap(S)
+                .fixed(110, label(k, CAPTION).el())
+                .flex(1, label(v, BODY).lines(3).el())
+                .el()
         };
         let mut col = column(vec![])
             .gap(L)
             .padding(Insets::new(M, MARGIN, M, MARGIN))
-            .push(label(if ev.summary.is_empty() { "(untitled)".into() } else { ev.summary.clone() }, HEADLINE).lines(2).el())
-            .push(line("Date", format!("{} {} {} {}", d.weekday().short_name(), d.day, &MONTHS[d.month as usize - 1][..3], d.year)))
-            .push(line("Time", if ed.all_day { "All day".into() } else { when }));
+            .push(
+                label(
+                    if ev.summary.is_empty() {
+                        "(untitled)".into()
+                    } else {
+                        ev.summary.clone()
+                    },
+                    HEADLINE,
+                )
+                .lines(2)
+                .el(),
+            )
+            .push(line(
+                "Date",
+                format!(
+                    "{} {} {} {}",
+                    d.weekday().short_name(),
+                    d.day,
+                    &MONTHS[d.month as usize - 1][..3],
+                    d.year
+                ),
+            ))
+            .push(line(
+                "Time",
+                if ed.all_day { "All day".into() } else { when },
+            ));
         if ev.rrule.is_some() {
             col = col.push(line("Repeat", repeat_text(ed.repeat).into()));
         }
@@ -186,7 +315,15 @@ impl CalApp {
                 .gap(S)
                 .cross(Cross::Center)
                 .item(Size::Auto, mark_view(ev.cal).el())
-                .flex(1, label(format!("{} \u{b7} Read-only calendar", self.remote.name_of(ev.cal)), BODY.color(INK_2)).lines(2).el())
+                .flex(
+                    1,
+                    label(
+                        format!("{} \u{b7} Read-only calendar", self.remote.name_of(ev.cal)),
+                        BODY.color(INK_2),
+                    )
+                    .lines(2)
+                    .el(),
+                )
                 .el(),
         );
         col = col.spacer().push(secondary("Back", Msg::CancelEdit).el());

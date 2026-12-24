@@ -10,8 +10,8 @@ use rosie_app::{app_frame, Ctx};
 
 use super::article::{PageView, Typo};
 use super::{FeedsApp, Msg, Net, Phase, Scope, Screen};
-use crate::directory::Entry;
 use crate::date::fmt_age;
+use crate::directory::Entry;
 use crate::store::MAX_FEEDS;
 use crate::url;
 
@@ -21,8 +21,10 @@ const ENTRY_TITLE: TextStyle = TextStyle::new(Family::Sans, 11.5, 400, 1.25);
 /// Left edge of an article line's text (the unread dot sits before it).
 const ENTRY_X: i32 = MARGIN + 24;
 
-const PRIVACY: &str = "The address you type is fetched from this device. Nothing is sent anywhere else.";
-const BROWSE_NOTE: &str = "This list comes with the app. Adding a feed fetches it from its own site.";
+const PRIVACY: &str =
+    "The address you type is fetched from this device. Nothing is sent anywhere else.";
+const BROWSE_NOTE: &str =
+    "This list comes with the app. Adding a feed fetches it from its own site.";
 const ABOUT: &str = "Feeds reads RSS, Atom and JSON feeds straight from the sites that publish them. \
 There is no account and no server in between: the sites see this device\u{2019}s address, as with a browser. \
 Articles and what you have read stay on the device.";
@@ -49,19 +51,45 @@ impl Widget<Msg> for EntryRow {
     fn draw(&self, cx: &mut WCx, c: &mut Canvas) {
         let r = self.r;
         let w = (r.w as i32 - ENTRY_X - MARGIN).max(40) as u32;
-        let st = if self.read { ENTRY_TITLE.color(INK_2) } else { ENTRY_TITLE.weight(700) };
+        let st = if self.read {
+            ENTRY_TITLE.color(INK_2)
+        } else {
+            ENTRY_TITLE.weight(700)
+        };
         let sub = CAPTION.color(INK_2);
         // One-line titles sit with their caption in the middle of the row.
         let (_, th) = cx.text.measure(&self.title, &st, Some(w), Some(2));
         let (_, sh) = cx.text.measure(&self.sub, &sub, Some(w), Some(1));
         let y = r.y + (r.h as i32 - (th + 6 + sh) as i32) / 2;
         self.dot.set(y + 14);
-        cx.text.draw(c, &self.title, &st, Rect::new(r.x + ENTRY_X, y, w, th + 8), TextAlign::Left, Some(2));
-        cx.text.draw(c, &self.sub, &sub, Rect::new(r.x + ENTRY_X, y + th as i32 + 6, w, sh + 8), TextAlign::Left, Some(1));
+        cx.text.draw(
+            c,
+            &self.title,
+            &st,
+            Rect::new(r.x + ENTRY_X, y, w, th + 8),
+            TextAlign::Left,
+            Some(2),
+        );
+        cx.text.draw(
+            c,
+            &self.sub,
+            &sub,
+            Rect::new(r.x + ENTRY_X, y + th as i32 + 6, w, sh + 8),
+            TextAlign::Left,
+            Some(1),
+        );
         if !self.read {
             c.fill_circle((r.x + MARGIN + 6) as f32, self.dot.get() as f32, 6.0, INK);
         }
-        c.fill_rect(Rect::new(r.x + MARGIN, r.bottom() - 1, r.w.saturating_sub(2 * MARGIN as u32), 1), LINE);
+        c.fill_rect(
+            Rect::new(
+                r.x + MARGIN,
+                r.bottom() - 1,
+                r.w.saturating_sub(2 * MARGIN as u32),
+                1,
+            ),
+            LINE,
+        );
     }
     fn rect(&self) -> Rect {
         self.r
@@ -106,28 +134,49 @@ impl FeedsApp {
             return self.empty_view(cx);
         }
         let (status, wifi_button) = self.home_status();
-        let mut head = column(vec![]).gap(S).padding(Insets::new(S, MARGIN, 0, MARGIN));
+        let mut head = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, MARGIN, 0, MARGIN));
         head = head.push(
             row(vec![])
                 .gap(S)
                 .flex(1, secondary("Add feed", Msg::OpenAdd).icon(Icon::Plus).el())
-                .flex(1, secondary("Refresh", Msg::Refresh).icon(Icon::Hero("arrow-path")).el())
-                .flex(1, secondary("Settings", Msg::OpenSettings).icon(Icon::Hero("cog-6-tooth")).el())
+                .flex(
+                    1,
+                    secondary("Refresh", Msg::Refresh)
+                        .icon(Icon::Hero("arrow-path"))
+                        .el(),
+                )
+                .flex(
+                    1,
+                    secondary("Settings", Msg::OpenSettings)
+                        .icon(Icon::Hero("cog-6-tooth"))
+                        .el(),
+                )
                 .el(),
         );
         head = head.push(label(status, BODY.weight(500)).center().lines(2).el());
         if wifi_button {
-            head = head.push(primary("Turn on Wi-Fi", Msg::WifiOn).icon(Icon::Hero("wifi")).el());
+            head = head.push(
+                primary("Turn on Wi-Fi", Msg::WifiOn)
+                    .icon(Icon::Hero("wifi"))
+                    .el(),
+            );
         }
         let now = self.now();
         let off = self.utc_offset;
-        let mut list = paged(self.home_page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
+        let mut list =
+            paged(self.home_page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
         let unread = self.subs.unread();
         list = list.item(
             list_row("All articles")
                 .subtitle(count(self.subs.feeds.len(), "feed", "feeds"))
                 .leading(icon(Icon::Hero("newspaper")).el())
-                .trailing(Trailing::Text(if unread == 0 { String::new() } else { unread.to_string() }))
+                .trailing(Trailing::Text(if unread == 0 {
+                    String::new()
+                } else {
+                    unread.to_string()
+                }))
                 .title_style(BODY.weight(700))
                 .on_tap(Msg::OpenAll)
                 .el(),
@@ -137,12 +186,31 @@ impl FeedsApp {
             let sub = match (&f.error, f.last_ok) {
                 (Some(e), _) => format!("Not updated: {e}"),
                 (None, 0) => "Not fetched yet".into(),
-                (None, t) => format!("{} \u{b7} updated {}", url::host_of(if f.site_url.is_empty() { &f.url } else { &f.site_url }), fmt_age(t, now, off)),
+                (None, t) => format!(
+                    "{} \u{b7} updated {}",
+                    url::host_of(if f.site_url.is_empty() {
+                        &f.url
+                    } else {
+                        &f.site_url
+                    }),
+                    fmt_age(t, now, off)
+                ),
             };
             let mut r = list_row(f.title.clone())
                 .subtitle(sub)
-                .leading(icon(Icon::Hero(if f.error.is_some() { "exclamation-triangle" } else { "rss" })).el())
-                .trailing(Trailing::Text(if f.unread == 0 { String::new() } else { f.unread.to_string() }))
+                .leading(
+                    icon(Icon::Hero(if f.error.is_some() {
+                        "exclamation-triangle"
+                    } else {
+                        "rss"
+                    }))
+                    .el(),
+                )
+                .trailing(Trailing::Text(if f.unread == 0 {
+                    String::new()
+                } else {
+                    f.unread.to_string()
+                }))
                 .title_style(if f.unread > 0 { BODY.weight(700) } else { BODY })
                 .on_tap(Msg::OpenFeed(f.id))
                 .on_long(Msg::FeedInfo(f.id));
@@ -156,7 +224,13 @@ impl FeedsApp {
             .padding(Insets::new(0, 0, S, 0))
             .push(head.el())
             .flex(1, list.el())
-            .push(pad(label("Hold a feed for its details.", CAPTION.color(INK_2)).center().lines(1).el()));
+            .push(pad(label(
+                "Hold a feed for its details.",
+                CAPTION.color(INK_2),
+            )
+            .center()
+            .lines(1)
+            .el()));
         app_frame(cx, "Feeds", Msg::Close, col.el())
     }
 
@@ -172,8 +246,16 @@ impl FeedsApp {
         }
         col = col
             .push(primary("Add a feed", Msg::OpenAdd).icon(Icon::Plus).el())
-            .push(secondary("Browse feeds by topic", Msg::OpenBrowse).icon(Icon::Hero("rectangle-stack")).el())
-            .push(secondary("Settings and import", Msg::OpenSettings).icon(Icon::Hero("cog-6-tooth")).el())
+            .push(
+                secondary("Browse feeds by topic", Msg::OpenBrowse)
+                    .icon(Icon::Hero("rectangle-stack"))
+                    .el(),
+            )
+            .push(
+                secondary("Settings and import", Msg::OpenSettings)
+                    .icon(Icon::Hero("cog-6-tooth"))
+                    .el(),
+            )
             .spacer();
         app_frame(cx, "Feeds", Msg::Close, col.el())
     }
@@ -184,24 +266,54 @@ impl FeedsApp {
         let title = self.scope_title();
         let unread = self.scope_unread();
         let total = self.rows.borrow().len();
-        let mut head = column(vec![]).gap(S).padding(Insets::new(S, MARGIN, 0, MARGIN));
-        head = head.push(segmented(vec!["Unread".into(), "All".into()], usize::from(!self.settings.unread_only), Msg::Filter).el());
+        let mut head = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, MARGIN, 0, MARGIN));
+        head = head.push(
+            segmented(
+                vec!["Unread".into(), "All".into()],
+                usize::from(!self.settings.unread_only),
+                Msg::Filter,
+            )
+            .el(),
+        );
         let mut buttons = row(vec![])
             .gap(S)
-            .flex(1, secondary("Mark all read", Msg::MarkAllRead).icon(Icon::Hero("check")).el())
-            .flex(1, secondary("Refresh", Msg::Refresh).icon(Icon::Hero("arrow-path")).el());
+            .flex(
+                1,
+                secondary("Mark all read", Msg::MarkAllRead)
+                    .icon(Icon::Hero("check"))
+                    .el(),
+            )
+            .flex(
+                1,
+                secondary("Refresh", Msg::Refresh)
+                    .icon(Icon::Hero("arrow-path"))
+                    .el(),
+            );
         if let Scope::Feed(id) = self.scope {
-            buttons = buttons.flex(1, secondary("Details", Msg::FeedInfo(id)).icon(Icon::Hero("information-circle")).el());
+            buttons = buttons.flex(
+                1,
+                secondary("Details", Msg::FeedInfo(id))
+                    .icon(Icon::Hero("information-circle"))
+                    .el(),
+            );
         }
         head = head.push(buttons.el());
         let status = match (&self.notice, self.refreshing) {
             (Some(n), _) => n.clone(),
-            (None, Some(p)) => format!("Updating\u{2026} {} of {}", (p.done + 1).min(p.total), p.total),
+            (None, Some(p)) => format!(
+                "Updating\u{2026} {} of {}",
+                (p.done + 1).min(p.total),
+                p.total
+            ),
             (None, None) => match self.blocked {
                 Some(Net::Off) => "Wi-Fi is off.".into(),
                 Some(Net::Waiting) => "Waiting for Wi-Fi\u{2026}".into(),
                 Some(Net::Down) => "Not connected to Wi-Fi.".into(),
-                _ if self.clock_unset => "The device clock is not set, so feeds cannot be fetched.".into(),
+                _ if self.clock_unset => {
+                    "The device clock is not set, so feeds cannot be fetched.".into()
+                }
                 _ => format!("{unread} unread"),
             },
         };
@@ -213,7 +325,13 @@ impl FeedsApp {
                 Scope::Feed(id) => self.subs.get(id).is_some_and(|f| f.total > 0),
             };
             if any && self.settings.unread_only {
-                message(&["Nothing unread.", "\u{201c}All\u{201d} shows the articles you have read."], vec![])
+                message(
+                    &[
+                        "Nothing unread.",
+                        "\u{201c}All\u{201d} shows the articles you have read.",
+                    ],
+                    vec![],
+                )
             } else {
                 message(&["No articles yet.", "Tap Refresh to fetch them."], vec![])
             }
@@ -224,13 +342,32 @@ impl FeedsApp {
                 .uniform(total, ENTRY_H, move |_, i| {
                     let rows = rows.borrow();
                     let r = &rows[i];
-                    EntryRow { title: r.title.clone(), sub: r.sub.clone(), read: r.read, tap: Msg::OpenEntry(i), long: Msg::ToggleRead(i), dot: Default::default(), r: Rect::default() }.el()
+                    EntryRow {
+                        title: r.title.clone(),
+                        sub: r.sub.clone(),
+                        read: r.read,
+                        tap: Msg::OpenEntry(i),
+                        long: Msg::ToggleRead(i),
+                        dot: Default::default(),
+                        r: Rect::default(),
+                    }
+                    .el()
                 })
                 .el()
         };
-        let mut col = column(vec![]).gap(S).padding(Insets::new(0, 0, S, 0)).push(head.el()).flex(1, body);
+        let mut col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(0, 0, S, 0))
+            .push(head.el())
+            .flex(1, body);
         if total > 0 {
-            col = col.push(pad(label("Hold an article to mark it read or unread.", CAPTION.color(INK_2)).center().lines(1).el()));
+            col = col.push(pad(label(
+                "Hold an article to mark it read or unread.",
+                CAPTION.color(INK_2),
+            )
+            .center()
+            .lines(1)
+            .el()));
         }
         app_frame(cx, &title, Msg::Back, col.el())
     }
@@ -239,7 +376,9 @@ impl FeedsApp {
 
     pub(super) fn article_view(&mut self, cx: &Ctx) -> El<Msg> {
         let rows = self.rows.borrow().len();
-        let Some(o) = &self.open else { return app_frame(cx, "Article", Msg::Back, column(vec![]).el()) };
+        let Some(o) = &self.open else {
+            return app_frame(cx, "Article", Msg::Back, column(vec![]).el());
+        };
         let full = if o.loading {
             "Getting\u{2026}"
         } else if o.full {
@@ -249,12 +388,30 @@ impl FeedsApp {
         };
         let buttons = row(vec![])
             .gap(S)
-            .flex(1, secondary(full, Msg::FullText).icon(Icon::Hero("document-text")).el())
-            .flex(1, secondary("In reader", Msg::OpenInReader).icon(Icon::Hero("book-open")).el())
-            .flex(1, secondary("Keep unread", Msg::KeepUnread).icon(Icon::Hero("bookmark")).el());
+            .flex(
+                1,
+                secondary(full, Msg::FullText)
+                    .icon(Icon::Hero("document-text"))
+                    .el(),
+            )
+            .flex(
+                1,
+                secondary("In reader", Msg::OpenInReader)
+                    .icon(Icon::Hero("book-open"))
+                    .el(),
+            )
+            .flex(
+                1,
+                secondary("Keep unread", Msg::KeepUnread)
+                    .icon(Icon::Hero("bookmark"))
+                    .el(),
+            );
         let note = match (&o.note, o.loading, o.full) {
             (Some(n), _, _) => n.clone(),
-            (None, true, _) => format!("Getting the full text from {}\u{2026}", url::host_of(&o.url)),
+            (None, true, _) => format!(
+                "Getting the full text from {}\u{2026}",
+                url::host_of(&o.url)
+            ),
             (None, false, true) => format!("Full text from {}", url::host_of(&o.url)),
             (None, false, false) if o.url.is_empty() => String::new(),
             (None, false, false) => url::display(&o.url),
@@ -262,7 +419,10 @@ impl FeedsApp {
         let page = PageView {
             pieces: o.pieces.clone(),
             stamp: o.stamp,
-            typo: Typo { size: self.settings.text_size, serif: self.settings.serif },
+            typo: Typo {
+                size: self.settings.text_size,
+                serif: self.settings.serif,
+            },
             page: o.page,
             laid: self.laid.clone(),
             prev: Msg::PagePrev,
@@ -285,11 +445,16 @@ impl FeedsApp {
 
     pub(super) fn add_view(&mut self, cx: &Ctx) -> El<Msg> {
         let a = &self.add;
-        let mut field = text_field(&a.query, "Site or feed address").focused(a.kb_open).on_tap_at(Msg::FocusField);
+        let mut field = text_field(&a.query, "Site or feed address")
+            .focused(a.kb_open)
+            .on_tap_at(Msg::FocusField);
         if a.kb_open {
             field = field.cursor(a.cursor);
         }
-        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, M, 0)).fixed(FIELD_H, pad(field.el()));
+        let mut col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, 0, M, 0))
+            .fixed(FIELD_H, pad(field.el()));
         let privacy = pad(label(PRIVACY, CAPTION.color(INK_2)).center().lines(2).el());
         if a.kb_open {
             col = col
@@ -298,7 +463,12 @@ impl FeedsApp {
                 .spacer();
             if !cx.has_keyboard() {
                 // Edge to edge, as in every app: the keyboard has its own margin.
-                col = col.push(keyboard(a.kb, Msg::Key).cursor_keys(true).enter_label("Find").el());
+                col = col.push(
+                    keyboard(a.kb, Msg::Key)
+                        .cursor_keys(true)
+                        .enter_label("Find")
+                        .el(),
+                );
             }
             return app_frame(cx, "Add feed", Msg::Back, col.el());
         }
@@ -425,14 +595,22 @@ impl FeedsApp {
     pub(super) fn browse_view(&mut self, cx: &Ctx) -> El<Msg> {
         let dir = self.directory.clone();
         let total: usize = dir.iter().map(|t| t.feeds.len()).sum();
-        let mut list = paged(self.browse_page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
+        let mut list =
+            paged(self.browse_page, Msg::PagePrev, Msg::PageNext).report(self.sink.clone());
         for (i, t) in dir.iter().enumerate() {
-            let added = t.feeds.iter().filter(|e| self.subs.by_url(&e.url).is_some()).count();
+            let added = t
+                .feeds
+                .iter()
+                .filter(|e| self.subs.by_url(&e.url).is_some())
+                .count();
             let mut sub = count(t.feeds.len(), "feed", "feeds");
             if added > 0 {
                 sub.push_str(&format!(" \u{b7} {added} added"));
             }
-            let mut r = list_row(t.name.clone()).subtitle(sub).trailing(Trailing::Chevron).on_tap(Msg::OpenTopic(i));
+            let mut r = list_row(t.name.clone())
+                .subtitle(sub)
+                .trailing(Trailing::Chevron)
+                .on_tap(Msg::OpenTopic(i));
             if i + 1 == dir.len() {
                 r = r.no_divider();
             }
@@ -440,19 +618,34 @@ impl FeedsApp {
         }
         let head = match &self.notice {
             Some(n) => n.clone(),
-            None => format!("{} in {}. Pick a topic.", count(total, "feed", "feeds"), count(dir.len(), "topic", "topics")),
+            None => format!(
+                "{} in {}. Pick a topic.",
+                count(total, "feed", "feeds"),
+                count(dir.len(), "topic", "topics")
+            ),
         };
-        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, S, 0)).push(pad(label(head, BODY.weight(500)).center().lines(2).el())).flex(1, list.el());
+        let mut col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, 0, S, 0))
+            .push(pad(label(head, BODY.weight(500)).center().lines(2).el()))
+            .flex(1, list.el());
         if self.browse_from != Screen::Add {
-            col = col.push(pad(secondary("Type an address instead", Msg::OpenAdd).icon(Icon::Plus).el()));
+            col = col.push(pad(secondary("Type an address instead", Msg::OpenAdd)
+                .icon(Icon::Plus)
+                .el()));
         }
-        col = col.push(pad(label(BROWSE_NOTE, CAPTION.color(INK_2)).center().lines(2).el()));
+        col = col.push(pad(label(BROWSE_NOTE, CAPTION.color(INK_2))
+            .center()
+            .lines(2)
+            .el()));
         app_frame(cx, "Browse feeds", Msg::Back, col.el())
     }
 
     pub(super) fn topic_view(&mut self, cx: &Ctx, i: usize) -> El<Msg> {
         let dir = self.directory.clone();
-        let Some(t) = dir.get(i) else { return app_frame(cx, "Browse feeds", Msg::Back, column(vec![]).el()) };
+        let Some(t) = dir.get(i) else {
+            return app_frame(cx, "Browse feeds", Msg::Back, column(vec![]).el());
+        };
         let head = match (&self.notice, &self.picking) {
             (Some(n), _) => n.clone(),
             (None, Some(e)) => format!("Getting {}\u{2026}", e.name),
@@ -464,45 +657,75 @@ impl FeedsApp {
             .padding(Insets::new(S, 0, S, 0))
             .push(pad(label(head, BODY.weight(500)).center().lines(2).el()))
             .flex(1, list)
-            .push(pad(label(BROWSE_NOTE, CAPTION.color(INK_2)).center().lines(2).el()));
+            .push(pad(label(BROWSE_NOTE, CAPTION.color(INK_2))
+                .center()
+                .lines(2)
+                .el()));
         app_frame(cx, &t.name, Msg::Back, col.el())
     }
 
     // ---------------------------------------------------------------- feed details
 
     pub(super) fn info_view(&mut self, cx: &Ctx, id: u32) -> El<Msg> {
-        let Some(f) = self.subs.get(id).cloned() else { return app_frame(cx, "Feed", Msg::Back, column(vec![]).el()) };
+        let Some(f) = self.subs.get(id).cloned() else {
+            return app_frame(cx, "Feed", Msg::Back, column(vec![]).el());
+        };
         let now = self.now();
         let off = self.utc_offset;
         let busy = self.refreshing.is_some();
-        let updated = if f.last_ok == 0 { "Never".to_string() } else { fmt_age(f.last_ok, now, off) };
+        let updated = if f.last_ok == 0 {
+            "Never".to_string()
+        } else {
+            fmt_age(f.last_ok, now, off)
+        };
         let mut col = column(vec![]).padding(Insets::new(S, 0, M, 0));
         col = col.push(pad(label(f.title.clone(), TITLE).lines(2).el()));
         let mut facts: Vec<(&str, String)> = vec![("Feed address", url::display(&f.url))];
         if !f.site_url.is_empty() {
             facts.push(("Site", url::display(&f.site_url)));
         }
-        facts.push(("Articles", format!("{} saved, {} unread", f.total, f.unread)));
+        facts.push((
+            "Articles",
+            format!("{} saved, {} unread", f.total, f.unread),
+        ));
         facts.push(("Last updated", updated));
         for (k, v) in facts {
             col = col.push(list_row(k).subtitle(v).el());
         }
-        let mut foot = column(vec![]).gap(S).padding(Insets::new(L, MARGIN, 0, MARGIN));
+        let mut foot = column(vec![])
+            .gap(S)
+            .padding(Insets::new(L, MARGIN, 0, MARGIN));
         if let Some(e) = &f.error {
             foot = foot.push(label(format!("The last update failed. {e}"), BODY.weight(500)).el());
         } else if busy {
             foot = foot.push(label("Updating\u{2026}", BODY.weight(500)).el());
         }
         foot = foot
-            .push(secondary("Refresh this feed", Msg::RefreshFeed(id)).icon(Icon::Hero("arrow-path")).el())
-            .push(secondary("Mark all read", Msg::MarkFeedRead(id)).icon(Icon::Hero("check")).el())
-            .push(secondary("Remove feed", Msg::AskRemove(id)).icon(Icon::Trash).el());
+            .push(
+                secondary("Refresh this feed", Msg::RefreshFeed(id))
+                    .icon(Icon::Hero("arrow-path"))
+                    .el(),
+            )
+            .push(
+                secondary("Mark all read", Msg::MarkFeedRead(id))
+                    .icon(Icon::Hero("check"))
+                    .el(),
+            )
+            .push(
+                secondary("Remove feed", Msg::AskRemove(id))
+                    .icon(Icon::Trash)
+                    .el(),
+            );
         col = col.push(foot.el()).spacer();
         app_frame(cx, "Feed details", Msg::Back, col.el())
     }
 
     pub(super) fn confirm_view(&self, cx: &Ctx, id: u32) -> El<Msg> {
-        let name = self.subs.get(id).map(|f| f.title.clone()).unwrap_or_default();
+        let name = self
+            .subs
+            .get(id)
+            .map(|f| f.title.clone())
+            .unwrap_or_default();
         let col = column(vec![])
             .gap(XL)
             .padding(Insets::xy(MARGIN, XXL))
@@ -520,27 +743,65 @@ impl FeedsApp {
         let s = &self.settings;
         let on_off = |b: bool| if b { "On" } else { "Off" }.to_string();
         let rows: Vec<(&str, &str, String, Msg)> = vec![
-            ("Refresh when opened", "When the feeds are more than half an hour old", on_off(s.refresh_on_open), Msg::CycleRefreshOnOpen),
-            ("Articles kept per feed", "Older ones are dropped, read ones first", s.keep.count().to_string(), Msg::CycleKeep),
-            ("Text size", "", s.text_size.label().into(), Msg::CycleTextSize),
-            ("Article font", "", (if s.serif { "Serif" } else { "Sans" }).into(), Msg::CycleFont),
-            ("Import feeds", "From an .opml file in the top folder of the storage", String::new(), Msg::ImportOpml),
-            ("Export feeds", "To feeds.opml in the top folder of the storage", String::new(), Msg::ExportOpml),
+            (
+                "Refresh when opened",
+                "When the feeds are more than half an hour old",
+                on_off(s.refresh_on_open),
+                Msg::CycleRefreshOnOpen,
+            ),
+            (
+                "Articles kept per feed",
+                "Older ones are dropped, read ones first",
+                s.keep.count().to_string(),
+                Msg::CycleKeep,
+            ),
+            (
+                "Text size",
+                "",
+                s.text_size.label().into(),
+                Msg::CycleTextSize,
+            ),
+            (
+                "Article font",
+                "",
+                (if s.serif { "Serif" } else { "Sans" }).into(),
+                Msg::CycleFont,
+            ),
+            (
+                "Import feeds",
+                "From an .opml file in the top folder of the storage",
+                String::new(),
+                Msg::ImportOpml,
+            ),
+            (
+                "Export feeds",
+                "To feeds.opml in the top folder of the storage",
+                String::new(),
+                Msg::ExportOpml,
+            ),
         ];
         let mut col = column(vec![]).padding(Insets::new(0, 0, M, 0));
         for (title, sub, value, m) in rows {
             let mut r = list_row(title).on_tap(m);
-            r = if value.is_empty() { r.trailing(Trailing::Chevron) } else { r.trailing(Trailing::Text(value)) };
+            r = if value.is_empty() {
+                r.trailing(Trailing::Chevron)
+            } else {
+                r.trailing(Trailing::Text(value))
+            };
             if !sub.is_empty() {
                 r = r.subtitle(sub);
             }
             col = col.push(r.el());
         }
-        let mut foot = column(vec![]).gap(S).padding(Insets::new(L, MARGIN, 0, MARGIN));
+        let mut foot = column(vec![])
+            .gap(S)
+            .padding(Insets::new(L, MARGIN, 0, MARGIN));
         if let Some(n) = &self.notice {
             foot = foot.push(label(n.clone(), BODY.weight(500)).el());
         }
-        foot = foot.push(label("About", TITLE).el()).push(label(ABOUT, BODY.color(INK_2).weight(400)).el());
+        foot = foot
+            .push(label("About", TITLE).el())
+            .push(label(ABOUT, BODY.color(INK_2).weight(400)).el());
         col = col.push(foot.el()).spacer();
         app_frame(cx, "Settings", Msg::Back, col.el())
     }

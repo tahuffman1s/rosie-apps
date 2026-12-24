@@ -54,13 +54,20 @@ fn tile(i: usize) -> String {
 }
 
 fn square(size: usize, x: usize, y: usize) -> String {
-    let (x0, y0, cell) = if size == 5 { (217, 403, 104) } else { (205, 390, 58) };
+    let (x0, y0, cell) = if size == 5 {
+        (217, 403, 104)
+    } else {
+        (205, 390, 58)
+    };
     format!("{} {}", x0 + cell * x + cell / 2, y0 + cell * y + cell / 2)
 }
 
 /// Taps that fill every black square.
 fn fill(p: &Picture) -> String {
-    (0..p.black.len()).filter(|i| p.black[*i]).map(|i| format!("tap {}\n", square(p.size, i % p.size, i / p.size))).collect()
+    (0..p.black.len())
+        .filter(|i| p.black[*i])
+        .map(|i| format!("tap {}\n", square(p.size, i % p.size, i / p.size)))
+        .collect()
 }
 
 #[test]
@@ -68,11 +75,34 @@ fn a_picture_is_found_and_the_next_one_opened() {
     let d = tempfile::tempdir().unwrap();
     let all = puzzles::all();
     // The second picture is opened with the button under the first and begun.
-    let s = play(d.path(), &format!("{PICTURES}{}{}{NEXT}tap {}\n{HOME}", tile(0), fill(&all[0].1), square(5, 2, 0)));
+    let s = play(
+        d.path(),
+        &format!(
+            "{PICTURES}{}{}{NEXT}tap {}\n{HOME}",
+            tile(0),
+            fill(&all[0].1),
+            square(5, 2, 0)
+        ),
+    );
     assert!(s.pictures[all[0].0].solved);
-    assert_eq!((s.pictures[all[1].0].solved, s.pictures[all[1].0].marks.as_str()), (false, "..#......................"));
+    assert_eq!(
+        (
+            s.pictures[all[1].0].solved,
+            s.pictures[all[1].0].marks.as_str()
+        ),
+        (false, "..#......................")
+    );
     // A solved board takes no more taps; coming back to the other goes on where it was.
-    let s = play(d.path(), &format!("{PICTURES}{}tap {}\nkey back\n{}tap {}\n{HOME}", tile(0), square(5, 0, 0), tile(1), square(5, 2, 1)));
+    let s = play(
+        d.path(),
+        &format!(
+            "{PICTURES}{}tap {}\nkey back\n{}tap {}\n{HOME}",
+            tile(0),
+            square(5, 0, 0),
+            tile(1),
+            square(5, 2, 1)
+        ),
+    );
     assert!(s.pictures[all[0].0].solved && s.pictures_solved() == 1);
     assert_eq!(s.pictures[all[1].0].marks, "..#....#.................");
 }
@@ -80,8 +110,14 @@ fn a_picture_is_found_and_the_next_one_opened() {
 #[test]
 fn a_large_picture_is_found_by_touch() {
     let d = tempfile::tempdir().unwrap();
-    let i = puzzles::all().iter().position(|(n, _)| *n == "A cat").unwrap();
-    let s = play(d.path(), &format!("{PICTURES}{}{}{HOME}", tile(i), fill(&puzzles::all()[i].1)));
+    let i = puzzles::all()
+        .iter()
+        .position(|(n, _)| *n == "A cat")
+        .unwrap();
+    let s = play(
+        d.path(),
+        &format!("{PICTURES}{}{}{HOME}", tile(i), fill(&puzzles::all()[i].1)),
+    );
     assert!(s.pictures["A cat"].solved);
 }
 
@@ -92,11 +128,31 @@ fn squares_are_filled_crossed_wiped_and_undone() {
     let open = format!("{PICTURES}{}", tile(0));
     let marks = |script: String| play(d.path(), &script).pictures["A heart"].marks[..5].to_string();
     // Tap fills, hold crosses out, a second tap wipes.
-    assert_eq!(marks(format!("{open}tap {}\nlong {}\ntap {}\ntap {}\n{HOME}", at(0), at(1), at(2), at(2))), "#x...");
+    assert_eq!(
+        marks(format!(
+            "{open}tap {}\nlong {}\ntap {}\ntap {}\n{HOME}",
+            at(0),
+            at(1),
+            at(2),
+            at(2)
+        )),
+        "#x..."
+    );
     // The other tool, by its button and back by a page key; holding turns a mark over.
-    assert_eq!(marks(format!("{open}{CROSS}tap {}\nkey pageforward\ntap {}\nlong {}\n{HOME}", at(2), at(3), at(0))), "xxx#.");
+    assert_eq!(
+        marks(format!(
+            "{open}{CROSS}tap {}\nkey pageforward\ntap {}\nlong {}\n{HOME}",
+            at(2),
+            at(3),
+            at(0)
+        )),
+        "xxx#."
+    );
     // Undo takes back one step at a time.
-    assert_eq!(marks(format!("{open}tap {}\ntap {}\n{UNDO}{HOME}", at(0), at(4))), ".xx#.");
+    assert_eq!(
+        marks(format!("{open}tap {}\ntap {}\n{UNDO}{HOME}", at(0), at(4))),
+        ".xx#."
+    );
 }
 
 #[test]
@@ -105,9 +161,15 @@ fn tapping_a_met_clue_crosses_out_the_rest_and_an_open_one_does_nothing() {
     // The heart's first row is 1 1: squares 2 and 4.
     let clue = "tap 180 455\n";
     let open = format!("{PICTURES}{}", tile(0));
-    let one = play(d.path(), &format!("{open}tap {}\n{clue}{HOME}", square(5, 1, 0)));
+    let one = play(
+        d.path(),
+        &format!("{open}tap {}\n{clue}{HOME}", square(5, 1, 0)),
+    );
     assert!(one.pictures["A heart"].marks.starts_with(".#..."));
-    let both = play(d.path(), &format!("{open}tap {}\n{clue}{HOME}", square(5, 3, 0)));
+    let both = play(
+        d.path(),
+        &format!("{open}tap {}\n{clue}{HOME}", square(5, 3, 0)),
+    );
     assert!(both.pictures["A heart"].marks.starts_with("x#x#x"));
 }
 
@@ -117,9 +179,18 @@ fn hints_alone_solve_a_blot_and_clear_a_mistake_first() {
     let p = blot::blot(blot::day_seed(DAY));
     let white = p.black.iter().position(|b| !b).unwrap();
     // A wrong square, then Hint twice: it is gone again.
-    let s = play(d.path(), &format!("{DAILY}tap {}\n{HINT}{HINT}{HOME}", square(10, white % 10, white / 10)));
+    let s = play(
+        d.path(),
+        &format!(
+            "{DAILY}tap {}\n{HINT}{HINT}{HOME}",
+            square(10, white % 10, white / 10)
+        ),
+    );
     let r = s.daily.unwrap();
-    assert_eq!((r.day, r.solved, r.marks.contains('#')), (Some(DAY), false, false));
+    assert_eq!(
+        (r.day, r.solved, r.marks.contains('#')),
+        (Some(DAY), false, false)
+    );
     // As many hints as the puzzle takes, two presses each: one more would be "Another blot".
     let mut b = Board::new(p.size);
     let mut hints = 0;
@@ -129,20 +200,38 @@ fn hints_alone_solve_a_blot_and_clear_a_mistake_first() {
         b.put(l, white, Mark::Cross);
         hints += 1;
     }
-    let last = play(d.path(), &format!("{DAILY}{}{HOME}", HINT.repeat(2 * hints)));
+    let last = play(
+        d.path(),
+        &format!("{DAILY}{}{HOME}", HINT.repeat(2 * hints)),
+    );
     assert!(last.daily.as_ref().unwrap().solved);
-    assert_eq!((last.dailies_solved, last.blots_solved, last.blot), (1, 0, None));
+    assert_eq!(
+        (last.dailies_solved, last.blots_solved, last.blot),
+        (1, 0, None)
+    );
     // Played again it counts no second time.
-    let again = play(d.path(), &format!("{DAILY}tap 200 1143\n{}{HOME}", fill(&p)));
-    assert_eq!((again.dailies_solved, again.daily.unwrap().solved), (1, true));
+    let again = play(
+        d.path(),
+        &format!("{DAILY}tap 200 1143\n{}{HOME}", fill(&p)),
+    );
+    assert_eq!(
+        (again.dailies_solved, again.daily.unwrap().solved),
+        (1, true)
+    );
 }
 
 #[test]
 fn a_blot_is_kept_until_it_is_solved_and_followed_by_another() {
     let d = tempfile::tempdir().unwrap();
     let first = play(d.path(), &format!("{BLOTS}{HOME}")).blot.unwrap();
-    assert_eq!(play(d.path(), &format!("{BLOTS}{HOME}")).blot.unwrap().seed, first.seed);
-    let s = play(d.path(), &format!("{BLOTS}{}{NEXT}{HOME}", fill(&blot::blot(first.seed))));
+    assert_eq!(
+        play(d.path(), &format!("{BLOTS}{HOME}")).blot.unwrap().seed,
+        first.seed
+    );
+    let s = play(
+        d.path(),
+        &format!("{BLOTS}{}{NEXT}{HOME}", fill(&blot::blot(first.seed))),
+    );
     assert_eq!(s.blots_solved, 1);
     assert!(s.blot.is_some_and(|b| b.seed != first.seed && !b.solved));
 }
@@ -161,6 +250,10 @@ fn every_scene_draws() {
     for s in demo::SCENES {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
-        run_app(d.path(), app, "wait 1500\ntap 400 600\ntap 600 1143\nkey back\nkey back\nkey back\n");
+        run_app(
+            d.path(),
+            app,
+            "wait 1500\ntap 400 600\ntap 600 1143\nkey back\nkey back\nkey back\n",
+        );
     }
 }

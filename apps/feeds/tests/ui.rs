@@ -28,13 +28,25 @@ const RIGHT: i32 = 663;
 
 fn tap(x: i32, y: i32, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 400;
-    let e = |phase, time_ms| vec![Event::Touch { id: 0, phase, x, y, time_ms }];
+    let e = |phase, time_ms| {
+        vec![Event::Touch {
+            id: 0,
+            phase,
+            x,
+            y,
+            time_ms,
+        }]
+    };
     vec![e(TouchPhase::Down, *t), e(TouchPhase::Up, *t + 60)]
 }
 
 fn key(k: Key, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 400;
-    vec![vec![Event::Key { key: k, down: true, time_ms: *t }]]
+    vec![vec![Event::Key {
+        key: k,
+        down: true,
+        time_ms: *t,
+    }]]
 }
 
 /// Let virtual time pass (the tick fires) with a tap in a dead spot (the status bar).
@@ -83,9 +95,17 @@ impl RosieApp for Spy {
         s.status = self.app.status_text();
         s.notice = self.app.notice().map(str::to_string);
         s.screen = Some(self.app.screen());
-        s.rows = self.app.rows().into_iter().map(|r| (r.title, r.read)).collect();
+        s.rows = self
+            .app
+            .rows()
+            .into_iter()
+            .map(|r| (r.title, r.read))
+            .collect();
         let (page, pages) = self.app.article_pages();
-        s.open = self.app.open().map(|o| (o.key.clone(), page, pages, o.full));
+        s.open = self
+            .app
+            .open()
+            .map(|o| (o.key.clone(), page, pages, o.full));
         s.phase = match self.app.phase() {
             Phase::Idle => "idle".into(),
             Phase::Searching(_) => "searching".into(),
@@ -124,7 +144,10 @@ impl RosieApp for Spy {
     fn tick(&mut self, cx: &mut Ctx) -> Option<Msg> {
         // After a layout: the page count of the open article is known now.
         let (page, pages) = self.app.article_pages();
-        self.seen.borrow_mut().open = self.app.open().map(|o| (o.key.clone(), page, pages, o.full));
+        self.seen.borrow_mut().open = self
+            .app
+            .open()
+            .map(|o| (o.key.clone(), page, pages, o.full));
         self.app.tick(cx)
     }
     fn tick_every(&self) -> Option<Duration> {
@@ -185,7 +208,15 @@ fn run(root: &Path, setup: Setup, script: Vec<Vec<Event>>) -> Run {
         st.wifi.state = WifiState::Off;
     }
     h.borrow_mut().script = script.into();
-    let code = run_with(Spy { app, seen: seen.clone() }, p, env).unwrap();
+    let code = run_with(
+        Spy {
+            app,
+            seen: seen.clone(),
+        },
+        p,
+        env,
+    )
+    .unwrap();
     assert_eq!(code, 0);
     Run { calls, seen, h }
 }
@@ -202,7 +233,12 @@ fn seed_all(root: &Path, fetched: i64) {
 }
 
 fn unread_titles(root: &Path, id: u32) -> Vec<String> {
-    store::load_feed(&data(root), id).entries.iter().filter(|e| !e.read).map(|e| e.title.clone()).collect()
+    store::load_feed(&data(root), id)
+        .entries
+        .iter()
+        .filter(|e| !e.read)
+        .map(|e| e.title.clone())
+        .collect()
 }
 
 #[test]
@@ -232,7 +268,12 @@ fn stale_feeds_are_refreshed_once_with_their_etags() {
     want.sort();
     assert_eq!(calls, want);
     let subs = Subs::load(&data(root.path()));
-    assert!(subs.feeds.iter().all(|f| f.last_ok == NOW && f.error.is_none()), "{subs:?}");
+    assert!(
+        subs.feeds
+            .iter()
+            .all(|f| f.last_ok == NOW && f.error.is_none()),
+        "{subs:?}"
+    );
     // Nothing changed on the sites (they answered "not modified"), so nothing is new.
     assert_eq!(subs.unread(), 17);
     assert_eq!(r.seen.borrow().notice.as_deref(), Some("No new articles."));
@@ -242,7 +283,12 @@ fn stale_feeds_are_refreshed_once_with_their_etags() {
 fn refresh_can_be_turned_off_and_asked_for_by_hand() {
     let root = tempfile::tempdir().unwrap();
     seed_all(root.path(), NOW - 2 * 3600);
-    Settings { refresh_on_open: false, ..Settings::default() }.save(&data(root.path())).unwrap();
+    Settings {
+        refresh_on_open: false,
+        ..Settings::default()
+    }
+    .save(&data(root.path()))
+    .unwrap();
     let mut t = 1000;
     let r = run(root.path(), Setup::default(), pause(&mut t));
     assert!(r.calls().is_empty());
@@ -275,7 +321,13 @@ fn imported_feeds_get_their_articles_on_the_first_refresh() {
     }
     let r = run(root.path(), Setup::default(), s);
     let subs = Subs::load(&data(root.path()));
-    assert_eq!(subs.feeds.len(), 2, "{:?} {:?}", r.screen(), r.seen.borrow().notice);
+    assert_eq!(
+        subs.feeds.len(),
+        2,
+        "{:?} {:?}",
+        r.screen(),
+        r.seen.borrow().notice
+    );
     assert_eq!(subs.feeds[0].title, "Lantern");
     assert_eq!((subs.feeds[0].total, subs.feeds[0].unread), (7, 7));
     // The second had no name in the file: it takes the feed's own.
@@ -307,7 +359,10 @@ fn reading_marks_articles_read_and_pages_run_into_the_next_article() {
     assert_eq!((trail[0].1, trail[1]), (0, (first, 1)));
     assert_eq!(trail[2], (second, 0));
     assert_eq!(trail[3].0, first);
-    assert!(trail[3].1 >= 1, "the previous article opens at its end: {trail:?}");
+    assert!(
+        trail[3].1 >= 1,
+        "the previous article opens at its end: {trail:?}"
+    );
     assert_eq!(trail[4], (second, 0));
     drop(seen);
     assert_eq!(unread_titles(root.path(), 1).len(), 5);
@@ -333,8 +388,20 @@ fn keep_unread_and_hold_to_toggle() {
     let mut s = pause(&mut t);
     s.extend(tap(300, 375, &mut t));
     t += 400;
-    s.push(vec![Event::Touch { id: 0, phase: TouchPhase::Down, x: 400, y: 446, time_ms: t }]);
-    s.push(vec![Event::Touch { id: 0, phase: TouchPhase::Up, x: 400, y: 446, time_ms: t + 900 }]);
+    s.push(vec![Event::Touch {
+        id: 0,
+        phase: TouchPhase::Down,
+        x: 400,
+        y: 446,
+        time_ms: t,
+    }]);
+    s.push(vec![Event::Touch {
+        id: 0,
+        phase: TouchPhase::Up,
+        x: 400,
+        y: 446,
+        time_ms: t + 900,
+    }]);
     t += 900;
     s.extend(pause(&mut t));
     let r = run(root.path(), Setup::default(), s);
@@ -382,11 +449,21 @@ fn finding_a_site_and_tapping_a_feed_subscribes_without_fetching_it_twice() {
     s.extend(tap(300, 280, &mut t)); // the first feed found
     s.extend(tap(300, 375, &mut t)); // the second
     s.extend(tap(300, 375, &mut t)); // again: already added, nothing happens
-    let r = run(root.path(), Setup { search: Some("lantern.example"), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            search: Some("lantern.example"),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.seen.borrow().phase, "results 2");
     let subs = Subs::load(&data(root.path()));
     let titles: Vec<&str> = subs.feeds.iter().map(|f| f.title.as_str()).collect();
-    assert_eq!(titles, ["The Paper Lantern", "The Paper Lantern: short notes"]);
+    assert_eq!(
+        titles,
+        ["The Paper Lantern", "The Paper Lantern: short notes"]
+    );
     assert_eq!((subs.feeds[0].total, subs.feeds[0].unread), (7, 7));
     assert_eq!(subs.feeds[0].last_ok, NOW);
     assert_eq!(subs.feeds[0].site_url, "https://lantern.example/");
@@ -400,15 +477,53 @@ fn typing_an_address_on_a_usb_keyboard_searches() {
     let root = tempfile::tempdir().unwrap();
     seed_all(root.path(), FRESH);
     let mut t = 1000;
-    let mut s = vec![vec![Event::Devices { keyboards: 1, pointers: 0, time_ms: t }]];
+    let mut s = vec![vec![Event::Devices {
+        keyboards: 1,
+        pointers: 0,
+        time_ms: t,
+    }]];
     s.extend(pause(&mut t));
     s.extend(tap(LEFT, BTN_Y, &mut t)); // Add feed
     let mods = Default::default();
-    let keys = [(49, 'n'), (24, 'o'), (33, 'f'), (18, 'e'), (18, 'e'), (32, 'd'), (31, 's'), (52, '.'), (18, 'e'), (45, 'x'), (30, 'a'), (50, 'm'), (25, 'p'), (38, 'l'), (18, 'e')];
-    for (code, ch) in keys.iter().map(|(c, ch)| (*c, Some(*ch))).chain([(28, None)]) {
+    let keys = [
+        (49, 'n'),
+        (24, 'o'),
+        (33, 'f'),
+        (18, 'e'),
+        (18, 'e'),
+        (32, 'd'),
+        (31, 's'),
+        (52, '.'),
+        (18, 'e'),
+        (45, 'x'),
+        (30, 'a'),
+        (50, 'm'),
+        (25, 'p'),
+        (38, 'l'),
+        (18, 'e'),
+    ];
+    for (code, ch) in keys
+        .iter()
+        .map(|(c, ch)| (*c, Some(*ch)))
+        .chain([(28, None)])
+    {
         t += 100;
-        s.push(vec![Event::Typed { code, down: true, repeat: false, mods, ch, time_ms: t }]);
-        s.push(vec![Event::Typed { code, down: false, repeat: false, mods, ch: None, time_ms: t + 20 }]);
+        s.push(vec![Event::Typed {
+            code,
+            down: true,
+            repeat: false,
+            mods,
+            ch,
+            time_ms: t,
+        }]);
+        s.push(vec![Event::Typed {
+            code,
+            down: false,
+            repeat: false,
+            mods,
+            ch: None,
+            time_ms: t + 20,
+        }]);
     }
     s.extend(pause(&mut t));
     s.extend(pause(&mut t));
@@ -424,7 +539,15 @@ fn searching_with_wifi_off_waits_and_asks() {
     let mut t = 1000;
     let mut s = pause(&mut t);
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { search: Some("lantern.example"), wifi_off: true, ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            search: Some("lantern.example"),
+            wifi_off: true,
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.seen.borrow().phase, "wait Off");
     assert!(r.calls().is_empty());
 }
@@ -436,8 +559,18 @@ fn wifi_off_shows_saved_articles_and_the_button_turns_it_on() {
     let mut t = 1000;
     let mut s = pause(&mut t);
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { wifi_off: true, ..Setup::default() }, s);
-    assert_eq!(r.seen.borrow().status, "Wi-Fi is off. Showing saved articles.");
+    let r = run(
+        root.path(),
+        Setup {
+            wifi_off: true,
+            ..Setup::default()
+        },
+        s,
+    );
+    assert_eq!(
+        r.seen.borrow().status,
+        "Wi-Fi is off. Showing saved articles."
+    );
     assert!(r.calls().is_empty());
 
     let mut s = pause(&mut t);
@@ -446,7 +579,14 @@ fn wifi_off_shows_saved_articles_and_the_button_turns_it_on() {
     for _ in 0..6 {
         s.extend(pause(&mut t));
     }
-    let r = run(root.path(), Setup { wifi_off: true, ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            wifi_off: true,
+            ..Setup::default()
+        },
+        s,
+    );
     assert!(r.h.borrow().wifi.enabled);
     assert_eq!(r.calls().len(), 4, "{}", r.seen.borrow().status);
 }
@@ -459,8 +599,22 @@ fn an_unset_clock_is_explained_and_nothing_is_fetched() {
     let mut s = pause(&mut t);
     s.extend(tap(MID, BTN_Y, &mut t)); // Refresh
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { clock_unset: true, ..Setup::default() }, s);
-    assert!(r.seen.borrow().status.starts_with("The device clock is not set"), "{}", r.seen.borrow().status);
+    let r = run(
+        root.path(),
+        Setup {
+            clock_unset: true,
+            ..Setup::default()
+        },
+        s,
+    );
+    assert!(
+        r.seen
+            .borrow()
+            .status
+            .starts_with("The device clock is not set"),
+        "{}",
+        r.seen.borrow().status
+    );
     assert!(r.calls().is_empty());
 }
 
@@ -473,10 +627,23 @@ fn a_failing_site_keeps_the_saved_articles_and_says_why() {
     for _ in 0..3 {
         s.extend(pause(&mut t));
     }
-    let r = run(root.path(), Setup { fail: Some(NetError::Http(503)), ..Setup::default() }, s);
-    assert_eq!(r.seen.borrow().notice.as_deref(), Some("No new articles. 4 of 4 feeds could not be updated."));
+    let r = run(
+        root.path(),
+        Setup {
+            fail: Some(NetError::Http(503)),
+            ..Setup::default()
+        },
+        s,
+    );
+    assert_eq!(
+        r.seen.borrow().notice.as_deref(),
+        Some("No new articles. 4 of 4 feeds could not be updated.")
+    );
     let subs = Subs::load(&data(root.path()));
-    assert!(subs.feeds.iter().all(|f| f.error.is_some() && f.last_ok == NOW - 2 * 3600 && f.total > 0));
+    assert!(subs
+        .feeds
+        .iter()
+        .all(|f| f.error.is_some() && f.last_ok == NOW - 2 * 3600 && f.total > 0));
     assert_eq!(store::load_feed(&data(root.path()), 1).entries.len(), 7);
 }
 
@@ -490,8 +657,18 @@ fn full_text_replaces_the_summary_and_is_kept() {
     s.extend(pause(&mut t));
     s.extend(pause(&mut t));
     let prepare: Prepare = Box::new(|a| a.demo_article(Scope::Feed(1), 1, 0));
-    let r = run(root.path(), Setup { prepare: Some(prepare), ..Setup::default() }, s);
-    assert_eq!(r.calls(), ["https://lantern.example/2026/12/the-case-for-page-turns"]);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: Some(prepare),
+            ..Setup::default()
+        },
+        s,
+    );
+    assert_eq!(
+        r.calls(),
+        ["https://lantern.example/2026/12/the-case-for-page-turns"]
+    );
     let seen = r.seen.borrow();
     let (key, _, pages, full) = seen.open.clone().unwrap();
     assert!(full);
@@ -512,10 +689,20 @@ fn open_in_reader_writes_a_book_and_leaves() {
     s.extend(tap(MID, BTN_Y, &mut t)); // In reader
     s.extend(pause(&mut t));
     let prepare: Prepare = Box::new(|a| a.demo_article(Scope::Feed(1), 0, 0));
-    let r = run(root.path(), Setup { prepare: Some(prepare), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: Some(prepare),
+            ..Setup::default()
+        },
+        s,
+    );
     let env = env_for(root.path());
-    let path = env.books.join("Feeds/The Paper Lantern/A screen that waits.html");
-    let doc = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e} ({:?})", path.display(), r.seen.borrow().open));
+    let path = env
+        .books
+        .join("Feeds/The Paper Lantern/A screen that waits.html");
+    let doc = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} ({:?})", path.display(), r.seen.borrow().open));
     assert!(doc.contains("<h1>A screen that waits</h1>"));
     assert!(doc.contains("<h2>What stillness buys</h2>"));
     assert!(doc.contains("lantern.example/2026/12/a-screen-that-waits"));
@@ -532,7 +719,14 @@ fn removing_a_feed_deletes_its_articles() {
     s.extend(tap(MID, 734, &mut t)); // Remove feed
     s.extend(tap(MID, 356, &mut t)); // Remove
     let prepare: Prepare = Box::new(|a| a.demo_screen(Screen::FeedInfo(1)));
-    let r = run(root.path(), Setup { prepare: Some(prepare), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: Some(prepare),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.screen(), Screen::Home);
     let subs = Subs::load(&data(root.path()));
     assert_eq!(subs.feeds.len(), 3);
@@ -558,11 +752,18 @@ fn settings_cycle_persist_and_export() {
     assert_eq!(st.text_size, TextSize::Large);
     assert!(!st.serif);
     let env = env_for(root.path());
-    let out = std::fs::read_to_string(env.books.join("feeds.opml")).unwrap_or_else(|e| panic!("{e}: {:?}", r.seen.borrow().notice));
+    let out = std::fs::read_to_string(env.books.join("feeds.opml"))
+        .unwrap_or_else(|e| panic!("{e}: {:?}", r.seen.borrow().notice));
     let back = rosie_feeds::opml::parse(&out);
     assert_eq!(back.len(), 4);
     assert_eq!(back[0].url, FEEDS[0].1);
-    assert!(r.seen.borrow().notice.as_deref().unwrap().starts_with("Saved 4 feeds"));
+    assert!(r
+        .seen
+        .borrow()
+        .notice
+        .as_deref()
+        .unwrap()
+        .starts_with("Saved 4 feeds"));
 }
 
 #[test]
@@ -570,10 +771,22 @@ fn bigger_type_makes_more_pages() {
     let pages = |size: TextSize| {
         let root = tempfile::tempdir().unwrap();
         seed_all(root.path(), FRESH);
-        Settings { text_size: size, ..Settings::default() }.save(&data(root.path())).unwrap();
+        Settings {
+            text_size: size,
+            ..Settings::default()
+        }
+        .save(&data(root.path()))
+        .unwrap();
         let mut t = 1000;
         let prepare: Prepare = Box::new(|a| a.demo_article(Scope::Feed(1), 0, 0));
-        let r = run(root.path(), Setup { prepare: Some(prepare), ..Setup::default() }, pause(&mut t));
+        let r = run(
+            root.path(),
+            Setup {
+                prepare: Some(prepare),
+                ..Setup::default()
+            },
+            pause(&mut t),
+        );
         let n = r.seen.borrow().open.clone().unwrap().2;
         n
     };
@@ -583,7 +796,25 @@ fn bigger_type_makes_more_pages() {
 
 #[test]
 fn every_demo_scene_draws() {
-    for scene in ["home", "list", "feed", "article", "article-2", "fulltext", "add", "add-kb", "found", "notfound", "info", "confirm", "settings", "offline", "clock", "error", "empty"] {
+    for scene in [
+        "home",
+        "list",
+        "feed",
+        "article",
+        "article-2",
+        "fulltext",
+        "add",
+        "add-kb",
+        "found",
+        "notfound",
+        "info",
+        "confirm",
+        "settings",
+        "offline",
+        "clock",
+        "error",
+        "empty",
+    ] {
         let root = tempfile::tempdir().unwrap();
         let env = env_for(root.path());
         let app = rosie_feeds::ui::demo::scene(&env, scene);
@@ -620,13 +851,26 @@ fn browsing_the_directory_adds_a_feed_with_its_articles() {
     s.extend(pause(&mut t));
     s.extend(tap(300, ROW2_Y, &mut t)); // again: added already, nothing happens
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { prepare: with_directory(Screen::Browse), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: with_directory(Screen::Browse),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.screen(), Screen::Topic(0));
     assert_eq!(r.calls(), ["https://lantern.example/notes/atom.xml"]);
     let subs = Subs::load(&data(root.path()));
     assert_eq!(subs.feeds.len(), 1);
     // Under the directory's name and address, with what the fetch brought.
-    assert_eq!((subs.feeds[0].title.as_str(), subs.feeds[0].url.as_str()), ("Lantern: short notes", "https://lantern.example/notes/atom.xml"));
+    assert_eq!(
+        (subs.feeds[0].title.as_str(), subs.feeds[0].url.as_str()),
+        (
+            "Lantern: short notes",
+            "https://lantern.example/notes/atom.xml"
+        )
+    );
     assert_eq!((subs.feeds[0].total, subs.feeds[0].last_ok), (4, NOW));
     assert!(subs.feeds[0].etag.is_some());
     assert_eq!(store::load_feed(&data(root.path()), 1).entries.len(), 4);
@@ -639,7 +883,14 @@ fn a_directory_feed_that_is_gone_says_so_and_adds_nothing() {
     let mut s = pause(&mut t);
     s.extend(tap(300, ROW3_Y, &mut t)); // "Gone Quiet": the site has no such page
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { prepare: with_directory(Screen::Topic(0)), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: with_directory(Screen::Topic(0)),
+            ..Setup::default()
+        },
+        s,
+    );
     let notice = r.seen.borrow().notice.clone().unwrap_or_default();
     assert_eq!(notice, "Gone Quiet does not answer with a feed right now.");
     assert!(Subs::load(&data(root.path())).feeds.is_empty());
@@ -652,7 +903,15 @@ fn picking_a_directory_feed_with_wifi_off_asks_for_wifi() {
     let mut s = pause(&mut t);
     s.extend(tap(300, ROW1_Y, &mut t));
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { prepare: with_directory(Screen::Topic(0)), wifi_off: true, ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: with_directory(Screen::Topic(0)),
+            wifi_off: true,
+            ..Setup::default()
+        },
+        s,
+    );
     // The pause's tap clears the notice; what matters is that nothing was fetched or added.
     assert!(r.calls().is_empty());
     assert!(Subs::load(&data(root.path())).feeds.is_empty());
@@ -664,8 +923,17 @@ fn words_look_in_the_directory_without_a_request() {
     let mut t = 1000;
     let mut s = pause(&mut t);
     s.extend(pause(&mut t));
-    let prepare: Prepare = Box::new(|a: &mut FeedsApp| a.demo_directory(rosie_feeds::ui::demo::demo_directory()));
-    let r = run(root.path(), Setup { search: Some("lantern notes"), prepare: Some(prepare), ..Setup::default() }, s);
+    let prepare: Prepare =
+        Box::new(|a: &mut FeedsApp| a.demo_directory(rosie_feeds::ui::demo::demo_directory()));
+    let r = run(
+        root.path(),
+        Setup {
+            search: Some("lantern notes"),
+            prepare: Some(prepare),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.seen.borrow().phase, "listed 2");
     assert!(r.calls().is_empty());
 
@@ -675,10 +943,22 @@ fn words_look_in_the_directory_without_a_request() {
     s.extend(tap(300, 280, &mut t)); // the first match (the head has two lines here)
     s.extend(pause(&mut t));
     s.extend(key(Key::Back, &mut t)); // back from the add screen to the feeds
-    let prepare: Prepare = Box::new(|a: &mut FeedsApp| a.demo_directory(rosie_feeds::ui::demo::demo_directory()));
-    let r = run(root.path(), Setup { search: Some("tidewater"), prepare: Some(prepare), ..Setup::default() }, s);
+    let prepare: Prepare =
+        Box::new(|a: &mut FeedsApp| a.demo_directory(rosie_feeds::ui::demo::demo_directory()));
+    let r = run(
+        root.path(),
+        Setup {
+            search: Some("tidewater"),
+            prepare: Some(prepare),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.calls(), ["https://tidewater.example/feed.json"]);
-    assert_eq!(Subs::load(&data(root.path())).feeds[0].title, "Tidewater Dispatch");
+    assert_eq!(
+        Subs::load(&data(root.path())).feeds[0].title,
+        "Tidewater Dispatch"
+    );
     assert_eq!(r.screen(), Screen::Home);
 }
 
@@ -690,6 +970,13 @@ fn back_from_the_directory_returns_to_where_it_was_opened() {
     s.extend(tap(300, ROW1_Y, &mut t)); // a topic
     s.extend(key(Key::Back, &mut t)); // the topics
     s.extend(key(Key::Back, &mut t)); // the first-start screen
-    let r = run(root.path(), Setup { prepare: with_directory(Screen::Browse), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            prepare: with_directory(Screen::Browse),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.screen(), Screen::Home);
 }

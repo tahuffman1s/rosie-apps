@@ -77,7 +77,11 @@ impl Motion {
     }
     /// How often the picture is looked at (ms).
     fn look_ms(self) -> u64 {
-        if self == Motion::Steady { LOOK_MS } else { 16 }
+        if self == Motion::Steady {
+            LOOK_MS
+        } else {
+            16
+        }
     }
 }
 
@@ -101,7 +105,9 @@ impl Settings {
             match line.split_once('=') {
                 Some(("light", v)) => s.light = Light::from_index(v.trim().parse().unwrap_or(2)),
                 Some(("last", v)) => s.last = Some(PathBuf::from(v.trim())),
-                Some(("motion", v)) => s.motion = Motion::ALL[v.trim().parse::<usize>().unwrap_or(0).min(2)],
+                Some(("motion", v)) => {
+                    s.motion = Motion::ALL[v.trim().parse::<usize>().unwrap_or(0).min(2)]
+                }
                 Some(("blue", v)) => s.blue = v.trim() == "1",
                 Some(("four", v)) => s.four = v.trim() == "1",
                 Some(("clean", v)) => s.clean = v.trim() == "1",
@@ -215,7 +221,10 @@ fn draw_list(c: &mut Canvas, list: &[Wad], page: usize, note: &str) -> Vec<Row> 
     c.fill_rect(Rect::new(40, 210, (SW - 80) as u32, 6), INK);
     let r = Rect::new(SW - 260, 84, 220, 80);
     button(c, r, "PICTURE");
-    rows.push(Row { rect: r, act: Act::Picture });
+    rows.push(Row {
+        rect: r,
+        act: Act::Picture,
+    });
     let mut y = 250;
     if list.is_empty() {
         let msg = "No game files yet. Copy WAD files into the books folder from a computer (any folder, up to five deep), or get Freedoom: a free game made for this engine, with its own maps and pictures.";
@@ -421,7 +430,14 @@ fn picture(cx: &mut Ctx, c: &mut Canvas, settings: &mut Settings, sim: bool) -> 
             c.fill_rect(r, INK);
             c.fill_rect(Rect::new(r.x + 6, r.y + 6, r.w - 12, r.h - 12), PAPER);
             text::line(c, name, r.x + 28, r.y + 34, 5, INK);
-            text::line(c, value, r.right() - 28 - text::width(value, 5), r.y + 34, 5, INK);
+            text::line(
+                c,
+                value,
+                r.right() - 28 - text::width(value, 5),
+                r.y + 34,
+                5,
+                INK,
+            );
             for (j, l) in text::wrap(note, 60).iter().take(2).enumerate() {
                 text::line(c, l, r.x + 8, r.bottom() + 12 + j as i32 * 26, 2, INK);
             }
@@ -438,18 +454,31 @@ fn picture(cx: &mut Ctx, c: &mut Canvas, settings: &mut Settings, sim: bool) -> 
             let mut tapped = None;
             for e in events {
                 match e {
-                    Event::Touch { phase: TouchPhase::Down, x, y, .. } => {
+                    Event::Touch {
+                        phase: TouchPhase::Down,
+                        x,
+                        y,
+                        ..
+                    } => {
                         if done.contains(x, y) {
                             settings.save(cx);
                             return None;
                         }
                         tapped = hits.iter().position(|r| r.contains(x, y)).or(tapped);
                     }
-                    Event::Key { key: Key::Home, down: true, .. } => {
+                    Event::Key {
+                        key: Key::Home,
+                        down: true,
+                        ..
+                    } => {
                         settings.save(cx);
                         return None;
                     }
-                    Event::Key { key: Key::Power, down: true, .. } => sleep(cx),
+                    Event::Key {
+                        key: Key::Power,
+                        down: true,
+                        ..
+                    } => sleep(cx),
                     _ => {}
                 }
             }
@@ -649,9 +678,17 @@ struct Traced<'a> {
 }
 
 impl Panel for Traced<'_> {
-    fn present(&mut self, frame: &tusche::Frame, updates: &[tusche::Update]) -> Result<(), tusche::Full> {
+    fn present(
+        &mut self,
+        frame: &tusche::Frame,
+        updates: &[tusche::Update],
+    ) -> Result<(), tusche::Full> {
         self.leave = updates.iter().any(|u| u.mode == Mode::Mono);
         self.display.present(frame, updates)
+    }
+
+    fn supports(&self, mode: Mode) -> bool {
+        self.display.supports(mode)
     }
 }
 
@@ -668,12 +705,30 @@ impl Play {
         let picture = tusche::Rect::new(PICTURE.x, PICTURE.y, PICTURE.w, PICTURE.h);
         // Looked at 60 times a second, a tile may go at every look, and an update is
         // counted in flight for little more than the panel takes.
-        let fast = Pace { gap_ms: 14, flight_ms: 150, max_in_flight: 48, max_rects: 5, leave: Leave::Together, ..PACE };
-        let pace = if settings.motion == Motion::Steady { PACE } else { fast };
+        let fast = Pace {
+            gap_ms: 14,
+            flight_ms: 150,
+            max_in_flight: 48,
+            max_rects: 5,
+            leave: Leave::Together,
+            ..PACE
+        };
+        let pace = if settings.motion == Motion::Steady {
+            PACE
+        } else {
+            fast
+        };
         let opts = Options {
-            by_speed: (settings.motion == Motion::BySpeed).then_some(BySpeed { dot_ms: 120, turn_percent: 0 }),
+            by_speed: (settings.motion == Motion::BySpeed).then_some(BySpeed {
+                dot_ms: 120,
+                turn_percent: 0,
+            }),
             rest: settings.clean.then(Rest::default),
-            quick: if settings.four { Mode::Quick4 } else { Mode::Quick },
+            quick: if settings.four {
+                Mode::Quick4
+            } else {
+                Mode::Quick
+            },
             ..Options::default()
         };
         let mut dots = Dots::default();
@@ -683,7 +738,12 @@ impl Play {
         if settings.four {
             dots.set_four_greys(true);
         }
-        Play { dots, show: Presenter::new(picture, PTILE as u32, pace, opts), changed: Vec::new(), quick }
+        Play {
+            dots,
+            show: Presenter::new(picture, PTILE as u32, pace, opts),
+            changed: Vec::new(),
+            quick,
+        }
     }
 
     /// The whole picture into the canvas.
@@ -693,7 +753,11 @@ impl Play {
         for i in 0..COLS * ROWS {
             self.dots.blit(i, &mut c.pixels, w, AT);
         }
-        self.show.redrawn(&tusche::Frame { pixels: &c.pixels, width: w, height: c.height as usize });
+        self.show.redrawn(&tusche::Frame {
+            pixels: &c.pixels,
+            width: w,
+            height: c.height as usize,
+        });
     }
 
     /// Run the game to now and look at its picture.
@@ -714,13 +778,21 @@ impl Play {
     fn flush(&mut self, cx: &mut Ctx, c: &mut Canvas, now: u64) {
         let w = c.width as usize;
         let dots = &mut self.dots;
-        let mut panel = Traced { display: tusche_rosie::Display { cx, quick: self.quick }, leave: false };
-        let done = self.show.flush(now, &mut panel, &mut c.pixels, w, |i, _, _, pixels| {
-            dots.draw(i);
-            dots.blit(i, pixels, w, AT);
-        });
+        let mut panel = Traced {
+            display: tusche_rosie::Display::new(cx, self.quick),
+            leave: false,
+        };
+        let done = self
+            .show
+            .flush(now, &mut panel, &mut c.pixels, w, |i, _, _, pixels| {
+                dots.draw(i);
+                dots.blit(i, pixels, w, AT);
+            });
         if let (true, Flush::Sent { tiles, updates }) = (trace(), done) {
-            eprintln!("t={now} tiles={tiles} rects={updates} leave={}", panel.leave);
+            eprintln!(
+                "t={now} tiles={tiles} rects={updates} leave={}",
+                panel.leave
+            );
         }
     }
 }

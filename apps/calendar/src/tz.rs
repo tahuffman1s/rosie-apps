@@ -65,7 +65,11 @@ pub struct VtzRules {
 impl VtzRules {
     fn at(&self, utc: i64) -> i32 {
         let horizon = days_from_civil(2300, 1, 1) * 86_400;
-        let utc = if utc >= horizon { utc - ((utc - horizon) / CYCLE_SECS + 1) * CYCLE_SECS } else { utc };
+        let utc = if utc >= horizon {
+            utc - ((utc - horizon) / CYCLE_SECS + 1) * CYCLE_SECS
+        } else {
+            utc
+        };
         let i = self.transitions.partition_point(|t| t.0 <= utc);
         if i == 0 {
             self.initial
@@ -126,7 +130,12 @@ pub struct Tz {
 impl Tz {
     /// A fixed UTC offset as the device zone (tests, the sim, no zone chosen).
     pub fn fixed(secs: i32) -> Tz {
-        Tz { device: Arc::new(Zone::Fixed(secs)), device_name: None, zoneinfo: plat::system_dir().map(Path::to_path_buf), state: Mutex::default() }
+        Tz {
+            device: Arc::new(Zone::Fixed(secs)),
+            device_name: None,
+            zoneinfo: plat::system_dir().map(Path::to_path_buf),
+            state: Mutex::default(),
+        }
     }
 
     /// Device zone from an IANA name; `None` when the name is unknown.
@@ -166,7 +175,8 @@ impl Tz {
                 return true;
             }
         }
-        if self.device_name.is_none() && matches!(*self.device, Zone::Fixed(o) if o == fallback_off) {
+        if self.device_name.is_none() && matches!(*self.device, Zone::Fixed(o) if o == fallback_off)
+        {
             return false;
         }
         self.device = Arc::new(Zone::Fixed(fallback_off));
@@ -230,8 +240,12 @@ impl Tz {
     /// Register the observances of a VTIMEZONE component under its TZID.
     /// Returns false when it has no usable observance.
     pub fn register_vtimezone(&self, c: &Component) -> bool {
-        let Some(id) = c.prop("TZID").map(|p| normalize_tzid(&p.value)) else { return false };
-        let Some(rules) = build_vtz(c) else { return false };
+        let Some(id) = c.prop("TZID").map(|p| normalize_tzid(&p.value)) else {
+            return false;
+        };
+        let Some(rules) = build_vtz(c) else {
+            return false;
+        };
         let mut st = self.lock();
         st.vtz.insert(id, Arc::new(Zone::Vtz(rules)));
         st.cache.clear();
@@ -245,7 +259,12 @@ impl Tz {
     /// - no preference and the device zone is a known IANA zone: `Zoned` in it.
     /// - otherwise a non-recurring event is written in UTC and a recurring one
     ///   floating (a fixed offset would drift over DST changes).
-    pub fn when_for_local(&self, local: Ndt, preferred_tzid: Option<&str>, recurring: bool) -> When {
+    pub fn when_for_local(
+        &self,
+        local: Ndt,
+        preferred_tzid: Option<&str>,
+        recurring: bool,
+    ) -> When {
         if let Some(id) = preferred_tzid {
             return match self.zone(id) {
                 Some(z) => When::Zoned(z.utc_to_wall(self.local_to_utc(local)), id.into()),
@@ -272,7 +291,12 @@ impl Tz {
     }
 
     fn iana_zone(&self, name: &str) -> Option<Arc<Zone>> {
-        if name.eq_ignore_ascii_case("UTC") || name.eq_ignore_ascii_case("GMT") || name.eq_ignore_ascii_case("Etc/UTC") || name.eq_ignore_ascii_case("Etc/GMT") || name == "Z" {
+        if name.eq_ignore_ascii_case("UTC")
+            || name.eq_ignore_ascii_case("GMT")
+            || name.eq_ignore_ascii_case("Etc/UTC")
+            || name.eq_ignore_ascii_case("Etc/GMT")
+            || name == "Z"
+        {
             return Some(Arc::new(Zone::Fixed(0)));
         }
         let canon = canonical_name(name);
@@ -308,7 +332,8 @@ fn safe_zone_path(n: &str) -> bool {
     !n.is_empty()
         && !n.starts_with('/')
         && !n.contains("..")
-        && n.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'+'))
+        && n.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-' | b'+'))
 }
 
 /// Canonical (table) spelling of an IANA name or alias.
@@ -333,7 +358,12 @@ fn canonical_name(name: &str) -> Option<&'static str> {
         ("Australia/Canberra", "Australia/Sydney"),
         ("Atlantic/Faeroe", "Atlantic/Faroe"),
     ];
-    let find = |n: &str| plat::zones().iter().find(|(z, _)| z.eq_ignore_ascii_case(n)).map(|(z, _)| *z);
+    let find = |n: &str| {
+        plat::zones()
+            .iter()
+            .find(|(z, _)| z.eq_ignore_ascii_case(n))
+            .map(|(z, _)| *z)
+    };
     if let Some(z) = find(name) {
         return Some(z);
     }
@@ -420,7 +450,10 @@ pub const WINDOWS_ZONES: &[(&str, &str)] = &[
 ];
 
 fn windows_to_iana(name: &str) -> Option<&'static str> {
-    WINDOWS_ZONES.iter().find(|(w, _)| w.eq_ignore_ascii_case(name)).map(|(_, i)| *i)
+    WINDOWS_ZONES
+        .iter()
+        .find(|(w, _)| w.eq_ignore_ascii_case(name))
+        .map(|(_, i)| *i)
 }
 
 // ------------------------------------------------------------ VTIMEZONE -> rules
@@ -519,7 +552,11 @@ fn observance_onsets(o: &Component, out: &mut Vec<(i64, i32)>) -> Option<(i64, i
 fn build_vtz(c: &Component) -> Option<VtzRules> {
     let mut transitions = Vec::new();
     let mut earliest: Option<(i64, i32)> = None;
-    for o in c.children.iter().filter(|o| o.name == "STANDARD" || o.name == "DAYLIGHT") {
+    for o in c
+        .children
+        .iter()
+        .filter(|o| o.name == "STANDARD" || o.name == "DAYLIGHT")
+    {
         if let Some((first, from)) = observance_onsets(o, &mut transitions) {
             if earliest.is_none_or(|(t, _)| first < t) {
                 earliest = Some((first, from));
@@ -529,7 +566,10 @@ fn build_vtz(c: &Component) -> Option<VtzRules> {
     let (_, initial) = earliest?;
     transitions.sort();
     transitions.dedup_by_key(|t| t.0);
-    Some(VtzRules { initial, transitions })
+    Some(VtzRules {
+        initial,
+        transitions,
+    })
 }
 
 // ------------------------------------------------------------ POSIX -> VTIMEZONE
@@ -575,16 +615,30 @@ fn sample_date(m: u32, w: u32, d: u32) -> Date {
     let wd = Weekday::from_index((d as i64 + 6) % 7); // POSIX 0 = Sunday
     let dim = crate::civil::days_in_month(1970, m as u8);
     let date = if w == 5 {
-        (1..=dim).rev().map(|x| Date::ymd(1970, m as u8, x)).find(|x| x.weekday() == wd)
+        (1..=dim)
+            .rev()
+            .map(|x| Date::ymd(1970, m as u8, x))
+            .find(|x| x.weekday() == wd)
     } else {
-        (1..=dim).map(|x| Date::ymd(1970, m as u8, x)).filter(|x| x.weekday() == wd).nth(w as usize - 1)
+        (1..=dim)
+            .map(|x| Date::ymd(1970, m as u8, x))
+            .filter(|x| x.weekday() == wd)
+            .nth(w as usize - 1)
     };
     date.unwrap_or(Date::ymd(1970, m as u8, 1))
 }
 
-fn observance(kind: &str, from: i32, to: i32, name: &str, start: Ndt, rrule: Option<String>) -> Component {
+fn observance(
+    kind: &str,
+    from: i32,
+    to: i32,
+    name: &str,
+    start: Ndt,
+    rrule: Option<String>,
+) -> Component {
     let mut c = Component::new(kind);
-    c.props.push(Prop::new("TZOFFSETFROM", format_utc_offset(from)));
+    c.props
+        .push(Prop::new("TZOFFSETFROM", format_utc_offset(from)));
     c.props.push(Prop::new("TZOFFSETTO", format_utc_offset(to)));
     c.props.push(Prop::new("TZNAME", name));
     c.props.push(Prop::new("DTSTART", start.to_ical()));
@@ -603,7 +657,14 @@ pub fn vtimezone_from_posix(tzid: &str, rule: &str) -> Option<Component> {
     c.props.push(Prop::new("TZID", tzid));
     let epoch = Date::ymd(1970, 1, 1).midnight();
     let std_only = |c: &mut Component| {
-        c.children.push(observance("STANDARD", parsed.std_off, parsed.std_off, &parsed.std_name, epoch, None));
+        c.children.push(observance(
+            "STANDARD",
+            parsed.std_off,
+            parsed.std_off,
+            &parsed.std_name,
+            epoch,
+            None,
+        ));
     };
     let Some(dst) = &parsed.dst else {
         std_only(&mut c);
@@ -621,11 +682,28 @@ pub fn vtimezone_from_posix(tzid: &str, rule: &str) -> Option<Component> {
     }
     let by = |m: u32, w: u32, d: u32| {
         let wd = Weekday::from_index((d as i64 + 6) % 7).ical();
-        format!("FREQ=YEARLY;BYMONTH={m};BYDAY={}{wd}", if w == 5 { -1 } else { w as i32 })
+        format!(
+            "FREQ=YEARLY;BYMONTH={m};BYDAY={}{wd}",
+            if w == 5 { -1 } else { w as i32 }
+        )
     };
     let at = |m, w, d, secs: i64| Ndt(sample_date(m, w, d).midnight().0 + secs);
-    c.children.push(observance("DAYLIGHT", parsed.std_off, dst.off, &dst.name, at(sm, sw, sd, st), Some(by(sm, sw, sd))));
-    c.children.push(observance("STANDARD", dst.off, parsed.std_off, &parsed.std_name, at(em, ew, ed, et), Some(by(em, ew, ed))));
+    c.children.push(observance(
+        "DAYLIGHT",
+        parsed.std_off,
+        dst.off,
+        &dst.name,
+        at(sm, sw, sd, st),
+        Some(by(sm, sw, sd)),
+    ));
+    c.children.push(observance(
+        "STANDARD",
+        dst.off,
+        parsed.std_off,
+        &parsed.std_name,
+        at(em, ew, ed, et),
+        Some(by(em, ew, ed)),
+    ));
     Some(c)
 }
 
@@ -647,9 +725,18 @@ mod tests {
     fn device_zone_conversions() {
         let tz = paris();
         assert_eq!(tz.device_name(), Some("Europe/Paris"));
-        assert_eq!(tz.utc_to_local(utc(2026, 1, 15, 12, 0)), utc(2026, 1, 15, 13, 0));
-        assert_eq!(tz.utc_to_local(utc(2026, 7, 15, 12, 0)), utc(2026, 7, 15, 14, 0));
-        assert_eq!(Tz::fixed(3600).utc_to_local(utc(2026, 7, 15, 12, 0)), utc(2026, 7, 15, 13, 0));
+        assert_eq!(
+            tz.utc_to_local(utc(2026, 1, 15, 12, 0)),
+            utc(2026, 1, 15, 13, 0)
+        );
+        assert_eq!(
+            tz.utc_to_local(utc(2026, 7, 15, 12, 0)),
+            utc(2026, 7, 15, 14, 0)
+        );
+        assert_eq!(
+            Tz::fixed(3600).utc_to_local(utc(2026, 7, 15, 12, 0)),
+            utc(2026, 7, 15, 13, 0)
+        );
         assert!(Tz::iana_in("Nowhere/Land", None).is_none());
     }
 
@@ -657,23 +744,58 @@ mod tests {
     fn gap_and_overlap_rules() {
         let tz = ny();
         // 2026-03-08 02:30 does not exist: 02:30 EST = 07:30Z = 03:30 EDT.
-        assert_eq!(tz.wall_to_utc("America/New_York", utc(2026, 3, 8, 2, 30)).unwrap(), utc(2026, 3, 8, 7, 30));
-        assert_eq!(tz.local_to_utc(utc(2026, 3, 8, 2, 30)), utc(2026, 3, 8, 7, 30));
+        assert_eq!(
+            tz.wall_to_utc("America/New_York", utc(2026, 3, 8, 2, 30))
+                .unwrap(),
+            utc(2026, 3, 8, 7, 30)
+        );
+        assert_eq!(
+            tz.local_to_utc(utc(2026, 3, 8, 2, 30)),
+            utc(2026, 3, 8, 7, 30)
+        );
         // 2026-11-01 01:30 happens twice: the first one is EDT (05:30Z).
-        assert_eq!(tz.local_to_utc(utc(2026, 11, 1, 1, 30)), utc(2026, 11, 1, 5, 30));
+        assert_eq!(
+            tz.local_to_utc(utc(2026, 11, 1, 1, 30)),
+            utc(2026, 11, 1, 5, 30)
+        );
         // ordinary times
-        assert_eq!(tz.local_to_utc(utc(2026, 1, 5, 9, 0)), utc(2026, 1, 5, 14, 0));
-        assert_eq!(tz.local_to_utc(utc(2026, 11, 1, 3, 0)), utc(2026, 11, 1, 8, 0));
-        assert_eq!(tz.local_to_utc(utc(2026, 3, 8, 3, 0)), utc(2026, 3, 8, 7, 0));
+        assert_eq!(
+            tz.local_to_utc(utc(2026, 1, 5, 9, 0)),
+            utc(2026, 1, 5, 14, 0)
+        );
+        assert_eq!(
+            tz.local_to_utc(utc(2026, 11, 1, 3, 0)),
+            utc(2026, 11, 1, 8, 0)
+        );
+        assert_eq!(
+            tz.local_to_utc(utc(2026, 3, 8, 3, 0)),
+            utc(2026, 3, 8, 7, 0)
+        );
     }
 
     #[test]
     fn tzid_normalization_and_aliases() {
         let tz = Tz::fixed(0);
         assert_eq!(normalize_tzid("\"Europe/Berlin\""), "Europe/Berlin");
-        assert_eq!(normalize_tzid("/mozilla.org/20050126_1/Europe/Berlin"), "Europe/Berlin");
-        assert_eq!(normalize_tzid("/freeassociation.sourceforge.net/Tzfile/America/Argentina/Buenos_Aires"), "America/Argentina/Buenos_Aires");
-        for id in ["/mozilla.org/20050126_1/Europe/Berlin", "US/Eastern", "europe/paris", "Asia/Calcutta", "Etc/UTC", "W. Europe Standard Time", "UTC"] {
+        assert_eq!(
+            normalize_tzid("/mozilla.org/20050126_1/Europe/Berlin"),
+            "Europe/Berlin"
+        );
+        assert_eq!(
+            normalize_tzid(
+                "/freeassociation.sourceforge.net/Tzfile/America/Argentina/Buenos_Aires"
+            ),
+            "America/Argentina/Buenos_Aires"
+        );
+        for id in [
+            "/mozilla.org/20050126_1/Europe/Berlin",
+            "US/Eastern",
+            "europe/paris",
+            "Asia/Calcutta",
+            "Etc/UTC",
+            "W. Europe Standard Time",
+            "UTC",
+        ] {
             assert!(tz.is_known(id), "{id}");
         }
         assert!(!tz.is_known("Mars/Olympus"));
@@ -737,7 +859,15 @@ mod tests {
     #[test]
     fn generated_vtimezone_matches_embedded_rule() {
         let tz = Tz::fixed(0);
-        for name in ["Europe/Paris", "America/New_York", "Australia/Sydney", "Asia/Tokyo", "Asia/Kolkata", "America/Sao_Paulo", "Europe/London"] {
+        for name in [
+            "Europe/Paris",
+            "America/New_York",
+            "Australia/Sydney",
+            "Asia/Tokyo",
+            "Asia/Kolkata",
+            "America/Sao_Paulo",
+            "Europe/London",
+        ] {
             let c = tz.vtimezone_for(name).unwrap();
             let reg = Tz::fixed(0);
             // register under a different name to compare against the embedded rule
@@ -764,13 +894,25 @@ mod tests {
     fn when_for_local_choices() {
         let local = utc(2026, 7, 1, 9, 0);
         let p = paris();
-        assert_eq!(p.when_for_local(local, None, false), When::Zoned(local, "Europe/Paris".into()));
+        assert_eq!(
+            p.when_for_local(local, None, false),
+            When::Zoned(local, "Europe/Paris".into())
+        );
         // editing keeps the original zone: Paris 09:00 local is 03:00 in New York
-        assert_eq!(p.when_for_local(local, Some("America/New_York"), true), When::Zoned(utc(2026, 7, 1, 3, 0), "America/New_York".into()));
+        assert_eq!(
+            p.when_for_local(local, Some("America/New_York"), true),
+            When::Zoned(utc(2026, 7, 1, 3, 0), "America/New_York".into())
+        );
         // unresolvable zone keeps the wall time
-        assert_eq!(p.when_for_local(local, Some("Nowhere"), true), When::Zoned(local, "Nowhere".into()));
+        assert_eq!(
+            p.when_for_local(local, Some("Nowhere"), true),
+            When::Zoned(local, "Nowhere".into())
+        );
         let f = Tz::fixed(7200);
-        assert_eq!(f.when_for_local(local, None, false), When::Utc(utc(2026, 7, 1, 7, 0)));
+        assert_eq!(
+            f.when_for_local(local, None, false),
+            When::Utc(utc(2026, 7, 1, 7, 0))
+        );
         assert_eq!(f.when_for_local(local, None, true), When::Floating(local));
     }
 }

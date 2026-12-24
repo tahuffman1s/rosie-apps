@@ -23,7 +23,9 @@ impl RefreshError {
     pub fn message(&self) -> String {
         match self {
             RefreshError::Net(e) => e.message(),
-            RefreshError::BadSignature => "The font list could not be verified, so it was not used.".into(),
+            RefreshError::BadSignature => {
+                "The font list could not be verified, so it was not used.".into()
+            }
             RefreshError::Invalid(_) => "The font list on the server is not valid.".into(),
         }
     }
@@ -50,7 +52,10 @@ fn download(t: &dyn Transport, url: &str, to: &Path) -> Result<Option<()>, Refre
         s => return Err(RefreshError::Net(NetError::Http(s))),
     }
     let mut data = Vec::new();
-    resp.body.take(MAX_BYTES + 1).read_to_end(&mut data).map_err(|e| RefreshError::Net(NetError::from_io(&e)))?;
+    resp.body
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| RefreshError::Net(NetError::from_io(&e)))?;
     if data.len() as u64 > MAX_BYTES {
         return Err(RefreshError::Invalid("file too large".into()));
     }
@@ -68,7 +73,10 @@ pub fn refresh(
 ) -> Result<Option<Catalogue>, RefreshError> {
     fs::create_dir_all(cache_dir).map_err(io)?;
     let base = base.trim_end_matches('/');
-    let (tj, ts) = (cache_dir.join(".catalogue.json.new"), cache_dir.join(".catalogue.json.minisig.new"));
+    let (tj, ts) = (
+        cache_dir.join(".catalogue.json.new"),
+        cache_dir.join(".catalogue.json.minisig.new"),
+    );
     let cleanup = || {
         let _ = fs::remove_file(&tj);
         let _ = fs::remove_file(&ts);
@@ -81,7 +89,8 @@ pub fn refresh(
             return Ok(None);
         }
         rosie_update::verify_file(&tj, &ts, pubkey).map_err(|_| RefreshError::BadSignature)?;
-        let cat = catalog::parse(&fs::read(&tj).map_err(io)?).map_err(|e| RefreshError::Invalid(e.to_string()))?;
+        let cat = catalog::parse(&fs::read(&tj).map_err(io)?)
+            .map_err(|e| RefreshError::Invalid(e.to_string()))?;
         if cat.version <= current_version {
             return Ok(None);
         }
@@ -118,11 +127,16 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (p, s) = rosie_update::keygen(&d.path().join("k")).unwrap();
         let text = fs::read_to_string(p).unwrap();
-        Fx { d, pubkey: text, secret: s }
+        Fx {
+            d,
+            pubkey: text,
+            secret: s,
+        }
     }
 
     fn doc(version: u64) -> Vec<u8> {
-        serde_json::to_vec(&json!({"format":1,"version":version,"generated":"x","families":[]})).unwrap()
+        serde_json::to_vec(&json!({"format":1,"version":version,"generated":"x","families":[]}))
+            .unwrap()
     }
 
     fn signed(fx: &Fx, t: &FakeTransport, json: &[u8]) {
@@ -130,7 +144,10 @@ mod tests {
         fs::write(&p, json).unwrap();
         let sig = rosie_update::sign_file(&fx.secret, &p).unwrap();
         t.put(&format!("{BASE}/fonts-catalogue.json"), json.to_vec());
-        t.put(&format!("{BASE}/fonts-catalogue.json.minisig"), fs::read(sig).unwrap());
+        t.put(
+            &format!("{BASE}/fonts-catalogue.json.minisig"),
+            fs::read(sig).unwrap(),
+        );
     }
 
     #[test]
@@ -142,7 +159,11 @@ mod tests {
         let c = refresh(&t, BASE, &fx.pubkey, &cache, 3).unwrap().unwrap();
         assert_eq!(c.version, 7);
         assert_eq!(load_cached(&cache, &fx.pubkey).unwrap().version, 7);
-        let names: Vec<_> = fs::read_dir(&cache).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = fs::read_dir(&cache)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names.len(), 2, "{names:?}");
     }
 
@@ -153,7 +174,10 @@ mod tests {
         signed(&fx, &t, &doc(7));
         t.put(&format!("{BASE}/fonts-catalogue.json"), doc(9));
         let cache = fx.d.path().join("cache");
-        assert_eq!(refresh(&t, BASE, &fx.pubkey, &cache, 0), Err(RefreshError::BadSignature));
+        assert_eq!(
+            refresh(&t, BASE, &fx.pubkey, &cache, 0),
+            Err(RefreshError::BadSignature)
+        );
         assert!(load_cached(&cache, &fx.pubkey).is_none());
     }
 
@@ -164,7 +188,10 @@ mod tests {
         let t = FakeTransport::new();
         signed(&fx, &t, &doc(7));
         let cache = fx.d.path().join("cache");
-        assert_eq!(refresh(&t, BASE, &other.pubkey, &cache, 0), Err(RefreshError::BadSignature));
+        assert_eq!(
+            refresh(&t, BASE, &other.pubkey, &cache, 0),
+            Err(RefreshError::BadSignature)
+        );
     }
 
     #[test]
@@ -177,7 +204,10 @@ mod tests {
         assert_eq!(refresh(&t, BASE, &fx.pubkey, &cache, 4), Ok(None));
         assert_eq!(refresh(&t, BASE, &fx.pubkey, &cache, 9), Ok(None));
         assert!(!cache.join(CAT_NAME).exists());
-        assert!(fs::read_dir(&cache).unwrap().next().is_none(), "temp files left behind");
+        assert!(
+            fs::read_dir(&cache).unwrap().next().is_none(),
+            "temp files left behind"
+        );
     }
 
     #[test]
@@ -186,9 +216,15 @@ mod tests {
         let cache = fx.d.path().join("cache");
         let t = FakeTransport::new();
         t.force_status_once(500);
-        assert_eq!(refresh(&t, BASE, &fx.pubkey, &cache, 0), Err(RefreshError::Net(NetError::Http(500))));
+        assert_eq!(
+            refresh(&t, BASE, &fx.pubkey, &cache, 0),
+            Err(RefreshError::Net(NetError::Http(500)))
+        );
         signed(&fx, &t, b"{\"format\":9,\"families\":[]}");
-        assert!(matches!(refresh(&t, BASE, &fx.pubkey, &cache, 0), Err(RefreshError::Invalid(_))));
+        assert!(matches!(
+            refresh(&t, BASE, &fx.pubkey, &cache, 0),
+            Err(RefreshError::Invalid(_))
+        ));
     }
 
     #[test]

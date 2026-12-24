@@ -30,12 +30,41 @@ fn run(root: &Path, app: WikiApp, script: &str) -> i32 {
 }
 
 fn read_lately(root: &Path) -> Vec<String> {
-    History::load(&root.join("data")).visits.into_iter().map(|v| v.title).collect()
+    History::load(&root.join("data"))
+        .visits
+        .into_iter()
+        .map(|v| v.title)
+        .collect()
 }
 
 #[test]
 fn every_scene_draws() {
-    for s in ["home", "empty", "search", "results", "article", "article-2", "table", "contents", "text", "library", "book", "delete", "places", "folder", "sd", "sd-exfat", "catalog", "languages", "projects", "edition", "edition-small", "downloading", "paused", "offline"] {
+    for s in [
+        "home",
+        "empty",
+        "search",
+        "results",
+        "article",
+        "article-2",
+        "table",
+        "contents",
+        "text",
+        "library",
+        "book",
+        "delete",
+        "places",
+        "folder",
+        "sd",
+        "sd-exfat",
+        "catalog",
+        "languages",
+        "projects",
+        "edition",
+        "edition-small",
+        "downloading",
+        "paused",
+        "offline",
+    ] {
         let d = tempfile::tempdir().unwrap();
         let app = demo::scene(&env_for(d.path()), s);
         assert_eq!(run(d.path(), app, "wait 1500\nkey pageforward\nswipe 600 700 200 700\nkey pageback\nkey back\nkey back\nkey back\nkey back\n"), 0, "{s}");
@@ -48,7 +77,14 @@ fn a_title_is_searched_for_opened_and_its_links_followed() {
     // "li" is typed and the keyboard is up: the third title is Lighthouse.
     let app = demo::scene(&env_for(d.path()), "search");
     // In the article the link "navigation" of the first paragraph; then back to Lighthouse.
-    assert_eq!(run(d.path(), app, "tap 300 370\nwait 1500\ntap 102 735\nwait 1500\nkey back\nwait 1500\nkey home\n"), 0);
+    assert_eq!(
+        run(
+            d.path(),
+            app,
+            "tap 300 370\nwait 1500\ntap 102 735\nwait 1500\nkey back\nwait 1500\nkey home\n"
+        ),
+        0
+    );
     let read = read_lately(d.path());
     assert_eq!(&read[..2], ["Lighthouse", "Navigation"], "{read:?}");
     assert_eq!(Settings::load(&d.path().join("data")).last, DEMO_FILE);
@@ -68,9 +104,20 @@ fn main_page_and_the_list_of_what_was_read() {
     let d = tempfile::tempdir().unwrap();
     let app = demo::scene(&env_for(d.path()), "home");
     // "Main page"; back; the third article read lately (Fresnel lens), and a page on.
-    assert_eq!(run(d.path(), app, "tap 220 345\nwait 1500\nkey back\ntap 300 617\nwait 1500\nkey pageforward\nkey home\n"), 0);
+    assert_eq!(
+        run(
+            d.path(),
+            app,
+            "tap 220 345\nwait 1500\nkey back\ntap 300 617\nwait 1500\nkey pageforward\nkey home\n"
+        ),
+        0
+    );
     let read = read_lately(d.path());
-    assert_eq!(&read[..3], ["Fresnel lens", "Coast Wiki", "Lighthouse"], "{read:?}");
+    assert_eq!(
+        &read[..3],
+        ["Fresnel lens", "Coast Wiki", "Lighthouse"],
+        "{read:?}"
+    );
 }
 
 #[test]
@@ -89,10 +136,22 @@ fn an_edition_is_downloaded_from_the_list_and_read() {
     let app = demo::scene(&env_for(d.path()), "catalog");
     // The list arrives; its first (smallest) edition; Download; then the button reads.
     assert_eq!(run(d.path(), app, "wait 1500\ntap 300 370\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\ntap 412 625\nwait 1500\nkey home\n"), 0);
-    let file = d.path().join("books/wiki/wikipedia_en_knots_maxi_2026-10.zim");
-    assert_eq!(Zim::open(&file).unwrap().metadata("Title").as_deref(), Some("Coast Wiki"));
-    assert!(!d.path().join("data/download.json").exists(), "nothing is left to go on with");
-    assert_eq!(Settings::load(&d.path().join("data")).last, "wikipedia_en_knots_maxi_2026-10.zim", "Read made it the wiki being read");
+    let file = d
+        .path()
+        .join("books/wiki/wikipedia_en_knots_maxi_2026-10.zim");
+    assert_eq!(
+        Zim::open(&file).unwrap().metadata("Title").as_deref(),
+        Some("Coast Wiki")
+    );
+    assert!(
+        !d.path().join("data/download.json").exists(),
+        "nothing is left to go on with"
+    );
+    assert_eq!(
+        Settings::load(&d.path().join("data")).last,
+        "wikipedia_en_knots_maxi_2026-10.zim",
+        "Read made it the wiki being read"
+    );
 }
 
 #[test]
@@ -109,7 +168,9 @@ fn the_first_wiki_downloaded_is_the_one_read() {
 fn an_unfinished_download_is_offered_again_or_discarded() {
     let d = tempfile::tempdir().unwrap();
     let app = demo::scene(&env_for(d.path()), "paused");
-    let part = d.path().join("books/wiki/wikipedia_en_medicine_nopic_2026-10.zim.part");
+    let part = d
+        .path()
+        .join("books/wiki/wikipedia_en_medicine_nopic_2026-10.zim.part");
     assert!(part.exists());
     // Discard.
     assert_eq!(run(d.path(), app, "tap 610 225\nkey home\n"), 0);
@@ -122,13 +183,30 @@ fn a_wiki_is_deleted_after_asking() {
     let file = d.path().join("books/wiki").join(DEMO_FILE);
     // Hold it in the library; Delete; Keep.
     let app = demo::scene(&env_for(d.path()), "library");
-    assert_eq!(run(d.path(), app, "long 300 167\ntap 412 728\ntap 412 451\nkey home\n"), 0);
+    assert_eq!(
+        run(
+            d.path(),
+            app,
+            "long 300 167\ntap 412 728\ntap 412 451\nkey home\n"
+        ),
+        0
+    );
     assert!(file.exists());
     // Delete; Delete.
     let app = demo::scene(&env_for(d.path()), "library");
-    assert_eq!(run(d.path(), app, "long 300 167\ntap 412 728\ntap 412 355\nkey home\n"), 0);
+    assert_eq!(
+        run(
+            d.path(),
+            app,
+            "long 300 167\ntap 412 728\ntap 412 355\nkey home\n"
+        ),
+        0
+    );
     assert!(!file.exists());
-    assert!(read_lately(d.path()).is_empty(), "what was read in it is forgotten");
+    assert!(
+        read_lately(d.path()).is_empty(),
+        "what was read in it is forgotten"
+    );
 }
 
 #[test]
@@ -139,16 +217,29 @@ fn downloads_go_to_a_folder_made_on_the_card() {
     let app = demo::scene(&env_for(d.path()), "folder");
     assert_eq!(run(d.path(), app, "tap 412 1080\ntap 412 1055\nwait 1500\ntap 300 370\ntap 412 625\nwait 1500\nwait 1500\nwait 1500\nkey home\n"), 0);
     let folder = d.path().join("sd/wiki");
-    assert_eq!(Settings::load(&d.path().join("data")).folder, folder.to_string_lossy());
+    assert_eq!(
+        Settings::load(&d.path().join("data")).folder,
+        folder.to_string_lossy()
+    );
     assert!(Zim::open(&folder.join("wikipedia_en_knots_maxi_2026-10.zim")).is_ok());
-    assert!(!d.path().join("books/wiki/wikipedia_en_knots_maxi_2026-10.zim").exists());
+    assert!(!d
+        .path()
+        .join("books/wiki/wikipedia_en_knots_maxi_2026-10.zim")
+        .exists());
 
     // Next time the wikis of both places are in the library, and the reader can be chosen
     // again: the list of storage, Reader, its wiki folder, "Save here".
     let app = WikiApp::from_env(&env_for(d.path()));
     assert_eq!(app.books.len(), 2);
     assert_eq!(app.dir, folder);
-    assert_eq!(run(d.path(), app, "tap 617 1150\ntap 300 970\ntap 300 167\ntap 300 205\ntap 412 1135\nkey home\n"), 0);
+    assert_eq!(
+        run(
+            d.path(),
+            app,
+            "tap 617 1150\ntap 300 970\ntap 300 167\ntap 300 205\ntap 412 1135\nkey home\n"
+        ),
+        0
+    );
     assert_eq!(Settings::load(&d.path().join("data")).folder, "");
 }
 
@@ -157,7 +248,10 @@ fn a_folder_that_is_gone_falls_back_to_the_reader() {
     let d = tempfile::tempdir().unwrap();
     let env = env_for(d.path());
     std::fs::create_dir_all(d.path().join("data")).unwrap();
-    let s = Settings { folder: d.path().join("sd/wiki").to_string_lossy().into_owned(), ..Default::default() };
+    let s = Settings {
+        folder: d.path().join("sd/wiki").to_string_lossy().into_owned(),
+        ..Default::default()
+    };
     s.save(&d.path().join("data"));
     let app = WikiApp::from_env(&env);
     assert_eq!(app.dir, d.path().join("books/wiki"));
@@ -176,7 +270,12 @@ fn a_card_formatted_as_exfat_takes_the_large_editions() {
     let mut app = demo::scene(&env_for(d.path()), "sd");
     assert_eq!(app.max_file(), rosie_wiki::store::MAX_FILE);
     app.too_large = 2;
-    assert!(app.too_large_note().contains("SD card is formatted as FAT32"), "{}", app.too_large_note());
+    assert!(
+        app.too_large_note()
+            .contains("SD card is formatted as FAT32"),
+        "{}",
+        app.too_large_note()
+    );
 
     let d = tempfile::tempdir().unwrap();
     let mut app = demo::scene(&env_for(d.path()), "sd-exfat");
@@ -185,5 +284,10 @@ fn a_card_formatted_as_exfat_takes_the_large_editions() {
     // Back on the reader with such a card in: the note says to save to the card.
     app.dir = d.path().join("books/wiki");
     app.too_large = 2;
-    assert!(app.too_large_note().ends_with("Save downloads to the SD card to get them."), "{}", app.too_large_note());
+    assert!(
+        app.too_large_note()
+            .ends_with("Save downloads to the SD card to get them."),
+        "{}",
+        app.too_large_note()
+    );
 }

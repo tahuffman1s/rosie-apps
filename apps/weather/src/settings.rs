@@ -70,7 +70,10 @@ impl Settings {
     /// Load `settings.json` from `dir`; defaults when missing or corrupt. Out-of-range data
     /// (too many places, a bad `current`) is repaired.
     pub fn load(dir: &Path) -> Settings {
-        let mut s: Settings = std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut s: Settings = std::fs::read(dir.join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         s.places.truncate(MAX_PLACES);
         s.current = s.current.min(s.places.len().saturating_sub(1));
         s
@@ -86,7 +89,9 @@ impl Settings {
     /// Add a place. Returns its index: the existing one if a place within 0.01 degrees is
     /// already saved, None if the list is full. Does not change `current`.
     pub fn add_place(&mut self, p: Place) -> Option<usize> {
-        if let Some(i) = self.places.iter().position(|q| (q.lat - p.lat).abs() < SAME_PLACE_DEG && (q.lon - p.lon).abs() < SAME_PLACE_DEG) {
+        if let Some(i) = self.places.iter().position(|q| {
+            (q.lat - p.lat).abs() < SAME_PLACE_DEG && (q.lon - p.lon).abs() < SAME_PLACE_DEG
+        }) {
             return Some(i);
         }
         if self.places.len() >= MAX_PLACES {

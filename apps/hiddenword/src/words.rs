@@ -24,7 +24,10 @@ const ACCEPTED: [&str; 4] = [
 ];
 
 fn list(lists: &'static [&'static str; 4], len: usize) -> &'static str {
-    LENGTHS.iter().position(|l| *l == len).map_or("", |i| lists[i])
+    LENGTHS
+        .iter()
+        .position(|l| *l == len)
+        .map_or("", |i| lists[i])
 }
 
 fn nth(list: &'static str, len: usize, i: usize) -> &'static str {
@@ -76,9 +79,17 @@ impl Rng {
 
     pub fn system() -> Rng {
         let mut b = [0u8; 8];
-        let from_os = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok();
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0x9E37_79B9, |d| d.as_nanos() as u64);
-        Rng::seeded(if from_os { u64::from_le_bytes(b) ^ t.rotate_left(17) } else { t.wrapping_mul(0x9E37_79B9_7F4A_7C15) })
+        let from_os = std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut b))
+            .is_ok();
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0x9E37_79B9, |d| d.as_nanos() as u64);
+        Rng::seeded(if from_os {
+            u64::from_le_bytes(b) ^ t.rotate_left(17)
+        } else {
+            t.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        })
     }
 
     fn next(&mut self) -> u64 {
@@ -122,7 +133,8 @@ pub fn random(len: usize, rng: &mut Rng, avoid: &str) -> &'static str {
 pub fn daily(day: i64) -> &'static str {
     let n = answer_count(DAILY_LEN) as i64;
     let (pass, at) = (day.div_euclid(n), day.rem_euclid(n) as usize);
-    let mut rng = Rng::seeded(0x48_6964_6465_6e57 ^ (pass as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let mut rng =
+        Rng::seeded(0x48_6964_6465_6e57 ^ (pass as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let mut order: Vec<u32> = (0..n as u32).collect();
     for i in (1..order.len()).rev() {
         order.swap(i, rng.below(i + 1));
@@ -142,8 +154,16 @@ mod tests {
                 assert_eq!(l.len() % (len + 1), 0, "{len}");
                 let words: Vec<&str> = l.lines().collect();
                 assert!(words.len() > 1000, "{len}: {}", words.len());
-                assert!(words.iter().all(|w| w.len() == len && w.bytes().all(|b| b.is_ascii_lowercase())), "{len}");
-                assert!(words.windows(2).all(|w| w[0] < w[1]), "{len}: sorted, no doubles");
+                assert!(
+                    words
+                        .iter()
+                        .all(|w| w.len() == len && w.bytes().all(|b| b.is_ascii_lowercase())),
+                    "{len}"
+                );
+                assert!(
+                    words.windows(2).all(|w| w[0] < w[1]),
+                    "{len}: sorted, no doubles"
+                );
             }
             for i in 0..answer_count(len) {
                 let w = answer(len, i);
@@ -162,7 +182,12 @@ mod tests {
         }
         assert!(is_answer("house") && is_answer("apple"));
         // Neither spelling of a word the dialects disagree on, no plain plurals.
-        assert!(!is_answer("color") && !is_answer("colour") && !is_answer("houses") && !is_answer("walked"));
+        assert!(
+            !is_answer("color")
+                && !is_answer("colour")
+                && !is_answer("houses")
+                && !is_answer("walked")
+        );
     }
 
     #[test]
@@ -173,7 +198,10 @@ mod tests {
         for d in 0..n {
             assert!(seen.insert(daily(d)), "day {d}");
         }
-        assert!((0..50).any(|d| daily(d) != daily(d + n)), "the next pass has another order");
+        assert!(
+            (0..50).any(|d| daily(d) != daily(d + n)),
+            "the next pass has another order"
+        );
         assert_eq!(daily(-1).len(), DAILY_LEN);
     }
 

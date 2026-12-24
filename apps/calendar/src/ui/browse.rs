@@ -12,10 +12,16 @@ use rosie_app::rosie_ui::theme::*;
 
 impl CalApp {
     pub(super) fn browse_view(&mut self, cx: &Ctx) -> El<Msg> {
-        let mut col = column(vec![]).gap(S).padding(Insets::new(S, MARGIN, M, MARGIN));
+        let mut col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, MARGIN, M, MARGIN));
         for (i, a) in self.banner.iter().take(2).enumerate() {
             let (h, m, _) = a.occurrence_start.hms();
-            let when = if a.all_day { "all day".to_string() } else { format!("{h:02}:{m:02}") };
+            let when = if a.all_day {
+                "all day".to_string()
+            } else {
+                format!("{h:02}:{m:02}")
+            };
             let mut text = format!("{} ({})", a.description, when);
             if text.chars().count() > 44 {
                 text = text.chars().take(43).collect::<String>() + "\u{2026}";
@@ -23,7 +29,11 @@ impl CalApp {
             col = col.push(primary(format!("Reminder: {text}"), Msg::Dismiss(i)).el());
         }
         if self.banner.len() > 2 {
-            col = col.push(label(format!("{} more reminders", self.banner.len() - 2), CAPTION).center().el());
+            col = col.push(
+                label(format!("{} more reminders", self.banner.len() - 2), CAPTION)
+                    .center()
+                    .el(),
+            );
         }
         let idx = match self.mode {
             Mode::Month => 0,
@@ -31,15 +41,20 @@ impl CalApp {
             Mode::Day => 2,
             Mode::Agenda => 3,
         };
-        let seg = segmented(vec!["Month".into(), "Week".into(), "Day".into(), "Agenda".into()], idx, |i| {
-            Msg::SetMode([Mode::Month, Mode::Week, Mode::Day, Mode::Agenda][i])
-        });
+        let seg = segmented(
+            vec!["Month".into(), "Week".into(), "Day".into(), "Agenda".into()],
+            idx,
+            |i| Msg::SetMode([Mode::Month, Mode::Week, Mode::Day, Mode::Agenda][i]),
+        );
         col = col.push(
             row(vec![])
                 .gap(S)
                 .cross(Cross::Center)
                 .flex(1, seg.el())
-                .item(Size::Auto, icon_button(Icon::Hero("cloud"), Msg::OpenAccounts).el())
+                .item(
+                    Size::Auto,
+                    icon_button(Icon::Hero("cloud"), Msg::OpenAccounts).el(),
+                )
                 .el(),
         );
         let nav = row(vec![])
@@ -78,9 +93,22 @@ impl CalApp {
     }
 
     fn month_el(&self, events: &[Event]) -> El<Msg> {
-        let mv = month_view(events, self.cursor.year, self.cursor.month, self.today, &self.cfg, &self.tz);
+        let mv = month_view(
+            events,
+            self.cursor.year,
+            self.cursor.month,
+            self.today,
+            &self.cfg,
+            &self.tz,
+        );
         if let Some(p) = &self.probe {
-            p.borrow_mut().month = mv.weeks.iter().flatten().filter(|c| c.in_month).map(|c| (c.date, c.events.len())).collect();
+            p.borrow_mut().month = mv
+                .weeks
+                .iter()
+                .flatten()
+                .filter(|c| c.in_month)
+                .map(|c| (c.date, c.events.len()))
+                .collect();
         }
         let mut hdr = row(vec![]).gap(4);
         for w in mv.headers {
@@ -98,7 +126,12 @@ impl CalApp {
                         today: cell.is_today,
                         selected: cell.date == self.cursor,
                         events: cell.events.len(),
-                        marks: cell.events.iter().take(3).map(|o| mark_for(o.cal)).collect(),
+                        marks: cell
+                            .events
+                            .iter()
+                            .take(3)
+                            .map(|o| mark_for(o.cal))
+                            .collect(),
                         on_tap: Msg::PickDay(cell.date),
                         r: Default::default(),
                     }
@@ -143,13 +176,23 @@ impl CalApp {
     }
 
     /// One tappable event row with its calendar mark and (with several calendars) name.
-    fn event_row(&self, cal: u32, uid: &str, title: String, mut sub: String, last: bool) -> El<Msg> {
+    fn event_row(
+        &self,
+        cal: u32,
+        uid: &str,
+        title: String,
+        mut sub: String,
+        last: bool,
+    ) -> El<Msg> {
         let multi = self.multi();
         if multi {
             sub.push_str(" \u{b7} ");
             sub.push_str(&self.remote.name_of(cal));
         }
-        let mut r = list_row(title).subtitle(sub).trailing(Trailing::Chevron).on_tap(Msg::OpenEvent(cal, uid.to_string()));
+        let mut r = list_row(title)
+            .subtitle(sub)
+            .trailing(Trailing::Chevron)
+            .on_tap(Msg::OpenEvent(cal, uid.to_string()));
         if multi {
             r = r.leading(mark_view(cal).el());
         }
@@ -163,12 +206,26 @@ impl CalApp {
         let dv = day_view(events, self.cursor, self.today, &self.cfg, &self.tz);
         let mut items: Vec<(u32, String, String, String)> = Vec::new();
         for o in &dv.all_day {
-            items.push((o.cal, o.uid.clone(), title_of(o), sub_line(o, "All day".into())));
+            items.push((
+                o.cal,
+                o.uid.clone(),
+                title_of(o),
+                sub_line(o, "All day".into()),
+            ));
         }
         for t in &dv.timed {
             let a = hm(t.from_secs);
-            let when = if t.to_secs > t.from_secs { format!("{a} - {}", hm(t.to_secs)) } else { a };
-            items.push((t.occ.cal, t.occ.uid.clone(), title_of(&t.occ), sub_line(&t.occ, when)));
+            let when = if t.to_secs > t.from_secs {
+                format!("{a} - {}", hm(t.to_secs))
+            } else {
+                a
+            };
+            items.push((
+                t.occ.cal,
+                t.occ.uid.clone(),
+                title_of(&t.occ),
+                sub_line(&t.occ, when),
+            ));
         }
         if let Some(p) = &self.probe {
             p.borrow_mut().day = items.iter().map(|i| i.2.clone()).collect();
@@ -177,11 +234,20 @@ impl CalApp {
         self.day_page = self.day_page.min(pages - 1);
         let mut list = column(vec![]);
         if items.is_empty() {
-            list = list.flex(1, center(label("Nothing planned.", BODY.color(INK_2)).el()).el());
+            list = list.flex(
+                1,
+                center(label("Nothing planned.", BODY.color(INK_2)).el()).el(),
+            );
         } else {
             let slice = &items[range];
             for (k, (cal, uid, title, sub)) in slice.iter().enumerate() {
-                list = list.push(self.event_row(*cal, uid, title.clone(), sub.clone(), k + 1 == slice.len()));
+                list = list.push(self.event_row(
+                    *cal,
+                    uid,
+                    title.clone(),
+                    sub.clone(),
+                    k + 1 == slice.len(),
+                ));
             }
             list = list.spacer();
         }
@@ -196,30 +262,49 @@ impl CalApp {
     fn agenda_el(&mut self, events: &[Event]) -> El<Msg> {
         let rows = agenda::build(events, self.cursor, AGENDA_DAYS, self.today, &self.tz);
         let heights: Vec<u32> = rows.iter().map(Row::height).collect();
-        let pages = paginate(&heights, PAGE_BUDGET, &|i| matches!(rows[i], Row::Heading(_)));
+        let pages = paginate(&heights, PAGE_BUDGET, &|i| {
+            matches!(rows[i], Row::Heading(_))
+        });
         self.day_page = self.day_page.min(pages.len() - 1);
         let range = pages[self.day_page].clone();
         if let Some(p) = &self.probe {
             p.borrow_mut().agenda = rows
                 .iter()
                 .filter_map(|r| match r {
-                    Row::Item { title, cal, .. } => Some(format!("{title} [{}]", self.remote.name_of(*cal))),
+                    Row::Item { title, cal, .. } => {
+                        Some(format!("{title} [{}]", self.remote.name_of(*cal)))
+                    }
                     _ => None,
                 })
                 .collect();
         }
         let mut list = column(vec![]);
         if rows.is_empty() {
-            list = list.flex(1, center(label("Nothing planned.", BODY.color(INK_2)).el()).el());
+            list = list.flex(
+                1,
+                center(label("Nothing planned.", BODY.color(INK_2)).el()).el(),
+            );
         } else {
             for (k, r) in rows[range.clone()].iter().enumerate() {
                 let last = k + 1 + range.start == range.end;
                 match r {
                     Row::Heading(h) => {
-                        list = list.fixed(HEADING_H, row(vec![]).padding(Insets::new(S + 8, 0, 0, 0)).flex(1, label(h.clone(), LABEL).lines(1).el()).el());
+                        list = list.fixed(
+                            HEADING_H,
+                            row(vec![])
+                                .padding(Insets::new(S + 8, 0, 0, 0))
+                                .flex(1, label(h.clone(), LABEL).lines(1).el())
+                                .el(),
+                        );
                     }
-                    Row::Item { cal, uid, title, sub } => {
-                        list = list.push(self.event_row(*cal, uid, title.clone(), sub.clone(), last));
+                    Row::Item {
+                        cal,
+                        uid,
+                        title,
+                        sub,
+                    } => {
+                        list =
+                            list.push(self.event_row(*cal, uid, title.clone(), sub.clone(), last));
                     }
                 }
             }

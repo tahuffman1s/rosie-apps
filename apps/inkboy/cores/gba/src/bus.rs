@@ -1,8 +1,8 @@
 //! Everything the processor reaches through the bus: memory, the I/O registers, the timers,
 //! DMA, interrupts, the cartridge and its save, and the clock that drives the screen.
 
-use crate::rtc::Rtc;
 use crate::ppu::Ppu;
+use crate::rtc::Rtc;
 use crate::save::Save;
 use crate::snap::Snap;
 
@@ -309,7 +309,7 @@ impl Bus {
         b.io[0x88] = 0x00; // SOUNDBIAS
         b.io[0x89] = 0x02;
         b.io[0x300] = 1; // POSTFLG: past the BIOS's start-up
-        // The affine backgrounds at one to one, as the BIOS leaves them.
+                         // The affine backgrounds at one to one, as the BIOS leaves them.
         for at in [0x20, 0x26, 0x30, 0x36] {
             b.io[at + 1] = 1;
         }
@@ -356,8 +356,13 @@ impl Bus {
                 _ => (1, 1, 1, 1),
             };
             // (Halfwords at a time: a word is two.)
-            let (n16, s16, n32, s32) = if self.no_waits && matches!(r, 2 | 8..=13) { (1, 1, 2, 2) } else { (n16, s16, n32, s32) };
-            self.waits_changed |= (self.n16[r], self.s16[r], self.n32[r], self.s32[r]) != (n16, s16, n32, s32);
+            let (n16, s16, n32, s32) = if self.no_waits && matches!(r, 2 | 8..=13) {
+                (1, 1, 2, 2)
+            } else {
+                (n16, s16, n32, s32)
+            };
+            self.waits_changed |=
+                (self.n16[r], self.s16[r], self.n32[r], self.s32[r]) != (n16, s16, n32, s32);
             self.n16[r] = n16;
             self.s16[r] = s16;
             self.n32[r] = n32;
@@ -368,20 +373,32 @@ impl Bus {
     /// The clocks to fetch an instruction at `addr`, as code runs: for the recompiler.
     pub fn code_cost(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        if thumb { self.s16[r] as u32 } else { self.s32[r] as u32 }
+        if thumb {
+            self.s16[r] as u32
+        } else {
+            self.s32[r] as u32
+        }
     }
 
     /// What a fetch at `addr` costs more (or less) after the bus carried data, or the
     /// multiplier ran: for the recompiler too.
     pub fn nonseq_cost(&self, addr: u32, thumb: bool) -> u32 {
-        if self.buffer_most(addr) != 0 { 0 } else { self.nonseq_more(addr, thumb) }
+        if self.buffer_most(addr) != 0 {
+            0
+        } else {
+            self.nonseq_more(addr, thumb)
+        }
     }
 
     /// The most clocks the prefetch buffer can be ahead by for code at `addr` (eight
     /// halfwords' reading), or nothing if code there does not come through it.
     pub fn buffer_most(&self, addr: u32) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        if self.prefetch_on && (8..=0xD).contains(&r) { 8 * self.s16[r] as u32 } else { 0 }
+        if self.prefetch_on && (8..=0xD).contains(&r) {
+            8 * self.s16[r] as u32
+        } else {
+            0
+        }
     }
 
     /// How many clocks more a nonsequential fetch at `addr` takes than a sequential one.
@@ -398,15 +415,27 @@ impl Bus {
 
     pub fn nonseq_more(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        if thumb { (self.n16[r] - self.s16[r]) as u32 } else { (self.n32[r] - self.s32[r]) as u32 }
+        if thumb {
+            (self.n16[r] - self.s16[r]) as u32
+        } else {
+            (self.n32[r] - self.s32[r]) as u32
+        }
     }
 
     /// Recompiled code counts each fetch as a sequential one through the prefetch buffer:
     /// what the bus was last used for (the cartridge read as data, or anything where the
     /// buffer is not) makes the next one, at `addr`, cost this much more.
     pub fn fetch_more(&self, addr: u32, thumb: bool) -> u64 {
-        let late = if self.buffer_most(addr) != 0 { self.cut } else { self.nonseq || self.cut };
-        if late { self.nonseq_more(addr, thumb) as u64 } else { 0 }
+        let late = if self.buffer_most(addr) != 0 {
+            self.cut
+        } else {
+            self.nonseq || self.cut
+        };
+        if late {
+            self.nonseq_more(addr, thumb) as u64
+        } else {
+            0
+        }
     }
 
     /// [`fetch_more`](Self::fetch_more) counted, and forgotten.
@@ -427,7 +456,11 @@ impl Bus {
 
     pub fn refill_cost(&self, addr: u32, thumb: bool) -> u32 {
         let r = ((addr >> 24) & 15) as usize;
-        if thumb { (self.n16[r] + self.s16[r]) as u32 } else { (self.n32[r] + self.s32[r]) as u32 }
+        if thumb {
+            (self.n16[r] + self.s16[r]) as u32
+        } else {
+            (self.n32[r] + self.s32[r]) as u32
+        }
     }
 
     /// The clocks a word read from `addr` takes: for the recompiler.
@@ -451,7 +484,10 @@ impl Bus {
     /// Code, read without a clock or anything else happening: for the recompiler.
     pub fn peek32(&self, addr: u32) -> u32 {
         let a = addr & !3;
-        let w = |m: &[u8], i: usize| m.get(i..i + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        let w = |m: &[u8], i: usize| {
+            m.get(i..i + 4)
+                .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
+        };
         match a >> 24 {
             2 => w(&self.ewram, (a & 0x3FFFF) as usize),
             3 => w(&self.iwram, (a & 0x7FFF) as usize),
@@ -467,7 +503,10 @@ impl Bus {
     /// A halfword of memory as the processor fetches code from it, without a clock or
     /// anything else happening: what open bus shows.
     fn code16(&self, addr: u32) -> u16 {
-        let h = |m: &[u8], i: usize| m.get(i..i + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+        let h = |m: &[u8], i: usize| {
+            m.get(i..i + 2)
+                .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+        };
         let a = addr & !1;
         match a >> 24 {
             0 => h(&self.bios, (a & 0x3FFE) as usize),
@@ -478,7 +517,9 @@ impl Bus {
             7 => h(&self.ppu.oam, (a & 0x3FE) as usize),
             8..=0xD => {
                 let i = (a & 0x01FF_FFFE) as usize;
-                self.rom.get(i..i + 2).map_or((a >> 1) as u16, |b| u16::from_le_bytes([b[0], b[1]]))
+                self.rom
+                    .get(i..i + 2)
+                    .map_or((a >> 1) as u16, |b| u16::from_le_bytes([b[0], b[1]]))
             }
             _ => 0,
         }
@@ -509,10 +550,13 @@ impl Bus {
     /// A word of the cartridge, which never changes; none elsewhere (or past its end).
     pub fn peek_rom32(&self, addr: u32) -> Option<u32> {
         let a = (addr & 0x01FF_FFFC) as usize;
-        if !(0x0800_0000..0x0E00_0000).contains(&addr) || self.save.eeprom_at(addr, self.rom.len()) {
+        if !(0x0800_0000..0x0E00_0000).contains(&addr) || self.save.eeprom_at(addr, self.rom.len())
+        {
             return None;
         }
-        self.rom.get(a..a + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        self.rom
+            .get(a..a + 4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
     }
 
     /// Code runs from outside the BIOS now (a recompiled block): reading it gives what it
@@ -537,7 +581,10 @@ impl Bus {
     #[inline]
     fn touch(&mut self, addr: u32, changes: impl FnOnce(&Bus) -> bool) {
         if let Some(p) = code_page(addr) {
-            if self.code_pages[p] && self.code_units[p] >> ((addr & 0xFF) >> 2) & 1 != 0 && changes(self) {
+            if self.code_pages[p]
+                && self.code_units[p] >> ((addr & 0xFF) >> 2) & 1 != 0
+                && changes(self)
+            {
                 self.code_pages[p] = false;
                 self.stop = true;
                 self.dirty.push(p as u16);
@@ -640,7 +687,11 @@ impl Bus {
             return (s as u32 - saved) as u64;
         }
         self.cut = false;
-        if self.nonseq { n as u64 } else { s as u64 }
+        if self.nonseq {
+            n as u64
+        } else {
+            s as u64
+        }
     }
 
     // The processor's view.
@@ -820,7 +871,8 @@ impl Bus {
             }
             8..=0xC => {
                 if addr >> 24 == 8 && self.rtc.covers(addr & 0x01FF_FFFF) {
-                    return self.rtc.read(addr & 0xFF) as u32 | (self.rtc.read((addr & 0xFF) + 2) as u32) << 16;
+                    return self.rtc.read(addr & 0xFF) as u32
+                        | (self.rtc.read((addr & 0xFF) + 2) as u32) << 16;
                 }
                 let a = (addr & 0x01FF_FFFC) as usize;
                 match self.rom.get(a..a + 4) {
@@ -834,7 +886,9 @@ impl Bus {
     }
 
     pub fn store8(&mut self, addr: u32, v: u8) {
-        self.touch(addr, |b| (b.peek16(addr & !1) >> ((addr & 1) * 8)) as u8 != v);
+        self.touch(addr, |b| {
+            (b.peek16(addr & !1) >> ((addr & 1) * 8)) as u8 != v
+        });
         match addr >> 24 {
             2 => self.ewram[(addr & 0x3FFFF) as usize] = v,
             3 => self.iwram[(addr & 0x7FFF) as usize] = v,
@@ -1231,7 +1285,11 @@ impl Bus {
             return;
         }
         let want = cnt & 0x3FF;
-        let hit = if cnt & (1 << 15) != 0 { self.keys & want == want } else { self.keys & want != 0 };
+        let hit = if cnt & (1 << 15) != 0 {
+            self.keys & want == want
+        } else {
+            self.keys & want != 0
+        };
         if hit && want != 0 {
             self.request(IRQ_KEYPAD);
         }
@@ -1250,7 +1308,11 @@ impl Bus {
         }
         let shift = PRESCALE[(tm.ctrl & 3) as usize];
         // A divided timer ticks when the clock passes a multiple of its divider.
-        let n = if now > tm.since { (now >> shift) - (tm.since >> shift) } else { 0 };
+        let n = if now > tm.since {
+            (now >> shift) - (tm.since >> shift)
+        } else {
+            0
+        };
         let c = tm.count as u64 + n;
         if c <= 0xFFFF {
             return c as u16;
@@ -1479,7 +1541,8 @@ impl Bus {
             self.credit = 0;
             self.cut = true;
         } else {
-            self.credit = (self.credit as u64 + (self.cycles - began)).min(CREDIT_MOST as u64) as u32;
+            self.credit =
+                (self.credit as u64 + (self.cycles - began)).min(CREDIT_MOST as u64) as u32;
         }
         if fifo {
             let f = ((d.dst - 0x0400_00A0) / 4) as usize;
@@ -1530,7 +1593,11 @@ impl Bus {
             }
             // Lines nobody watches go by unstopped, up to the picture's end; whatever looks
             // at the line catches them up first (see `soft`).
-            let screen = if self.soft() { self.picture_end() } else { screen };
+            let screen = if self.soft() {
+                self.picture_end()
+            } else {
+                screen
+            };
             if self.irq_at <= self.cycles {
                 self.halted = false;
             } else {
@@ -1562,12 +1629,17 @@ impl Bus {
         let mut asks = false;
         for t in (0..4).rev() {
             let ctrl = self.timers[t].ctrl;
-            asks = (ctrl & 0x40 != 0 && ie & (8 << t) != 0) || (asks && t < 3 && self.timers[t + 1].ctrl & 4 != 0);
+            asks = (ctrl & 0x40 != 0 && ie & (8 << t) != 0)
+                || (asks && t < 3 && self.timers[t + 1].ctrl & 4 != 0);
             if asks {
                 at = at.min(self.timers[t].at);
             }
         }
-        let dma = |timing: u16| self.dma.iter().any(|d| d.ctrl & 0x8000 != 0 && (d.ctrl >> 12) & 3 == timing);
+        let dma = |timing: u16| {
+            self.dma
+                .iter()
+                .any(|d| d.ctrl & 0x8000 != 0 && (d.ctrl >> 12) & 3 == timing)
+        };
         let stat = self.io[4];
         let seen = if self.soft() {
             // (Only the picture's end is an event then.)
@@ -1738,9 +1810,11 @@ impl Bus {
             self.halt_back = false;
             (self.credit, self.run, self.dma_at) = (0, 1, u64::MAX);
         }
-        let mut used =
-            self.nonseq as u32 | (self.refill as u32) << 1 | (self.cut as u32) << 2 | (self.halt_back as u32) << 3
-                | (self.dma_now as u32) << 8;
+        let mut used = self.nonseq as u32
+            | (self.refill as u32) << 1
+            | (self.cut as u32) << 2
+            | (self.halt_back as u32) << 3
+            | (self.dma_now as u32) << 8;
         s.later_u32(&mut used);
         (self.nonseq, self.refill, self.cut) = (used & 1 != 0, used & 2 != 0, used & 4 != 0);
         self.halt_back = used & 8 != 0;
@@ -1836,4 +1910,3 @@ fn io_mask(a: usize) -> Option<u16> {
         _ => 0xFFFF,
     })
 }
-

@@ -14,25 +14,52 @@ pub struct Session {
 
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Session").field("user", &self.creds.user).field("allow_http", &self.allow_http).finish()
+        f.debug_struct("Session")
+            .field("user", &self.creds.user)
+            .field("allow_http", &self.allow_http)
+            .finish()
     }
 }
 
 impl Session {
-    pub fn new(transport: Arc<dyn Transport>, user: &str, pass: Secret, allow_http: bool) -> Session {
-        Session { transport, creds: Credentials { user: user.to_string(), pass }, allow_http }
+    pub fn new(
+        transport: Arc<dyn Transport>,
+        user: &str,
+        pass: Secret,
+        allow_http: bool,
+    ) -> Session {
+        Session {
+            transport,
+            creds: Credentials {
+                user: user.to_string(),
+                pass,
+            },
+            allow_http,
+        }
     }
 
     /// Send one request. `Err` for transport failures, a refused scheme and 401.
-    pub fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: Vec<u8>) -> Result<Resp, NetError> {
-        let lower = url.get(..7).map(|s| s.eq_ignore_ascii_case("http://")).unwrap_or(false);
+    pub fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Result<Resp, NetError> {
+        let lower = url
+            .get(..7)
+            .map(|s| s.eq_ignore_ascii_case("http://"))
+            .unwrap_or(false);
         if lower && !self.allow_http {
             return Err(NetError::InsecureNotAllowed);
         }
         let req = Req {
             method: method.to_string(),
             url: url.to_string(),
-            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            headers: headers
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             body,
             auth: Some(self.creds.clone()),
         };
@@ -49,14 +76,25 @@ impl Session {
         self.send(
             "PROPFIND",
             url,
-            &[("Depth", &d), ("Content-Type", "application/xml; charset=utf-8")],
+            &[
+                ("Depth", &d),
+                ("Content-Type", "application/xml; charset=utf-8"),
+            ],
             body.as_bytes().to_vec(),
         )
     }
 
     /// REPORT (Depth 1 for collection reports).
     pub fn report(&self, url: &str, body: &str) -> Result<Resp, NetError> {
-        self.send("REPORT", url, &[("Depth", "1"), ("Content-Type", "application/xml; charset=utf-8")], body.as_bytes().to_vec())
+        self.send(
+            "REPORT",
+            url,
+            &[
+                ("Depth", "1"),
+                ("Content-Type", "application/xml; charset=utf-8"),
+            ],
+            body.as_bytes().to_vec(),
+        )
     }
 
     /// Require a 2xx answer.

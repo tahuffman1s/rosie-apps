@@ -13,8 +13,14 @@ use std::sync::Arc;
 
 /// Give the service a copy of the device zone.
 pub fn set_tz(svc: &CalDav, tz: &Tz) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let copy = tz.device_name().and_then(Tz::iana).unwrap_or_else(|| Tz::fixed(tz.device_offset(now)));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let copy = tz
+        .device_name()
+        .and_then(Tz::iana)
+        .unwrap_or_else(|| Tz::fixed(tz.device_offset(now)));
     svc.set_tz(Arc::new(copy));
 }
 

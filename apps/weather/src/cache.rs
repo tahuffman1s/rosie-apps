@@ -56,7 +56,9 @@ pub fn remove(dir: &Path, place: &Place) {
 /// Delete cache files (and leftover `.tmp` files) of places not in `keep`.
 pub fn prune(dir: &Path, keep: &[Place]) {
     let keep: Vec<String> = keep.iter().map(file_name).collect();
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let ours = name.ends_with(".json") || name.ends_with(".json.tmp");

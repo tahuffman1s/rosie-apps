@@ -78,7 +78,9 @@ pub fn calendar_query(start: i64, end: i64) -> String {
 
 /// `calendar-multiget` for the given hrefs (escaped here), etag and data.
 pub fn multiget(hrefs: &[String]) -> String {
-    let mut s = format!("{HEAD}<C:calendar-multiget {NS_DECL}><D:prop><D:getetag/><C:calendar-data/></D:prop>");
+    let mut s = format!(
+        "{HEAD}<C:calendar-multiget {NS_DECL}><D:prop><D:getetag/><C:calendar-data/></D:prop>"
+    );
     for h in hrefs {
         s.push_str("<D:href>");
         s.push_str(&xml_escape(h));
@@ -146,7 +148,10 @@ fn text_of(n: &Node) -> String {
 }
 
 fn child_href(n: &Node) -> Option<String> {
-    n.children().find(|c| is(c, NS_DAV, "href")).map(|c| text_of(&c).trim().to_string()).filter(|s| !s.is_empty())
+    n.children()
+        .find(|c| is(c, NS_DAV, "href"))
+        .map(|c| text_of(&c).trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// `HTTP/1.1 207 Multi-Status` to 207.
@@ -219,10 +224,17 @@ pub fn parse_multistatus(xml: &str) -> Result<Multistatus, NetError> {
                 .map(|c| text_of(&c).trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect();
-            let status = n.children().find(|c| is(c, NS_DAV, "status")).and_then(|c| parse_status_line(&text_of(&c)));
+            let status = n
+                .children()
+                .find(|c| is(c, NS_DAV, "status"))
+                .and_then(|c| parse_status_line(&text_of(&c)));
             let mut props = Props::default();
             for ps in n.children().filter(|c| is(c, NS_DAV, "propstat")) {
-                let st = ps.children().find(|c| is(c, NS_DAV, "status")).and_then(|c| parse_status_line(&text_of(&c))).unwrap_or(200);
+                let st = ps
+                    .children()
+                    .find(|c| is(c, NS_DAV, "status"))
+                    .and_then(|c| parse_status_line(&text_of(&c)))
+                    .unwrap_or(200);
                 if !(200..300).contains(&st) {
                     continue;
                 }
@@ -231,7 +243,11 @@ pub fn parse_multistatus(xml: &str) -> Result<Multistatus, NetError> {
                 }
             }
             for href in hrefs {
-                ms.responses.push(Response { href, status, props: props.clone() });
+                ms.responses.push(Response {
+                    href,
+                    status,
+                    props: props.clone(),
+                });
             }
         }
     }
@@ -257,7 +273,14 @@ mod tests {
         assert!(Document::parse(&b).is_ok());
         assert!(Document::parse(&calendar_query(0, 86400)).is_ok());
         assert!(sync_collection(Some("a\"<b")).contains("a&quot;&lt;b"));
-        for b in [propfind_etag(), propfind_discover(), propfind_home_set(), propfind_calendars(), propfind_state(), sync_collection(None)] {
+        for b in [
+            propfind_etag(),
+            propfind_discover(),
+            propfind_home_set(),
+            propfind_calendars(),
+            propfind_state(),
+            sync_collection(None),
+        ] {
             assert!(Document::parse(&b).is_ok());
         }
     }
@@ -273,7 +296,12 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
         let ma = parse_multistatus(a).unwrap();
         let mb = parse_multistatus(b).unwrap();
         assert_eq!(ma.responses[0].props.etag.as_deref(), Some("\"e1\""));
-        assert!(ma.responses[0].props.calendar_data.as_deref().unwrap().contains("VCALENDAR"));
+        assert!(ma.responses[0]
+            .props
+            .calendar_data
+            .as_deref()
+            .unwrap()
+            .contains("VCALENDAR"));
         assert_eq!(mb.responses[0].props.etag.as_deref(), Some("\"e1\""));
         assert_eq!(mb.sync_token.as_deref(), Some("tok"));
     }
@@ -292,8 +320,14 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
         assert!(r.props.is_calendar && r.props.is_collection);
         assert_eq!(r.props.displayname.as_deref(), Some("Work & Co"));
         assert_eq!(r.props.color.as_deref(), Some("#FF0000FF"));
-        assert_eq!(r.props.components.as_deref(), Some(&["VEVENT".to_string(), "VTODO".to_string()][..]));
-        assert_eq!(r.props.privileges.as_ref().unwrap(), &["read", "write-content"]);
+        assert_eq!(
+            r.props.components.as_deref(),
+            Some(&["VEVENT".to_string(), "VTODO".to_string()][..])
+        );
+        assert_eq!(
+            r.props.privileges.as_ref().unwrap(),
+            &["read", "write-content"]
+        );
         assert_eq!(r.props.sync_token, None);
     }
 
@@ -313,7 +347,11 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
 
     #[test]
     fn sync_token_error() {
-        assert!(is_invalid_sync_token("<D:error xmlns:D=\"DAV:\"><D:valid-sync-token/></D:error>"));
-        assert!(!is_invalid_sync_token("<D:error xmlns:D=\"DAV:\"><D:other/></D:error>"));
+        assert!(is_invalid_sync_token(
+            "<D:error xmlns:D=\"DAV:\"><D:valid-sync-token/></D:error>"
+        ));
+        assert!(!is_invalid_sync_token(
+            "<D:error xmlns:D=\"DAV:\"><D:other/></D:error>"
+        ));
     }
 }

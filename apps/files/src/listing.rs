@@ -46,7 +46,10 @@ pub struct SortSpec {
 
 impl Default for SortSpec {
     fn default() -> Self {
-        SortSpec { key: SortKey::Name, descending: false }
+        SortSpec {
+            key: SortKey::Name,
+            descending: false,
+        }
     }
 }
 
@@ -62,7 +65,9 @@ pub fn list_dir(dir: &Path, sort: SortSpec, show_hidden: bool) -> io::Result<Vec
             continue;
         }
         let path = e.path();
-        let Ok(lm) = std::fs::symlink_metadata(&path) else { continue };
+        let Ok(lm) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         let (kind, m) = if lm.file_type().is_symlink() {
             match std::fs::metadata(&path) {
                 Ok(m) if m.is_dir() => (EntryKind::Dir, m),
@@ -73,7 +78,11 @@ pub fn list_dir(dir: &Path, sort: SortSpec, show_hidden: bool) -> io::Result<Vec
         } else {
             (EntryKind::File, lm)
         };
-        let class = if kind == EntryKind::Dir { FileClass::Other } else { classify(&path) };
+        let class = if kind == EntryKind::Dir {
+            FileClass::Other
+        } else {
+            classify(&path)
+        };
         out.push(Entry {
             size: if kind == EntryKind::Dir { 0 } else { m.len() },
             modified: m.modified().ok(),
@@ -153,7 +162,9 @@ pub fn dir_size(path: &Path) -> u64 {
 
 /// (bytes, non-directory entry count) of the tree at `path`.
 pub fn tree_stats(path: &Path) -> (u64, u64) {
-    let Ok(m) = std::fs::symlink_metadata(path) else { return (0, 0) };
+    let Ok(m) = std::fs::symlink_metadata(path) else {
+        return (0, 0);
+    };
     if !m.is_dir() {
         return (m.len(), 1);
     }
@@ -218,7 +229,8 @@ mod tests {
         let t = std::time::SystemTime::UNIX_EPOCH;
         for (n, s) in [("b.txt", 300), ("a10.epub", 100), ("a2.epub", 200)] {
             let f = fs::File::options().write(true).open(p.join(n)).unwrap();
-            f.set_modified(t + std::time::Duration::from_secs(s)).unwrap();
+            f.set_modified(t + std::time::Duration::from_secs(s))
+                .unwrap();
         }
         d
     }
@@ -233,11 +245,26 @@ mod tests {
         let l = |key, descending, hidden| {
             list_dir(d.path(), SortSpec { key, descending }, hidden).unwrap()
         };
-        assert_eq!(names(&l(SortKey::Name, false, false)), ["adir", "zdir", "a2.epub", "a10.epub", "b.txt"]);
-        assert_eq!(names(&l(SortKey::Name, true, false)), ["zdir", "adir", "b.txt", "a10.epub", "a2.epub"]);
-        assert_eq!(names(&l(SortKey::Size, false, false)), ["adir", "zdir", "b.txt", "a2.epub", "a10.epub"]);
-        assert_eq!(names(&l(SortKey::Date, false, false))[2..], ["a10.epub", "a2.epub", "b.txt"]);
-        assert_eq!(names(&l(SortKey::Date, true, false))[2..], ["b.txt", "a2.epub", "a10.epub"]);
+        assert_eq!(
+            names(&l(SortKey::Name, false, false)),
+            ["adir", "zdir", "a2.epub", "a10.epub", "b.txt"]
+        );
+        assert_eq!(
+            names(&l(SortKey::Name, true, false)),
+            ["zdir", "adir", "b.txt", "a10.epub", "a2.epub"]
+        );
+        assert_eq!(
+            names(&l(SortKey::Size, false, false)),
+            ["adir", "zdir", "b.txt", "a2.epub", "a10.epub"]
+        );
+        assert_eq!(
+            names(&l(SortKey::Date, false, false))[2..],
+            ["a10.epub", "a2.epub", "b.txt"]
+        );
+        assert_eq!(
+            names(&l(SortKey::Date, true, false))[2..],
+            ["b.txt", "a2.epub", "a10.epub"]
+        );
         assert_eq!(l(SortKey::Name, false, true).len(), 6);
         let e = &l(SortKey::Name, false, false);
         assert_eq!(e[2].class, FileClass::Book);

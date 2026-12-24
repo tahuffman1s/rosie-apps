@@ -23,16 +23,25 @@ impl Transport for Mem {
     fn get(&self, url: &str, _from: u64) -> Result<Response, NetError> {
         self.log.lock().unwrap().push(url.to_string());
         let d = self.files.get(url).cloned().ok_or(NetError::Http(404))?;
-        Ok(Response { status: 200, len: Some(d.len() as u64), range_start: None, body: Box::new(Cursor::new(d)) })
+        Ok(Response {
+            status: 200,
+            len: Some(d.len() as u64),
+            range_start: None,
+            body: Box::new(Cursor::new(d)),
+        })
     }
 }
 
 fn hex(d: &[u8]) -> String {
-    Sha256::digest(d).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(d)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn bitter() -> Option<Vec<u8>> {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rosie/assets/fonts/Bitter-Regular.ttf");
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../rosie/assets/fonts/Bitter-Regular.ttf");
     std::fs::read(p).ok()
 }
 
@@ -62,7 +71,11 @@ fn catalogue(font: &[u8]) -> Catalogue {
 
 impl Rig {
     fn new() -> Option<Rig> {
-        Some(Rig { dir: tempfile::tempdir().unwrap(), log: Arc::default(), font: bitter()? })
+        Some(Rig {
+            dir: tempfile::tempdir().unwrap(),
+            log: Arc::default(),
+            font: bitter()?,
+        })
     }
 
     fn fonts_dir(&self) -> PathBuf {
@@ -71,7 +84,12 @@ impl Rig {
 
     fn files(&self) -> Vec<String> {
         let mut v: Vec<String> = std::fs::read_dir(self.fonts_dir())
-            .map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
+            .map(|r| {
+                r.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| !n.starts_with('.'))
+                    .collect()
+            })
             .unwrap_or_default();
         v.sort();
         v
@@ -88,7 +106,16 @@ impl Rig {
         if let Some(f) = free {
             inst.free_space = Box::new(move |_| Ok(f));
         }
-        let mut a = Fonts::with_catalogue(&e, catalogue(&self.font), inst, Arc::new(Mem { files, log: self.log.clone() }), String::new());
+        let mut a = Fonts::with_catalogue(
+            &e,
+            catalogue(&self.font),
+            inst,
+            Arc::new(Mem {
+                files,
+                log: self.log.clone(),
+            }),
+            String::new(),
+        );
         a.join_jobs_in_tick();
         a
     }
@@ -111,7 +138,11 @@ fn download_installs_then_remove_deletes() {
     r.run(r.app(None), &format!("{ROW1}\n{BOTTOM}\n{WAITS}"), |_| {});
     assert_eq!(r.files(), ["Zed-LICENSE.txt", "Zed-Regular.ttf"]);
     // Second run: the family is installed, so the button is Remove; confirm deletes the files.
-    r.run(r.app(None), &format!("{ROW1}\n{BOTTOM}\ntap 400 1050\n{WAITS}"), |_| {});
+    r.run(
+        r.app(None),
+        &format!("{ROW1}\n{BOTTOM}\ntap 400 1050\n{WAITS}"),
+        |_| {},
+    );
     assert!(r.files().is_empty(), "left: {:?}", r.files());
 }
 
@@ -119,7 +150,11 @@ fn download_installs_then_remove_deletes() {
 fn cancel_on_the_confirm_screen_keeps_the_files() {
     let Some(r) = Rig::new() else { return };
     r.run(r.app(None), &format!("{ROW1}\n{BOTTOM}\n{WAITS}"), |_| {});
-    r.run(r.app(None), &format!("{ROW1}\n{BOTTOM}\n{BOTTOM}\n{WAITS}"), |_| {});
+    r.run(
+        r.app(None),
+        &format!("{ROW1}\n{BOTTOM}\n{BOTTOM}\n{WAITS}"),
+        |_| {},
+    );
     assert_eq!(r.files().len(), 2);
 }
 
@@ -127,7 +162,11 @@ fn cancel_on_the_confirm_screen_keeps_the_files() {
 fn filter_selects_the_family_that_opens() {
     let Some(r) = Rig::new() else { return };
     // Mono is the 5th segment; its only family is Monty.
-    r.run(r.app(None), &format!("tap 518 148\n{ROW1}\n{BOTTOM}\n{WAITS}"), |_| {});
+    r.run(
+        r.app(None),
+        &format!("tap 518 148\n{ROW1}\n{BOTTOM}\n{WAITS}"),
+        |_| {},
+    );
     assert_eq!(r.files(), ["Monty-LICENSE.txt", "Monty-Regular.ttf"]);
 }
 
@@ -140,24 +179,38 @@ fn wifi_off_starts_no_download() {
         w.state = WifiState::Off;
     });
     assert!(r.files().is_empty());
-    assert!(r.log.lock().unwrap().is_empty(), "network touched while Wi-Fi was off");
+    assert!(
+        r.log.lock().unwrap().is_empty(),
+        "network touched while Wi-Fi was off"
+    );
 }
 
 #[test]
 fn turn_on_wifi_continues_the_download() {
     let Some(r) = Rig::new() else { return };
-    r.run(r.app(None), &format!("{ROW1}\n{BOTTOM}\ntap 400 1047\n{WAITS}\n{WAITS}"), |h| {
-        let w = &mut h.borrow_mut().wifi;
-        w.enabled = false;
-        w.state = WifiState::Off;
-    });
+    r.run(
+        r.app(None),
+        &format!("{ROW1}\n{BOTTOM}\ntap 400 1047\n{WAITS}\n{WAITS}"),
+        |h| {
+            let w = &mut h.borrow_mut().wifi;
+            w.enabled = false;
+            w.state = WifiState::Off;
+        },
+    );
     assert_eq!(r.files(), ["Zed-LICENSE.txt", "Zed-Regular.ttf"]);
 }
 
 #[test]
 fn low_storage_installs_nothing() {
     let Some(r) = Rig::new() else { return };
-    r.run(r.app(Some(1000)), &format!("{ROW1}\n{BOTTOM}\n{WAITS}"), |_| {});
+    r.run(
+        r.app(Some(1000)),
+        &format!("{ROW1}\n{BOTTOM}\n{WAITS}"),
+        |_| {},
+    );
     assert!(r.files().is_empty());
-    assert!(r.log.lock().unwrap().is_empty(), "downloaded despite low storage");
+    assert!(
+        r.log.lock().unwrap().is_empty(),
+        "downloaded despite low storage"
+    );
 }

@@ -40,7 +40,11 @@ pub fn extra_roots(env: &AppEnv) -> Box<dyn Fn() -> Vec<(String, PathBuf)>> {
     match env.sim_root.clone() {
         Some(r) => Box::new(move || {
             let sd = r.join("sd");
-            if sd.is_dir() { vec![("SD card".to_string(), sd)] } else { vec![] }
+            if sd.is_dir() {
+                vec![("SD card".to_string(), sd)]
+            } else {
+                vec![]
+            }
         }),
         None => Box::new(move || {
             storage::mounts()
@@ -96,8 +100,16 @@ enum Screen {
     Roots,
     Browse,
     Details(Entry),
-    Prompt { kind: PromptKind, text: String, target: PathBuf },
-    Confirm { plan: Plan, label: &'static str, paste: bool },
+    Prompt {
+        kind: PromptKind,
+        text: String,
+        target: PathBuf,
+    },
+    Confirm {
+        plan: Plan,
+        label: &'static str,
+        paste: bool,
+    },
     Progress,
     Notice(String),
 }
@@ -216,7 +228,12 @@ impl FilesApp {
                 *d.lock().unwrap() = Some(r);
             });
         }
-        self.run = Some(Running { progress, done, cancel, paste });
+        self.run = Some(Running {
+            progress,
+            done,
+            cancel,
+            paste,
+        });
         // Quick operations finish before the progress view is ever needed.
         for _ in 0..80 {
             if self.run_done() {
@@ -229,7 +246,9 @@ impl FilesApp {
     }
 
     fn run_done(&self) -> bool {
-        self.run.as_ref().is_some_and(|r| r.done.lock().unwrap().is_some())
+        self.run
+            .as_ref()
+            .is_some_and(|r| r.done.lock().unwrap().is_some())
     }
 
     fn finish_if_done(&mut self) {
@@ -242,13 +261,27 @@ impl FilesApp {
             self.clip.finished(&report);
         }
         self.reload();
-        let mut s = if report.cancelled { "Cancelled.".to_string() } else { "Done.".to_string() };
-        s += &format!(" {} file{}, {}.", report.files, if report.files == 1 { "" } else { "s" }, human_size(report.bytes));
+        let mut s = if report.cancelled {
+            "Cancelled.".to_string()
+        } else {
+            "Done.".to_string()
+        };
+        s += &format!(
+            " {} file{}, {}.",
+            report.files,
+            if report.files == 1 { "" } else { "s" },
+            human_size(report.bytes)
+        );
         if report.skipped > 0 {
             s += &format!(" {} skipped.", report.skipped);
         }
         for (p, e) in report.errors.iter().take(3) {
-            s += &format!("\n{}: {e}", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            s += &format!(
+                "\n{}: {e}",
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            );
         }
         if report.errors.len() > 3 {
             s += &format!("\n and {} more errors", report.errors.len() - 3);
@@ -297,11 +330,21 @@ impl FilesApp {
     }
 
     fn submit_prompt(&mut self) {
-        let Screen::Prompt { kind, text, target } = std::mem::replace(&mut self.screen, Screen::Browse) else { return };
+        let Screen::Prompt { kind, text, target } =
+            std::mem::replace(&mut self.screen, Screen::Browse)
+        else {
+            return;
+        };
         let name = text.trim().to_string();
         let op = match kind {
-            PromptKind::Rename => Operation::Rename { source: target, new_name: name },
-            PromptKind::Mkdir => Operation::Mkdir { parent: target, name },
+            PromptKind::Rename => Operation::Rename {
+                source: target,
+                new_name: name,
+            },
+            PromptKind::Mkdir => Operation::Mkdir {
+                parent: target,
+                name,
+            },
         };
         match Plan::new(&self.roots, op, ConflictPolicy::Skip) {
             Ok(plan) => {
@@ -326,11 +369,26 @@ impl FilesApp {
 
     fn cycle_sort(&mut self) {
         self.sort = match (self.sort.key, self.sort.descending) {
-            (SortKey::Name, false) => SortSpec { key: SortKey::Name, descending: true },
-            (SortKey::Name, true) => SortSpec { key: SortKey::Size, descending: false },
-            (SortKey::Size, false) => SortSpec { key: SortKey::Size, descending: true },
-            (SortKey::Size, true) => SortSpec { key: SortKey::Date, descending: true },
-            (SortKey::Date, true) => SortSpec { key: SortKey::Date, descending: false },
+            (SortKey::Name, false) => SortSpec {
+                key: SortKey::Name,
+                descending: true,
+            },
+            (SortKey::Name, true) => SortSpec {
+                key: SortKey::Size,
+                descending: false,
+            },
+            (SortKey::Size, false) => SortSpec {
+                key: SortKey::Size,
+                descending: true,
+            },
+            (SortKey::Size, true) => SortSpec {
+                key: SortKey::Date,
+                descending: true,
+            },
+            (SortKey::Date, true) => SortSpec {
+                key: SortKey::Date,
+                descending: false,
+            },
             (SortKey::Date, false) => SortSpec::default(),
         };
         self.reload();
@@ -343,11 +401,19 @@ impl FilesApp {
         for (i, r) in self.roots.all().iter().enumerate() {
             let present = r.path.is_dir();
             let sub = match (present, space(&r.path)) {
-                (true, Ok(s)) => format!("{} free of {}", human_size(s.available), human_size(s.total)),
+                (true, Ok(s)) => format!(
+                    "{} free of {}",
+                    human_size(s.available),
+                    human_size(s.total)
+                ),
                 (true, Err(_)) => "Space unknown".into(),
                 _ => "Not present".into(),
             };
-            let mut row = list_row(&r.label).no_divider().title_style(HEADLINE).subtitle(sub).leading(icon(hero("folder", Icon::Library)).el());
+            let mut row = list_row(&r.label)
+                .no_divider()
+                .title_style(HEADLINE)
+                .subtitle(sub)
+                .leading(icon(hero("folder", Icon::Library)).el());
             if present {
                 row = row.trailing(Trailing::Chevron).on_tap(Msg::OpenRoot(i));
             }
@@ -355,21 +421,38 @@ impl FilesApp {
             if let (true, Ok(s)) = (present, space(&r.path)) {
                 let f = s.used_fraction();
                 col = col.push(
-                    padding(Insets::new(0, MARGIN, L, MARGIN), progress(f).label(format!("{}% used", (f * 100.0).round() as u32)).el()).el(),
+                    padding(
+                        Insets::new(0, MARGIN, L, MARGIN),
+                        progress(f)
+                            .label(format!("{}% used", (f * 100.0).round() as u32))
+                            .el(),
+                    )
+                    .el(),
                 );
             }
         }
         if self.roots.all().len() == 1 {
-            col = col.push(padding(Insets::xy(MARGIN, L), label("No SD card or USB drive is mounted.", CAPTION).el()).el());
+            col = col.push(
+                padding(
+                    Insets::xy(MARGIN, L),
+                    label("No SD card or USB drive is mounted.", CAPTION).el(),
+                )
+                .el(),
+            );
         }
         col.el()
     }
 
     fn title(&self) -> String {
-        let Some(d) = &self.dir else { return "Files".into() };
+        let Some(d) = &self.dir else {
+            return "Files".into();
+        };
         match self.roots.root_of(d) {
             Some(r) if r.path == *d => r.label.clone(),
-            _ => d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            _ => d
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         }
     }
 
@@ -379,7 +462,10 @@ impl FilesApp {
                 .gap(S)
                 .cross(Cross::Center)
                 .padding(Insets::xy(MARGIN, S))
-                .flex(1, label(format!("{} selected", self.selected.len()), TITLE).el())
+                .flex(
+                    1,
+                    label(format!("{} selected", self.selected.len()), TITLE).el(),
+                )
                 .push(quiet("Done", Msg::SelectToggle).el())
         } else {
             row(vec![icon_button(Icon::Back, Msg::Up).el()])
@@ -407,7 +493,11 @@ impl FilesApp {
                     }
                     s
                 };
-                let sub = if self.clip.is_cut(&e.path) { format!("{sub}   (cut)") } else { sub };
+                let sub = if self.clip.is_cut(&e.path) {
+                    format!("{sub}   (cut)")
+                } else {
+                    sub
+                };
                 let ic = match (e.kind, e.class) {
                     (crate::listing::EntryKind::Dir, _) => hero("folder", Icon::Library),
                     (_, FileClass::Book) => Icon::Book,
@@ -419,7 +509,11 @@ impl FilesApp {
                 let mut r = list_row(&e.name)
                     .subtitle(sub)
                     .leading(icon(ic).el())
-                    .on_tap(if self.selecting { Msg::Long(i) } else { Msg::Tap(i) });
+                    .on_tap(if self.selecting {
+                        Msg::Long(i)
+                    } else {
+                        Msg::Tap(i)
+                    });
                 r = if self.selecting {
                     r.trailing(Trailing::Toggle(sel))
                 } else if e.is_dir() {
@@ -430,29 +524,53 @@ impl FilesApp {
                 if k + 1 == n {
                     r = r.no_divider();
                 }
-                list = list.push(tappable(r.el(), if self.selecting { Msg::Long(i) } else { Msg::Tap(i) }).on_long(Msg::Long(i)).el());
+                list = list.push(
+                    tappable(
+                        r.el(),
+                        if self.selecting {
+                            Msg::Long(i)
+                        } else {
+                            Msg::Tap(i)
+                        },
+                    )
+                    .on_long(Msg::Long(i))
+                    .el(),
+                );
             }
             list.el()
         };
 
         let bar = if self.selecting {
             let mut r = row(vec![]).gap(S);
-            r = r.flex(1, secondary("Copy", Msg::Copy).el()).flex(1, secondary("Cut", Msg::Cut).el());
+            r = r
+                .flex(1, secondary("Copy", Msg::Copy).el())
+                .flex(1, secondary("Cut", Msg::Cut).el());
             if self.selected.len() == 1 {
                 r = r.flex(1, secondary("Rename", Msg::RenameStart).el());
             }
             r.flex(1, secondary("Delete", Msg::Delete).el())
         } else {
-            let mut r = row(vec![]).gap(S).flex(1, secondary("New folder", Msg::NewFolder).el());
+            let mut r = row(vec![])
+                .gap(S)
+                .flex(1, secondary("New folder", Msg::NewFolder).el());
             if !self.clip.is_empty() {
-                r = r.flex(1, primary(format!("Paste ({})", self.clip.paths().len()), Msg::Paste).el());
+                r = r.flex(
+                    1,
+                    primary(format!("Paste ({})", self.clip.paths().len()), Msg::Paste).el(),
+                );
             }
             r.flex(1, secondary(self.sort_label(), Msg::Sort).el())
         };
 
         let mut body = column(vec![top.el()]).flex(1, content);
         if pages > 1 {
-            body = body.push(padding(Insets::xy(MARGIN, 0), pager(self.page.min(pages - 1), pages, Msg::Page(-1), Msg::Page(1)).el()).el());
+            body = body.push(
+                padding(
+                    Insets::xy(MARGIN, 0),
+                    pager(self.page.min(pages - 1), pages, Msg::Page(-1), Msg::Page(1)).el(),
+                )
+                .el(),
+            );
         }
         body = body.push(padding(Insets::new(S, MARGIN, L, MARGIN), bar.el()).el());
         body.el()
@@ -461,7 +579,15 @@ impl FilesApp {
     fn view_details(&self, e: &Entry) -> El<Msg> {
         let mut col = column(vec![
             label(&e.name, HEADLINE).lines(2).el(),
-            label(format!("{}   {}", human_size(e.size), e.modified.map(fmt_date).unwrap_or_default()), BODY.color(INK_2)).el(),
+            label(
+                format!(
+                    "{}   {}",
+                    human_size(e.size),
+                    e.modified.map(fmt_date).unwrap_or_default()
+                ),
+                BODY.color(INK_2),
+            )
+            .el(),
             label(format!("Type: {}", class_name(e.class)), BODY.color(INK_2)).el(),
         ])
         .gap(M)
@@ -470,7 +596,9 @@ impl FilesApp {
             col = col.push(primary("Open in Rosie", Msg::OpenInRosie).el());
             col = col.push(
                 label(
-                    self.note.clone().unwrap_or_else(|| "Rosie opens it and this app closes.".into()),
+                    self.note
+                        .clone()
+                        .unwrap_or_else(|| "Rosie opens it and this app closes.".into()),
                     CAPTION,
                 )
                 .lines(3)
@@ -493,7 +621,12 @@ impl FilesApp {
             .flex(1, text_field::<Msg>(text, hint).focused(true).el())
             .push(quiet("Cancel", Msg::Back).el());
         let col = column(vec![top.el()]).spacer();
-        if self.hw { col.el() } else { col.push(keyboard(self.kb, Msg::Key).enter_label(enter).el()).el() }
+        if self.hw {
+            col.el()
+        } else {
+            col.push(keyboard(self.kb, Msg::Key).enter_label(enter).el())
+                .el()
+        }
     }
 
     /// Root paths in a description become the root's label.
@@ -518,30 +651,64 @@ impl FilesApp {
                 ConflictPolicy::Rename => 2,
             };
             col = col.push(label("When a name already exists:", CAPTION).el());
-            col = col.push(segmented(vec!["Skip".into(), "Overwrite".into(), "Keep both".into()], sel, Msg::Policy).el());
+            col = col.push(
+                segmented(
+                    vec!["Skip".into(), "Overwrite".into(), "Keep both".into()],
+                    sel,
+                    Msg::Policy,
+                )
+                .el(),
+            );
         }
         col = col.spacer();
         col = col.push(
-            row(vec![]).gap(S).flex(1, secondary("Cancel", Msg::Back).el()).flex(1, primary(label_, Msg::Confirm).el()).el(),
+            row(vec![])
+                .gap(S)
+                .flex(1, secondary("Cancel", Msg::Back).el())
+                .flex(1, primary(label_, Msg::Confirm).el())
+                .el(),
         );
         col.el()
     }
 
     fn view_progress(&self) -> El<Msg> {
-        let p = self.run.as_ref().map(|r| r.progress.lock().unwrap().clone()).unwrap_or_default();
+        let p = self
+            .run
+            .as_ref()
+            .map(|r| r.progress.lock().unwrap().clone())
+            .unwrap_or_default();
         view_progress_of(&p)
     }
 }
 
 fn view_progress_of(p: &crate::op::Progress) -> El<Msg> {
-    let f = if p.bytes_total == 0 { 0.0 } else { p.bytes_done as f32 / p.bytes_total as f32 };
-    let cur = p.current.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let f = if p.bytes_total == 0 {
+        0.0
+    } else {
+        p.bytes_done as f32 / p.bytes_total as f32
+    };
+    let cur = p
+        .current
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     column(vec![
         label("Working...", HEADLINE).el(),
         label(cur, BODY).lines(2).el(),
-        progress(f).label(format!("{}%", (f * 100.0).round() as u32)).el(),
-        label(format!("{} of {} files, {} of {}", p.files_done, p.files_total, human_size(p.bytes_done), human_size(p.bytes_total)), CAPTION)
+        progress(f)
+            .label(format!("{}%", (f * 100.0).round() as u32))
             .el(),
+        label(
+            format!(
+                "{} of {} files, {} of {}",
+                p.files_done,
+                p.files_total,
+                human_size(p.bytes_done),
+                human_size(p.bytes_total)
+            ),
+            CAPTION,
+        )
+        .el(),
     ])
     .gap(L)
     .padding(Insets::xy(MARGIN, XXL))
@@ -561,7 +728,10 @@ fn class_name(c: FileClass) -> &'static str {
 
 /// YYYY-MM-DD (UTC).
 pub fn fmt_date(t: SystemTime) -> String {
-    let secs = t.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let secs = t
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
     let z = secs.div_euclid(86400) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -582,10 +752,18 @@ impl RosieApp for FilesApp {
             Screen::Roots => ("Files".to_string(), self.view_roots()),
             Screen::Browse => ("Files".to_string(), self.view_browse()),
             Screen::Details(e) => ("Details".to_string(), self.view_details(e)),
-            Screen::Prompt { kind, text, .. } => {
-                (if *kind == PromptKind::Rename { "Rename" } else { "New folder" }.to_string(), self.view_prompt(*kind, text))
+            Screen::Prompt { kind, text, .. } => (
+                if *kind == PromptKind::Rename {
+                    "Rename"
+                } else {
+                    "New folder"
+                }
+                .to_string(),
+                self.view_prompt(*kind, text),
+            ),
+            Screen::Confirm { plan, label, .. } => {
+                ("Confirm".to_string(), self.view_confirm(plan, label))
             }
-            Screen::Confirm { plan, label, .. } => ("Confirm".to_string(), self.view_confirm(plan, label)),
             Screen::Progress => ("Working".to_string(), self.view_progress()),
             Screen::Notice(s) => (
                 "Files".to_string(),
@@ -615,7 +793,9 @@ impl RosieApp for FilesApp {
                 return screen;
             }
             Msg::Tap(i) => {
-                let Some(e) = self.entries.get(i).cloned() else { return Flow::Stay };
+                let Some(e) = self.entries.get(i).cloned() else {
+                    return Flow::Stay;
+                };
                 if e.is_dir() {
                     self.load(e.path);
                 } else {
@@ -643,7 +823,11 @@ impl RosieApp for FilesApp {
                 self.selected.clear();
             }
             Msg::Copy | Msg::Cut => {
-                let mode = if matches!(msg, Msg::Copy) { ClipMode::Copy } else { ClipMode::Cut };
+                let mode = if matches!(msg, Msg::Copy) {
+                    ClipMode::Copy
+                } else {
+                    ClipMode::Cut
+                };
                 self.clip.set(mode, self.selection_or_error());
                 self.selecting = false;
                 self.selected.clear();
@@ -655,8 +839,15 @@ impl RosieApp for FilesApp {
             }
             Msg::RenameStart => {
                 if let [p] = self.selected.as_slice() {
-                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    self.screen = Screen::Prompt { kind: PromptKind::Rename, text: name, target: p.clone() };
+                    let name = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.screen = Screen::Prompt {
+                        kind: PromptKind::Rename,
+                        text: name,
+                        target: p.clone(),
+                    };
                     self.kb = KeyboardState::default();
                     return screen;
                 }
@@ -664,17 +855,31 @@ impl RosieApp for FilesApp {
             }
             Msg::NewFolder => {
                 if let Some(d) = self.dir.clone() {
-                    self.screen = Screen::Prompt { kind: PromptKind::Mkdir, text: String::new(), target: d };
+                    self.screen = Screen::Prompt {
+                        kind: PromptKind::Mkdir,
+                        text: String::new(),
+                        target: d,
+                    };
                     self.kb = KeyboardState::default();
                 }
                 return screen;
             }
             Msg::Paste => {
-                let Some(d) = self.dir.clone() else { return Flow::Stay };
+                let Some(d) = self.dir.clone() else {
+                    return Flow::Stay;
+                };
                 match self.clip.paste(&self.roots, &d, ConflictPolicy::Skip) {
                     Ok(plan) => {
-                        let label = if self.clip.mode() == Some(ClipMode::Cut) { "Move" } else { "Copy" };
-                        self.screen = Screen::Confirm { plan, label, paste: true };
+                        let label = if self.clip.mode() == Some(ClipMode::Cut) {
+                            "Move"
+                        } else {
+                            "Copy"
+                        };
+                        self.screen = Screen::Confirm {
+                            plan,
+                            label,
+                            paste: true,
+                        };
                     }
                     Err(e) => self.screen = Screen::Notice(e.to_string()),
                 }
@@ -700,11 +905,17 @@ impl RosieApp for FilesApp {
             }
             Msg::Policy(i) => {
                 if let Screen::Confirm { plan, .. } = &mut self.screen {
-                    plan.policy = [ConflictPolicy::Skip, ConflictPolicy::Overwrite, ConflictPolicy::Rename][i.min(2)];
+                    plan.policy = [
+                        ConflictPolicy::Skip,
+                        ConflictPolicy::Overwrite,
+                        ConflictPolicy::Rename,
+                    ][i.min(2)];
                 }
             }
             Msg::Confirm => {
-                if let Screen::Confirm { plan, paste, .. } = std::mem::replace(&mut self.screen, Screen::Progress) {
+                if let Screen::Confirm { plan, paste, .. } =
+                    std::mem::replace(&mut self.screen, Screen::Progress)
+                {
                     self.start_run(plan, paste);
                 }
                 return screen;
@@ -751,7 +962,6 @@ impl RosieApp for FilesApp {
             _ => None,
         }
     }
-
 
     fn typed(&mut self, key: TypedKey, cx: &mut Ctx) -> Option<Msg> {
         // Text goes into the field while one is open; otherwise navigate as by default.
@@ -820,22 +1030,33 @@ mod tests {
         app.screen = Screen::Progress;
         let code = rosie_app::run_with(app, p, AppEnv::from_lookup(|_| None)).unwrap();
         assert_eq!(code, 0);
-        let dir = std::path::PathBuf::from(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into())).join("screens");
+        let dir = std::path::PathBuf::from(
+            std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()),
+        )
+        .join("screens");
         std::fs::create_dir_all(&dir).unwrap();
-        h.borrow().save_png(&dir.join("files-progress.png")).unwrap();
+        h.borrow()
+            .save_png(&dir.join("files-progress.png"))
+            .unwrap();
     }
 
     #[test]
     fn dates() {
         assert_eq!(fmt_date(SystemTime::UNIX_EPOCH), "1970-01-01");
-        assert_eq!(fmt_date(SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_774_400)), "2026-12-09");
+        assert_eq!(
+            fmt_date(SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_774_400)),
+            "2026-12-09"
+        );
     }
 
     #[test]
     fn roots_from_env() {
         let env = AppEnv::from_lookup(|k| (k == "ROSIE_SIM_ROOT").then(|| "/s".to_string()));
         assert_eq!(internal_root(&env), PathBuf::from("/s/books"));
-        assert!(extra_roots(&env)().is_empty(), "no sd folder in the sim root");
+        assert!(
+            extra_roots(&env)().is_empty(),
+            "no sd folder in the sim root"
+        );
         let env = AppEnv::from_lookup(|k| (k == "ROSIE_BOOKS").then(|| "/b".to_string()));
         assert_eq!(internal_root(&env), PathBuf::from("/b"));
     }

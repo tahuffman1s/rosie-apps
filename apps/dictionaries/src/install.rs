@@ -46,7 +46,10 @@ pub struct Paths {
 
 impl Paths {
     pub fn new(books: &Path, data: &Path) -> Paths {
-        Paths { dicts: books.join("dictionaries"), data: data.to_path_buf() }
+        Paths {
+            dicts: books.join("dictionaries"),
+            data: data.to_path_buf(),
+        }
     }
     pub fn downloads(&self) -> PathBuf {
         self.data.join("downloads")
@@ -63,7 +66,11 @@ impl Paths {
     /// Whether the data folder and the dictionaries folder are on one filesystem.
     fn same_volume(&self) -> bool {
         use std::os::unix::fs::MetadataExt;
-        let dev = |p: &Path| existing_ancestor(p).and_then(|a| fs::metadata(a).ok()).map(|m| m.dev());
+        let dev = |p: &Path| {
+            existing_ancestor(p)
+                .and_then(|a| fs::metadata(a).ok())
+                .map(|m| m.dev())
+        };
         matches!((dev(&self.data), dev(&self.dicts)), (Some(a), Some(b)) if a == b)
     }
 }
@@ -112,7 +119,15 @@ pub struct Installed {
 
 impl Installed {
     pub fn id(&self) -> String {
-        self.record.as_ref().map(|r| r.id.clone()).unwrap_or_else(|| self.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+        self.record
+            .as_ref()
+            .map(|r| r.id.clone())
+            .unwrap_or_else(|| {
+                self.dir
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
     }
 }
 
@@ -120,7 +135,9 @@ impl Installed {
 /// reader looks) and loose `.ifo` files at the top. Dot folders are scratch and skipped.
 pub fn installed(paths: &Paths) -> Vec<Installed> {
     let mut out = Vec::new();
-    let Ok(rd) = fs::read_dir(&paths.dicts) else { return out };
+    let Ok(rd) = fs::read_dir(&paths.dicts) else {
+        return out;
+    };
     let mut loose = Vec::new();
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
@@ -134,16 +151,27 @@ pub fn installed(paths: &Paths) -> Vec<Installed> {
             let mut ifos = Vec::new();
             collect_ifos(&p, 1, &mut ifos);
             ifos.sort();
-            let record = fs::read(p.join(RECORD)).ok().and_then(|b| serde_json::from_slice::<Record>(&b).ok()).filter(|r| r.id == name);
+            let record = fs::read(p.join(RECORD))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Record>(&b).ok())
+                .filter(|r| r.id == name);
             if !ifos.is_empty() || record.is_some() {
-                out.push(Installed { dir: p, ifos, record });
+                out.push(Installed {
+                    dir: p,
+                    ifos,
+                    record,
+                });
             }
         } else if is_ifo(&p) {
             loose.push(p);
         }
     }
     for ifo in loose {
-        out.push(Installed { dir: paths.dicts.clone(), ifos: vec![ifo], record: None });
+        out.push(Installed {
+            dir: paths.dicts.clone(),
+            ifos: vec![ifo],
+            record: None,
+        });
     }
     out
 }
@@ -169,7 +197,9 @@ fn collect_ifos(d: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 /// The install record of `id`, if this app installed it.
 pub fn record(paths: &Paths, id: &str) -> Option<Record> {
     let b = fs::read(paths.dir(id).join(RECORD)).ok()?;
-    serde_json::from_slice::<Record>(&b).ok().filter(|r| r.id == id)
+    serde_json::from_slice::<Record>(&b)
+        .ok()
+        .filter(|r| r.id == id)
 }
 
 /// Bytes used by the files directly in `dir` and one level below.
@@ -197,7 +227,10 @@ pub enum Phase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallError {
     /// Before anything was fetched: the volume is too full.
-    NoSpace { need: u64, have: u64 },
+    NoSpace {
+        need: u64,
+        have: u64,
+    },
     Download(DownloadError),
     Unpack(String),
     /// The unpacked dictionary did not open or did not answer the sample lookup.
@@ -214,9 +247,13 @@ impl InstallError {
             }
             InstallError::Download(e) => e.message(),
             InstallError::Unpack(m) => m.clone(),
-            InstallError::Check(m) => format!("The downloaded dictionary does not work ({m}). Nothing was installed."),
+            InstallError::Check(m) => {
+                format!("The downloaded dictionary does not work ({m}). Nothing was installed.")
+            }
             InstallError::Io(m) => format!("Could not write the dictionary: {m}"),
-            InstallError::Cancelled => "Cancelled. The part already downloaded is kept for next time.".into(),
+            InstallError::Cancelled => {
+                "Cancelled. The part already downloaded is kept for next time.".into()
+            }
         }
     }
 }
@@ -264,10 +301,15 @@ pub fn free(paths: &Paths, free: &dyn Fn(&Path) -> io::Result<u64>) -> Option<u6
 /// and a margin. An already complete download counts as downloaded.
 pub fn space_needed(paths: &Paths, e: &Entry) -> u64 {
     let dest = paths.downloads().join(e.file_name());
-    let have = if fs::metadata(&dest).map(|m| m.len() == e.size).unwrap_or(false) {
+    let have = if fs::metadata(&dest)
+        .map(|m| m.len() == e.size)
+        .unwrap_or(false)
+    {
         e.size
     } else {
-        fs::metadata(part_of(&dest)).map(|m| m.len().min(e.size)).unwrap_or(0)
+        fs::metadata(part_of(&dest))
+            .map(|m| m.len().min(e.size))
+            .unwrap_or(0)
     };
     (e.size - have) + e.installed_size + SPACE_MARGIN
 }
@@ -300,7 +342,18 @@ pub fn install(
     let dest = paths.downloads().join(e.file_name());
     progress(Phase::Download, 0, e.size);
     let size = e.size;
-    download::fetch_verified(t, &e.urls, e.size, &e.sha256, &dest, e.installed_size, free_fn, &mut |d| progress(Phase::Download, d, size), cancel).map_err(|err| match err {
+    download::fetch_verified(
+        t,
+        &e.urls,
+        e.size,
+        &e.sha256,
+        &dest,
+        e.installed_size,
+        free_fn,
+        &mut |d| progress(Phase::Download, d, size),
+        cancel,
+    )
+    .map_err(|err| match err {
         DownloadError::Cancelled => InstallError::Cancelled,
         DownloadError::NoSpace { need, have } => InstallError::NoSpace { need, have },
         other => InstallError::Download(other),
@@ -310,7 +363,11 @@ pub fn install(
     }
 
     let same = paths.same_volume();
-    let staging = if same { paths.staging_root().join(&e.id) } else { paths.dicts.join(format!(".{}.tmp", e.id)) };
+    let staging = if same {
+        paths.staging_root().join(&e.id)
+    } else {
+        paths.dicts.join(format!(".{}.tmp", e.id))
+    };
     remove_tree(&staging);
     fs::create_dir_all(&staging)?;
     let result = build(e, &dest, &staging, progress, cancel).and_then(|rec| {
@@ -332,26 +389,53 @@ pub fn install(
 }
 
 /// Unpack into `staging`, check, and write the licence notes and record.
-fn build(e: &Entry, archive: &Path, staging: &Path, progress: &mut dyn FnMut(Phase, u64, u64), cancel: &AtomicBool) -> Result<Record, InstallError> {
+fn build(
+    e: &Entry,
+    archive: &Path,
+    staging: &Path,
+    progress: &mut dyn FnMut(Phase, u64, u64),
+    cancel: &AtomicBool,
+) -> Result<Record, InstallError> {
     let size = e.size;
     progress(Phase::Unpack, 0, size);
     let limits = unpack_limits(e);
-    let un = unpack::unpack(e.format, archive, staging, &e.id, Some(&e.name), &limits, &mut |d| progress(Phase::Unpack, d.min(size), size), cancel).map_err(unpack_err)?;
+    let un = unpack::unpack(
+        e.format,
+        archive,
+        staging,
+        &e.id,
+        Some(&e.name),
+        &limits,
+        &mut |d| progress(Phase::Unpack, d.min(size), size),
+        cancel,
+    )
+    .map_err(unpack_err)?;
     progress(Phase::Check, 0, 1);
-    let dict = rosie_dict::Dictionary::open(&un.ifo).map_err(|x| InstallError::Check(x.to_string()))?;
+    let dict =
+        rosie_dict::Dictionary::open(&un.ifo).map_err(|x| InstallError::Check(x.to_string()))?;
     if dict.word_count() == 0 {
         return Err(InstallError::Check("it has no entries".into()));
     }
     if !e.sample.is_empty() {
         match dict.lookup(&e.sample) {
             Ok(v) if !v.is_empty() => {}
-            Ok(_) => return Err(InstallError::Check(format!("\u{201c}{}\u{201d} is missing", e.sample))),
+            Ok(_) => {
+                return Err(InstallError::Check(format!(
+                    "\u{201c}{}\u{201d} is missing",
+                    e.sample
+                )))
+            }
             Err(x) => return Err(InstallError::Check(x.to_string())),
         }
     }
     let words = dict.word_count() as u64;
     drop(dict);
-    let docs: Vec<String> = un.docs.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+    let docs: Vec<String> = un
+        .docs
+        .iter()
+        .filter_map(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .collect();
     let mut rec = Record {
         id: e.id.clone(),
         name: e.name.clone(),
@@ -367,13 +451,20 @@ fn build(e: &Entry, archive: &Path, staging: &Path, progress: &mut dyn FnMut(Pha
         sha256: e.sha256.clone(),
         words,
         bytes: 0,
-        ifo: un.ifo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        ifo: un
+            .ifo
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         sample: e.sample.clone(),
         docs,
     };
     fs::write(staging.join(ABOUT), about_text(&rec))?;
     rec.bytes = dir_size(staging);
-    fs::write(staging.join(RECORD), serde_json::to_vec_pretty(&rec).map_err(|x| InstallError::Io(x.to_string()))?)?;
+    fs::write(
+        staging.join(RECORD),
+        serde_json::to_vec_pretty(&rec).map_err(|x| InstallError::Io(x.to_string()))?,
+    )?;
     progress(Phase::Check, 1, 1);
     Ok(rec)
 }
@@ -382,7 +473,11 @@ fn build(e: &Entry, archive: &Path, staging: &Path, progress: &mut dyn FnMut(Pha
 /// (whose plain `.dict` is often 4-6 times the installed, compressed size) pass.
 pub fn unpack_limits(e: &Entry) -> crate::archive::Limits {
     let cap = e.installed_size.saturating_mul(16).max(256 << 20);
-    crate::archive::Limits { max_entries: 2000, max_total: cap, max_file: cap }
+    crate::archive::Limits {
+        max_entries: 2000,
+        max_total: cap,
+        max_file: cap,
+    }
 }
 
 /// The human-readable note written beside the dictionary.
@@ -390,7 +485,11 @@ pub fn about_text(r: &Record) -> String {
     let langs = if r.from == r.to {
         crate::lang::name(&r.from).to_string()
     } else {
-        format!("{} to {}", crate::lang::name(&r.from), crate::lang::name(&r.to))
+        format!(
+            "{} to {}",
+            crate::lang::name(&r.from),
+            crate::lang::name(&r.to)
+        )
     };
     let mut s = format!(
         "{}\n{langs}, {} headwords\n\nSource: {}, edition {}\nDownloaded from: {}\nSHA-256: {}\n\nLicence: {} ({})\n{}\n",
@@ -400,9 +499,14 @@ pub fn about_text(r: &Record) -> String {
         s.push_str(&format!("Homepage: {}\n", r.homepage));
     }
     if !r.docs.is_empty() {
-        s.push_str(&format!("\nThe licence and notes that came with the dictionary are in this folder: {}.\n", r.docs.join(", ")));
+        s.push_str(&format!(
+            "\nThe licence and notes that came with the dictionary are in this folder: {}.\n",
+            r.docs.join(", ")
+        ));
     }
-    s.push_str("\nInstalled by the Dictionaries app of eros. Remove it there, or delete this folder.\n");
+    s.push_str(
+        "\nInstalled by the Dictionaries app of eros. Remove it there, or delete this folder.\n",
+    );
     s
 }
 
@@ -430,10 +534,18 @@ fn swap_in(paths: &Paths, id: &str, staging: &Path, same: bool) -> Result<(), In
 }
 
 fn trash_slot(paths: &Paths, id: &str, same: bool) -> PathBuf {
-    let base = if same { paths.trash_root() } else { paths.dicts.clone() };
+    let base = if same {
+        paths.trash_root()
+    } else {
+        paths.dicts.clone()
+    };
     let _ = fs::create_dir_all(&base);
     for n in 0.. {
-        let p = if same { base.join(format!("{id}-{n}")) } else { base.join(format!(".{id}.old{n}")) };
+        let p = if same {
+            base.join(format!("{id}-{n}"))
+        } else {
+            base.join(format!(".{id}.old{n}"))
+        };
         if !p.exists() {
             return p;
         }
@@ -479,12 +591,19 @@ pub fn cleanup(paths: &Paths, cat: &Catalogue) {
     if let Ok(rd) = fs::read_dir(&paths.dicts) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with('.') && (n.ends_with(".tmp") || n.contains(".old")) && e.path().is_dir() {
+            if n.starts_with('.')
+                && (n.ends_with(".tmp") || n.contains(".old"))
+                && e.path().is_dir()
+            {
                 remove_tree(&e.path());
             }
         }
     }
-    let keep: std::collections::HashSet<String> = cat.dictionaries.iter().flat_map(|d| [d.file_name(), format!("{}.part", d.file_name())]).collect();
+    let keep: std::collections::HashSet<String> = cat
+        .dictionaries
+        .iter()
+        .flat_map(|d| [d.file_name(), format!("{}.part", d.file_name())])
+        .collect();
     if let Ok(rd) = fs::read_dir(paths.downloads()) {
         for e in rd.flatten() {
             if !keep.contains(&*e.file_name().to_string_lossy()) {
@@ -496,7 +615,8 @@ pub fn cleanup(paths: &Paths, cat: &Catalogue) {
 
 /// Whether the catalogue has a different edition of an installed dictionary.
 pub fn update_available(rec: &Record, cat: &Catalogue) -> bool {
-    cat.get(&rec.id).is_some_and(|e| e.edition != rec.edition || e.sha256 != rec.sha256)
+    cat.get(&rec.id)
+        .is_some_and(|e| e.edition != rec.edition || e.sha256 != rec.sha256)
 }
 
 #[cfg(test)]

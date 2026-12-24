@@ -48,7 +48,12 @@ pub struct MoonView {
 }
 
 pub fn moon(elongation: f64, south: bool, size: u32) -> MoonView {
-    MoonView { elongation, south, size, r: ZERO }
+    MoonView {
+        elongation,
+        south,
+        size,
+        r: ZERO,
+    }
 }
 
 impl MoonView {
@@ -56,7 +61,9 @@ impl MoonView {
     fn mask(&self, d: u32, inside: impl Fn(f32, f32) -> bool) -> Vec<u8> {
         const N: u32 = 4;
         let flip = if self.south { -1.0 } else { 1.0 };
-        let at = |p: u32, s: u32| ((p as f32 + (s as f32 + 0.5) / N as f32) * 2.0 / d as f32 - 1.0) * flip;
+        let at = |p: u32, s: u32| {
+            ((p as f32 + (s as f32 + 0.5) / N as f32) * 2.0 / d as f32 - 1.0) * flip
+        };
         let mut out = Vec::with_capacity((d * d) as usize);
         for y in 0..d {
             for x in 0..d {
@@ -81,13 +88,32 @@ impl<M> Widget<M> for MoonView {
     }
     fn draw(&self, _: &mut Ctx, c: &mut Canvas) {
         let d = self.size.min(self.r.w).min(self.r.h);
-        let (x, y) = (self.r.x + (self.r.w - d) as i32 / 2, self.r.y + (self.r.h - d) as i32 / 2);
-        let sea = |px: f32, py: f32| SEAS.iter().any(|(sx, sy, r)| (px - sx).powi(2) + (py - sy).powi(2) <= r * r);
+        let (x, y) = (
+            self.r.x + (self.r.w - d) as i32 / 2,
+            self.r.y + (self.r.h - d) as i32 / 2,
+        );
+        let sea = |px: f32, py: f32| {
+            SEAS.iter()
+                .any(|(sx, sy, r)| (px - sx).powi(2) + (py - sy).powi(2) <= r * r)
+        };
         c.blend_mask(x, y, d, d, &self.mask(d, |_, _| true), PAPER);
         c.blend_mask(x, y, d, d, &self.mask(d, sea), FILL);
-        c.blend_mask(x, y, d, d, &self.mask(d, |px, py| dark(self.elongation, px, py)), INK_2);
+        c.blend_mask(
+            x,
+            y,
+            d,
+            d,
+            &self.mask(d, |px, py| dark(self.elongation, px, py)),
+            INK_2,
+        );
         let (rad, width) = (d as f32 / 2.0, if d > 100 { 3.0 } else { 2.0 });
-        c.stroke_circle(x as f32 + rad, y as f32 + rad, rad - width / 2.0, width, INK);
+        c.stroke_circle(
+            x as f32 + rad,
+            y as f32 + rad,
+            rad - width / 2.0,
+            width,
+            INK,
+        );
     }
     fn rect(&self) -> Rect {
         self.r
@@ -110,12 +136,22 @@ pub struct SunPath {
 }
 
 /// `labels` are written under 6, 12 and 18 o'clock.
-pub fn sun_path(from: i64, to: i64, at: (f64, f64), now: Option<i64>, labels: [String; 3]) -> SunPath {
+pub fn sun_path(
+    from: i64,
+    to: i64,
+    at: (f64, f64),
+    now: Option<i64>,
+    labels: [String; 3],
+) -> SunPath {
     let height = |t: f64| sun_altitude(t, at) - SUN_EDGE;
     let span = (to - from) as f64;
     SunPath {
-        heights: (0..=POINTS).map(|i| height(from as f64 + span * i as f64 / POINTS as f64)).collect(),
-        now: now.filter(|t| (from..to).contains(t)).map(|t| (((t - from) as f64 / span) as f32, height(t as f64))),
+        heights: (0..=POINTS)
+            .map(|i| height(from as f64 + span * i as f64 / POINTS as f64))
+            .collect(),
+        now: now
+            .filter(|t| (from..to).contains(t))
+            .map(|t| (((t - from) as f64 / span) as f32, height(t as f64))),
         labels,
         r: ZERO,
     }
@@ -143,22 +179,44 @@ impl<M> Widget<M> for SunPath {
         for px in 0..r.w {
             let p = px as f32 / r.w as f32 * POINTS as f32;
             let i = (p as usize).min(POINTS - 1);
-            let h = self.heights[i] + (self.heights[i + 1] - self.heights[i]) * f64::from(p - i as f32);
+            let h =
+                self.heights[i] + (self.heights[i + 1] - self.heights[i]) * f64::from(p - i as f32);
             if h > 0.0 {
                 let t = y(h);
-                c.fill_rect(Rect::new(r.x + px as i32, t as i32, 1, (horizon - t).max(0.0) as u32), FILL);
+                c.fill_rect(
+                    Rect::new(r.x + px as i32, t as i32, 1, (horizon - t).max(0.0) as u32),
+                    FILL,
+                );
             }
         }
         c.line(r.x as f32, horizon, r.right() as f32, horizon, 2.0, INK);
         for i in 0..POINTS {
             let (a, b) = (self.heights[i], self.heights[i + 1]);
-            let (width, grey) = if a + b > 0.0 { (3.0, INK) } else { (2.0, INK_3) };
+            let (width, grey) = if a + b > 0.0 {
+                (3.0, INK)
+            } else {
+                (2.0, INK_3)
+            };
             c.line(x(part(i)), y(a), x(part(i + 1)), y(b), width, grey);
         }
         for (i, l) in self.labels.iter().enumerate() {
             let mid = x((i + 1) as f32 / 4.0) as i32;
-            c.line(mid as f32, horizon - 5.0, mid as f32, horizon + 5.0, 2.0, INK);
-            cx.text.draw(c, l, &CAPTION, Rect::new(mid - 80, r.bottom() - LABELS_H as i32 + 2, 160, LABELS_H), TextAlign::Center, Some(1));
+            c.line(
+                mid as f32,
+                horizon - 5.0,
+                mid as f32,
+                horizon + 5.0,
+                2.0,
+                INK,
+            );
+            cx.text.draw(
+                c,
+                l,
+                &CAPTION,
+                Rect::new(mid - 80, r.bottom() - LABELS_H as i32 + 2, 160, LABELS_H),
+                TextAlign::Center,
+                Some(1),
+            );
         }
         if let Some((p, h)) = self.now {
             c.fill_circle(x(p), y(h), DOT, PAPER);
@@ -181,11 +239,23 @@ mod tests {
     #[test]
     fn the_light_comes_from_the_right_side() {
         assert!(dark(0.0, 0.0, 0.0) && dark(1.0, 0.9, 0.0), "new");
-        assert!(!dark(45.0, 0.9, 0.0) && dark(45.0, 0.0, 0.0), "waxing crescent");
-        assert!(!dark(135.0, 0.0, 0.0) && dark(135.0, -0.9, 0.0), "waxing gibbous");
+        assert!(
+            !dark(45.0, 0.9, 0.0) && dark(45.0, 0.0, 0.0),
+            "waxing crescent"
+        );
+        assert!(
+            !dark(135.0, 0.0, 0.0) && dark(135.0, -0.9, 0.0),
+            "waxing gibbous"
+        );
         assert!(!dark(180.0, 0.9, 0.0) && !dark(180.0, -0.9, 0.0), "full");
-        assert!(!dark(225.0, 0.0, 0.0) && dark(225.0, 0.9, 0.0), "waning gibbous");
-        assert!(!dark(315.0, -0.9, 0.0) && dark(315.0, 0.0, 0.0), "waning crescent");
+        assert!(
+            !dark(225.0, 0.0, 0.0) && dark(225.0, 0.9, 0.0),
+            "waning gibbous"
+        );
+        assert!(
+            !dark(315.0, -0.9, 0.0) && dark(315.0, 0.0, 0.0),
+            "waning crescent"
+        );
     }
 
     #[test]
@@ -194,7 +264,10 @@ mod tests {
             let m = moon(e, false, 200);
             let sum = |v: Vec<u8>| v.iter().map(|b| f64::from(*b)).sum::<f64>();
             let lit = 1.0 - sum(m.mask(200, |x, y| dark(e, x, y))) / sum(m.mask(200, |_, _| true));
-            assert!((lit - (1.0 - e.to_radians().cos()) / 2.0).abs() < 0.01, "{e}: {lit}");
+            assert!(
+                (lit - (1.0 - e.to_radians().cos()) / 2.0).abs() < 0.01,
+                "{e}: {lit}"
+            );
         }
     }
 }

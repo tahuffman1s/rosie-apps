@@ -23,7 +23,11 @@ pub fn real_factory() -> TransportFactory {
 }
 
 pub fn offline_factory() -> TransportFactory {
-    Arc::new(|_| Arc::new(crate::support::FailingTransport(rosie_calendar::caldav::http::NetError::Offline)) as Arc<dyn Transport>)
+    Arc::new(|_| {
+        Arc::new(crate::support::FailingTransport(
+            rosie_calendar::caldav::http::NetError::Offline,
+        )) as Arc<dyn Transport>
+    })
 }
 
 impl Rig {
@@ -31,7 +35,10 @@ impl Rig {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("eros/calendar")).unwrap();
         std::fs::create_dir_all(root.path().join("data")).unwrap();
-        Rig { root, offline: false }
+        Rig {
+            root,
+            offline: false,
+        }
     }
 
     pub fn env(&self) -> AppEnv {
@@ -56,8 +63,15 @@ impl Rig {
     pub fn app(&self) -> CalApp {
         let env = self.env();
         let store = Store::open(self.events()).unwrap();
-        let f = if self.offline { offline_factory() } else { real_factory() };
-        let opts = Options { now: sim_now, ..Options::default() };
+        let f = if self.offline {
+            offline_factory()
+        } else {
+            real_factory()
+        };
+        let opts = Options {
+            now: sim_now,
+            ..Options::default()
+        };
         let svc = CalDav::open_with(&self.data().join("caldav"), &self.events(), f, opts).unwrap();
         CalApp::with_caldav(store, svc, &env)
     }
@@ -79,13 +93,22 @@ impl Rig {
         run_with(app, p, self.env()).unwrap();
         {
             let d = probe.borrow();
-            assert!(d.inject.is_empty(), "{} of {n} messages undelivered in {seconds} ticks", d.inject.len());
-            assert!(!d.timed_out, "a background worker did not finish within the settle limit");
+            assert!(
+                d.inject.is_empty(),
+                "{} of {n} messages undelivered in {seconds} ticks",
+                d.inject.len()
+            );
+            assert!(
+                !d.timed_out,
+                "a background worker did not finish within the settle limit"
+            );
         }
         (probe, h)
     }
 }
 
 pub fn type_text(s: &str) -> Vec<Msg> {
-    s.chars().map(|c| Msg::Key(rosie_app::rosie_ui::widget::KeyPress::Char(c))).collect()
+    s.chars()
+        .map(|c| Msg::Key(rosie_app::rosie_ui::widget::KeyPress::Char(c)))
+        .collect()
 }

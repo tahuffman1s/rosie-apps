@@ -65,10 +65,22 @@ fn plant_lists(data: &Path) {
 
 /// Pictures of the made-up achievements (made up too).
 const BADGES: [[&str; 8]; 4] = [
-    ["  ####  ", " #----# ", "#-o--o-#", "#------#", "#-#--#-#", "#--##--#", " #----# ", "  ####  "],
-    ["   ##   ", "  #oo#  ", "  #oo#  ", " ###### ", " #o--o# ", " #o--o# ", " ###### ", "  #  #  "],
-    ["#      #", " #    # ", "  #oo#  ", " #oooo# ", " #oooo# ", "  #oo#  ", " #    # ", "#      #"],
-    ["   #    ", "  ###   ", " #####  ", "#######+", "  ###   ", "  ###   ", "  ###   ", "  ###   "],
+    [
+        "  ####  ", " #----# ", "#-o--o-#", "#------#", "#-#--#-#", "#--##--#", " #----# ",
+        "  ####  ",
+    ],
+    [
+        "   ##   ", "  #oo#  ", "  #oo#  ", " ###### ", " #o--o# ", " #o--o# ", " ###### ",
+        "  #  #  ",
+    ],
+    [
+        "#      #", " #    # ", "  #oo#  ", " #oooo# ", " #oooo# ", "  #oo#  ", " #    # ",
+        "#      #",
+    ],
+    [
+        "   #    ", "  ###   ", " #####  ", "#######+", "  ###   ", "  ###   ", "  ###   ",
+        "  ###   ",
+    ],
 ];
 
 /// A badge as greys, 64 by 64.
@@ -76,30 +88,47 @@ fn badge(rows: &[&str; 8]) -> rosie_app::rosie_ui::canvas::GreyImage {
     let mut c = rosie_app::rosie_ui::canvas::Canvas::new(64, 64);
     c.pixels.fill(255);
     crate::pixel::sprite(&mut c, rows, 0, 0, 8);
-    rosie_app::rosie_ui::canvas::GreyImage { width: 64, height: 64, pixels: c.pixels }
+    rosie_app::rosie_ui::canvas::GreyImage {
+        width: 64,
+        height: 64,
+        pixels: c.pixels,
+    }
 }
 
 /// A kept set of achievements for the made-up Lantern Cove (made up too), three earned.
 fn plant_cheevos(data: &Path) {
     let hash = crate::retro::hex(&crate::retro::md5(&game_file(true)));
-    let a = |id: u32, title: &str, desc: &str, points: u32, earned: bool| crate::retro::Achievement {
-        id,
-        title: title.into(),
-        description: desc.into(),
-        points,
-        badge: format!("{:05}", (id - 1) % 4 + 1),
-        // Memory nothing in the practice room sets.
-        mem: format!("0xH{:04x}=255", 0xDF00 + id),
-        earned,
-    };
+    let a =
+        |id: u32, title: &str, desc: &str, points: u32, earned: bool| crate::retro::Achievement {
+            id,
+            title: title.into(),
+            description: desc.into(),
+            points,
+            badge: format!("{:05}", (id - 1) % 4 + 1),
+            // Memory nothing in the practice room sets.
+            mem: format!("0xH{:04x}=255", 0xDF00 + id),
+            earned,
+        };
     let set = crate::retro::Set {
         game_id: 1,
         title: "Lantern Cove".into(),
         hash,
         achievements: vec![
             a(1, "First Steps", "Walk out of the lighthouse", 1, true),
-            a(2, "Lamplighter", "Light the lantern on the pier before the fog comes in", 10, true),
-            a(3, "Fog Walker", "Cross the cove at night without a light", 25, false),
+            a(
+                2,
+                "Lamplighter",
+                "Light the lantern on the pier before the fog comes in",
+                10,
+                true,
+            ),
+            a(
+                3,
+                "Fog Walker",
+                "Cross the cove at night without a light",
+                25,
+                false,
+            ),
             a(4, "Old Salt", "Catch every kind of fish", 25, true),
             a(5, "Keeper Of Keys", "Find all seven keys", 10, false),
             a(6, "Last Island", "Reach the last island", 50, false),
@@ -194,8 +223,20 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         3 * 3600 + 12 * 60,
         now - 600,
     );
-    played(&con, "Moss Runner.gb", &[(button::LEFT, 50), (button::B, 5)], 47 * 60, now - 90_000);
-    played(&con, "Paper Kites.gb", &[(button::DOWN, 14)], 5 * 60, now - 200_000);
+    played(
+        &con,
+        "Moss Runner.gb",
+        &[(button::LEFT, 50), (button::B, 5)],
+        47 * 60,
+        now - 90_000,
+    );
+    played(
+        &con,
+        "Paper Kites.gb",
+        &[(button::DOWN, 14)],
+        5 * 60,
+        now - 200_000,
+    );
     con.settings.last = Some("Lantern Cove (World).gbc".into());
     con.rescan();
     if name == "boot" {
@@ -253,7 +294,10 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     });
     if matches!(name, "achievements" | "popup") {
         plant_cheevos(&env.data);
-        con.ra = Some(crate::retro::Login { user: "Player".into(), token: "made-up".into() });
+        con.ra = Some(crate::retro::Login {
+            user: "Player".into(),
+            token: "made-up".into(),
+        });
         for (i, b) in BADGES.iter().enumerate() {
             con.badges.insert(format!("{:05}", i + 1), badge(b));
         }

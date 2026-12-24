@@ -55,7 +55,9 @@ impl NetError {
                 NetError::Other("The connection was interrupted.".into())
             }
             _ => match e.raw_os_error() {
-                Some(libc::ENETUNREACH) | Some(libc::EHOSTUNREACH) | Some(libc::ENETDOWN) => NetError::Offline,
+                Some(libc::ENETUNREACH) | Some(libc::EHOSTUNREACH) | Some(libc::ENETDOWN) => {
+                    NetError::Offline
+                }
                 _ => NetError::Other(text),
             },
         }
@@ -132,9 +134,16 @@ impl Transport for UreqTransport {
         }
         let resp = req.call().map_err(map_ureq)?;
         let status = resp.status();
-        let len = resp.header("Content-Length").and_then(|v| v.trim().parse().ok());
+        let len = resp
+            .header("Content-Length")
+            .and_then(|v| v.trim().parse().ok());
         let range_start = resp.header("Content-Range").and_then(content_range_start);
-        Ok(Response { status, len, range_start, body: Box::new(resp.into_reader()) })
+        Ok(Response {
+            status,
+            len,
+            range_start,
+            body: Box::new(resp.into_reader()),
+        })
     }
 }
 

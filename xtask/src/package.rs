@@ -16,11 +16,17 @@ fn e<E: std::fmt::Display>(e: E) -> String {
 /// Crate version from apps/<dir>/Cargo.toml (literal or workspace-inherited).
 fn crate_version(root: &Path, dir: &Path) -> Result<String> {
     let p = dir.join("Cargo.toml");
-    let t: toml::Table = fs::read_to_string(&p).map_err(|x| format!("{}: {x}", p.display()))?.parse().map_err(e)?;
+    let t: toml::Table = fs::read_to_string(&p)
+        .map_err(|x| format!("{}: {x}", p.display()))?
+        .parse()
+        .map_err(e)?;
     match t.get("package").and_then(|p| p.get("version")) {
         Some(toml::Value::String(s)) => Ok(s.clone()),
         Some(v) if v.get("workspace").is_some() => {
-            let w: toml::Table = fs::read_to_string(root.join("Cargo.toml")).map_err(e)?.parse().map_err(e)?;
+            let w: toml::Table = fs::read_to_string(root.join("Cargo.toml"))
+                .map_err(e)?
+                .parse()
+                .map_err(e)?;
             w.get("workspace")
                 .and_then(|w| w.get("package"))
                 .and_then(|p| p.get("version"))
@@ -50,7 +56,10 @@ pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<
     if dir.join("Cargo.toml").is_file() {
         let cv = crate_version(root, dir)?;
         if cv != mf.version {
-            return Err(format!("{name}: app.toml version {} != crate version {cv}", mf.version));
+            return Err(format!(
+                "{name}: app.toml version {} != crate version {cv}",
+                mf.version
+            ));
         }
     }
     let icon_rel = mf.icon.clone().unwrap_or_else(|| "icon.png".into());
@@ -58,10 +67,19 @@ pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<
     if !icon.is_file() {
         return Err(format!("{name}: missing icon {}", icon.display()));
     }
-    let bin_name = Path::new(&mf.exec).file_name().ok_or(format!("{name}: bad exec"))?;
-    let bin = root.join("target").join(target).join("release").join(bin_name);
+    let bin_name = Path::new(&mf.exec)
+        .file_name()
+        .ok_or(format!("{name}: bad exec"))?;
+    let bin = root
+        .join("target")
+        .join(target)
+        .join("release")
+        .join(bin_name);
     if !bin.is_file() {
-        return Err(format!("{name}: release binary not found: {}", bin.display()));
+        return Err(format!(
+            "{name}: release binary not found: {}",
+            bin.display()
+        ));
     }
     fs::create_dir_all(out).map_err(e)?;
     let stage = out.join(format!(".stage-{}", mf.id));
@@ -105,7 +123,9 @@ pub fn package_all(root: &Path, target: &str, out: &Path) -> Result<Vec<PathBuf>
     if dirs.is_empty() {
         return Err("no apps/*/app.toml found".into());
     }
-    dirs.iter().map(|d| package_app(root, d, target, out)).collect()
+    dirs.iter()
+        .map(|d| package_app(root, d, target, out))
+        .collect()
 }
 
 fn rfc3339_utc(secs: u64) -> String {
@@ -119,7 +139,12 @@ fn rfc3339_utc(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + (m <= 2) as i64;
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 /// app.toml text and icon bytes from a package.
@@ -134,7 +159,10 @@ fn read_package(pkg: &Path) -> Result<(Manifest, Option<Vec<u8>>)> {
         files.push((n, b));
     }
     let find = |n: &str| files.iter().find(|(f, _)| f == n).map(|(_, b)| b.clone());
-    let text = String::from_utf8(find("app.toml").ok_or(format!("{}: no app.toml inside", pkg.display()))?).map_err(e)?;
+    let text = String::from_utf8(
+        find("app.toml").ok_or(format!("{}: no app.toml inside", pkg.display()))?,
+    )
+    .map_err(e)?;
     let mf = Manifest::parse(&text).map_err(e)?;
     let icon = mf.icon.as_deref().and_then(find);
     Ok((mf, icon))
@@ -143,10 +171,14 @@ fn read_package(pkg: &Path) -> Result<(Manifest, Option<Vec<u8>>)> {
 /// Rasterise an SVG to a `size`x`size` greyscale PNG on a white background.
 fn rasterise_svg(svg: &[u8], size: u32) -> Result<Vec<u8>> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).map_err(|x| format!("icon svg: {x}"))?;
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default())
+        .map_err(|x| format!("icon svg: {x}"))?;
     let mut pm = tiny_skia::Pixmap::new(size, size).ok_or("icon svg: bad size")?;
     pm.fill(tiny_skia::Color::WHITE);
-    let ts = tiny_skia::Transform::from_scale(size as f32 / tree.size().width(), size as f32 / tree.size().height());
+    let ts = tiny_skia::Transform::from_scale(
+        size as f32 / tree.size().width(),
+        size as f32 / tree.size().height(),
+    );
     resvg::render(&tree, ts, &mut pm.as_mut());
     // Opaque after the white fill, so premultiplied == straight.
     let luma: Vec<u8> = pm
@@ -158,7 +190,10 @@ fn rasterise_svg(svg: &[u8], size: u32) -> Result<Vec<u8>> {
     let mut enc = png::Encoder::new(&mut out, size, size);
     enc.set_color(png::ColorType::Grayscale);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().map_err(e)?.write_image_data(&luma).map_err(e)?;
+    enc.write_header()
+        .map_err(e)?
+        .write_image_data(&luma)
+        .map_err(e)?;
     Ok(out)
 }
 
@@ -174,7 +209,10 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
     for p in pkgs {
         let (mf, icon) = read_package(&p)?;
         let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
-        let is_svg = mf.icon.as_deref().is_some_and(|i| i.to_ascii_lowercase().ends_with(".svg"));
+        let is_svg = mf
+            .icon
+            .as_deref()
+            .is_some_and(|i| i.to_ascii_lowercase().ends_with(".svg"));
         let (icon_png, icon_svg) = match icon {
             Some(i) if is_svg => (Some(b64(&rasterise_svg(&i, 128)?)), Some(b64(&i))),
             Some(i) => (Some(b64(&i)), None),
@@ -185,7 +223,11 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
         let permissions = mf
             .permissions
             .iter()
-            .map(|x| serde_json::to_value(x).map_err(e).map(|v| v.as_str().unwrap_or("unknown").to_string()))
+            .map(|x| {
+                serde_json::to_value(x)
+                    .map_err(e)
+                    .map(|v| v.as_str().unwrap_or("unknown").to_string())
+            })
             .collect::<Result<Vec<_>>>()?;
         apps.push(IndexEntry {
             id: mf.id,
@@ -202,11 +244,18 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
             icon_svg,
         });
     }
-    Ok(Index { format: store::INDEX_FORMAT, generated: rfc3339_utc(now), apps })
+    Ok(Index {
+        format: store::INDEX_FORMAT,
+        generated: rfc3339_utc(now),
+        apps,
+    })
 }
 
 pub fn write_index(dir: &Path, base_url: &str) -> Result<PathBuf> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(e)?.as_secs();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(e)?
+        .as_secs();
     let idx = build_index(dir, base_url, now)?;
     let path = dir.join("index.json");
     fs::write(&path, serde_json::to_string_pretty(&idx).map_err(e)? + "\n").map_err(e)?;
@@ -228,7 +277,9 @@ pub fn verify(file: &Path, pubkey: &str) -> Result<()> {
     let sig = sig_path(file);
     if file.file_name().is_some_and(|n| n == "index.json") {
         let json = fs::read(file).map_err(e)?;
-        store::verify_index(&json, &fs::read_to_string(&sig).map_err(e)?, pubkey).map(|_| ()).map_err(e)
+        store::verify_index(&json, &fs::read_to_string(&sig).map_err(e)?, pubkey)
+            .map(|_| ())
+            .map_err(e)
     } else {
         rosie_update::verify_file(file, &sig, pubkey).map_err(e)
     }
@@ -243,7 +294,11 @@ mod tests {
     fn fixture(root: &Path) {
         let app = root.join("apps/demo");
         fs::create_dir_all(&app).unwrap();
-        fs::write(app.join("Cargo.toml"), "[package]\nname=\"rosie-demo\"\nversion=\"1.2.3\"\n").unwrap();
+        fs::write(
+            app.join("Cargo.toml"),
+            "[package]\nname=\"rosie-demo\"\nversion=\"1.2.3\"\n",
+        )
+        .unwrap();
         fs::write(app.join("app.toml"), TOML).unwrap();
         fs::write(app.join("icon.png"), b"png").unwrap();
         let rel = root.join("target/t/release");
@@ -258,7 +313,11 @@ mod tests {
         let out = d.path().join("dist");
         let pkgs = package_all(d.path(), "t", &out).unwrap();
         assert_eq!(pkgs, vec![out.join("eros.demo-1.2.3.tar.gz")]);
-        assert!(fs::read_dir(&out).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().starts_with(".stage")));
+        assert!(fs::read_dir(&out).unwrap().all(|f| !f
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".stage")));
 
         let ip = write_index(&out, "https://x.test/dl/").unwrap();
         let json = fs::read(&ip).unwrap();
@@ -266,7 +325,10 @@ mod tests {
         assert_eq!(idx.format, 1);
         assert!(idx.generated.ends_with('Z'));
         let a = &idx.apps[0];
-        assert_eq!((a.id.as_str(), a.version.as_str(), a.author.as_str()), ("eros.demo", "1.2.3", "me"));
+        assert_eq!(
+            (a.id.as_str(), a.version.as_str(), a.author.as_str()),
+            ("eros.demo", "1.2.3", "me")
+        );
         assert_eq!(a.permissions, vec!["wifi"]);
         assert_eq!(a.url, "https://x.test/dl/eros.demo-1.2.3.tar.gz");
         assert_eq!(a.icon_bytes().unwrap(), b"png");
@@ -300,12 +362,18 @@ mod tests {
         let idx = build_index(&out, "https://x.test", 0).unwrap();
         let a = &idx.apps[0];
         let b64 = base64::engine::general_purpose::STANDARD;
-        assert_eq!(base64::Engine::decode(&b64, a.icon_svg.as_ref().unwrap()).unwrap(), SVG.as_bytes());
+        assert_eq!(
+            base64::Engine::decode(&b64, a.icon_svg.as_ref().unwrap()).unwrap(),
+            SVG.as_bytes()
+        );
         let dec = png::Decoder::new(std::io::Cursor::new(a.icon_bytes().unwrap()));
         let mut rd = dec.read_info().unwrap();
         let mut buf = vec![0; rd.output_buffer_size().unwrap()];
         let info = rd.next_frame(&mut buf).unwrap();
-        assert_eq!((info.width, info.height, info.color_type), (128, 128, png::ColorType::Grayscale));
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (128, 128, png::ColorType::Grayscale)
+        );
         assert!(buf[..128 * 128].iter().all(|&v| v == 0));
     }
 
@@ -317,7 +385,14 @@ mod tests {
         let pkgs = package_all(d.path(), "t", &out).unwrap();
         let idx = build_index(&out, "https://x.test", 0).unwrap();
         let (apps, data) = (d.path().join("apps-root"), d.path().join("data"));
-        let m = store::install(&idx.apps[0], &fs::read(&pkgs[0]).unwrap(), &apps, &data, "0.1.0").unwrap();
+        let m = store::install(
+            &idx.apps[0],
+            &fs::read(&pkgs[0]).unwrap(),
+            &apps,
+            &data,
+            "0.1.0",
+        )
+        .unwrap();
         assert_eq!(m.id, "eros.demo");
         assert_eq!(fs::read(apps.join("eros.demo/bin/demo")).unwrap(), b"ELF");
         assert!(apps.join("eros.demo/icon.png").is_file());
@@ -333,7 +408,11 @@ mod tests {
         let extra = d.path().join("target/t/release/demo.files/res/fonts");
         fs::create_dir_all(&extra).unwrap();
         fs::write(extra.join("a.ttf"), b"font").unwrap();
-        fs::write(d.path().join("target/t/release/demo.files/res/Choices"), b"x:1\n").unwrap();
+        fs::write(
+            d.path().join("target/t/release/demo.files/res/Choices"),
+            b"x:1\n",
+        )
+        .unwrap();
         let out = d.path().join("dist");
         let pkgs = package_all(d.path(), "t", &out).unwrap();
         assert_eq!(pkgs, vec![out.join("eros.demo-1.2.3.tar.gz")]);
@@ -344,7 +423,16 @@ mod tests {
             .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names, ["app.toml", "bin/demo", "icon.png", "res/Choices", "res/fonts/a.ttf"]);
+        assert_eq!(
+            names,
+            [
+                "app.toml",
+                "bin/demo",
+                "icon.png",
+                "res/Choices",
+                "res/fonts/a.ttf"
+            ]
+        );
     }
 
     #[test]
@@ -353,10 +441,18 @@ mod tests {
         fixture(d.path());
         let out = d.path().join("dist");
         fs::remove_file(d.path().join("apps/demo/icon.png")).unwrap();
-        assert!(package_all(d.path(), "t", &out).unwrap_err().contains("missing icon"));
+        assert!(package_all(d.path(), "t", &out)
+            .unwrap_err()
+            .contains("missing icon"));
         fs::write(d.path().join("apps/demo/icon.png"), b"p").unwrap();
-        fs::write(d.path().join("apps/demo/Cargo.toml"), "[package]\nname=\"x\"\nversion=\"9.9.9\"\n").unwrap();
-        assert!(package_all(d.path(), "t", &out).unwrap_err().contains("!= crate version"));
+        fs::write(
+            d.path().join("apps/demo/Cargo.toml"),
+            "[package]\nname=\"x\"\nversion=\"9.9.9\"\n",
+        )
+        .unwrap();
+        assert!(package_all(d.path(), "t", &out)
+            .unwrap_err()
+            .contains("!= crate version"));
     }
 
     #[test]

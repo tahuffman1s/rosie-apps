@@ -20,14 +20,22 @@ fn fx() -> Fx {
     fs::create_dir_all(&sd).unwrap();
     fs::write(books.join("a.epub"), "BOOK").unwrap();
     fs::write(books.join("b.txt"), "text").unwrap();
-    Fx { _d: d, books, sd, sim: tempfile::tempdir().unwrap() }
+    Fx {
+        _d: d,
+        books,
+        sd,
+        sim: tempfile::tempdir().unwrap(),
+    }
 }
 
 fn play(f: &Fx, script: &str) -> i32 {
     let (p, h) = headless_in(f.sim.path());
     h.borrow_mut().script = parse_script(script).unwrap();
     let sd = f.sd.clone();
-    let app = FilesApp::new(f.books.clone(), Box::new(move || vec![("SD card".to_string(), sd.clone())]));
+    let app = FilesApp::new(
+        f.books.clone(),
+        Box::new(move || vec![("SD card".to_string(), sd.clone())]),
+    );
     run_with(app, p, AppEnv::from_lookup(|_| None)).unwrap()
 }
 
@@ -57,14 +65,20 @@ fn cut_paste_moves_and_delete_removes() {
     assert!(f.sd.join("a.epub").exists() && f.sd.join("b.txt").exists());
     assert!(!f.books.join("a.epub").exists());
     // delete the folder "sub": select, Delete, confirm
-    play(&f, &format!("{ROOT0}long 400 238\ntap 663 1143\ntap 600 1120\n"));
+    play(
+        &f,
+        &format!("{ROOT0}long 400 238\ntap 663 1143\ntap 600 1120\n"),
+    );
     assert!(!f.books.join("sub").exists());
 }
 
 #[test]
 fn cancel_on_confirm_changes_nothing() {
     let f = fx();
-    play(&f, &format!("{ROOT0}long {ROW1}\ntap 663 1143\ntap 200 1120\n"));
+    play(
+        &f,
+        &format!("{ROOT0}long {ROW1}\ntap 663 1143\ntap 200 1120\n"),
+    );
     assert!(f.books.join("a.epub").exists());
 }
 
@@ -72,10 +86,16 @@ fn cancel_on_confirm_changes_nothing() {
 fn new_folder_and_rename_with_the_keyboard() {
     let f = fx();
     // New folder: type "x" (z x c row), Create (enter key)
-    play(&f, &format!("{ROOT0}tap 160 1143\ntap 208 1078\ntap 728 1155\n"));
+    play(
+        &f,
+        &format!("{ROOT0}tap 160 1143\ntap 208 1078\ntap 728 1155\n"),
+    );
     assert!(f.books.join("x").is_dir());
     // Rename the selected first row (now "sub"): rename button is 3rd of 4; append "x"
-    play(&f, &format!("{ROOT0}long 400 238\ntap 510 1143\ntap 208 1078\ntap 728 1155\n"));
+    play(
+        &f,
+        &format!("{ROOT0}long 400 238\ntap 510 1143\ntap 208 1078\ntap 728 1155\n"),
+    );
     assert!(f.books.join("subx").is_dir() && !f.books.join("sub").exists());
 }
 
@@ -86,7 +106,10 @@ fn open_in_rosie_writes_the_request_and_exits() {
     let (p, h) = headless_in(f.sim.path());
     h.borrow_mut().script = parse_script(&format!("{ROOT0}tap {ROW1}\ntap 412 330\n")).unwrap();
     let sd = f.sd.clone();
-    let app = FilesApp::new(f.books.clone(), Box::new(move || vec![("SD card".to_string(), sd.clone())]));
+    let app = FilesApp::new(
+        f.books.clone(),
+        Box::new(move || vec![("SD card".to_string(), sd.clone())]),
+    );
     let d = data.path().to_path_buf();
     let env = AppEnv::from_lookup(|k| (k == "ROSIE_APP_DATA").then(|| d.display().to_string()));
     assert_eq!(run_with(app, p, env).unwrap(), 0);

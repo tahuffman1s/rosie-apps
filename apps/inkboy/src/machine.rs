@@ -56,7 +56,10 @@ fn gamma(step: u8) -> f32 {
 static GREYS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(8);
 
 pub fn set_greys(greys: u8) {
-    GREYS.store(if greys == 4 { 4 } else { 8 }, std::sync::atomic::Ordering::Relaxed);
+    GREYS.store(
+        if greys == 4 { 4 } else { 8 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// How much of the light and the dark of Game Boy Advance pictures goes to plain white
@@ -72,11 +75,23 @@ pub fn set_contrast(step: u8) {
 static TUNING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub fn set_tuning(fast: bool, half_lines: bool, no_waits: bool) {
-    TUNING.store(fast as u8 | (half_lines as u8) << 1 | (no_waits as u8) << 2, std::sync::atomic::Ordering::Relaxed);
+    TUNING.store(
+        fast as u8 | (half_lines as u8) << 1 | (no_waits as u8) << 2,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 pub fn set_recompile(on: bool, checked: bool) {
-    RECOMPILE.store(if !on { 0 } else if checked { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+    RECOMPILE.store(
+        if !on {
+            0
+        } else if checked {
+            2
+        } else {
+            1
+        },
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 pub trait Machine: Send {
@@ -139,7 +154,8 @@ fn rgb15(c: u16) -> [u8; 3] {
 /// Whether a game file is for the Game Boy Advance: by its name, else by its header.
 pub fn is_advance(path_hint: &str, rom: &[u8]) -> bool {
     let lower = path_hint.to_ascii_lowercase();
-    lower.ends_with(".gba") || (!lower.ends_with(".gb") && !lower.ends_with(".gbc") && inkboy_gba::header_ok(rom))
+    lower.ends_with(".gba")
+        || (!lower.ends_with(".gb") && !lower.ends_with(".gbc") && inkboy_gba::header_ok(rom))
 }
 
 /// The console for a game file, with its save file if it has one.
@@ -174,7 +190,11 @@ impl Machine for GameBoy {
         GameBoy::set_buttons(self, held as u8)
     }
     fn set_clock(&mut self, unix: i64) {
-        GameBoy::set_clock_local(self, unix, UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64)
+        GameBoy::set_clock_local(
+            self,
+            unix,
+            UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64,
+        )
     }
     fn run_frame(&mut self, draw: bool) {
         GameBoy::run_frame(self, draw)
@@ -253,18 +273,28 @@ impl Machine for Gba {
             (button::L, key::L),
             (button::R, key::R),
         ];
-        let keys = map.iter().filter(|(b, _)| held & b != 0).fold(0, |k, (_, g)| k | g);
+        let keys = map
+            .iter()
+            .filter(|(b, _)| held & b != 0)
+            .fold(0, |k, (_, g)| k | g);
         Gba::set_keys(self, keys)
     }
     fn set_clock(&mut self, unix: i64) {
         // The clock shows the time of day where the reader is.
-        Gba::set_clock(self, unix + UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64)
+        Gba::set_clock(
+            self,
+            unix + UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed) as i64,
+        )
     }
     fn run_frame(&mut self, draw: bool) {
         let mode = RECOMPILE.load(std::sync::atomic::Ordering::Relaxed);
         let want = mode > 0;
         if want != self.recompiled() {
-            if want { self.recompile() } else { self.interpret() }
+            if want {
+                self.recompile()
+            } else {
+                self.interpret()
+            }
         }
         if want && (mode == 2) != self.checking() {
             self.set_checking(mode == 2);
@@ -277,7 +307,13 @@ impl Machine for Gba {
     }
     fn grey(&self, out: &mut [u8]) {
         use std::sync::atomic::Ordering::Relaxed;
-        Gba::grey_in(self, out, gamma(SHADE.load(Relaxed)), GREYS.load(Relaxed) as usize, CONTRAST.load(Relaxed))
+        Gba::grey_in(
+            self,
+            out,
+            gamma(SHADE.load(Relaxed)),
+            GREYS.load(Relaxed) as usize,
+            CONTRAST.load(Relaxed),
+        )
     }
     fn changed_save(&mut self) -> Option<Vec<u8>> {
         Gba::changed_save(self)

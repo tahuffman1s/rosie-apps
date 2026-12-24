@@ -103,7 +103,11 @@ impl Save {
     pub fn eeprom_at(&self, addr: u32, rom_len: usize) -> bool {
         self.kind == Kind::Eeprom
             && addr < 0x0E00_0000
-            && if rom_len > 0x0100_0000 { addr >= 0x0DFF_FF00 } else { addr >= 0x0D00_0000 }
+            && if rom_len > 0x0100_0000 {
+                addr >= 0x0DFF_FF00
+            } else {
+                addr >= 0x0D00_0000
+            }
     }
 
     pub fn read8(&mut self, addr: u32) -> u8 {
@@ -112,7 +116,11 @@ impl Save {
             Kind::Sram => self.data[a & 0x7FFF],
             Kind::Flash64 | Kind::Flash128 => {
                 if self.id_mode && a < 2 {
-                    let id: [u8; 2] = if self.kind == Kind::Flash128 { [0x62, 0x13] } else { [0x32, 0x1B] };
+                    let id: [u8; 2] = if self.kind == Kind::Flash128 {
+                        [0x62, 0x13]
+                    } else {
+                        [0x32, 0x1B]
+                    };
                     return id[a];
                 }
                 self.data[(self.bank * 0x10000 + a) & (self.data.len() - 1)]
@@ -211,13 +219,18 @@ impl Save {
         if self.cmd.len() < need {
             return;
         }
-        let addr = self.cmd[2..2 + ab].iter().fold(0usize, |a, b| (a << 1) | *b as usize) & 0x3FF;
+        let addr = self.cmd[2..2 + ab]
+            .iter()
+            .fold(0usize, |a, b| (a << 1) | *b as usize)
+            & 0x3FF;
         let at = (addr * 8) % self.data.len();
         if read {
             self.read_at = Some((at, 0));
         } else {
             for i in 0..8 {
-                let byte = self.cmd[2 + ab + i * 8..2 + ab + i * 8 + 8].iter().fold(0u8, |a, b| (a << 1) | *b);
+                let byte = self.cmd[2 + ab + i * 8..2 + ab + i * 8 + 8]
+                    .iter()
+                    .fold(0u8, |a, b| (a << 1) | *b);
                 self.data[at + i] = byte;
             }
             self.dirty = true;
@@ -234,7 +247,11 @@ impl Save {
                     let p = pos - 4;
                     (self.data[at + p / 8] >> (7 - p % 8)) & 1
                 };
-                self.read_at = if pos + 1 >= 68 { None } else { Some((at, pos + 1)) };
+                self.read_at = if pos + 1 >= 68 {
+                    None
+                } else {
+                    Some((at, pos + 1))
+                };
                 bit as u16
             }
             None => 1,

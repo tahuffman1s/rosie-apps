@@ -10,8 +10,8 @@ use rosie_app::rosie_ui::canvas::Canvas;
 use rosie_app::rosie_ui::icons::Icon;
 use rosie_app::rosie_ui::refresh::Change;
 use rosie_app::rosie_ui::theme::*;
-use rosie_app::rosie_ui::widget::*;
 use rosie_app::rosie_ui::widget::Ctx as WCtx;
+use rosie_app::rosie_ui::widget::*;
 use rosie_app::rosie_ui::Rect;
 use rosie_app::{app_frame, AppEnv, Ctx, Flow, RosieApp, TypedKey};
 use std::collections::HashMap;
@@ -115,7 +115,10 @@ fn notes_dir(env: &AppEnv) -> PathBuf {
 }
 
 fn date_text(t: SystemTime) -> String {
-    let days = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0) as i64;
+    let days = t
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() / 86400)
+        .unwrap_or(0) as i64;
     // civil-from-days (Howard Hinnant)
     let z = days + 719468;
     let era = z.div_euclid(146097);
@@ -170,7 +173,14 @@ impl Notes {
 
     fn save_sort(&self) {
         let _ = std::fs::create_dir_all(&self.data_dir);
-        let _ = std::fs::write(self.data_dir.join("sort"), if self.sort == Sort::Title { "title" } else { "modified" });
+        let _ = std::fs::write(
+            self.data_dir.join("sort"),
+            if self.sort == Sort::Title {
+                "title"
+            } else {
+                "modified"
+            },
+        );
     }
 
     /// Per-char widths of the editing face, so the editor's wrap matches the drawn text.
@@ -190,7 +200,11 @@ impl Notes {
                         continue;
                     }
                     // advance = width("aca") - width("aa")
-                    let w = if c == ' ' { space } else { t.width(&format!("a{c}a"), &EDIT_STYLE) as f32 - base };
+                    let w = if c == ' ' {
+                        space
+                    } else {
+                        t.width(&format!("a{c}a"), &EDIT_STYLE) as f32 - base
+                    };
                     m.insert(c, w.max(0.0));
                 }
             }
@@ -206,7 +220,12 @@ impl Notes {
         let (sw, _) = cx.size();
         let width = (sw as i32 - 2 * PAD) as f32 * WRAP_SLACK;
         let rows = self.edit_rows(cx);
-        Editor::new(text, width, rows, Box::new(move |c| w.get(&c).copied().unwrap_or(fallback)))
+        Editor::new(
+            text,
+            width,
+            rows,
+            Box::new(move |c| w.get(&c).copied().unwrap_or(fallback)),
+        )
     }
 
     /// The on-screen keyboard is showing: wanted, and no USB keyboard attached.
@@ -232,7 +251,9 @@ impl Notes {
 
     /// Write the open note. A new note is created on its first non-empty save.
     fn save(&mut self) -> bool {
-        let Some(o) = self.open.as_mut() else { return true };
+        let Some(o) = self.open.as_mut() else {
+            return true;
+        };
         if !o.editor.is_modified() {
             return true;
         }
@@ -240,7 +261,9 @@ impl Notes {
         let res = match &o.path {
             Some(p) => self.store.save(p, &text).map(|_| p.clone()),
             None if text.trim().is_empty() => return true,
-            None => self.store.create(&title_of(&text, "untitled"), "md", None, &text),
+            None => self
+                .store
+                .create(&title_of(&text, "untitled"), "md", None, &text),
         };
         match res {
             Ok(p) => {
@@ -278,7 +301,10 @@ impl Notes {
                     ed.set_cursor(pos, false);
                 }
                 ed.invalidate();
-                self.open = Some(Open { path: Some(path.to_string()), editor: ed });
+                self.open = Some(Open {
+                    path: Some(path.to_string()),
+                    editor: ed,
+                });
                 self.screen = Screen::Edit;
             }
             Err(e) => self.status = Some(format!("Could not open: {e}")),
@@ -291,10 +317,20 @@ impl Notes {
         if !q.is_empty() {
             for h in search::search(&self.store, &q, 3) {
                 if h.matches.is_empty() {
-                    self.hits.push(Hit { path: h.path.clone(), title: h.title.clone(), line: 1, snippet: String::new() });
+                    self.hits.push(Hit {
+                        path: h.path.clone(),
+                        title: h.title.clone(),
+                        line: 1,
+                        snippet: String::new(),
+                    });
                 }
                 for m in h.matches {
-                    self.hits.push(Hit { path: h.path.clone(), title: h.title.clone(), line: m.line, snippet: m.snippet });
+                    self.hits.push(Hit {
+                        path: h.path.clone(),
+                        title: h.title.clone(),
+                        line: m.line,
+                        snippet: m.snippet,
+                    });
                 }
             }
         }
@@ -310,7 +346,9 @@ impl Notes {
 
     fn editor_changed(&mut self, cx: &Ctx) -> Flow {
         let rows = self.edit_rows(cx);
-        let Some(ed) = self.ed() else { return Flow::Stay };
+        let Some(ed) = self.ed() else {
+            return Flow::Stay;
+        };
         ed.set_viewport_rows(rows);
         if ed.take_dirty().is_empty() {
             Flow::Stay
@@ -321,7 +359,14 @@ impl Notes {
 
     fn page_count(&self) -> usize {
         let (n, per) = match self.screen {
-            Screen::Search => (self.hits.len(), if self.kb_shown() { PER_PAGE_KB } else { PER_PAGE }),
+            Screen::Search => (
+                self.hits.len(),
+                if self.kb_shown() {
+                    PER_PAGE_KB
+                } else {
+                    PER_PAGE
+                },
+            ),
             _ => (self.notes.len(), PER_PAGE),
         };
         page_range(n, per, 0).1
@@ -368,7 +413,9 @@ impl RosieApp for Notes {
                 (true, 31) => return Some(Msg::Save),
                 (true, 44) => return Some(if shift { Msg::Redo } else { Msg::Undo }),
                 (true, 21) => return Some(Msg::Redo),
-                (false, 103 | 108 | 102 | 107 | 111 | 104 | 109) if !key.mods.alt => return Some(Msg::HwEdit(key.code, shift)),
+                (false, 103 | 108 | 102 | 107 | 111 | 104 | 109) if !key.mods.alt => {
+                    return Some(Msg::HwEdit(key.code, shift))
+                }
                 _ => {}
             }
         }
@@ -423,7 +470,10 @@ impl RosieApp for Notes {
                 // an untouched new note is not "modified": nothing is written until typed
                 ed.mark_saved();
                 ed.invalidate();
-                self.open = Some(Open { path: None, editor: ed });
+                self.open = Some(Open {
+                    path: None,
+                    editor: ed,
+                });
                 self.screen = Screen::Edit;
             }
             Msg::SortBy(i) => {
@@ -544,12 +594,17 @@ impl RosieApp for Notes {
                     return Flow::Redraw(screen);
                 }
                 let Some(p) = self.open.as_ref().and_then(|o| o.path.clone()) else {
-                    self.status = Some("Type something first; the note is named from its first line.".into());
+                    self.status =
+                        Some("Type something first; the note is named from its first line.".into());
                     self.screen = Screen::Edit;
                     return Flow::Redraw(screen);
                 };
                 let name = p.rsplit('/').next().unwrap_or(&p);
-                self.rename_text = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name).to_string();
+                self.rename_text = name
+                    .rsplit_once('.')
+                    .map(|(s, _)| s)
+                    .unwrap_or(name)
+                    .to_string();
                 self.rename_cur = self.rename_text.chars().count();
                 self.kb = KeyboardState::default();
                 self.screen = Screen::Rename;
@@ -636,7 +691,9 @@ impl Notes {
                             e.move_right(false)
                         }
                     }
-                    (KeyPress::Shift | KeyPress::Symbols | KeyPress::Letters, _) => return Flow::Redraw(Change::Content),
+                    (KeyPress::Shift | KeyPress::Symbols | KeyPress::Letters, _) => {
+                        return Flow::Redraw(Change::Content)
+                    }
                     _ => {
                         if let Some(e) = self.ed() {
                             e.insert_str(&typed)
@@ -700,7 +757,10 @@ impl Notes {
         self.page = self.page.min(pages - 1);
         let sel = if self.sort == Sort::Title { 1 } else { 0 };
         let top = row(vec![])
-            .flex(1, segmented(vec!["Recent".into(), "A-Z".into()], sel, Msg::SortBy).el())
+            .flex(
+                1,
+                segmented(vec!["Recent".into(), "A-Z".into()], sel, Msg::SortBy).el(),
+            )
             .push(icon_button(Icon::Search, Msg::Search).el())
             .push(icon_button(Icon::Plus, Msg::New).el())
             .gap(S)
@@ -708,7 +768,10 @@ impl Notes {
             .padding((S, MARGIN - S, S, MARGIN));
         let mut body = column(vec![top.el()]);
         if self.notes.is_empty() {
-            let msg = self.status.clone().unwrap_or_else(|| "No notes yet. Tap + to write one.".into());
+            let msg = self
+                .status
+                .clone()
+                .unwrap_or_else(|| "No notes yet. Tap + to write one.".into());
             body = body.flex(1, center(label(msg, BODY.color(INK_2)).el()).el());
         } else {
             let (items, n) = (&self.notes[range.clone()], range.len());
@@ -716,7 +779,10 @@ impl Notes {
             for (i, note) in items.iter().enumerate() {
                 let folder = note.path.rsplit_once('/').map(|(f, _)| format!("{f}  "));
                 let sub = format!("{}{}", folder.unwrap_or_default(), date_text(note.modified));
-                let mut r = list_row(&note.title).subtitle(sub).trailing(Trailing::Chevron).on_tap(Msg::Open(note.path.clone()));
+                let mut r = list_row(&note.title)
+                    .subtitle(sub)
+                    .trailing(Trailing::Chevron)
+                    .on_tap(Msg::Open(note.path.clone()));
                 if i + 1 == n {
                     r = r.no_divider();
                 }
@@ -731,22 +797,45 @@ impl Notes {
     }
 
     fn view_search(&mut self, cx: &Ctx) -> El<Msg> {
-        let per = if self.kb_shown() { PER_PAGE_KB } else { PER_PAGE };
+        let per = if self.kb_shown() {
+            PER_PAGE_KB
+        } else {
+            PER_PAGE
+        };
         let (range, pages) = page_range(self.hits.len(), per, self.page);
         self.page = self.page.min(pages - 1);
-        let field = text_field(&self.query, "Search notes").focused(self.kb_open).cursor(self.query_cur).on_tap_at(Msg::FieldTap);
-        let top = row(vec![]).flex(1, field.el()).gap(S).padding((S, MARGIN, S, MARGIN));
+        let field = text_field(&self.query, "Search notes")
+            .focused(self.kb_open)
+            .cursor(self.query_cur)
+            .on_tap_at(Msg::FieldTap);
+        let top = row(vec![])
+            .flex(1, field.el())
+            .gap(S)
+            .padding((S, MARGIN, S, MARGIN));
         let q = self.query.trim().to_string();
         let content: El<Msg> = if q.is_empty() {
             center(label("Type to search all notes.", BODY.color(INK_2)).el()).el()
         } else if self.hits.is_empty() {
-            center(label(format!("Nothing matches \u{201c}{q}\u{201d}."), BODY.color(INK_2)).el()).el()
+            center(
+                label(
+                    format!("Nothing matches \u{201c}{q}\u{201d}."),
+                    BODY.color(INK_2),
+                )
+                .el(),
+            )
+            .el()
         } else {
             let n = range.len();
             let mut list = column(vec![]);
             for (i, h) in self.hits[range].iter().enumerate() {
-                let sub = if h.snippet.is_empty() { "title match".to_string() } else { format!("line {}: {}", h.line, h.snippet) };
-                let mut r = list_row(&h.title).subtitle(sub).on_tap(Msg::OpenAt(h.path.clone(), h.line));
+                let sub = if h.snippet.is_empty() {
+                    "title match".to_string()
+                } else {
+                    format!("line {}: {}", h.line, h.snippet)
+                };
+                let mut r = list_row(&h.title)
+                    .subtitle(sub)
+                    .on_tap(Msg::OpenAt(h.path.clone(), h.line));
                 if i + 1 == n {
                     r = r.no_divider();
                 }
@@ -781,13 +870,28 @@ impl Notes {
             .flex(3, btn("More", Msg::Menu))
             .gap(S)
             .padding((4, MARGIN, 4, MARGIN));
-        let view = EditorView { rows, row_h: Self::row_h(), r: Rect::new(0, 0, 0, 0) };
+        let view = EditorView {
+            rows,
+            row_h: Self::row_h(),
+            r: Rect::new(0, 0, 0, 0),
+        };
         let mut body = column(vec![]).fixed(72, tools.el()).flex(1, view.el());
         if let Some(s) = &self.status {
-            body = body.fixed(32, row(vec![]).padding((0, MARGIN, 0, MARGIN)).flex(1, label(s.clone(), CAPTION).lines(1).el()).el());
+            body = body.fixed(
+                32,
+                row(vec![])
+                    .padding((0, MARGIN, 0, MARGIN))
+                    .flex(1, label(s.clone(), CAPTION).lines(1).el())
+                    .el(),
+            );
         }
         if self.kb_shown() {
-            body = body.push(keyboard(self.kb, Msg::Key).enter_label("Enter").cursor_keys(true).el());
+            body = body.push(
+                keyboard(self.kb, Msg::Key)
+                    .enter_label("Enter")
+                    .cursor_keys(true)
+                    .el(),
+            );
         }
         app_frame(cx, &title, Msg::Close, body.el())
     }
@@ -795,32 +899,84 @@ impl Notes {
     fn view_menu(&mut self, cx: &Ctx) -> El<Msg> {
         let named = self.open.as_ref().is_some_and(|o| o.path.is_some());
         let body = column(vec![
-            list_row("Save").subtitle("Write the note to storage").on_tap(Msg::Save).el(),
-            list_row("Rename").subtitle("Change the file name").on_tap(Msg::AskRename).el(),
-            list_row("Delete").subtitle(if named { "Remove the note" } else { "Discard this unsaved note" }).on_tap(Msg::AskDelete).no_divider().el(),
+            list_row("Save")
+                .subtitle("Write the note to storage")
+                .on_tap(Msg::Save)
+                .el(),
+            list_row("Rename")
+                .subtitle("Change the file name")
+                .on_tap(Msg::AskRename)
+                .el(),
+            list_row("Delete")
+                .subtitle(if named {
+                    "Remove the note"
+                } else {
+                    "Discard this unsaved note"
+                })
+                .on_tap(Msg::AskDelete)
+                .no_divider()
+                .el(),
         ]);
         let col = column(vec![body.el()]).spacer().push(
-            row(vec![]).flex(1, quiet("Back to note", Msg::Cancel).el()).padding((0, MARGIN, M, MARGIN)).el(),
+            row(vec![])
+                .flex(1, quiet("Back to note", Msg::Cancel).el())
+                .padding((0, MARGIN, M, MARGIN))
+                .el(),
         );
         app_frame(cx, "Note", Msg::Cancel, col.el())
     }
 
     fn view_rename(&mut self, cx: &Ctx) -> El<Msg> {
-        let field = text_field(&self.rename_text, "File name").focused(self.kb_open).cursor(self.rename_cur).on_tap_at(Msg::FieldTap);
+        let field = text_field(&self.rename_text, "File name")
+            .focused(self.kb_open)
+            .cursor(self.rename_cur)
+            .on_tap_at(Msg::FieldTap);
         let mut body = column(vec![])
-            .push(row(vec![]).flex(1, field.el()).padding((M, MARGIN, S, MARGIN)).el())
-            .push(row(vec![]).flex(1, label(format!("Saved as \u{201c}{}\u{201d}", safe_filename(&self.rename_text)), CAPTION).lines(1).el()).padding((0, MARGIN, 0, MARGIN)).el())
+            .push(
+                row(vec![])
+                    .flex(1, field.el())
+                    .padding((M, MARGIN, S, MARGIN))
+                    .el(),
+            )
+            .push(
+                row(vec![])
+                    .flex(
+                        1,
+                        label(
+                            format!(
+                                "Saved as \u{201c}{}\u{201d}",
+                                safe_filename(&self.rename_text)
+                            ),
+                            CAPTION,
+                        )
+                        .lines(1)
+                        .el(),
+                    )
+                    .padding((0, MARGIN, 0, MARGIN))
+                    .el(),
+            )
             .spacer();
         if self.kb_shown() {
-            body = body.push(keyboard(self.kb, Msg::Key).enter_label("Rename").cursor_keys(true).el());
+            body = body.push(
+                keyboard(self.kb, Msg::Key)
+                    .enter_label("Rename")
+                    .cursor_keys(true)
+                    .el(),
+            );
         }
         app_frame(cx, "Rename note", Msg::Cancel, body.el())
     }
 
     fn view_confirm(&mut self, cx: &Ctx) -> El<Msg> {
-        let title = self.open.as_ref().map(|o| title_of(&o.editor.text(), "this note")).unwrap_or_default();
+        let title = self
+            .open
+            .as_ref()
+            .map(|o| title_of(&o.editor.text(), "this note"))
+            .unwrap_or_default();
         let body = column(vec![
-            label(format!("Delete \u{201c}{title}\u{201d}?"), HEADLINE).lines(3).el(),
+            label(format!("Delete \u{201c}{title}\u{201d}?"), HEADLINE)
+                .lines(3)
+                .el(),
             label("This cannot be undone.", BODY.color(INK_2)).el(),
             primary("Delete", Msg::DoDelete).el(),
             secondary("Keep it", Msg::Cancel).el(),
@@ -832,9 +988,11 @@ impl Notes {
 }
 
 fn pager_row(page: usize, pages: usize) -> El<Msg> {
-    row(vec![]).flex(1, pager(page, pages, Msg::Page(-1), Msg::Page(1)).el()).padding((S, MARGIN, S, MARGIN)).el()
+    row(vec![])
+        .flex(1, pager(page, pages, Msg::Page(-1), Msg::Page(1)).el())
+        .padding((S, MARGIN, S, MARGIN))
+        .el()
 }
-
 
 // ---------------------------------------------------------------- editor widget
 
@@ -872,23 +1030,49 @@ impl Widget<Msg> for EditorView {
             let x0 = r.x + PAD;
             let w = r.w.saturating_sub(2 * PAD as u32);
             match row.kind {
-                LineKind::CodeBlock | LineKind::CodeFence => c.fill_rect(Rect::new(r.x + 8, y, r.w - 16, self.row_h as u32), FILL),
-                LineKind::Quote => c.fill_rect(Rect::new(r.x + 8, y, 4, self.row_h as u32), INK_2),
-                LineKind::Heading(1) | LineKind::Heading(2) if row.first => {
-                    c.fill_rect(Rect::new(x0, y + self.row_h - 2, w, if matches!(row.kind, LineKind::Heading(1)) { 2 } else { 1 }), LINE)
+                LineKind::CodeBlock | LineKind::CodeFence => {
+                    c.fill_rect(Rect::new(r.x + 8, y, r.w - 16, self.row_h as u32), FILL)
                 }
+                LineKind::Quote => c.fill_rect(Rect::new(r.x + 8, y, 4, self.row_h as u32), INK_2),
+                LineKind::Heading(1) | LineKind::Heading(2) if row.first => c.fill_rect(
+                    Rect::new(
+                        x0,
+                        y + self.row_h - 2,
+                        w,
+                        if matches!(row.kind, LineKind::Heading(1)) {
+                            2
+                        } else {
+                            1
+                        },
+                    ),
+                    LINE,
+                ),
                 _ => {}
             }
             let xs = |cx: &mut WCtx, n: usize| -> i32 {
                 let pre: String = row.text.chars().take(n).collect();
-                if pre.is_empty() { 0 } else { cx.text.width(&pre, &st) as i32 }
+                if pre.is_empty() {
+                    0
+                } else {
+                    cx.text.width(&pre, &st) as i32
+                }
             };
             if let Some((a, b)) = row.selection {
                 let (xa, xb) = (xs(cx, a), xs(cx, b).max(xs(cx, a) + 6));
-                c.fill_rect(Rect::new(x0 + xa, y, (xb - xa) as u32, self.row_h as u32), LINE);
+                c.fill_rect(
+                    Rect::new(x0 + xa, y, (xb - xa) as u32, self.row_h as u32),
+                    LINE,
+                );
             }
             if !row.text.is_empty() {
-                cx.text.draw(c, &row.text, &st, Rect::new(x0, y, w, self.row_h as u32 + 8), TextAlign::Left, Some(1));
+                cx.text.draw(
+                    c,
+                    &row.text,
+                    &st,
+                    Rect::new(x0, y, w, self.row_h as u32 + 8),
+                    TextAlign::Left,
+                    Some(1),
+                );
             }
             if let Some(col) = row.cursor_col {
                 let x = x0 + xs(cx, col);

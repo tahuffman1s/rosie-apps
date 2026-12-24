@@ -19,8 +19,16 @@ pub enum Mark {
     GreySquare,
 }
 
-pub const ORDER: [Mark; 8] =
-    [Mark::Dot, Mark::Ring, Mark::Square, Mark::SquareRing, Mark::Diamond, Mark::DiamondRing, Mark::GreyDot, Mark::GreySquare];
+pub const ORDER: [Mark; 8] = [
+    Mark::Dot,
+    Mark::Ring,
+    Mark::Square,
+    Mark::SquareRing,
+    Mark::Diamond,
+    Mark::DiamondRing,
+    Mark::GreyDot,
+    Mark::GreySquare,
+];
 
 /// The mark of calendar number `cal` (0 = Local, remote calendars 1..).
 pub fn mark_for(cal: u32) -> Mark {
@@ -43,7 +51,15 @@ impl Mark {
             Mark::GreySquare => c.fill_rect(sq, grey),
             Mark::SquareRing => {
                 c.fill_rect(sq, ink);
-                c.fill_rect(Rect::new(sq.x + 2, sq.y + 2, sq.w.saturating_sub(4), sq.h.saturating_sub(4)), paper);
+                c.fill_rect(
+                    Rect::new(
+                        sq.x + 2,
+                        sq.y + 2,
+                        sq.w.saturating_sub(4),
+                        sq.h.saturating_sub(4),
+                    ),
+                    paper,
+                );
             }
             Mark::Diamond | Mark::DiamondRing => {
                 let rr = ri + 1;
@@ -69,7 +85,11 @@ pub struct MarkView {
 }
 
 pub fn mark_view(cal: u32) -> MarkView {
-    MarkView { mark: mark_for(cal), size: 28, r: Rect::new(0, 0, 0, 0) }
+    MarkView {
+        mark: mark_for(cal),
+        size: 28,
+        r: Rect::new(0, 0, 0, 0),
+    }
 }
 
 impl<M> Widget<M> for MarkView {
@@ -82,7 +102,14 @@ impl<M> Widget<M> for MarkView {
     fn draw(&self, _: &mut WCx, c: &mut Canvas) {
         let r = self.r;
         let h = self.size as f32 / 2.0 - 3.0;
-        self.mark.draw(c, r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0, h, INK, PAPER);
+        self.mark.draw(
+            c,
+            r.x as f32 + r.w as f32 / 2.0,
+            r.y as f32 + r.h as f32 / 2.0,
+            h,
+            INK,
+            PAPER,
+        );
     }
     fn rect(&self) -> Rect {
         self.r
@@ -105,7 +132,13 @@ mod tests {
 
     #[test]
     fn open_marks_have_a_hole() {
-        for (m, hole) in [(Mark::Ring, true), (Mark::SquareRing, true), (Mark::DiamondRing, true), (Mark::Dot, false), (Mark::Diamond, false)] {
+        for (m, hole) in [
+            (Mark::Ring, true),
+            (Mark::SquareRing, true),
+            (Mark::DiamondRing, true),
+            (Mark::Dot, false),
+            (Mark::Diamond, false),
+        ] {
             let mut c = Canvas::new(40, 40);
             c.fill(PAPER);
             m.draw(&mut c, 20.0, 20.0, 10.0, INK, PAPER);

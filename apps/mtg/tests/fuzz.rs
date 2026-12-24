@@ -49,17 +49,28 @@ fn script(seed: u64, steps: usize) -> String {
 
 #[test]
 fn random_use_never_panics() {
-    let n: u64 = std::env::var("MTG_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let n: u64 = std::env::var("MTG_FUZZ")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     for seed in 1..=n {
         for scene in ["", "life", "collection", "results", "card"] {
             let d = tempfile::tempdir().unwrap();
             let env = env_for(d.path());
-            let app = if scene.is_empty() { MtgApp::new(&env, Worker::new(Arc::new(FixtureTransport::default()))) } else { demo::scene(&env, scene) };
+            let app = if scene.is_empty() {
+                MtgApp::new(&env, Worker::new(Arc::new(FixtureTransport::default())))
+            } else {
+                demo::scene(&env, scene)
+            };
             let text = script(seed, 150);
             let (p, h) = headless_in(d.path());
             h.borrow_mut().script = parse_script(&text).unwrap();
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_with(app, p, env)));
-            assert!(matches!(r, Ok(Ok(_))), "seed {seed} scene {scene:?}:\n{text}");
+            let r =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_with(app, p, env)));
+            assert!(
+                matches!(r, Ok(Ok(_))),
+                "seed {seed} scene {scene:?}:\n{text}"
+            );
         }
     }
 }

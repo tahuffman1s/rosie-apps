@@ -39,13 +39,21 @@ fn self_signed_certificate_is_a_tls_error() {
         }
     });
     let (s, sleeps) = session_as(USER, PASS, false);
-    let e = s.propfind(&format!("https://127.0.0.1:{port}/"), 0, "<x/>").unwrap_err();
+    let e = s
+        .propfind(&format!("https://127.0.0.1:{port}/"), 0, "<x/>")
+        .unwrap_err();
     match &e {
         NetError::Tls { detail } => assert!(detail.contains("certificate"), "{detail}"),
         other => panic!("expected Tls, got {other:?}"),
     }
-    assert!(received.lock().unwrap().is_empty(), "no request (and no password) may reach an untrusted server");
+    assert!(
+        received.lock().unwrap().is_empty(),
+        "no request (and no password) may reach an untrusted server"
+    );
     assert!(e.message().starts_with("Secure connection failed"));
     assert!(e.message_at(1000).contains("clock is not set"));
-    assert!(sleeps.lock().unwrap().is_empty(), "TLS failures are not retried");
+    assert!(
+        sleeps.lock().unwrap().is_empty(),
+        "TLS failures are not retried"
+    );
 }

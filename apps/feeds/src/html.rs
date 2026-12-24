@@ -22,7 +22,11 @@ impl Block {
     /// The text of the block ("" for a rule).
     pub fn text(&self) -> &str {
         match self {
-            Block::Heading(s) | Block::Para(s) | Block::Quote(s) | Block::Item(s) | Block::Pre(s) => s,
+            Block::Heading(s)
+            | Block::Para(s)
+            | Block::Quote(s)
+            | Block::Item(s)
+            | Block::Pre(s) => s,
             Block::Rule => "",
         }
     }
@@ -34,23 +38,75 @@ const MAX_BLOCKS: usize = 4000;
 const MAX_DEPTH: usize = 200;
 
 /// Elements whose content is never article text.
-const SKIP: [&str; 16] =
-    ["head", "script", "style", "noscript", "template", "svg", "math", "iframe", "object", "select", "button", "form", "nav", "dialog", "canvas", "audio"];
+const SKIP: [&str; 16] = [
+    "head", "script", "style", "noscript", "template", "svg", "math", "iframe", "object", "select",
+    "button", "form", "nav", "dialog", "canvas", "audio",
+];
 /// Elements that are page furniture when looking for the article in a whole page.
 const FURNITURE: [&str; 4] = ["header", "footer", "aside", "menu"];
 /// Words in `class` or `id` that mark page furniture.
 const FURNITURE_WORDS: [&str; 22] = [
-    "comment", "sidebar", "share", "social", "related", "promo", "advert", "cookie", "banner", "newsletter", "subscribe", "breadcrumb", "pagination",
-    "footer", "navbar", "menu", "popup", "modal", "widget", "toolbar", "masthead", "byline-",
+    "comment",
+    "sidebar",
+    "share",
+    "social",
+    "related",
+    "promo",
+    "advert",
+    "cookie",
+    "banner",
+    "newsletter",
+    "subscribe",
+    "breadcrumb",
+    "pagination",
+    "footer",
+    "navbar",
+    "menu",
+    "popup",
+    "modal",
+    "widget",
+    "toolbar",
+    "masthead",
+    "byline-",
 ];
 /// Elements that end the current run of inline text.
 const BLOCKS: [&str; 30] = [
-    "p", "div", "section", "article", "main", "body", "html", "ul", "ol", "dl", "dt", "dd", "table", "tr", "thead", "tbody", "figure", "figcaption",
-    "address", "details", "summary", "header", "footer", "aside", "center", "fieldset", "hgroup", "caption", "tfoot", "menu",
+    "p",
+    "div",
+    "section",
+    "article",
+    "main",
+    "body",
+    "html",
+    "ul",
+    "ol",
+    "dl",
+    "dt",
+    "dd",
+    "table",
+    "tr",
+    "thead",
+    "tbody",
+    "figure",
+    "figcaption",
+    "address",
+    "details",
+    "summary",
+    "header",
+    "footer",
+    "aside",
+    "center",
+    "fieldset",
+    "hgroup",
+    "caption",
+    "tfoot",
+    "menu",
 ];
 /// Elements that do not separate words.
-const INLINE: [&str; 22] =
-    ["a", "b", "i", "em", "strong", "span", "code", "sup", "sub", "u", "s", "small", "mark", "abbr", "cite", "q", "font", "kbd", "var", "time", "wbr", "tt"];
+const INLINE: [&str; 22] = [
+    "a", "b", "i", "em", "strong", "span", "code", "sup", "sub", "u", "s", "small", "mark", "abbr",
+    "cite", "q", "font", "kbd", "var", "time", "wbr", "tt",
+];
 /// Elements whose blocks are scored as one container when looking for the article.
 const CONTAINERS: [&str; 6] = ["article", "main", "div", "section", "td", "body"];
 
@@ -164,10 +220,18 @@ impl Walker {
         if attr(attrs, "aria-hidden") == Some("true") || attr(attrs, "hidden").is_some() {
             return true;
         }
-        if !matches!(name, "div" | "section" | "ul" | "ol" | "p" | "span" | "table") {
+        if !matches!(
+            name,
+            "div" | "section" | "ul" | "ol" | "p" | "span" | "table"
+        ) {
             return false;
         }
-        let marks = format!("{} {}", attr(attrs, "class").unwrap_or(""), attr(attrs, "id").unwrap_or("")).to_ascii_lowercase();
+        let marks = format!(
+            "{} {}",
+            attr(attrs, "class").unwrap_or(""),
+            attr(attrs, "id").unwrap_or("")
+        )
+        .to_ascii_lowercase();
         marks.len() > 1 && FURNITURE_WORDS.iter().any(|w| marks.contains(w))
     }
 
@@ -199,19 +263,40 @@ impl Walker {
             "td" | "th" if !self.buf.trim().is_empty() => self.buf.push_str(" \u{2502} "),
             _ => {}
         }
-        if matches!(name, "input" | "meta" | "link" | "source" | "track" | "wbr" | "col" | "area" | "base" | "embed" | "param") || empty {
+        if matches!(
+            name,
+            "input"
+                | "meta"
+                | "link"
+                | "source"
+                | "track"
+                | "wbr"
+                | "col"
+                | "area"
+                | "base"
+                | "embed"
+                | "param"
+        ) || empty
+        {
             return;
         }
         // HTML closes an open <p> or <li> when the next one starts.
         if name == "p" || name == "li" {
             if let Some(at) = self.stack.iter().rposition(|o| o.name == name) {
-                let barrier = self.stack[at..].iter().skip(1).any(|o| matches!(o.name.as_str(), "ul" | "ol" | "blockquote" | "div" | "td"));
+                let barrier = self.stack[at..]
+                    .iter()
+                    .skip(1)
+                    .any(|o| matches!(o.name.as_str(), "ul" | "ol" | "blockquote" | "div" | "td"));
                 if !barrier {
                     self.close(name);
                 }
             }
         }
-        let is_block = BLOCKS.contains(&name) || matches!(name, "li" | "blockquote" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
+        let is_block = BLOCKS.contains(&name)
+            || matches!(
+                name,
+                "li" | "blockquote" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+            );
         let skip = SKIP.contains(&name) || self.is_furniture(name, attrs);
         if is_block && !self.skipping() {
             self.flush();
@@ -219,10 +304,24 @@ impl Walker {
         if self.stack.len() >= MAX_DEPTH {
             return;
         }
-        let mut o = Open { name: name.to_string(), container: None, skip, quote: name == "blockquote", list: None, pre: name == "pre", item: false };
+        let mut o = Open {
+            name: name.to_string(),
+            container: None,
+            skip,
+            quote: name == "blockquote",
+            list: None,
+            pre: name == "pre",
+            item: false,
+        };
         match name {
             "ul" | "menu" => o.list = Some(ListKind::Bullets),
-            "ol" => o.list = Some(ListKind::Numbers(attr(attrs, "start").and_then(|s| s.parse().ok()).unwrap_or(1))),
+            "ol" => {
+                o.list = Some(ListKind::Numbers(
+                    attr(attrs, "start")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(1),
+                ))
+            }
             "li" => {
                 o.item = true;
                 let marker = match self.stack.iter_mut().rev().find_map(|o| o.list.as_mut()) {
@@ -239,16 +338,29 @@ impl Walker {
         }
         if CONTAINERS.contains(&name) && !skip {
             let parent = self.container();
-            self.containers.push(Container { name: name.to_string(), parent });
+            self.containers.push(Container {
+                name: name.to_string(),
+                parent,
+            });
             o.container = Some(self.containers.len() - 1);
         }
         self.stack.push(o);
     }
 
     fn close(&mut self, name: &str) {
-        let Some(at) = self.stack.iter().rposition(|o| o.name == name) else { return };
-        let is_block = BLOCKS.contains(&name) || matches!(name, "li" | "blockquote" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
-        if is_block || self.stack[at..].iter().any(|o| BLOCKS.contains(&o.name.as_str()) || o.item || o.pre) {
+        let Some(at) = self.stack.iter().rposition(|o| o.name == name) else {
+            return;
+        };
+        let is_block = BLOCKS.contains(&name)
+            || matches!(
+                name,
+                "li" | "blockquote" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+            );
+        if is_block
+            || self.stack[at..]
+                .iter()
+                .any(|o| BLOCKS.contains(&o.name.as_str()) || o.item || o.pre)
+        {
             if !self.skipping() {
                 self.flush();
             } else {
@@ -266,7 +378,15 @@ impl Walker {
 }
 
 fn walk(html: &str, page: bool) -> (Vec<Placed>, Vec<Container>) {
-    let mut w = Walker { stack: Vec::new(), containers: Vec::new(), out: Vec::new(), buf: String::new(), marker: None, heading: false, page };
+    let mut w = Walker {
+        stack: Vec::new(),
+        containers: Vec::new(),
+        out: Vec::new(),
+        buf: String::new(),
+        marker: None,
+        heading: false,
+        page,
+    };
     for t in markup::html(html) {
         match t {
             Token::Open { name, attrs, empty } => w.open(&name, &attrs, empty),
@@ -294,7 +414,12 @@ fn tidy(mut blocks: Vec<Block>) -> Vec<Block> {
 /// becomes paragraphs at blank lines.
 pub fn to_blocks(html: &str) -> Vec<Block> {
     if !html.contains('<') {
-        return html.split("\n\n").map(|p| squash(&markup::decode_entities(p))).filter(|p| !p.is_empty()).map(Block::Para).collect();
+        return html
+            .split("\n\n")
+            .map(|p| squash(&markup::decode_entities(p)))
+            .filter(|p| !p.is_empty())
+            .map(Block::Para)
+            .collect();
     }
     tidy(walk(html, false).0.into_iter().map(|p| p.block).collect())
 }
@@ -327,7 +452,9 @@ pub fn blocks_to_html(blocks: &[Block]) -> String {
         match b {
             Block::Heading(t) => out.push_str(&format!("<h2>{}</h2>\n", escape(t))),
             Block::Para(t) => out.push_str(&format!("<p>{}</p>\n", escape(t))),
-            Block::Quote(t) => out.push_str(&format!("<blockquote><p>{}</p></blockquote>\n", escape(t))),
+            Block::Quote(t) => {
+                out.push_str(&format!("<blockquote><p>{}</p></blockquote>\n", escape(t)))
+            }
             // The marker is part of the text, so a plain paragraph keeps it as it is.
             Block::Item(t) => out.push_str(&format!("<p>{}</p>\n", escape(t))),
             Block::Pre(t) => {
@@ -377,21 +504,28 @@ pub fn extract_article(html: &str) -> Vec<Block> {
             c = containers[i].parent;
         }
     }
-    let best_named = |name: &str| (0..containers.len()).filter(|&i| containers[i].name == name).max_by_key(|&i| total[i]).filter(|&i| total[i] >= MIN_ARTICLE_CHARS);
-    let chosen = best_named("article").or_else(|| best_named("main")).or_else(|| {
-        // The container with the most text of its own; widen to its parent while that holds
-        // more than twice as much (an article split over several sibling elements).
-        let mut i = (0..containers.len()).max_by_key(|&i| own[i])?;
-        let mut held = own[i];
-        while let Some(p) = containers[i].parent {
-            if held * 2 >= total[p] {
-                break;
+    let best_named = |name: &str| {
+        (0..containers.len())
+            .filter(|&i| containers[i].name == name)
+            .max_by_key(|&i| total[i])
+            .filter(|&i| total[i] >= MIN_ARTICLE_CHARS)
+    };
+    let chosen = best_named("article")
+        .or_else(|| best_named("main"))
+        .or_else(|| {
+            // The container with the most text of its own; widen to its parent while that holds
+            // more than twice as much (an article split over several sibling elements).
+            let mut i = (0..containers.len()).max_by_key(|&i| own[i])?;
+            let mut held = own[i];
+            while let Some(p) = containers[i].parent {
+                if held * 2 >= total[p] {
+                    break;
+                }
+                i = p;
+                held = total[p];
             }
-            i = p;
-            held = total[p];
-        }
-        Some(i)
-    });
+            Some(i)
+        });
     let inside = |mut c: Option<usize>, want: usize| -> bool {
         while let Some(i) = c {
             if i == want {
@@ -402,7 +536,11 @@ pub fn extract_article(html: &str) -> Vec<Block> {
         false
     };
     let blocks: Vec<Block> = match chosen {
-        Some(want) => placed.into_iter().filter(|p| inside(p.container, want)).map(|p| p.block).collect(),
+        Some(want) => placed
+            .into_iter()
+            .filter(|p| inside(p.container, want))
+            .map(|p| p.block)
+            .collect(),
         None => placed.into_iter().map(|p| p.block).collect(),
     };
     let chars: usize = blocks.iter().map(|b| b.text().chars().count()).sum();
@@ -423,7 +561,17 @@ mod tests {
     #[test]
     fn paragraphs_headings_and_breaks() {
         let b = to_blocks("<h1>Title</h1><p>One <b>bold</b>\n and <a href='x'>link</a>.</p>Loose text<br>next line<p>Unclosed<p>Second");
-        assert_eq!(b, vec![Block::Heading("Title".into()), p("One bold and link."), p("Loose text"), p("next line"), p("Unclosed"), p("Second")]);
+        assert_eq!(
+            b,
+            vec![
+                Block::Heading("Title".into()),
+                p("One bold and link."),
+                p("Loose text"),
+                p("next line"),
+                p("Unclosed"),
+                p("Second")
+            ]
+        );
     }
 
     #[test]
@@ -455,21 +603,42 @@ mod tests {
             "<p>Before</p><img src=a.png alt='A chart of sales'><img src=b.png alt=''><script>var x = '<p>no</p>';</script>\
              <table><tr><th>Name</th><th>Size</th></tr><tr><td>a</td><td>1</td></tr></table><form><p>Email</p></form><style>p{}</style>",
         );
-        assert_eq!(b, vec![p("Before"), p("[Image: A chart of sales]"), p("Name │ Size"), p("a │ 1")]);
+        assert_eq!(
+            b,
+            vec![
+                p("Before"),
+                p("[Image: A chart of sales]"),
+                p("Name │ Size"),
+                p("a │ 1")
+            ]
+        );
     }
 
     #[test]
     fn plain_text_and_entities() {
-        assert_eq!(to_blocks("One &amp; two\n\nThree"), vec![p("One & two"), p("Three")]);
+        assert_eq!(
+            to_blocks("One &amp; two\n\nThree"),
+            vec![p("One & two"), p("Three")]
+        );
         assert_eq!(to_blocks(""), vec![]);
-        assert_eq!(to_text("<p>Hello&nbsp;<b>world</b></p><p>again &lt;3</p>"), "Hello world again <3");
+        assert_eq!(
+            to_text("<p>Hello&nbsp;<b>world</b></p><p>again &lt;3</p>"),
+            "Hello world again <3"
+        );
         assert_eq!(to_text("Tom &amp; Jerry"), "Tom & Jerry");
     }
 
     #[test]
     fn nested_lists_number_separately() {
         let b = to_blocks("<ol><li>one<ul><li>inner</li></ul></li><li>two</li></ol>");
-        assert_eq!(b, vec![Block::Item("1. one".into()), Block::Item("• inner".into()), Block::Item("2. two".into())]);
+        assert_eq!(
+            b,
+            vec![
+                Block::Item("1. one".into()),
+                Block::Item("• inner".into()),
+                Block::Item("2. two".into())
+            ]
+        );
     }
 
     #[test]
@@ -532,14 +701,21 @@ mod tests {
 
     #[test]
     fn pages_without_text_give_nothing() {
-        assert!(extract_article("<html><body><div id='app'></div><script>boot()</script></body></html>").is_empty());
+        assert!(extract_article(
+            "<html><body><div id='app'></div><script>boot()</script></body></html>"
+        )
+        .is_empty());
         assert!(extract_article("<body><p>Please sign in.</p></body>").is_empty());
         assert!(extract_article("").is_empty());
     }
 
     #[test]
     fn hostile_nesting_does_not_blow_up() {
-        let deep = format!("{}text{}", "<div><blockquote><ul><li>".repeat(3000), "</li></ul></blockquote></div>".repeat(10));
+        let deep = format!(
+            "{}text{}",
+            "<div><blockquote><ul><li>".repeat(3000),
+            "</li></ul></blockquote></div>".repeat(10)
+        );
         let _ = to_blocks(&deep);
         let _ = extract_article(&deep);
         let many = "<p>x</p>".repeat(MAX_BLOCKS + 50);

@@ -96,7 +96,12 @@ impl Shelf {
 
 pub enum Dl {
     Idle,
-    Running { file: usize, tag: u64, progress: Arc<Progress>, shown: u64 },
+    Running {
+        file: usize,
+        tag: u64,
+        progress: Arc<Progress>,
+        shown: u64,
+    },
     Failed(String),
 }
 
@@ -268,7 +273,8 @@ impl OpdsApp {
 
     /// Whether a text field has the keyboard.
     pub fn typing(&self) -> bool {
-        (self.screen == Screen::Add && self.focus.is_some()) || (self.screen == Screen::Browse && self.q_open)
+        (self.screen == Screen::Add && self.focus.is_some())
+            || (self.screen == Screen::Browse && self.q_open)
     }
 
     pub fn cursor(&self, field: usize) -> usize {
@@ -291,7 +297,11 @@ impl OpdsApp {
         if let Some(s) = editing.and_then(|id| self.sources.get(id)) {
             self.fields = [s.url.clone(), s.user.clone(), s.pass.clone()];
         }
-        self.cursors = [self.fields[0].chars().count(), self.fields[1].chars().count(), self.fields[2].chars().count()];
+        self.cursors = [
+            self.fields[0].chars().count(),
+            self.fields[1].chars().count(),
+            self.fields[2].chars().count(),
+        ];
         self.focus = None;
         self.show_pass = false;
         self.phase = AddPhase::Idle;
@@ -303,10 +313,15 @@ impl OpdsApp {
         let s = input.trim();
         let s = s.strip_prefix("opds://").unwrap_or(s);
         if s.contains("://") {
-            return url::from_input(s).map(|u| vec![u.to_string()]).unwrap_or_default();
+            return url::from_input(s)
+                .map(|u| vec![u.to_string()])
+                .unwrap_or_default();
         }
         match url::from_input(s) {
-            Some(u) => vec![u.to_string(), format!("http://{}", &u.to_string()["https://".len()..])],
+            Some(u) => vec![
+                u.to_string(),
+                format!("http://{}", &u.to_string()["https://".len()..]),
+            ],
             None => Vec::new(),
         }
     }
@@ -318,13 +333,23 @@ impl OpdsApp {
             self.phase = AddPhase::Failed("That does not look like an address. A catalog\u{2019}s address looks like example.org/opds.".into());
             return Flow::Redraw(Change::Screen);
         }
-        let (user, pass) = (self.fields[F_USER].trim().to_string(), self.fields[F_PASS].clone());
+        let (user, pass) = (
+            self.fields[F_USER].trim().to_string(),
+            self.fields[F_PASS].clone(),
+        );
         let auth = (!user.is_empty() || !pass.is_empty()).then_some(Auth { user, pass });
         let tag = self.tag();
         self.waiting = Some((tag, Want::Probe));
         self.phase = AddPhase::Checking;
-        self.login = Login { catalog: String::new(), auth };
-        self.worker.request(Job::Feed { tag, urls, login: self.login.clone() });
+        self.login = Login {
+            catalog: String::new(),
+            auth,
+        };
+        self.worker.request(Job::Feed {
+            tag,
+            urls,
+            login: self.login.clone(),
+        });
         Flow::Redraw(Change::Screen)
     }
 
@@ -332,7 +357,10 @@ impl OpdsApp {
     fn added(&mut self, o: Opened) {
         let auth = self.login.auth.clone();
         let Some(id) = self.sources.put(&o.feed.title, &o.url, auth.clone()) else {
-            self.phase = AddPhase::Failed(format!("There is room for {} catalogs. Remove one first.", store::MAX_SOURCES));
+            self.phase = AddPhase::Failed(format!(
+                "There is room for {} catalogs. Remove one first.",
+                store::MAX_SOURCES
+            ));
             return;
         };
         // A changed address made a new entry: the old one goes.
@@ -341,9 +369,20 @@ impl OpdsApp {
         }
         self.sources.save(&self.data);
         self.phase = AddPhase::Idle;
-        let title = self.sources.get(id).map(|s| s.title.clone()).unwrap_or_default();
+        let title = self
+            .sources
+            .get(id)
+            .map(|s| s.title.clone())
+            .unwrap_or_default();
         self.enter(id, title.clone(), o.url.clone(), auth);
-        self.shelves = vec![Shelf { title, how: How::Url(o.url), feed: Load::Ready(Rc::new(o.feed)), more: Load::Idle, page: 0, login_failed: false }];
+        self.shelves = vec![Shelf {
+            title,
+            how: How::Url(o.url),
+            feed: Load::Ready(Rc::new(o.feed)),
+            more: Load::Idle,
+            page: 0,
+            login_failed: false,
+        }];
         let _ = self.go(Screen::Browse);
     }
 
@@ -361,7 +400,9 @@ impl OpdsApp {
     }
 
     fn open_source(&mut self, id: u32) -> Flow {
-        let Some(s) = self.sources.get(id).cloned() else { return Flow::Stay };
+        let Some(s) = self.sources.get(id).cloned() else {
+            return Flow::Stay;
+        };
         self.enter(s.id, s.title.clone(), s.url.clone(), s.auth());
         self.push(s.title, How::Url(s.url))
     }
@@ -374,7 +415,14 @@ impl OpdsApp {
         if self.shelves.len() >= MAX_DEPTH {
             self.shelves.remove(1.min(self.shelves.len() - 1));
         }
-        self.shelves.push(Shelf { title, how, feed: Load::Loading, more: Load::Idle, page: 0, login_failed: false });
+        self.shelves.push(Shelf {
+            title,
+            how,
+            feed: Load::Loading,
+            more: Load::Idle,
+            page: 0,
+            login_failed: false,
+        });
         self.q_open = false;
         self.query.clear();
         self.q_cursor = 0;
@@ -385,14 +433,25 @@ impl OpdsApp {
     /// Ask the worker for the shelf on top.
     fn ask(&mut self) {
         let tag = self.tag();
-        let Some(top) = self.shelves.last_mut() else { return };
+        let Some(top) = self.shelves.last_mut() else {
+            return;
+        };
         top.feed = Load::Loading;
         top.more = Load::Idle;
         top.login_failed = false;
         let login = self.login.clone();
         let job = match top.how.clone() {
-            How::Url(u) => Job::Feed { tag, urls: vec![u], login },
-            How::Search(search, terms) => Job::Search { tag, search, terms, login },
+            How::Url(u) => Job::Feed {
+                tag,
+                urls: vec![u],
+                login,
+            },
+            How::Search(search, terms) => Job::Search {
+                tag,
+                search,
+                terms,
+                login,
+            },
         };
         self.waiting = Some((tag, Want::Shelf));
         self.worker.request(job);
@@ -410,26 +469,39 @@ impl OpdsApp {
     }
 
     fn more(&mut self) -> Flow {
-        let Some(next) = self.feed().and_then(|f| f.next.clone()) else { return Flow::Stay };
+        let Some(next) = self.feed().and_then(|f| f.next.clone()) else {
+            return Flow::Stay;
+        };
         let tag = self.tag();
-        let Some(top) = self.shelves.last_mut() else { return Flow::Stay };
+        let Some(top) = self.shelves.last_mut() else {
+            return Flow::Stay;
+        };
         if matches!(top.more, Load::Loading) {
             return Flow::Stay;
         }
         top.more = Load::Loading;
         self.waiting = Some((tag, Want::More));
-        self.worker.request(Job::Feed { tag, urls: vec![next], login: self.login.clone() });
+        self.worker.request(Job::Feed {
+            tag,
+            urls: vec![next],
+            login: self.login.clone(),
+        });
         Flow::Redraw(Change::Content)
     }
 
     fn run_search(&mut self) -> Flow {
         let terms = self.query.trim().to_string();
         self.q_open = false;
-        let Some(search) = self.feed().and_then(|f| f.search.clone()) else { return Flow::Redraw(Change::Screen) };
+        let Some(search) = self.feed().and_then(|f| f.search.clone()) else {
+            return Flow::Redraw(Change::Screen);
+        };
         if terms.is_empty() {
             return Flow::Redraw(Change::Screen);
         }
-        self.push(format!("\u{201c}{terms}\u{201d}"), How::Search(search, terms))
+        self.push(
+            format!("\u{201c}{terms}\u{201d}"),
+            How::Search(search, terms),
+        )
     }
 
     fn open_book(&mut self, entry: Entry) -> Flow {
@@ -440,10 +512,17 @@ impl OpdsApp {
         let cover = if pic.is_empty() {
             Load::Idle
         } else {
-            self.worker.request(Job::Cover { url: pic, login: self.login.clone() });
+            self.worker.request(Job::Cover {
+                url: pic,
+                login: self.login.clone(),
+            });
             Load::Loading
         };
-        self.open = Some(Open { entry, cover, dl: Dl::Idle });
+        self.open = Some(Open {
+            entry,
+            cover,
+            dl: Dl::Idle,
+        });
         self.go(Screen::Book)
     }
 
@@ -451,23 +530,53 @@ impl OpdsApp {
         let tag = self.tag();
         let dir = self.books_dir();
         let from = self.catalog_title.clone();
-        let Some(o) = self.open.as_mut() else { return Flow::Stay };
-        let Some(f) = o.entry.files.get(i).cloned() else { return Flow::Stay };
+        let Some(o) = self.open.as_mut() else {
+            return Flow::Stay;
+        };
+        let Some(f) = o.entry.files.get(i).cloned() else {
+            return Flow::Stay;
+        };
         if matches!(o.dl, Dl::Running { .. }) {
             return Flow::Stay;
         }
         let progress = Arc::new(Progress::default());
         let (title, author) = (o.entry.title.clone(), o.entry.author_line());
-        o.dl = Dl::Running { file: i, tag, progress: progress.clone(), shown: 0 };
-        self.arriving.push((tag, Saved { title: title.clone(), author: author.clone(), path: PathBuf::new(), href: f.href.clone(), from }));
+        o.dl = Dl::Running {
+            file: i,
+            tag,
+            progress: progress.clone(),
+            shown: 0,
+        };
+        self.arriving.push((
+            tag,
+            Saved {
+                title: title.clone(),
+                author: author.clone(),
+                path: PathBuf::new(),
+                href: f.href.clone(),
+                from,
+            },
+        ));
         let stem = store::book_stem(&title, o.entry.authors.first().map_or("", String::as_str));
-        self.worker.request(Job::Download { tag, url: f.href, login: self.login.clone(), dir, stem, format: f.format, progress });
+        self.worker.request(Job::Download {
+            tag,
+            url: f.href,
+            login: self.login.clone(),
+            dir,
+            stem,
+            format: f.format,
+            progress,
+        });
         Flow::Redraw(Change::Content)
     }
 
     /// Stop the download of the open book, if one runs.
     fn cancel(&mut self) {
-        if let Some(Open { dl: Dl::Running { progress, .. }, .. }) = &self.open {
+        if let Some(Open {
+            dl: Dl::Running { progress, .. },
+            ..
+        }) = &self.open
+        {
             progress.cancel();
         }
     }
@@ -475,14 +584,18 @@ impl OpdsApp {
     fn take(&mut self, done: Done) {
         match done {
             Done::Feed(tag, r) => {
-                let Some((_, want)) = self.waiting.filter(|(t, _)| *t == tag) else { return };
+                let Some((_, want)) = self.waiting.filter(|(t, _)| *t == tag) else {
+                    return;
+                };
                 self.waiting = None;
                 match (want, r) {
                     (Want::Probe, Ok(o)) if self.screen == Screen::Add => self.added(o),
                     (Want::Probe, Err(e)) => self.phase = AddPhase::Failed(e.message()),
                     (Want::Probe, Ok(_)) => self.phase = AddPhase::Idle,
                     (Want::Shelf, r) => {
-                        let Some(top) = self.shelves.last_mut() else { return };
+                        let Some(top) = self.shelves.last_mut() else {
+                            return;
+                        };
                         match r {
                             Ok(o) => {
                                 if top.title.trim().is_empty() {
@@ -497,13 +610,19 @@ impl OpdsApp {
                         }
                     }
                     (Want::More, r) => {
-                        let Some(top) = self.shelves.last_mut() else { return };
-                        let Load::Ready(feed) = &mut top.feed else { return };
+                        let Some(top) = self.shelves.last_mut() else {
+                            return;
+                        };
+                        let Load::Ready(feed) = &mut top.feed else {
+                            return;
+                        };
                         match r {
                             Ok(o) => {
                                 let f = Rc::make_mut(feed);
                                 // A catalog whose "next" leads nowhere new must not loop.
-                                f.next = o.feed.next.filter(|n| Some(n) != f.next.as_ref() && !o.feed.entries.is_empty());
+                                f.next = o.feed.next.filter(|n| {
+                                    Some(n) != f.next.as_ref() && !o.feed.entries.is_empty()
+                                });
                                 f.entries.extend(o.feed.entries);
                                 top.more = Load::Idle;
                             }
@@ -513,12 +632,20 @@ impl OpdsApp {
                 }
             }
             Done::Cover(url, img) => {
-                if let Some(o) = self.open.as_mut().filter(|o| o.entry.picture() == url && matches!(o.cover, Load::Loading)) {
+                if let Some(o) = self
+                    .open
+                    .as_mut()
+                    .filter(|o| o.entry.picture() == url && matches!(o.cover, Load::Loading))
+                {
                     o.cover = img.map_or(Load::Idle, |i| Load::Ready(Rc::new(i)));
                 }
             }
             Done::Download(tag, r) => {
-                let meta = self.arriving.iter().position(|(t, _)| *t == tag).map(|i| self.arriving.remove(i).1);
+                let meta = self
+                    .arriving
+                    .iter()
+                    .position(|(t, _)| *t == tag)
+                    .map(|i| self.arriving.remove(i).1);
                 let ok = r.is_ok();
                 let why = match r {
                     Ok(path) => {
@@ -532,7 +659,11 @@ impl OpdsApp {
                     Err(NetError::Cancelled) => None,
                     Err(e) => Some(e.message()),
                 };
-                if let Some(o) = self.open.as_mut().filter(|o| matches!(o.dl, Dl::Running { tag: t, .. } if t == tag)) {
+                if let Some(o) = self
+                    .open
+                    .as_mut()
+                    .filter(|o| matches!(o.dl, Dl::Running { tag: t, .. } if t == tag))
+                {
                     o.dl = why.map_or(Dl::Idle, Dl::Failed);
                 } else if let (Some(why), false) = (why, ok) {
                     self.note = Some(why);
@@ -558,7 +689,11 @@ impl OpdsApp {
 
     /// Whether the screen shown is a list that turns pages.
     fn paged(&self) -> bool {
-        !self.typing() && !matches!(self.screen, Screen::RemoveSource(_) | Screen::RemoveBook(_) | Screen::Source(_))
+        !self.typing()
+            && !matches!(
+                self.screen,
+                Screen::RemoveSource(_) | Screen::RemoveBook(_) | Screen::Source(_)
+            )
     }
 
     fn back(&mut self) -> Flow {
@@ -596,7 +731,11 @@ impl OpdsApp {
                 self.cancel();
                 self.open = None;
                 let page = self.shelves.last().map_or(0, |s| s.page);
-                let f = self.go(if self.shelves.is_empty() { Screen::Home } else { Screen::Browse });
+                let f = self.go(if self.shelves.is_empty() {
+                    Screen::Home
+                } else {
+                    Screen::Browse
+                });
                 self.page = page;
                 f
             }
@@ -626,8 +765,13 @@ impl OpdsApp {
     fn type_key(&mut self, k: KeyPress) -> Flow {
         match self.screen {
             Screen::Add => {
-                let Some(i) = self.focus else { return Flow::Stay };
-                match self.kb.apply_at(k, &mut self.fields[i], &mut self.cursors[i]) {
+                let Some(i) = self.focus else {
+                    return Flow::Stay;
+                };
+                match self
+                    .kb
+                    .apply_at(k, &mut self.fields[i], &mut self.cursors[i])
+                {
                     Some(KeyPress::Enter) => self.submit(),
                     Some(KeyPress::Hide) => {
                         self.focus = None;
@@ -641,14 +785,16 @@ impl OpdsApp {
                     }
                 }
             }
-            Screen::Browse if self.q_open => match self.kb.apply_at(k, &mut self.query, &mut self.q_cursor) {
-                Some(KeyPress::Enter) => self.run_search(),
-                Some(KeyPress::Hide) => {
-                    self.q_open = false;
-                    Flow::Redraw(Change::Screen)
+            Screen::Browse if self.q_open => {
+                match self.kb.apply_at(k, &mut self.query, &mut self.q_cursor) {
+                    Some(KeyPress::Enter) => self.run_search(),
+                    Some(KeyPress::Hide) => {
+                        self.q_open = false;
+                        Flow::Redraw(Change::Screen)
+                    }
+                    _ => Flow::Redraw(Change::Content),
                 }
-                _ => Flow::Redraw(Change::Content),
-            },
+            }
             _ => Flow::Stay,
         }
     }
@@ -662,7 +808,11 @@ impl OpdsApp {
             }
             Msg::Close | Msg::Back => self.back(),
             Msg::Tab(i) => {
-                self.tab = if i == 0 { Tab::Catalogs } else { Tab::Downloads };
+                self.tab = if i == 0 {
+                    Tab::Catalogs
+                } else {
+                    Tab::Downloads
+                };
                 self.note = None;
                 self.go(Screen::Home)
             }
@@ -698,7 +848,9 @@ impl OpdsApp {
                 self.go(Screen::Home)
             }
             Msg::OpenEntry(i) => {
-                let Some(e) = self.feed().and_then(|f| f.entries.get(i).cloned()) else { return Flow::Stay };
+                let Some(e) = self.feed().and_then(|f| f.entries.get(i).cloned()) else {
+                    return Flow::Stay;
+                };
                 match e.nav.clone() {
                     Some(href) => self.push(e.title, How::Url(href)),
                     None => self.open_book(e),
@@ -741,13 +893,22 @@ impl OpdsApp {
                 Flow::Stay
             }
             Msg::Read(i) => {
-                let path = self.open.as_ref().and_then(|o| o.entry.files.get(i)).and_then(|f| self.downloads.find(&f.href)).map(|s| s.path.clone());
+                let path = self
+                    .open
+                    .as_ref()
+                    .and_then(|o| o.entry.files.get(i))
+                    .and_then(|f| self.downloads.find(&f.href))
+                    .map(|s| s.path.clone());
                 match path {
                     Some(p) => self.read(p, cx),
                     None => Flow::Stay,
                 }
             }
-            Msg::OpenRelated(i) => match self.open.as_ref().and_then(|o| o.entry.related.get(i).cloned()) {
+            Msg::OpenRelated(i) => match self
+                .open
+                .as_ref()
+                .and_then(|o| o.entry.related.get(i).cloned())
+            {
                 Some((title, href)) => {
                     self.cancel();
                     self.open = None;
@@ -827,9 +988,17 @@ impl RosieApp for OpdsApp {
         let mut any = !done.is_empty();
         done.into_iter().for_each(|d| self.take(d));
         // A running download moves its bar: every 5 %, or every half megabyte.
-        if let Some(Open { dl: Dl::Running { progress, shown, .. }, .. }) = self.open.as_mut() {
+        if let Some(Open {
+            dl: Dl::Running {
+                progress, shown, ..
+            },
+            ..
+        }) = self.open.as_mut()
+        {
             let got = progress.got();
-            let step = progress.total().map_or(STEP_BYTES, |t| (t / 20).max(64 << 10));
+            let step = progress
+                .total()
+                .map_or(STEP_BYTES, |t| (t / 20).max(64 << 10));
             if got >= *shown + step {
                 *shown = got;
                 any = true;
@@ -840,6 +1009,10 @@ impl RosieApp for OpdsApp {
 
     fn tick_every(&self) -> Option<Duration> {
         // Never None: the SDK only keeps ticking an app that ticked from the start.
-        Some(Duration::from_millis(if self.worker.busy() { FAST_MS } else { IDLE_MS }))
+        Some(Duration::from_millis(if self.worker.busy() {
+            FAST_MS
+        } else {
+            IDLE_MS
+        }))
     }
 }

@@ -28,7 +28,10 @@ fn mangled(base: &[u8], r: &mut Rng) -> Vec<u8> {
                 b.remove(at);
             }
             2 => b.truncate(at),
-            _ => b.insert(at, [b'"', b',', b'\n', b'{', b'}', 0xff, b'\r', b'\\'][r.next(8) as usize]),
+            _ => b.insert(
+                at,
+                [b'"', b',', b'\n', b'{', b'}', 0xff, b'\r', b'\\'][r.next(8) as usize],
+            ),
         }
     }
     b
@@ -61,7 +64,18 @@ fn mangled_input_never_panics() {
 
 #[test]
 fn odd_text_never_panics() {
-    for t in ["", "{", "}", "{{W}", "{W", "{½}{∞}", "İstanbul flying ǅ", "ﬂying ẞtrike", "{T}: Add {1000000}.", "\u{feff}Name,Quantity\n\"a\nb\",x"] {
+    for t in [
+        "",
+        "{",
+        "}",
+        "{{W}",
+        "{W",
+        "{½}{∞}",
+        "İstanbul flying ǅ",
+        "ﬂying ẞtrike",
+        "{T}: Add {1000000}.",
+        "\u{feff}Name,Quantity\n\"a\nb\",x",
+    ] {
         let _ = glossary::find(t, &[t.to_string()]);
         let _ = glossary::search(t);
         let _ = scryfall::symbols(t);

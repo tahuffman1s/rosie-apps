@@ -42,25 +42,54 @@ fn search_finds_sorts_and_takes_404_as_nothing() {
 #[test]
 fn rulings_need_a_real_id() {
     let w = worker(false);
-    assert!(matches!(one(&w, Job::Rulings("00000004-0000-4000-8000-000000000004".into())), Done::Rulings(_, Ok(r)) if r.len() == 3));
-    assert!(matches!(one(&w, Job::Rulings("../../sets".into())), Done::Rulings(_, Err(NetError::Bad))));
+    assert!(
+        matches!(one(&w, Job::Rulings("00000004-0000-4000-8000-000000000004".into())), Done::Rulings(_, Ok(r)) if r.len() == 3)
+    );
+    assert!(matches!(
+        one(&w, Job::Rulings("../../sets".into())),
+        Done::Rulings(_, Err(NetError::Bad))
+    ));
 }
 
 #[test]
 fn picture_is_decoded_kept_and_read_back_offline() {
     let d = tempfile::tempdir().unwrap();
     let file = d.path().join("img/a-0.jpg");
-    let job = || Job::Image { url: "https://cards.scryfall.io/large/front/0/0/4.jpg".into(), file: file.clone() };
+    let job = || Job::Image {
+        url: "https://cards.scryfall.io/large/front/0/0/4.jpg".into(),
+        file: file.clone(),
+    };
     match one(&worker(false), job()) {
-        Done::Image(_, Ok(img)) => assert_eq!((img.width, img.height, img.pixels.len()), (672, 936, 672 * 936)),
+        Done::Image(_, Ok(img)) => assert_eq!(
+            (img.width, img.height, img.pixels.len()),
+            (672, 936, 672 * 936)
+        ),
         o => panic!("{o:?}"),
     }
     assert!(file.exists());
-    assert!(matches!(one(&worker(true), job()), Done::Image(_, Ok(_))), "the kept file needs no network");
-    let other = Job::Image { url: "https://cards.scryfall.io/large/front/0/0/5.jpg".into(), file: d.path().join("img/b-0.jpg") };
-    assert!(matches!(one(&worker(true), other), Done::Image(_, Err(NetError::Offline))));
-    let plain = Job::Image { url: "http://cards.scryfall.io/x.jpg".into(), file: d.path().join("img/c-0.jpg") };
-    assert!(matches!(one(&worker(false), plain), Done::Image(_, Err(NetError::Bad))), "https only");
+    assert!(
+        matches!(one(&worker(true), job()), Done::Image(_, Ok(_))),
+        "the kept file needs no network"
+    );
+    let other = Job::Image {
+        url: "https://cards.scryfall.io/large/front/0/0/5.jpg".into(),
+        file: d.path().join("img/b-0.jpg"),
+    };
+    assert!(matches!(
+        one(&worker(true), other),
+        Done::Image(_, Err(NetError::Offline))
+    ));
+    let plain = Job::Image {
+        url: "http://cards.scryfall.io/x.jpg".into(),
+        file: d.path().join("img/c-0.jpg"),
+    };
+    assert!(
+        matches!(
+            one(&worker(false), plain),
+            Done::Image(_, Err(NetError::Bad))
+        ),
+        "https only"
+    );
 }
 
 #[test]
@@ -72,7 +101,10 @@ fn junk_is_not_a_picture() {
 struct Big;
 impl Transport for Big {
     fn get(&self, _: &str, _: usize) -> Result<Vec<u8>, NetError> {
-        Err(NetError::Http { status: 429, details: None })
+        Err(NetError::Http {
+            status: 429,
+            details: None,
+        })
     }
 }
 

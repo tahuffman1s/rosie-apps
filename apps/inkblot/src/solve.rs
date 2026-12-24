@@ -41,7 +41,14 @@ pub fn deduce(clue: &[u8], size: usize, black: Bits, white: Bits) -> Option<(Bit
         }
     }
     let all: Bits = (1 << size) - 1;
-    let mut s = Search { size, black, white, always: all, ever: 0, found: false };
+    let mut s = Search {
+        size,
+        black,
+        white,
+        always: all,
+        ever: 0,
+        found: false,
+    };
     s.place(clue, 0, 0);
     s.found.then_some((s.always, all & !s.ever))
 }
@@ -73,7 +80,9 @@ pub fn solvable(p: &Picture) -> bool {
         let mut moved = false;
         for (l, clue) in &clues {
             let (black, white) = (b.bits(*l, Mark::Black), b.bits(*l, Mark::Cross));
-            let Some((nb, nw)) = deduce(clue, p.size, black, white) else { return false };
+            let Some((nb, nw)) = deduce(clue, p.size, black, white) else {
+                return false;
+            };
             if (nb, nw) != (black, white) {
                 b.put(*l, nb, Mark::Black);
                 b.put(*l, nw, Mark::Cross);
@@ -94,8 +103,14 @@ mod tests {
     fn by_force(clue: &[u8], size: usize, black: Bits, white: Bits) -> Option<(Bits, Bits)> {
         let all: Bits = (1 << size) - 1;
         let fits = |l: &Bits| {
-            let text: String = (0..size).map(|i| if l >> i & 1 == 1 { '#' } else { '.' }).collect();
-            let runs: Vec<u8> = text.split('.').filter(|r| !r.is_empty()).map(|r| r.len() as u8).collect();
+            let text: String = (0..size)
+                .map(|i| if l >> i & 1 == 1 { '#' } else { '.' })
+                .collect();
+            let runs: Vec<u8> = text
+                .split('.')
+                .filter(|r| !r.is_empty())
+                .map(|r| r.len() as u8)
+                .collect();
             runs == clue && black & !l == 0 && white & l == 0
         };
         (0..=all).filter(fits).fold(None, |acc, l| {
@@ -110,7 +125,11 @@ mod tests {
         for clue in clues {
             for black in 0..64 {
                 for white in (0..64).filter(|w| w & black == 0) {
-                    assert_eq!(deduce(clue, 6, black, white), by_force(clue, 6, black, white), "{clue:?} {black:06b} {white:06b}");
+                    assert_eq!(
+                        deduce(clue, 6, black, white),
+                        by_force(clue, 6, black, white),
+                        "{clue:?} {black:06b} {white:06b}"
+                    );
                 }
             }
         }

@@ -21,7 +21,11 @@ fn k(label: &'static str, kind: Kind, key: Key) -> PadKey<Msg> {
 
 fn digit(d: char) -> PadKey<Msg> {
     const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    k(DIGITS[d as usize - '0' as usize], Kind::Digit, Key::Digit(d))
+    k(
+        DIGITS[d as usize - '0' as usize],
+        Kind::Digit,
+        Key::Digit(d),
+    )
 }
 
 fn op(label: &'static str, o: Op) -> PadKey<Msg> {
@@ -29,7 +33,9 @@ fn op(label: &'static str, o: Op) -> PadKey<Msg> {
 }
 
 fn backspace() -> PadKey<Msg> {
-    key("⌫", Kind::Edit, Msg::Key(Key::Back)).icon(Icon::Hero("backspace")).on_long(Msg::Key(Key::Clear))
+    key("⌫", Kind::Edit, Msg::Key(Key::Back))
+        .icon(Icon::Hero("backspace"))
+        .on_long(Msg::Key(Key::Clear))
 }
 
 fn func(label: &'static str, f: &'static str) -> PadKey<Msg> {
@@ -113,7 +119,9 @@ impl CalcApp {
         match self.screen {
             Screen::Calc => self.calc_view(cx),
             Screen::History => app_frame(cx, "History", Msg::Back, self.history_view()),
-            Screen::ConfirmClear => app_frame(cx, "Clear the history", Msg::Back, self.confirm_view()),
+            Screen::ConfirmClear => {
+                app_frame(cx, "Clear the history", Msg::Back, self.confirm_view())
+            }
         }
     }
 
@@ -121,9 +129,16 @@ impl CalcApp {
     fn display_lines(&self) -> (super::widgets::Line, super::widgets::Line) {
         let c = &self.save.calc;
         if c.done {
-            return (line(format!("{} =", c.text()), 36.0, 24.0, 400, INK_2), line(format::shown(c.ans), 88.0, 40.0, 600, INK));
+            return (
+                line(format!("{} =", c.text()), 36.0, 24.0, 400, INK_2),
+                line(format::shown(c.ans), 88.0, 40.0, 600, INK),
+            );
         }
-        let expr = if c.pieces.is_empty() { "0".to_string() } else { c.text() };
+        let expr = if c.pieces.is_empty() {
+            "0".to_string()
+        } else {
+            c.text()
+        };
         let lower = match (c.error, c.preview()) {
             (Some(e), _) => line(e.text(), 32.0, 24.0, 600, INK),
             (None, Some(v)) => line(format!("= {}", format::shown(v)), 44.0, 28.0, 400, INK_2),
@@ -142,43 +157,81 @@ impl CalcApp {
             .padding(Insets::new(0, MARGIN - S, 0, MARGIN - S))
             .cross(Cross::Center);
         let mut modes = row(vec![])
-            .fixed(400, segmented(vec!["Basic".into(), "Scientific".into()], usize::from(sci), Msg::Keys).el())
+            .fixed(
+                400,
+                segmented(
+                    vec!["Basic".into(), "Scientific".into()],
+                    usize::from(sci),
+                    Msg::Keys,
+                )
+                .el(),
+            )
             .spacer();
         if sci {
             let a = usize::from(self.save.calc.angle == Angle::Rad);
-            modes = modes.fixed(220, segmented(vec!["Deg".into(), "Rad".into()], a, Msg::Angle).el());
+            modes = modes.fixed(
+                220,
+                segmented(vec!["Deg".into(), "Rad".into()], a, Msg::Angle).el(),
+            );
         }
         let modes = modes.cross(Cross::Center).padding(Insets::xy(MARGIN, 0));
         let (upper, lower) = self.display_lines();
-        let keys = if sci { keypad(5, scientific_keys()) } else { keypad(4, basic_keys()) };
+        let keys = if sci {
+            keypad(5, scientific_keys())
+        } else {
+            keypad(4, basic_keys())
+        };
         column(vec![])
             .fixed(STATUS_H, app_status_bar(cx).el())
             .fixed(72, header.el())
             .fixed(72, modes.el())
             .fixed(if sci { 230 } else { 330 }, display(upper, lower).el())
-            .flex(1, padding(Insets::new(M, MARGIN, L, MARGIN), keys.el()).el())
+            .flex(
+                1,
+                padding(Insets::new(M, MARGIN, L, MARGIN), keys.el()).el(),
+            )
             .el()
     }
 
     fn history_view(&self) -> El<Msg> {
         let h = &self.save.calc.history;
         if h.is_empty() {
-            return column(vec![pad(label("Nothing worked out yet. Each answer you get with = is kept here.", BODY).center().el())])
-                .padding(Insets::new(XXL, 0, 0, 0))
-                .el();
+            return column(vec![pad(label(
+                "Nothing worked out yet. Each answer you get with = is kept here.",
+                BODY,
+            )
+            .center()
+            .el())])
+            .padding(Insets::new(XXL, 0, 0, 0))
+            .el();
         }
         let (range, pages) = page_range(h.len(), PER_PAGE, self.page);
-        let mut col = column(vec![pad(label("Tap a calculation to put its answer into the calculator.", CAPTION).el())]).gap(0);
+        let mut col = column(vec![pad(label(
+            "Tap a calculation to put its answer into the calculator.",
+            CAPTION,
+        )
+        .el())])
+        .gap(0);
         col = col.push(sized(None, Some(S as u32), spacer_el()).el());
         for i in range {
             let e = &h[i];
-            col = col.push(list_row(e.expr.clone()).subtitle(format!("= {}", format::shown(e.value))).on_tap(Msg::Use(i)).el());
+            col = col.push(
+                list_row(e.expr.clone())
+                    .subtitle(format!("= {}", format::shown(e.value)))
+                    .on_tap(Msg::Use(i))
+                    .el(),
+            );
         }
         col = col.spacer();
         if pages > 1 {
-            col = col.push(pad(pager(self.page, pages, Msg::PrevPage, Msg::NextPage).el()));
+            col = col.push(pad(
+                pager(self.page, pages, Msg::PrevPage, Msg::NextPage).el()
+            ));
         }
-        col.push(pad(row(vec![]).spacer().push(secondary("Clear history", Msg::ClearHistory).el()).el()))
+        col.push(pad(row(vec![])
+            .spacer()
+            .push(secondary("Clear history", Msg::ClearHistory).el())
+            .el()))
             .gap(S)
             .padding(Insets::new(S, 0, L, 0))
             .el()
@@ -186,10 +239,23 @@ impl CalcApp {
 
     fn confirm_view(&self) -> El<Msg> {
         let n = self.save.calc.history.len();
-        let what = if n == 1 { "The calculation".to_string() } else { format!("All {n} calculations") };
+        let what = if n == 1 {
+            "The calculation".to_string()
+        } else {
+            format!("All {n} calculations")
+        };
         column(vec![
-            pad(label(format!("{what} in the history will be taken away. The last answer (Ans) is kept."), BODY).el()),
-            pad(row(vec![]).spacer().push(secondary("Cancel", Msg::Back).el()).push(primary("Clear", Msg::ConfirmClear).el()).gap(M).el()),
+            pad(label(
+                format!("{what} in the history will be taken away. The last answer (Ans) is kept."),
+                BODY,
+            )
+            .el()),
+            pad(row(vec![])
+                .spacer()
+                .push(secondary("Cancel", Msg::Back).el())
+                .push(primary("Clear", Msg::ConfirmClear).el())
+                .gap(M)
+                .el()),
         ])
         .gap(XL)
         .padding(Insets::new(XL, 0, 0, 0))

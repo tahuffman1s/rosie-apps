@@ -27,7 +27,11 @@ mod tests {
 
     #[test]
     fn every_picture_can_be_solved_without_guessing() {
-        let bad: Vec<&str> = all().iter().filter(|(_, p)| !solvable(p)).map(|(n, _)| *n).collect();
+        let bad: Vec<&str> = all()
+            .iter()
+            .filter(|(_, p)| !solvable(p))
+            .map(|(n, _)| *n)
+            .collect();
         assert!(bad.is_empty(), "need a guess: {bad:?}");
     }
 

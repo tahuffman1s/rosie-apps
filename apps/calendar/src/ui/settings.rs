@@ -16,7 +16,10 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { months_back: 1, months_forward: 12 }
+        Settings {
+            months_back: 1,
+            months_forward: 12,
+        }
     }
 }
 
@@ -29,8 +32,12 @@ impl Settings {
         let mut s = Settings::default();
         let text = std::fs::read_to_string(path(data)).unwrap_or_default();
         for line in text.lines() {
-            let Some((k, v)) = line.split_once('=') else { continue };
-            let Ok(n) = v.trim().parse::<u32>() else { continue };
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let Ok(n) = v.trim().parse::<u32>() else {
+                continue;
+            };
             match k.trim() {
                 "months_back" => s.months_back = n.min(BACK_MAX),
                 "months_forward" => s.months_forward = n.clamp(FWD_MIN, FWD_MAX),
@@ -42,7 +49,10 @@ impl Settings {
 
     pub fn save(&self, data: &Path) {
         let _ = std::fs::create_dir_all(data);
-        let text = format!("months_back={}\nmonths_forward={}\n", self.months_back, self.months_forward);
+        let text = format!(
+            "months_back={}\nmonths_forward={}\n",
+            self.months_back, self.months_forward
+        );
         let _ = crate::store::write_atomic(&path(data), text.as_bytes());
     }
 
@@ -51,7 +61,8 @@ impl Settings {
     }
 
     pub fn step_forward(&mut self, d: i32) {
-        self.months_forward = (self.months_forward as i32 + d).clamp(FWD_MIN as i32, FWD_MAX as i32) as u32;
+        self.months_forward =
+            (self.months_forward as i32 + d).clamp(FWD_MIN as i32, FWD_MAX as i32) as u32;
     }
 }
 
@@ -70,6 +81,12 @@ mod tests {
         s.save(d.path());
         assert_eq!(Settings::load(d.path()), s);
         std::fs::write(path(d.path()), "months_back=99\nmonths_forward=0\nx\n").unwrap();
-        assert_eq!(Settings::load(d.path()), Settings { months_back: 6, months_forward: 1 });
+        assert_eq!(
+            Settings::load(d.path()),
+            Settings {
+                months_back: 6,
+                months_forward: 1
+            }
+        );
     }
 }

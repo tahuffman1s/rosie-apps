@@ -51,7 +51,10 @@ pub fn start_warm(svc: &CalDav) -> Receiver<Warm> {
 
 impl Remote {
     pub fn new(svc: Option<CalDav>) -> Remote {
-        let mut r = Remote { svc, ..Remote::default() };
+        let mut r = Remote {
+            svc,
+            ..Remote::default()
+        };
         match &r.svc {
             Some(s) if !s.accounts().is_empty() => r.warm = Some(start_warm(s)),
             _ => r.warmed = true,
@@ -104,11 +107,16 @@ impl Remote {
 
     /// Calendar number (>= 1) of a calendar id.
     pub fn cal_of(&self, id: &str) -> Option<u32> {
-        self.infos.iter().position(|i| i.id == id).map(|p| p as u32 + 1)
+        self.infos
+            .iter()
+            .position(|i| i.id == id)
+            .map(|p| p as u32 + 1)
     }
 
     pub fn info(&self, cal: u32) -> Option<&CalendarInfo> {
-        (cal as usize).checked_sub(1).and_then(|i| self.infos.get(i))
+        (cal as usize)
+            .checked_sub(1)
+            .and_then(|i| self.infos.get(i))
     }
 
     pub fn id_of(&self, cal: u32) -> Option<String> {
@@ -131,7 +139,13 @@ impl Remote {
     /// Calendars an event can be created in: Local and the writable visible remotes.
     pub fn targets(&self) -> Vec<u32> {
         let mut t = vec![0];
-        t.extend(self.infos.iter().enumerate().filter(|(_, i)| i.writable && i.visible).map(|(k, _)| k as u32 + 1));
+        t.extend(
+            self.infos
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.writable && i.visible)
+                .map(|(k, _)| k as u32 + 1),
+        );
         t
     }
 
@@ -142,15 +156,32 @@ impl Remote {
     /// Re-read the calendar list and rebuild the remote part of `merged` if needed.
     /// `prefetched` holds snapshots already loaded (warm-up). Returns whether `merged`
     /// changed.
-    pub fn refresh(&mut self, merged: &mut Vec<Event>, local_n: usize, mut prefetched: BTreeMap<String, Snapshot>, tz: &Tz) -> bool {
-        let Some(svc) = self.svc.clone() else { return false };
+    pub fn refresh(
+        &mut self,
+        merged: &mut Vec<Event>,
+        local_n: usize,
+        mut prefetched: BTreeMap<String, Snapshot>,
+        tz: &Tz,
+    ) -> bool {
+        let Some(svc) = self.svc.clone() else {
+            return false;
+        };
         self.accounts = svc.accounts();
         let infos = svc.calendars();
         self.set_infos(infos, merged, local_n, &mut prefetched, tz)
     }
 
-    pub fn set_infos(&mut self, infos: Vec<CalendarInfo>, merged: &mut Vec<Event>, local_n: usize, pre: &mut BTreeMap<String, Snapshot>, tz: &Tz) -> bool {
-        let Some(svc) = self.svc.clone() else { return false };
+    pub fn set_infos(
+        &mut self,
+        infos: Vec<CalendarInfo>,
+        merged: &mut Vec<Event>,
+        local_n: usize,
+        pre: &mut BTreeMap<String, Snapshot>,
+        tz: &Tz,
+    ) -> bool {
+        let Some(svc) = self.svc.clone() else {
+            return false;
+        };
         self.infos = infos;
         let mut snaps: Vec<(u32, Snapshot)> = vec![];
         let mut key = vec![];
@@ -183,7 +214,11 @@ impl Remote {
             return None;
         }
         if syncing {
-            return Some(self.progress.clone().unwrap_or_else(|| "Syncing\u{2026}".into()));
+            return Some(
+                self.progress
+                    .clone()
+                    .unwrap_or_else(|| "Syncing\u{2026}".into()),
+            );
         }
         let pending = self.pending();
         let waiting = |n: usize| format!("{n} change{} waiting", if n == 1 { "" } else { "s" });
@@ -204,8 +239,18 @@ impl Remote {
         if pending > 0 {
             return Some(waiting(pending));
         }
-        let last = self.infos.iter().filter(|i| i.visible).map(|i| i.last_sync).max().unwrap_or(0);
-        Some(if last == 0 { "Not synced yet".into() } else { format!("Synced {}", hhmm(last, tz)) })
+        let last = self
+            .infos
+            .iter()
+            .filter(|i| i.visible)
+            .map(|i| i.last_sync)
+            .max()
+            .unwrap_or(0);
+        Some(if last == 0 {
+            "Not synced yet".into()
+        } else {
+            format!("Synced {}", hhmm(last, tz))
+        })
     }
 }
 

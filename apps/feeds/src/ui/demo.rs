@@ -26,10 +26,26 @@ pub fn fixture_dir() -> PathBuf {
 
 /// The made-up feeds: fixture file, address, content type.
 pub const FEEDS: [(&str, &str, &str); 4] = [
-    ("lantern.rss", "https://lantern.example/feed.xml", "application/rss+xml; charset=utf-8"),
-    ("lantern-notes.atom", "https://lantern.example/notes/atom.xml", "application/atom+xml"),
-    ("tidewater.json", "https://tidewater.example/feed.json", "application/feed+json"),
-    ("almanac.rdf", "http://almanac.example/index.rdf", "text/xml"),
+    (
+        "lantern.rss",
+        "https://lantern.example/feed.xml",
+        "application/rss+xml; charset=utf-8",
+    ),
+    (
+        "lantern-notes.atom",
+        "https://lantern.example/notes/atom.xml",
+        "application/atom+xml",
+    ),
+    (
+        "tidewater.json",
+        "https://tidewater.example/feed.json",
+        "application/feed+json",
+    ),
+    (
+        "almanac.rdf",
+        "http://almanac.example/index.rdf",
+        "text/xml",
+    ),
 ];
 
 /// A directory of the made-up sites, in place of the shipped one.
@@ -55,7 +71,11 @@ pub struct FixtureTransport {
 
 impl FixtureTransport {
     pub fn new(dir: PathBuf) -> FixtureTransport {
-        FixtureTransport { dir, fail: None, calls: Arc::new(Mutex::new(Vec::new())) }
+        FixtureTransport {
+            dir,
+            fail: None,
+            calls: Arc::new(Mutex::new(Vec::new())),
+        }
     }
     /// Every request fails with `e`.
     pub fn failing(mut self, e: NetError) -> FixtureTransport {
@@ -73,7 +93,10 @@ pub const ETAG: &str = "\"fixture-1\"";
 
 impl Transport for FixtureTransport {
     fn get(&self, req: &Request) -> Result<Fetched, NetError> {
-        self.calls.lock().unwrap_or_else(|e| e.into_inner()).push(req.url.clone());
+        self.calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(req.url.clone());
         if let Some(e) = &self.fail {
             return Err(e.clone());
         }
@@ -87,16 +110,30 @@ impl Transport for FixtureTransport {
             (f.0, f.2)
         } else {
             match (host, path) {
-                ("lantern.example" | "www.lantern.example", "") => ("lantern-home.html", "text/html; charset=utf-8"),
-                ("lantern.example", p) if p.starts_with("2026/") => ("lantern-article.html", "text/html; charset=utf-8"),
+                ("lantern.example" | "www.lantern.example", "") => {
+                    ("lantern-home.html", "text/html; charset=utf-8")
+                }
+                ("lantern.example", p) if p.starts_with("2026/") => {
+                    ("lantern-article.html", "text/html; charset=utf-8")
+                }
                 ("nofeeds.example", "") => ("nofeeds.html", "text/html"),
-                ("lantern.example" | "nofeeds.example" | "tidewater.example" | "almanac.example", _) => return Err(NetError::Http(404)),
+                (
+                    "lantern.example" | "nofeeds.example" | "tidewater.example" | "almanac.example",
+                    _,
+                ) => return Err(NetError::Http(404)),
                 _ => return Err(NetError::Offline),
             }
         };
-        let body = std::fs::read(self.dir.join(file)).map_err(|e| NetError::Other(format!("{file}: {e}")))?;
+        let body = std::fs::read(self.dir.join(file))
+            .map_err(|e| NetError::Other(format!("{file}: {e}")))?;
         let is_feed = FEEDS.iter().any(|f| f.0 == file);
-        Ok(Fetched::Body(Response { url: req.url.clone(), content_type: ctype.into(), body, etag: is_feed.then(|| ETAG.to_string()), last_modified: None }))
+        Ok(Fetched::Body(Response {
+            url: req.url.clone(),
+            content_type: ctype.into(),
+            body,
+            etag: is_feed.then(|| ETAG.to_string()),
+            last_modified: None,
+        }))
     }
 }
 
@@ -107,7 +144,9 @@ pub fn seed_feed(data: &Path, i: usize, fetched: i64, read: usize) -> u32 {
     let bytes = std::fs::read(fixture_dir().join(file)).expect("fixture");
     let parsed = feed::parse(&crate::text::decode(&bytes, ctype), url).expect("fixture feed");
     let mut subs = Subs::load(data);
-    let id = subs.add(&parsed.title, url, &parsed.site_url).expect("room for a feed");
+    let id = subs
+        .add(&parsed.title, url, &parsed.site_url)
+        .expect("room for a feed");
     let (mut f, mut c) = (FeedFile::default(), Contents::new());
     store::merge(&mut f, &mut c, &parsed, fetched, 100);
     let n = f.entries.len();
@@ -152,7 +191,10 @@ pub fn scene(env: &AppEnv, scene: &str) -> FeedsApp {
     let data = &env.data;
     let _ = std::fs::create_dir_all(data);
     let mut settings = Settings::default();
-    if matches!(scene, "found" | "add" | "add-kb" | "notfound" | "browse" | "topic" | "words") {
+    if matches!(
+        scene,
+        "found" | "add" | "add-kb" | "notfound" | "browse" | "topic" | "words"
+    ) {
         // Only one feed yet, so the search has something new to offer.
         seed_feed(data, 2, fetched, 1);
     } else if feeds {

@@ -11,14 +11,21 @@ fn main() {
         gba.run_frame(i + 1 == frames);
     }
     let took = start.elapsed().as_secs_f64();
-    println!("{frames} pictures in {took:.2} s: {:.1} times the console's speed", frames as f64 / 59.73 / took);
+    println!(
+        "{frames} pictures in {took:.2} s: {:.1} times the console's speed",
+        frames as f64 / 59.73 / took
+    );
     if let Ok(at) = std::env::var("INKBOY_PEEK") {
         let at = u32::from_str_radix(at.trim_start_matches("0x"), 16).unwrap();
         println!("{:08x} {:08x}", gba.peek(at), gba.peek(at + 4));
     }
     let mut ppm = format!("P6 {} {} 31\n", inkboy_gba::W, inkboy_gba::H).into_bytes();
     for c in gba.frame() {
-        ppm.extend_from_slice(&[(c & 31) as u8, ((c >> 5) & 31) as u8, ((c >> 10) & 31) as u8]);
+        ppm.extend_from_slice(&[
+            (c & 31) as u8,
+            ((c >> 5) & 31) as u8,
+            ((c >> 10) & 31) as u8,
+        ]);
     }
     std::fs::write(out, ppm).unwrap();
 }

@@ -39,20 +39,53 @@ const GBA: &str = "Nintendo - Game Boy Advance";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     /// A byte of memory kept at a value (in a bank of work memory, if given).
-    Poke { addr: u32, bank: Option<u8>, v: u8 },
+    Poke {
+        addr: u32,
+        bank: Option<u8>,
+        v: u8,
+    },
     /// A byte of the program changed (where it was `compare`).
-    Patch { addr: u16, v: u8, compare: Option<u8> },
+    Patch {
+        addr: u16,
+        v: u8,
+        compare: Option<u8>,
+    },
     /// 1 or 2 bytes of memory kept at a value.
-    Write { addr: u32, bytes: u8, v: u16 },
-    Or { addr: u32, v: u16 },
-    And { addr: u32, v: u16 },
-    Add { addr: u32, v: u16 },
+    Write {
+        addr: u32,
+        bytes: u8,
+        v: u16,
+    },
+    Or {
+        addr: u32,
+        v: u16,
+    },
+    And {
+        addr: u32,
+        v: u16,
+    },
+    Add {
+        addr: u32,
+        v: u16,
+    },
     /// `count` halfwords, `step` bytes apart, from `v` up by `inc` each.
-    Fill { addr: u32, v: u16, inc: u16, count: u16, step: u16 },
+    Fill {
+        addr: u32,
+        v: u16,
+        inc: u16,
+        count: u16,
+        step: u16,
+    },
     /// The next step only if the halfword there passes the test.
-    If { addr: u32, v: u16, test: Test },
+    If {
+        addr: u32,
+        v: u16,
+        test: Test,
+    },
     /// The next step only while these buttons (the Advance's bits) are held.
-    IfKeys { mask: u16 },
+    IfKeys {
+        mask: u16,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,8 +150,16 @@ impl Active {
                 continue;
             }
             match *op {
-                Op::Poke { addr, bank: None, v } => m.mem_write(addr, 1, v as u32),
-                Op::Poke { addr, bank: Some(b), v } => m.mem_write_bank(addr, b, v),
+                Op::Poke {
+                    addr,
+                    bank: None,
+                    v,
+                } => m.mem_write(addr, 1, v as u32),
+                Op::Poke {
+                    addr,
+                    bank: Some(b),
+                    v,
+                } => m.mem_write_bank(addr, b, v),
                 Op::Patch { .. } => {}
                 Op::Write { addr, bytes, v } => m.mem_write(addr, bytes, v as u32),
                 Op::Or { addr, v } => {
@@ -133,7 +174,13 @@ impl Active {
                     let was = m.mem_read(addr, 2) as u16;
                     m.mem_write(addr, 2, was.wrapping_add(v) as u32);
                 }
-                Op::Fill { addr, v, inc, count, step } => {
+                Op::Fill {
+                    addr,
+                    v,
+                    inc,
+                    count,
+                    step,
+                } => {
                     let (mut a, mut v) = (addr, v);
                     for _ in 0..count {
                         m.mem_write(a, 2, v as u32);
@@ -206,7 +253,10 @@ fn gb_op(code: &str) -> Option<Op> {
         }
         (6 | 9, true) => {
             let v = d(0)? << 4 | d(1)?;
-            let addr = ((d(5)? ^ 0xF) as u16) << 12 | (d(2)? as u16) << 8 | (d(3)? as u16) << 4 | d(4)? as u16;
+            let addr = ((d(5)? ^ 0xF) as u16) << 12
+                | (d(2)? as u16) << 8
+                | (d(3)? as u16) << 4
+                | d(4)? as u16;
             if addr >= 0x8000 {
                 return None;
             }
@@ -249,18 +299,44 @@ fn cb_ops(parts: &[&str]) -> Option<Vec<Op>> {
         ops.push(match w >> 28 {
             0 | 1 => continue,
             2 => Op::Or { addr, v: v16 },
-            3 => Op::Write { addr, bytes: 1, v: v16 & 0xFF },
+            3 => Op::Write {
+                addr,
+                bytes: 1,
+                v: v16 & 0xFF,
+            },
             4 => {
                 let (n, step) = it.next()?;
-                Op::Fill { addr, v: v16, inc: (n >> 16) as u16, count: n as u16, step: step as u16 }
+                Op::Fill {
+                    addr,
+                    v: v16,
+                    inc: (n >> 16) as u16,
+                    count: n as u16,
+                    step: step as u16,
+                }
             }
             6 => Op::And { addr, v: v16 },
-            7 => Op::If { addr, v: v16, test: Test::Equal },
-            8 => Op::Write { addr, bytes: 2, v: v16 },
-            0xA => Op::If { addr, v: v16, test: Test::NotEqual },
+            7 => Op::If {
+                addr,
+                v: v16,
+                test: Test::Equal,
+            },
+            8 => Op::Write {
+                addr,
+                bytes: 2,
+                v: v16,
+            },
+            0xA => Op::If {
+                addr,
+                v: v16,
+                test: Test::NotEqual,
+            },
             0xD => Op::IfKeys { mask: v16 & 0x3FF },
             0xE => Op::Add { addr, v: v16 },
-            0xF => Op::If { addr, v: v16, test: Test::Any },
+            0xF => Op::If {
+                addr,
+                v: v16,
+                test: Test::Any,
+            },
             _ => return None,
         });
     }
@@ -294,7 +370,9 @@ fn unescape(s: &str) -> String {
             _ if name.starts_with('#') => name[1..].parse::<u32>().ok().and_then(char::from_u32),
             _ => {
                 // é, è, ü, ô and the rest: the plain letter.
-                let marks = ["acute", "grave", "uml", "circ", "tilde", "ring", "cedil", "slash"];
+                let marks = [
+                    "acute", "grave", "uml", "circ", "tilde", "ring", "cedil", "slash",
+                ];
                 marks
                     .iter()
                     .find_map(|m| name.strip_suffix(m))
@@ -321,11 +399,17 @@ pub fn parse(text: &str, advance: bool) -> Vec<Cheat> {
     let mut names = std::collections::BTreeMap::<u32, String>::new();
     let mut codes = std::collections::BTreeMap::<u32, String>::new();
     for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
         let key = key.trim();
         let value = value.trim().trim_matches('"').to_string();
-        let Some(rest) = key.strip_prefix("cheat") else { continue };
-        let Some((n, field)) = rest.split_once('_') else { continue };
+        let Some(rest) = key.strip_prefix("cheat") else {
+            continue;
+        };
+        let Some((n, field)) = rest.split_once('_') else {
+            continue;
+        };
         let Ok(n) = n.parse::<u32>() else { continue };
         match field {
             "desc" => names.insert(n, value),
@@ -336,8 +420,13 @@ pub fn parse(text: &str, advance: bool) -> Vec<Cheat> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for (n, code) in codes {
-        let name = unescape(names.get(&n).map_or("", |s| s.as_str())).trim().to_string();
-        let parts: Vec<&str> = code.split(['+', ' ', ',']).filter(|p| !p.is_empty()).collect();
+        let name = unescape(names.get(&n).map_or("", |s| s.as_str()))
+            .trim()
+            .to_string();
+        let parts: Vec<&str> = code
+            .split(['+', ' ', ','])
+            .filter(|p| !p.is_empty())
+            .collect();
         if name.is_empty() || parts.is_empty() {
             continue;
         }
@@ -346,7 +435,9 @@ pub fn parse(text: &str, advance: bool) -> Vec<Cheat> {
         } else {
             parts.iter().map(|p| gb_op(p)).collect::<Option<Vec<Op>>>()
         };
-        let Some(ops) = ops.filter(|o| !o.is_empty()) else { continue };
+        let Some(ops) = ops.filter(|o| !o.is_empty()) else {
+            continue;
+        };
         // A name twice is one cheat (the first).
         if seen.insert(name.to_lowercase()) {
             out.push(Cheat { name, ops });
@@ -381,7 +472,10 @@ fn names(dir: &Path, system: &str, now: u64, get: Get) -> Option<Vec<String>> {
     let file = dir.join(format!("{system}.txt"));
     if let Ok(text) = std::fs::read_to_string(&file) {
         let mut lines = text.lines();
-        let at = lines.next().and_then(|l| l.parse::<u64>().ok()).unwrap_or(0);
+        let at = lines
+            .next()
+            .and_then(|l| l.parse::<u64>().ok())
+            .unwrap_or(0);
         if now.saturating_sub(at) < LIST_FOR_S {
             return Some(lines.map(str::to_string).collect());
         }
@@ -400,9 +494,13 @@ fn names(dir: &Path, system: &str, now: u64, get: Get) -> Option<Vec<String>> {
     };
     let found = (|| {
         let top = tree(&format!("{API}/master"))?;
-        let Some(cht) = sha_of(&top, "cht") else { return Ok(Vec::new()) };
+        let Some(cht) = sha_of(&top, "cht") else {
+            return Ok(Vec::new());
+        };
         let lists = tree(&format!("{API}/{cht}"))?;
-        let Some(sys) = sha_of(&lists, system) else { return Ok(Vec::new()) };
+        let Some(sys) = sha_of(&lists, system) else {
+            return Ok(Vec::new());
+        };
         let folder = tree(&format!("{API}/{sys}"))?;
         Ok(folder["tree"]
             .as_array()
@@ -432,11 +530,17 @@ fn names(dir: &Path, system: &str, now: u64, get: Get) -> Option<Vec<String>> {
 /// A game's cheats: kept, or found and fetched (and kept). See the module text.
 pub fn find(data: &Path, game: &Game, title: &str, now: u64, get: Get) -> Found {
     if let Some(list) = kept(data, game) {
-        return if list.is_empty() { Found::None } else { Found::List(list) };
+        return if list.is_empty() {
+            Found::None
+        } else {
+            Found::List(list)
+        };
     }
     let dir = data.join("cheats");
     let none = dir.join(format!("{}.none", game.key));
-    let none_at = std::fs::read_to_string(&none).ok().and_then(|t| t.trim().parse::<u64>().ok());
+    let none_at = std::fs::read_to_string(&none)
+        .ok()
+        .and_then(|t| t.trim().parse::<u64>().ok());
     if none_at.is_some_and(|at| now.saturating_sub(at) < NONE_FOR_S) {
         return Found::None;
     }
@@ -451,7 +555,9 @@ pub fn find(data: &Path, game: &Game, title: &str, now: u64, get: Get) -> Found 
             offline = true;
             continue;
         };
-        let Some(name) = art::best(&list, &stem).or_else(|| art::best(&list, title)) else { continue };
+        let Some(name) = art::best(&list, &stem).or_else(|| art::best(&list, title)) else {
+            continue;
+        };
         let url = format!("{RAW}/{}/{}.cht", art::escape(system), art::escape(name));
         match get(&url, MAX_FILE) {
             Ok(bytes) => {
@@ -482,7 +588,11 @@ pub fn fetch(game: Game, data: &Path, net: bool) -> Receiver<Found> {
     let _ = std::thread::Builder::new()
         .name("inkboy-cheats".into())
         .spawn(move || {
-            let title = game.path.as_deref().map(art::header_title).unwrap_or_default();
+            let title = game
+                .path
+                .as_deref()
+                .map(art::header_title)
+                .unwrap_or_default();
             let agent = art::agent();
             let online = |url: &str, max: usize| art::fetch(&agent, url, max);
             let offline = |_: &str, _: usize| Err(NetError::Offline);
@@ -503,14 +613,42 @@ mod tests {
         let c = parse(RED, false);
         assert_eq!(c.len(), 3, "{c:?}");
         assert_eq!(c[0].name, "Infinite Money");
-        assert_eq!(c[0].ops[0], Op::Poke { addr: 0xD347, bank: None, v: 0x99 });
+        assert_eq!(
+            c[0].ops[0],
+            Op::Poke {
+                addr: 0xD347,
+                bank: None,
+                v: 0x99
+            }
+        );
         assert_eq!(c[1].name, "Seen All Pokemon & More");
         // A Game Genie code: 00 at 4A17 where it was C8 (C4 and 9, turned and flipped).
-        assert_eq!(c[2].ops[0], Op::Patch { addr: 0x4A17, v: 0x00, compare: Some(0xC8) });
-        assert_eq!(gb_op("91FF10D0"), Some(Op::Poke { addr: 0xD010, bank: Some(1), v: 0xFF }));
+        assert_eq!(
+            c[2].ops[0],
+            Op::Patch {
+                addr: 0x4A17,
+                v: 0x00,
+                compare: Some(0xC8)
+            }
+        );
+        assert_eq!(
+            gb_op("91FF10D0"),
+            Some(Op::Poke {
+                addr: 0xD010,
+                bank: Some(1),
+                v: 0xFF
+            })
+        );
         // A write to the cartridge's switches is no cheat.
         assert_eq!(gb_op("01FF0020"), None);
-        assert_eq!(gb_op("3E8-01F"), Some(Op::Patch { addr: 0x0801, v: 0x3E, compare: None }));
+        assert_eq!(
+            gb_op("3E8-01F"),
+            Some(Op::Patch {
+                addr: 0x0801,
+                v: 0x3E,
+                compare: None
+            })
+        );
     }
 
     #[test]
@@ -524,11 +662,42 @@ mod tests {
                     cheat6_desc = \"GameShark\"\ncheat6_code = \"D8BAE4D9+4864DCE5\"\n";
         let c = parse(text, true);
         let names: Vec<&str> = c.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["No Random Battle", "Unlock All", "Select For Money", "One Piece"]);
-        assert_eq!(c[0].ops, [Op::Write { addr: 0x20375D4, bytes: 1, v: 0 }]);
-        assert_eq!(c[1].ops, [Op::Fill { addr: 0x3002130, v: 0xFFFF, inc: 0, count: 6, step: 2 }]);
+        assert_eq!(
+            names,
+            [
+                "No Random Battle",
+                "Unlock All",
+                "Select For Money",
+                "One Piece"
+            ]
+        );
+        assert_eq!(
+            c[0].ops,
+            [Op::Write {
+                addr: 0x20375D4,
+                bytes: 1,
+                v: 0
+            }]
+        );
+        assert_eq!(
+            c[1].ops,
+            [Op::Fill {
+                addr: 0x3002130,
+                v: 0xFFFF,
+                inc: 0,
+                count: 6,
+                step: 2
+            }]
+        );
         assert_eq!(c[2].ops[0], Op::IfKeys { mask: 4 });
-        assert_eq!(c[3].ops, [Op::Write { addr: 0x300247E, bytes: 2, v: 0xFCA0 }]);
+        assert_eq!(
+            c[3].ops,
+            [Op::Write {
+                addr: 0x300247E,
+                bytes: 2,
+                v: 0xFCA0
+            }]
+        );
     }
 
     /// A console of memory only.
@@ -566,7 +735,9 @@ mod tests {
             Vec::new()
         }
         fn mem_read(&mut self, addr: u32, bytes: u8) -> u32 {
-            (0..bytes as u32).fold(0, |v, i| v | (self.0[(addr + i) as usize & 0xFFFF] as u32) << (8 * i))
+            (0..bytes as u32).fold(0, |v, i| {
+                v | (self.0[(addr + i) as usize & 0xFFFF] as u32) << (8 * i)
+            })
         }
         fn mem_write(&mut self, addr: u32, bytes: u8, v: u32) {
             for i in 0..bytes as u32 {
@@ -592,11 +763,32 @@ mod tests {
     #[test]
     fn cheats_change_memory_and_the_program_and_go_back() {
         let mut m = Ram(vec![0; 0x10000], vec![0xC8; 0x8000]);
-        let money = Cheat { name: "m".into(), ops: vec![Op::Poke { addr: 0xD347, bank: None, v: 0x99 }] };
-        let walls = Cheat { name: "w".into(), ops: vec![Op::Patch { addr: 0x4A17, v: 0, compare: Some(0xC8) }] };
+        let money = Cheat {
+            name: "m".into(),
+            ops: vec![Op::Poke {
+                addr: 0xD347,
+                bank: None,
+                v: 0x99,
+            }],
+        };
+        let walls = Cheat {
+            name: "w".into(),
+            ops: vec![Op::Patch {
+                addr: 0x4A17,
+                v: 0,
+                compare: Some(0xC8),
+            }],
+        };
         let held = Cheat {
             name: "h".into(),
-            ops: vec![Op::IfKeys { mask: 4 }, Op::Write { addr: 0x100, bytes: 2, v: 0x1234 }],
+            ops: vec![
+                Op::IfKeys { mask: 4 },
+                Op::Write {
+                    addr: 0x100,
+                    bytes: 2,
+                    v: 0x1234,
+                },
+            ],
         };
         let mut a = Active::default();
         a.switch(&mut m, &[&money, &walls, &held]);
@@ -615,7 +807,9 @@ mod tests {
         let data = std::env::temp_dir().join(format!("inkboy-cheats-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let game = Game {
-            path: Some(PathBuf::from("/books/Pokemon - Red Version (USA, Europe).gb")),
+            path: Some(PathBuf::from(
+                "/books/Pokemon - Red Version (USA, Europe).gb",
+            )),
             name: "Pokemon Red".into(),
             key: "red".into(),
             color: false,
@@ -623,26 +817,45 @@ mod tests {
         };
         let get = |url: &str, _: usize| -> Result<Vec<u8>, NetError> {
             let tree = |items: &[(&str, &str)]| {
-                let t: Vec<_> = items.iter().map(|(p, s)| serde_json::json!({"path": p, "sha": s})).collect();
+                let t: Vec<_> = items
+                    .iter()
+                    .map(|(p, s)| serde_json::json!({"path": p, "sha": s}))
+                    .collect();
                 Ok(serde_json::to_vec(&serde_json::json!({ "tree": t })).unwrap())
             };
             match url {
                 u if u.ends_with("/trees/master") => tree(&[("cht", "c1"), ("dat", "d1")]),
                 u if u.ends_with("/trees/c1") => tree(&[(GB, "g1"), (GBC, "g2")]),
                 u if u.ends_with("/trees/g1") => tree(&[
-                    ("Pokemon - Blue Version (USA, Europe) (SGB Enhanced).cht", "x"),
-                    ("Pokemon - Red Version (USA, Europe) (SGB Enhanced).cht", "y"),
+                    (
+                        "Pokemon - Blue Version (USA, Europe) (SGB Enhanced).cht",
+                        "x",
+                    ),
+                    (
+                        "Pokemon - Red Version (USA, Europe) (SGB Enhanced).cht",
+                        "y",
+                    ),
                 ]),
-                u if u.contains("/cht/Nintendo%20-%20Game%20Boy/Pokemon%20-%20Red%20Version") => Ok(RED.as_bytes().to_vec()),
+                u if u.contains("/cht/Nintendo%20-%20Game%20Boy/Pokemon%20-%20Red%20Version") => {
+                    Ok(RED.as_bytes().to_vec())
+                }
                 u => panic!("{u}"),
             }
         };
-        let Found::List(c) = find(&data, &game, "", art::CLOCK_SET_AFTER + 1, &get) else { panic!() };
+        let Found::List(c) = find(&data, &game, "", art::CLOCK_SET_AFTER + 1, &get) else {
+            panic!()
+        };
         assert_eq!(c.len(), 3);
         // Kept: no net needed again.
         let none = |_: &str, _: usize| -> Result<Vec<u8>, NetError> { Err(NetError::Offline) };
-        assert!(matches!(find(&data, &game, "", art::now_s(), &none), Found::List(_)));
-        let other = Game { key: "other".into(), ..game };
+        assert!(matches!(
+            find(&data, &game, "", art::now_s(), &none),
+            Found::List(_)
+        ));
+        let other = Game {
+            key: "other".into(),
+            ..game
+        };
         assert_eq!(find(&data, &other, "", art::now_s(), &none), Found::Offline);
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -653,11 +866,14 @@ mod corpus {
     /// How much of the database Inkboy can do (with INKBOY_CHT=<its cht folder>).
     #[test]
     fn the_database_is_mostly_read() {
-        let Ok(root) = std::env::var("INKBOY_CHT") else { return };
+        let Ok(root) = std::env::var("INKBOY_CHT") else {
+            return;
+        };
         for (system, advance) in [(super::GB, false), (super::GBC, false), (super::GBA, true)] {
             let (mut files, mut with, mut cheats, mut all) = (0, 0, 0, 0);
             for e in std::fs::read_dir(std::path::Path::new(&root).join(system)).unwrap() {
-                let text = String::from_utf8_lossy(&std::fs::read(e.unwrap().path()).unwrap()).into_owned();
+                let text = String::from_utf8_lossy(&std::fs::read(e.unwrap().path()).unwrap())
+                    .into_owned();
                 files += 1;
                 all += text.matches("_code").count();
                 let n = super::parse(&text, advance).len();

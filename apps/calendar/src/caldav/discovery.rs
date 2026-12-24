@@ -74,7 +74,8 @@ const GOOGLE_HOSTS: &[&str] = &["google.com", "googleapis.com", "googleuserconte
 
 fn host_in(host: &str, list: &[&str]) -> bool {
     let h = host.to_ascii_lowercase();
-    list.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    list.iter()
+        .any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
 /// Remove `user:pass@` from a URL typed by the user. Returns the cleaned input and
@@ -99,12 +100,21 @@ pub fn sanitize_input(input: &str) -> (String, Option<String>) {
 pub fn start_urls(input: &str, opts: &DiscoverOptions) -> Result<Vec<String>, NetError> {
     let (clean, _) = sanitize_input(input);
     if clean.is_empty() {
-        return Err(NetError::BadInput("Enter a server address or e-mail.".into()));
+        return Err(NetError::BadInput(
+            "Enter a server address or e-mail.".into(),
+        ));
     }
     if !clean.contains("://") && clean.contains('@') && !clean.contains('/') {
-        let domain = clean.rsplit('@').next().unwrap_or("").trim().to_ascii_lowercase();
+        let domain = clean
+            .rsplit('@')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if domain.is_empty() || !domain.contains('.') {
-            return Err(NetError::BadInput("That e-mail address looks wrong.".into()));
+            return Err(NetError::BadInput(
+                "That e-mail address looks wrong.".into(),
+            ));
         }
         if let Some(u) = opts.domain_overrides.get(&domain) {
             return Ok(vec![u.clone()]);
@@ -120,9 +130,16 @@ pub fn start_urls(input: &str, opts: &DiscoverOptions) -> Result<Vec<String>, Ne
         }
         return Ok(vec![format!("https://{domain}/.well-known/caldav")]);
     }
-    let with_scheme = if clean.contains("://") { clean } else { format!("https://{clean}") };
-    let url = Url::parse(&with_scheme).map_err(|_| NetError::BadInput("That server address looks wrong.".into()))?;
-    let host = url.host_str().ok_or_else(|| NetError::BadInput("That server address looks wrong.".into()))?;
+    let with_scheme = if clean.contains("://") {
+        clean
+    } else {
+        format!("https://{clean}")
+    };
+    let url = Url::parse(&with_scheme)
+        .map_err(|_| NetError::BadInput("That server address looks wrong.".into()))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| NetError::BadInput("That server address looks wrong.".into()))?;
     if host_in(host, GOOGLE_HOSTS) {
         return Err(NetError::GoogleUnsupported);
     }
@@ -136,22 +153,37 @@ pub fn start_urls(input: &str, opts: &DiscoverOptions) -> Result<Vec<String>, Ne
 }
 
 fn is_calendar_with_events(p: &xml::Props) -> bool {
-    p.is_calendar && p.components.as_ref().map(|c| c.iter().any(|x| x == "VEVENT")).unwrap_or(true)
+    p.is_calendar
+        && p.components
+            .as_ref()
+            .map(|c| c.iter().any(|x| x == "VEVENT"))
+            .unwrap_or(true)
 }
 
 fn writable(p: &xml::Props) -> bool {
     match &p.privileges {
         None => true,
-        Some(v) => v.iter().any(|x| matches!(x.as_str(), "write" | "write-content" | "all")),
+        Some(v) => v
+            .iter()
+            .any(|x| matches!(x.as_str(), "write" | "write-content" | "all")),
     }
 }
 
 fn to_remote(base: &str, r: &xml::Response) -> Option<RemoteCalendar> {
     let url = resolve(base, &r.href)?;
     let href = canon_href(base, &r.href);
-    let name = r.props.displayname.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| {
-        href.trim_end_matches('/').rsplit('/').next().map(super::util::pct_decode).unwrap_or_default()
-    });
+    let name = r
+        .props
+        .displayname
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            href.trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .map(super::util::pct_decode)
+                .unwrap_or_default()
+        });
     Some(RemoteCalendar {
         href,
         url: url.to_string(),
@@ -177,7 +209,11 @@ fn multistatus(resp: super::http::Resp) -> Result<xml::Multistatus, NetError> {
 /// List the VEVENT calendars below a home set (Depth 1).
 pub fn list_calendars(s: &Session, home_url: &str) -> Result<Vec<RemoteCalendar>, NetError> {
     let resp = s.propfind(home_url, 1, &xml::propfind_calendars())?;
-    let base = if resp.url.is_empty() { home_url.to_string() } else { resp.url.clone() };
+    let base = if resp.url.is_empty() {
+        home_url.to_string()
+    } else {
+        resp.url.clone()
+    };
     let ms = multistatus(resp)?;
     let home_key = href_key(&base, &base);
     let mut out = vec![];
@@ -199,14 +235,25 @@ struct Probe {
 
 fn probe(s: &Session, url: &str) -> Result<Probe, NetError> {
     let resp = s.propfind(url, 0, &xml::propfind_discover())?;
-    let final_url = if resp.url.is_empty() { url.to_string() } else { resp.url.clone() };
+    let final_url = if resp.url.is_empty() {
+        url.to_string()
+    } else {
+        resp.url.clone()
+    };
     let ms = multistatus(resp)?;
     let first = ms.responses.into_iter().next().ok_or(NetError::NotCalDav)?;
-    Ok(Probe { url: final_url, props: first.props })
+    Ok(Probe {
+        url: final_url,
+        props: first.props,
+    })
 }
 
 /// Discover the account behind `input`. The session carries user name and password.
-pub fn discover(s: &Session, input: &str, opts: &DiscoverOptions) -> Result<(Account, Vec<RemoteCalendar>), NetError> {
+pub fn discover(
+    s: &Session,
+    input: &str,
+    opts: &DiscoverOptions,
+) -> Result<(Account, Vec<RemoteCalendar>), NetError> {
     let starts = start_urls(input, opts)?;
     let mut err: Option<NetError> = None;
     let mut found = None;
@@ -229,26 +276,42 @@ pub fn discover(s: &Session, input: &str, opts: &DiscoverOptions) -> Result<(Acc
     let mut principal_url = String::new();
     let (home_url, calendars) = if p.props.is_calendar {
         let resp = s.propfind(&p.url, 0, &xml::propfind_calendars())?;
-        let base = if resp.url.is_empty() { p.url.clone() } else { resp.url.clone() };
+        let base = if resp.url.is_empty() {
+            p.url.clone()
+        } else {
+            resp.url.clone()
+        };
         let ms = multistatus(resp)?;
         let r = ms.responses.first().ok_or(NetError::NotCalDav)?;
         let cal = to_remote(&base, r).ok_or(NetError::NotCalDav)?;
         let up = if base.ends_with('/') { "../" } else { "./" };
-        let home = resolve(&base, up).map(|u| u.to_string()).unwrap_or_else(|| p.url.clone());
+        let home = resolve(&base, up)
+            .map(|u| u.to_string())
+            .unwrap_or_else(|| p.url.clone());
         (home, vec![cal])
     } else {
         let home = if let Some(h) = &p.props.home_set {
             if let Some(pr) = &p.props.principal {
-                principal_url = resolve(&p.url, pr).map(|u| u.to_string()).unwrap_or_default();
+                principal_url = resolve(&p.url, pr)
+                    .map(|u| u.to_string())
+                    .unwrap_or_default();
             }
             resolve(&p.url, h).map(|u| u.to_string())
         } else if let Some(pr) = &p.props.principal {
             let pu = resolve(&p.url, pr).ok_or(NetError::NotCalDav)?.to_string();
             principal_url = pu.clone();
             let resp = s.propfind(&pu, 0, &xml::propfind_home_set())?;
-            let base = if resp.url.is_empty() { pu.clone() } else { resp.url.clone() };
+            let base = if resp.url.is_empty() {
+                pu.clone()
+            } else {
+                resp.url.clone()
+            };
             let ms = multistatus(resp)?;
-            let h = ms.responses.iter().find_map(|r| r.props.home_set.clone()).ok_or(NetError::NotCalDav)?;
+            let h = ms
+                .responses
+                .iter()
+                .find_map(|r| r.props.home_set.clone())
+                .ok_or(NetError::NotCalDav)?;
             resolve(&base, &h).map(|u| u.to_string())
         } else {
             // Maybe the URL is the home set itself.
@@ -262,9 +325,16 @@ pub fn discover(s: &Session, input: &str, opts: &DiscoverOptions) -> Result<(Acc
         (home, cals)
     };
 
-    let host = Url::parse(&home_url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    let host = Url::parse(&home_url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default();
     let (clean, _) = sanitize_input(input);
-    let label = if clean.contains('@') && !clean.contains("://") { clean.clone() } else { host };
+    let label = if clean.contains('@') && !clean.contains("://") {
+        clean.clone()
+    } else {
+        host
+    };
     let acc = Account {
         id: new_account_id(&format!("{}{}", home_url, s.creds.user)),
         label,
@@ -280,7 +350,11 @@ pub fn discover(s: &Session, input: &str, opts: &DiscoverOptions) -> Result<(Acc
 }
 
 /// Discovery without saving anything: "does this work?".
-pub fn test_connection(s: &Session, input: &str, opts: &DiscoverOptions) -> Result<Vec<RemoteCalendar>, NetError> {
+pub fn test_connection(
+    s: &Session,
+    input: &str,
+    opts: &DiscoverOptions,
+) -> Result<Vec<RemoteCalendar>, NetError> {
     discover(s, input, opts).map(|(_, c)| c)
 }
 
@@ -291,16 +365,37 @@ mod tests {
     #[test]
     fn inputs() {
         let o = DiscoverOptions::default();
-        assert_eq!(start_urls("me@icloud.com", &o).unwrap(), vec!["https://caldav.icloud.com/"]);
-        assert_eq!(start_urls("x@fastmail.fm", &o).unwrap(), vec!["https://caldav.fastmail.com/"]);
-        assert_eq!(start_urls("a@Example.org", &o).unwrap(), vec!["https://example.org/.well-known/caldav"]);
-        assert_eq!(start_urls("a@gmail.com", &o), Err(NetError::GoogleUnsupported));
-        assert_eq!(start_urls("https://apidata.googleusercontent.com/caldav/v2/x", &o), Err(NetError::GoogleUnsupported));
+        assert_eq!(
+            start_urls("me@icloud.com", &o).unwrap(),
+            vec!["https://caldav.icloud.com/"]
+        );
+        assert_eq!(
+            start_urls("x@fastmail.fm", &o).unwrap(),
+            vec!["https://caldav.fastmail.com/"]
+        );
+        assert_eq!(
+            start_urls("a@Example.org", &o).unwrap(),
+            vec!["https://example.org/.well-known/caldav"]
+        );
+        assert_eq!(
+            start_urls("a@gmail.com", &o),
+            Err(NetError::GoogleUnsupported)
+        );
+        assert_eq!(
+            start_urls("https://apidata.googleusercontent.com/caldav/v2/x", &o),
+            Err(NetError::GoogleUnsupported)
+        );
         assert_eq!(
             start_urls("https://cal.example.org/dav/", &o).unwrap(),
-            vec!["https://cal.example.org/dav/", "https://cal.example.org/.well-known/caldav"]
+            vec![
+                "https://cal.example.org/dav/",
+                "https://cal.example.org/.well-known/caldav"
+            ]
         );
-        assert_eq!(start_urls("cal.example.org", &o).unwrap()[0], "https://cal.example.org/");
+        assert_eq!(
+            start_urls("cal.example.org", &o).unwrap()[0],
+            "https://cal.example.org/"
+        );
         assert!(matches!(start_urls("  ", &o), Err(NetError::BadInput(_))));
     }
 
@@ -309,7 +404,14 @@ mod tests {
         let (c, u) = sanitize_input("https://bob:pw@cal.example.org/dav/");
         assert_eq!(c, "https://cal.example.org/dav/");
         assert_eq!(u.as_deref(), Some("bob"));
-        assert!(!format!("{:?}", start_urls("https://bob:pw@h.org/", &DiscoverOptions::default())).contains("bob"));
-        assert_eq!(sanitize_input("me@icloud.com"), ("me@icloud.com".to_string(), None));
+        assert!(!format!(
+            "{:?}",
+            start_urls("https://bob:pw@h.org/", &DiscoverOptions::default())
+        )
+        .contains("bob"));
+        assert_eq!(
+            sanitize_input("me@icloud.com"),
+            ("me@icloud.com".to_string(), None)
+        );
     }
 }

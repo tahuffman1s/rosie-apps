@@ -5,9 +5,9 @@ mod views;
 pub mod widgets;
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use rosie_app::rosie_platform::Key;
@@ -206,7 +206,10 @@ impl MtgApp {
     pub fn new(env: &AppEnv, worker: Worker) -> MtgApp {
         let data = env.data.clone();
         let game = Game::load(&data.join("game.json"));
-        let recent: Vec<Card> = std::fs::read(data.join("recent.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let recent: Vec<Card> = std::fs::read(data.join("recent.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let owned = Collection::load(&data.join("collection.json"));
         let mut app = MtgApp {
             setup_players: game.players.len(),
@@ -269,7 +272,10 @@ impl MtgApp {
             }
         }
         if !syms.is_empty() {
-            self.worker.request(Job::Symbols { syms, dir: self.data.join("sym") });
+            self.worker.request(Job::Symbols {
+                syms,
+                dir: self.data.join("sym"),
+            });
         }
     }
 
@@ -293,7 +299,9 @@ impl MtgApp {
     fn play(&mut self, f: impl FnOnce(&mut Game)) -> Flow {
         let before = self.game.clone();
         let now = Instant::now();
-        self.game.merge = self.last_change.is_some_and(|t| now.duration_since(t) < DELTA);
+        self.game.merge = self
+            .last_change
+            .is_some_and(|t| now.duration_since(t) < DELTA);
         f(&mut self.game);
         self.game.merge = false;
         if self.game == before {
@@ -354,12 +362,27 @@ impl MtgApp {
         self.recent.retain(|c| c.id != card.id);
         self.recent.insert(0, card.clone());
         self.recent.truncate(MAX_RECENT);
-        write_atomic(&self.data.join("recent.json"), &serde_json::to_vec(&self.recent).unwrap_or_default());
+        write_atomic(
+            &self.data.join("recent.json"),
+            &serde_json::to_vec(&self.recent).unwrap_or_default(),
+        );
         let mut texts = vec![card.cost()];
-        texts.extend(card.faces().iter().flat_map(|f| [f.mana_cost.clone(), f.oracle_text.clone()]));
+        texts.extend(
+            card.faces()
+                .iter()
+                .flat_map(|f| [f.mana_cost.clone(), f.oracle_text.clone()]),
+        );
         self.want_symbols(&texts);
         let owned = self.owned.owned(card.name());
-        self.open = Some(Open { card, seg: SEG_TEXT, side: 0, rulings: Load::Idle, image: Load::Idle, owned, image_url: String::new() });
+        self.open = Some(Open {
+            card,
+            seg: SEG_TEXT,
+            side: 0,
+            rulings: Load::Idle,
+            image: Load::Idle,
+            owned,
+            image_url: String::new(),
+        });
         self.load_part();
         self.go(Screen::Card)
     }
@@ -378,12 +401,27 @@ impl MtgApp {
                     o.image = Load::Failed("This card has no picture.".into());
                     return;
                 };
-                let url = if img.large.is_empty() { img.normal.clone() } else { img.large.clone() };
-                let safe = !o.card.id.is_empty() && o.card.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
-                let name = if safe { format!("{}-{}.jpg", o.card.id, o.side) } else { "card.jpg".into() };
+                let url = if img.large.is_empty() {
+                    img.normal.clone()
+                } else {
+                    img.large.clone()
+                };
+                let safe = !o.card.id.is_empty()
+                    && o.card
+                        .id
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() || b == b'-');
+                let name = if safe {
+                    format!("{}-{}.jpg", o.card.id, o.side)
+                } else {
+                    "card.jpg".into()
+                };
                 o.image = Load::Loading;
                 o.image_url = url.clone();
-                self.worker.request(Job::Image { url, file: self.data.join("img").join(name) });
+                self.worker.request(Job::Image {
+                    url,
+                    file: self.data.join("img").join(name),
+                });
             }
             _ => {}
         }
@@ -429,8 +467,13 @@ impl MtgApp {
                 }
             }
             Done::Image(url, r) => {
-                if let Some(o) = self.open.as_mut().filter(|o| o.image_url == url && matches!(o.image, Load::Loading)) {
-                    o.image = r.map_or_else(|e| Load::Failed(e.message()), |i| Load::Ready(Rc::new(i)));
+                if let Some(o) = self
+                    .open
+                    .as_mut()
+                    .filter(|o| o.image_url == url && matches!(o.image, Load::Loading))
+                {
+                    o.image =
+                        r.map_or_else(|e| Load::Failed(e.message()), |i| Load::Ready(Rc::new(i)));
                 }
             }
         }
@@ -438,7 +481,10 @@ impl MtgApp {
 
     /// Whether a text field has the keyboard.
     pub fn typing(&self) -> bool {
-        self.screen == Screen::Main && ((self.tab == Tab::Cards && self.kb_open) || (self.tab == Tab::Collection && self.filter_open) || (self.tab == Tab::Keywords && self.word_open))
+        self.screen == Screen::Main
+            && ((self.tab == Tab::Cards && self.kb_open)
+                || (self.tab == Tab::Collection && self.filter_open)
+                || (self.tab == Tab::Keywords && self.word_open))
     }
 
     fn refilter(&mut self) {
@@ -460,13 +506,22 @@ impl MtgApp {
     }
 
     fn import(&mut self, i: usize) -> Flow {
-        let Some(ex) = self.exports.get(i).cloned() else { return Flow::Stay };
-        let name = ex.path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
+        let Some(ex) = self.exports.get(i).cloned() else {
+            return Flow::Stay;
+        };
+        let name = ex
+            .path
+            .file_name()
+            .map_or(String::new(), |n| n.to_string_lossy().to_string());
         let read = std::fs::read(&ex.path).map_err(|e| format!("The file could not be read: {e}."));
         match read.and_then(|b| Collection::from_manabox(&b, &name)) {
             Ok(c) => {
                 c.save(&self.data.join("collection.json"));
-                self.import_note = Some(format!("Imported {} cards ({} different) from {name}.", collection::grouped(c.total()), collection::grouped(c.different() as u64)));
+                self.import_note = Some(format!(
+                    "Imported {} cards ({} different) from {name}.",
+                    collection::grouped(c.total()),
+                    collection::grouped(c.different() as u64)
+                ));
                 self.owned = Rc::new(c);
                 self.filter.clear();
                 self.filter_cursor = 0;
@@ -498,7 +553,10 @@ impl MtgApp {
     fn paged(&self) -> bool {
         match self.screen {
             Screen::Card | Screen::Log | Screen::Import => true,
-            Screen::Main => matches!(self.tab, Tab::Cards | Tab::Collection | Tab::Keywords) && !(self.tab == Tab::Cards && self.typing()),
+            Screen::Main => {
+                matches!(self.tab, Tab::Cards | Tab::Collection | Tab::Keywords)
+                    && !(self.tab == Tab::Cards && self.typing())
+            }
             _ => false,
         }
     }
@@ -509,7 +567,9 @@ impl MtgApp {
                 self.open = None;
                 self.go(Screen::Main)
             }
-            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Import => self.go(Screen::Main),
+            Screen::Player(_) | Screen::Setup | Screen::Log | Screen::Import => {
+                self.go(Screen::Main)
+            }
             Screen::Main if self.tab == Tab::Keywords && self.word_open => {
                 self.word_open = false;
                 Flow::Redraw(Change::Screen)
@@ -548,7 +608,11 @@ impl MtgApp {
 impl MtgApp {
     /// The table as it is laid out, when it is what the screen shows.
     fn table(&self) -> Option<(usize, bool, bool)> {
-        (self.screen == Screen::Main && self.tab == Tab::Life).then_some((self.game.players.len(), self.game.landscape, self.game.facing))
+        (self.screen == Screen::Main && self.tab == Tab::Life).then_some((
+            self.game.players.len(),
+            self.game.landscape,
+            self.game.facing,
+        ))
     }
 
     fn handle(&mut self, msg: Msg, cx: &mut Ctx) -> Flow {
@@ -563,7 +627,13 @@ impl MtgApp {
             }
             Msg::Close | Msg::Back => self.back(),
             Msg::Tab(i) => {
-                self.tab = [Tab::Life, Tab::Dice, Tab::Cards, Tab::Collection, Tab::Keywords][i.min(4)];
+                self.tab = [
+                    Tab::Life,
+                    Tab::Dice,
+                    Tab::Cards,
+                    Tab::Collection,
+                    Tab::Keywords,
+                ][i.min(4)];
                 self.kb_open = false;
                 self.filter_open = false;
                 self.word_open = false;
@@ -609,8 +679,17 @@ impl MtgApp {
             Msg::Glossary => {
                 self.from_card = self.screen == Screen::Card;
                 self.card_words = self.open.as_ref().filter(|_| self.from_card).map(|o| {
-                    let text: String = o.card.faces().iter().map(|f| f.oracle_text.as_str()).collect::<Vec<_>>().join("\n");
-                    (o.card.name().to_string(), crate::glossary::find(&text, &o.card.keywords))
+                    let text: String = o
+                        .card
+                        .faces()
+                        .iter()
+                        .map(|f| f.oracle_text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    (
+                        o.card.name().to_string(),
+                        crate::glossary::find(&text, &o.card.keywords),
+                    )
                 });
                 self.tab = Tab::Keywords;
                 self.word.clear();
@@ -702,7 +781,9 @@ impl MtgApp {
                 Flow::Redraw(Change::Content)
             }
             Msg::OpenOwned(i) => {
-                let Some(e) = self.owned.entries.get(i).cloned() else { return Flow::Stay };
+                let Some(e) = self.owned.entries.get(i).cloned() else {
+                    return Flow::Stay;
+                };
                 self.owned_note = None;
                 self.import_note = None;
                 if scryfall::card_url(&e.scryfall_id).is_some() {
@@ -719,7 +800,10 @@ impl MtgApp {
             }
             Msg::Key(k) if self.tab == Tab::Collection => {
                 let before = self.filter.clone();
-                match self.kb.apply_at(k, &mut self.filter, &mut self.filter_cursor) {
+                match self
+                    .kb
+                    .apply_at(k, &mut self.filter, &mut self.filter_cursor)
+                {
                     Some(KeyPress::Enter) | Some(KeyPress::Hide) => {
                         self.filter_open = false;
                         Flow::Redraw(Change::Screen)
@@ -861,6 +945,12 @@ impl RosieApp for MtgApp {
 
     fn tick_every(&self) -> Option<Duration> {
         // Never None: the SDK only keeps ticking an app that ticked from the start.
-        Some(Duration::from_millis(if self.worker.busy() || self.pending.iter().any(Option::is_some) { FAST_MS } else { IDLE_MS }))
+        Some(Duration::from_millis(
+            if self.worker.busy() || self.pending.iter().any(Option::is_some) {
+                FAST_MS
+            } else {
+                IDLE_MS
+            },
+        ))
     }
 }

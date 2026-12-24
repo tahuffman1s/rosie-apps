@@ -56,7 +56,10 @@ impl Layout {
     pub fn pos_to_visual(&self, pos: usize) -> (usize, usize) {
         let pos = pos.min(self.len);
         // last line with start <= pos
-        let idx = self.lines.partition_point(|l| l.start <= pos).saturating_sub(1);
+        let idx = self
+            .lines
+            .partition_point(|l| l.start <= pos)
+            .saturating_sub(1);
         let l = self.lines[idx];
         (idx, pos.saturating_sub(l.start).min(l.end - l.start))
     }
@@ -69,7 +72,13 @@ impl Layout {
     }
 
     /// Like `visual_to_pos` but picks the column whose left edge is nearest to pixel `x`.
-    pub fn visual_x_to_pos(&self, text: &[char], line: usize, x: f32, measure: &dyn Fn(char) -> f32) -> usize {
+    pub fn visual_x_to_pos(
+        &self,
+        text: &[char],
+        line: usize,
+        x: f32,
+        measure: &dyn Fn(char) -> f32,
+    ) -> usize {
         let l = self.lines[line.min(self.lines.len() - 1)];
         let mut acc = 0.0;
         for (p, c) in text.iter().enumerate().take(l.end).skip(l.start) {
@@ -86,7 +95,10 @@ impl Layout {
     pub fn pos_x(&self, text: &[char], pos: usize, measure: &dyn Fn(char) -> f32) -> f32 {
         let (v, _) = self.pos_to_visual(pos);
         let l = self.lines[v];
-        text[l.start..pos.min(l.end)].iter().map(|c| measure(*c)).sum()
+        text[l.start..pos.min(l.end)]
+            .iter()
+            .map(|c| measure(*c))
+            .sum()
     }
 }
 
@@ -100,7 +112,12 @@ fn wrap_logical(
     out: &mut Vec<VisualLine>,
 ) {
     if start == end {
-        out.push(VisualLine { start, end, logical, first: true });
+        out.push(VisualLine {
+            start,
+            end,
+            logical,
+            first: true,
+        });
         return;
     }
     let mut ls = start;
@@ -130,7 +147,12 @@ fn wrap_logical(
                 le = b;
             }
         }
-        out.push(VisualLine { start: ls, end: le, logical, first });
+        out.push(VisualLine {
+            start: ls,
+            end: le,
+            logical,
+            first,
+        });
         first = false;
         ls = le;
     }
@@ -147,7 +169,10 @@ mod tests {
         1.0
     }
     fn texts(l: &Layout, t: &[char]) -> Vec<String> {
-        l.lines.iter().map(|v| t[v.start..v.end].iter().collect()).collect()
+        l.lines
+            .iter()
+            .map(|v| t[v.start..v.end].iter().collect())
+            .collect()
     }
 
     #[test]

@@ -60,4 +60,3 @@ impl RosieApp for InkApp {
         Some(Duration::from_millis(if self.ran { 3_600_000 } else { 1 }))
     }
 }
-

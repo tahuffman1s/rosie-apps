@@ -120,7 +120,10 @@ impl Fake {
                             let _ = s.set_nonblocking(false);
                             // Stress knob: FAKE_CALDAV_DELAY_MS slows every reply, to check
                             // that tests wait for background work instead of racing it.
-                            if let Some(ms) = std::env::var("FAKE_CALDAV_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                            if let Some(ms) = std::env::var("FAKE_CALDAV_DELAY_MS")
+                                .ok()
+                                .and_then(|v| v.parse::<u64>().ok())
+                            {
                                 std::thread::sleep(Duration::from_millis(ms));
                             }
                             let _ = handle(s, st);
@@ -160,18 +163,32 @@ impl Fake {
     }
     pub fn edit_event(&self, uid: &str, summary: &str) {
         let mut s = self.lock();
-        let found = s.res.iter().find(|(_, r)| r.ics.contains(&format!("UID:{uid}\r\n"))).map(|(p, r)| (p.clone(), r.ics.clone()));
+        let found = s
+            .res
+            .iter()
+            .find(|(_, r)| r.ics.contains(&format!("UID:{uid}\r\n")))
+            .map(|(p, r)| (p.clone(), r.ics.clone()));
         if let Some((p, text)) = found {
             let new: Vec<String> = text
                 .split("\r\n")
-                .map(|l| if l.starts_with("SUMMARY:") { format!("SUMMARY:{summary}") } else { l.to_string() })
+                .map(|l| {
+                    if l.starts_with("SUMMARY:") {
+                        format!("SUMMARY:{summary}")
+                    } else {
+                        l.to_string()
+                    }
+                })
                 .collect();
             store(&mut s, &p, &new.join("\r\n"));
         }
     }
     pub fn remove_event(&self, uid: &str) {
         let mut s = self.lock();
-        let found = s.res.iter().find(|(_, r)| r.ics.contains(&format!("UID:{uid}\r\n"))).map(|(p, _)| p.clone());
+        let found = s
+            .res
+            .iter()
+            .find(|(_, r)| r.ics.contains(&format!("UID:{uid}\r\n")))
+            .map(|(p, _)| p.clone());
         if let Some(p) = found {
             s.res.remove(&p);
             s.rev += 1;
@@ -180,7 +197,11 @@ impl Fake {
         }
     }
     pub fn path_of(&self, uid: &str) -> Option<String> {
-        self.lock().res.iter().find(|(_, r)| r.ics.contains(&format!("UID:{uid}\r\n"))).map(|(p, _)| p.clone())
+        self.lock()
+            .res
+            .iter()
+            .find(|(_, r)| r.ics.contains(&format!("UID:{uid}\r\n")))
+            .map(|(p, _)| p.clone())
     }
     pub fn has(&self, uid: &str) -> bool {
         self.path_of(uid).is_some()
@@ -191,7 +212,8 @@ impl Fake {
     pub fn summary_of(&self, uid: &str) -> Option<String> {
         let p = self.path_of(uid)?;
         let t = self.raw(&p)?;
-        t.lines().find_map(|l| l.strip_prefix("SUMMARY:").map(str::to_string))
+        t.lines()
+            .find_map(|l| l.strip_prefix("SUMMARY:").map(str::to_string))
     }
     pub fn etag_of(&self, path: &str) -> Option<String> {
         self.lock().res.get(path).map(|r| r.etag.clone())
@@ -240,17 +262,31 @@ impl Fake {
         self.lock().log.clear();
     }
     pub fn count(&self, method: &str) -> usize {
-        self.lock().log.iter().filter(|l| l.method == method).count()
+        self.lock()
+            .log
+            .iter()
+            .filter(|l| l.method == method)
+            .count()
     }
     pub fn count_report(&self, kind: &str) -> usize {
-        self.lock().log.iter().filter(|l| l.report.as_deref() == Some(kind)).count()
+        self.lock()
+            .log
+            .iter()
+            .filter(|l| l.report.as_deref() == Some(kind))
+            .count()
     }
 }
 
 fn store(s: &mut St, path: &str, text: &str) -> String {
     s.etag_counter += 1;
     let etag = format!("\"e{}\"", s.etag_counter);
-    s.res.insert(path.to_string(), Res { ics: text.to_string(), etag: etag.clone() });
+    s.res.insert(
+        path.to_string(),
+        Res {
+            ics: text.to_string(),
+            etag: etag.clone(),
+        },
+    );
     s.rev += 1;
     let rev = s.rev;
     s.changes.push((rev, path.to_string()));
@@ -271,7 +307,11 @@ struct Reply {
 }
 
 fn reply(status: u16, body: &str) -> Reply {
-    Reply { status, headers: vec![("Content-Type".into(), "text/plain".into())], body: body.to_string() }
+    Reply {
+        status,
+        headers: vec![("Content-Type".into(), "text/plain".into())],
+        body: body.to_string(),
+    }
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Request> {
@@ -297,17 +337,29 @@ fn read_request(stream: &mut TcpStream) -> Option<Request> {
             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
         }
     }
-    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let mut body = vec![0u8; len];
     rd.read_exact(&mut body).ok()?;
-    Some(Request { method, path, headers, body: String::from_utf8_lossy(&body).into_owned() })
+    Some(Request {
+        method,
+        path,
+        headers,
+        body: String::from_utf8_lossy(&body).into_owned(),
+    })
 }
 
 fn handle(mut stream: TcpStream, st: Arc<Mutex<St>>) -> Option<()> {
     let req = read_request(&mut stream)?;
     let rep = {
         let mut s = st.lock().unwrap_or_else(|e| e.into_inner());
-        let report = if req.method == "REPORT" { report_kind(&req.body) } else { None };
+        let report = if req.method == "REPORT" {
+            report_kind(&req.body)
+        } else {
+            None
+        };
         s.log.push(Logged {
             method: req.method.clone(),
             path: req.path.clone(),
@@ -317,7 +369,10 @@ fn handle(mut stream: TcpStream, st: Arc<Mutex<St>>) -> Option<()> {
             body: req.body.clone(),
             report,
         });
-        let pos = s.fail.iter().position(|(m, _)| m == "*" || *m == req.method);
+        let pos = s
+            .fail
+            .iter()
+            .position(|(m, _)| m == "*" || *m == req.method);
         if let Some(i) = pos {
             match s.fail.remove(i).map(|x| x.1) {
                 Some(Failure::Close) => return None,
@@ -344,7 +399,11 @@ fn handle(mut stream: TcpStream, st: Arc<Mutex<St>>) -> Option<()> {
 }
 
 fn write_reply(stream: &mut TcpStream, r: Reply, dav: bool) -> Option<()> {
-    let mut out = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n", r.status, r.body.len());
+    let mut out = format!(
+        "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n",
+        r.status,
+        r.body.len()
+    );
     if dav {
         out.push_str("DAV: 1, calendar-access\r\n");
     }
@@ -364,28 +423,50 @@ fn report_kind(body: &str) -> Option<String> {
 
 fn trim(p: &str) -> &str {
     let t = p.trim_end_matches('/');
-    if t.is_empty() { "/" } else { t }
+    if t.is_empty() {
+        "/"
+    } else {
+        t
+    }
 }
 
 fn check_auth(req: &Request) -> bool {
     use base64::Engine;
     let want = base64::engine::general_purpose::STANDARD.encode(format!("{USER}:{PASS}"));
-    req.headers.get("authorization").map(|a| a == &format!("Basic {want}")).unwrap_or(false)
+    req.headers
+        .get("authorization")
+        .map(|a| a == &format!("Basic {want}"))
+        .unwrap_or(false)
 }
 
 fn route(s: &mut St, req: &Request) -> Reply {
     if s.plain_web {
-        return Reply { status: 200, headers: vec![("Content-Type".into(), "text/html".into())], body: "<html>hello</html>".into() };
+        return Reply {
+            status: 200,
+            headers: vec![("Content-Type".into(), "text/html".into())],
+            body: "<html>hello</html>".into(),
+        };
     }
     if req.path == "/.well-known/caldav" {
         if !s.wellknown {
             return reply(404, "no");
         }
-        let loc = s.redirect_to.clone().unwrap_or_else(|| PRINCIPAL.to_string());
-        return Reply { status: 301, headers: vec![("Location".into(), loc)], body: String::new() };
+        let loc = s
+            .redirect_to
+            .clone()
+            .unwrap_or_else(|| PRINCIPAL.to_string());
+        return Reply {
+            status: 301,
+            headers: vec![("Location".into(), loc)],
+            body: String::new(),
+        };
     }
     if !check_auth(req) {
-        return Reply { status: 401, headers: vec![("WWW-Authenticate".into(), "Basic realm=\"fake\"".into())], body: "auth".into() };
+        return Reply {
+            status: 401,
+            headers: vec![("WWW-Authenticate".into(), "Basic realm=\"fake\"".into())],
+            body: "auth".into(),
+        };
     }
     match req.method.as_str() {
         "PROPFIND" => propfind(s, req),
@@ -393,7 +474,11 @@ fn route(s: &mut St, req: &Request) -> Reply {
         "PUT" => put(s, req),
         "DELETE" => delete(s, req),
         "GET" => match s.res.get(&req.path) {
-            Some(r) => Reply { status: 200, headers: vec![("ETag".into(), r.etag.clone())], body: r.ics.clone() },
+            Some(r) => Reply {
+                status: 200,
+                headers: vec![("ETag".into(), r.etag.clone())],
+                body: r.ics.clone(),
+            },
             None => reply(404, "missing"),
         },
         _ => reply(405, "method"),
@@ -403,10 +488,17 @@ fn route(s: &mut St, req: &Request) -> Reply {
 // ------------------------------------------------------------ PROPFIND
 
 fn requested_props(body: &str) -> Vec<String> {
-    let Ok(doc) = roxmltree::Document::parse(body) else { return vec![] };
+    let Ok(doc) = roxmltree::Document::parse(body) else {
+        return vec![];
+    };
     doc.descendants()
         .find(|n| n.is_element() && n.tag_name().name() == "prop")
-        .map(|p| p.children().filter(|c| c.is_element()).map(|c| c.tag_name().name().to_string()).collect())
+        .map(|p| {
+            p.children()
+                .filter(|c| c.is_element())
+                .map(|c| c.tag_name().name().to_string())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -474,7 +566,9 @@ fn response_xml(s: &St, path: &str, props: &[String]) -> String {
     }
     let mut x = format!("<D:response><D:href>{}</D:href>", xml_escape(path));
     if !ok.is_empty() {
-        x.push_str(&format!("<D:propstat><D:prop>{ok}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>"));
+        x.push_str(&format!(
+            "<D:propstat><D:prop>{ok}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>"
+        ));
     }
     if !missing.is_empty() {
         x.push_str(&format!("<D:propstat><D:prop>{missing}</D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat>"));
@@ -486,12 +580,24 @@ fn response_xml(s: &St, path: &str, props: &[String]) -> String {
 const MS_OPEN: &str = "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\" xmlns:A=\"http://apple.com/ns/ical/\" xmlns:CS=\"http://calendarserver.org/ns/\">";
 
 fn multistatus(body: String) -> Reply {
-    Reply { status: 207, headers: vec![("Content-Type".into(), "application/xml".into())], body: format!("{MS_OPEN}{body}</D:multistatus>") }
+    Reply {
+        status: 207,
+        headers: vec![("Content-Type".into(), "application/xml".into())],
+        body: format!("{MS_OPEN}{body}</D:multistatus>"),
+    }
 }
 
 fn propfind(s: &St, req: &Request) -> Reply {
     let p = trim(&req.path);
-    let known = ["/", "/dav", trim(PRINCIPAL), trim(HOME), trim(CAL), trim(WORK), trim(INBOX)];
+    let known = [
+        "/",
+        "/dav",
+        trim(PRINCIPAL),
+        trim(HOME),
+        trim(CAL),
+        trim(WORK),
+        trim(INBOX),
+    ];
     let is_res = s.res.contains_key(&req.path);
     if !known.contains(&p) && !is_res {
         return reply(404, "no such resource");
@@ -532,13 +638,21 @@ fn report(s: &St, req: &Request) -> Reply {
     if trim(&req.path) != trim(CAL) {
         return reply(404, "no such collection");
     }
-    let Ok(doc) = roxmltree::Document::parse(&req.body) else { return reply(400, "bad xml") };
+    let Ok(doc) = roxmltree::Document::parse(&req.body) else {
+        return reply(400, "bad xml");
+    };
     let root = doc.root_element();
     match root.tag_name().name() {
         "calendar-query" => {
-            let range = root.descendants().find(|n| n.tag_name().name() == "time-range").map(|n| {
-                (n.attribute("start").and_then(parse_utc).unwrap_or(i64::MIN), n.attribute("end").and_then(parse_utc).unwrap_or(i64::MAX))
-            });
+            let range = root
+                .descendants()
+                .find(|n| n.tag_name().name() == "time-range")
+                .map(|n| {
+                    (
+                        n.attribute("start").and_then(parse_utc).unwrap_or(i64::MIN),
+                        n.attribute("end").and_then(parse_utc).unwrap_or(i64::MAX),
+                    )
+                });
             let mut out = String::new();
             for (path, r) in &s.res {
                 if let Some((a, b)) = range {
@@ -587,7 +701,13 @@ fn report(s: &St, req: &Request) -> Reply {
                     body: "<D:error xmlns:D=\"DAV:\"><D:supported-report/></D:error>".into(),
                 };
             }
-            let tok = root.children().find(|n| n.tag_name().name() == "sync-token").and_then(|n| n.text()).unwrap_or("").trim().to_string();
+            let tok = root
+                .children()
+                .find(|n| n.tag_name().name() == "sync-token")
+                .and_then(|n| n.text())
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let since = if tok.is_empty() {
                 0
             } else {
@@ -599,7 +719,8 @@ fn report(s: &St, req: &Request) -> Reply {
                         return Reply {
                             status: 403,
                             headers: vec![],
-                            body: "<D:error xmlns:D=\"DAV:\"><D:valid-sync-token/></D:error>".into(),
+                            body: "<D:error xmlns:D=\"DAV:\"><D:valid-sync-token/></D:error>"
+                                .into(),
                         }
                     }
                 }
@@ -635,7 +756,13 @@ fn put(s: &mut St, req: &Request) -> Reply {
         return reply(403, "read-only or outside a calendar");
     }
     let existing = s.res.get(&req.path).map(|r| r.etag.clone());
-    if req.headers.get("if-none-match").map(|v| v == "*").unwrap_or(false) && existing.is_some() {
+    if req
+        .headers
+        .get("if-none-match")
+        .map(|v| v == "*")
+        .unwrap_or(false)
+        && existing.is_some()
+    {
         return reply(412, "exists");
     }
     if let Some(im) = req.headers.get("if-match") {
@@ -650,11 +777,17 @@ fn put(s: &mut St, req: &Request) -> Reply {
     if !s.put_no_etag {
         headers.push(("ETag".to_string(), etag));
     }
-    Reply { status: if existing.is_some() { 204 } else { 201 }, headers, body: String::new() }
+    Reply {
+        status: if existing.is_some() { 204 } else { 201 },
+        headers,
+        body: String::new(),
+    }
 }
 
 fn delete(s: &mut St, req: &Request) -> Reply {
-    let Some(r) = s.res.get(&req.path) else { return reply(404, "missing") };
+    let Some(r) = s.res.get(&req.path) else {
+        return reply(404, "missing");
+    };
     if let Some(im) = req.headers.get("if-match") {
         if *im != r.etag {
             return reply(412, "etag mismatch");

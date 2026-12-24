@@ -21,7 +21,8 @@ pub type Glyphs = Rc<RefCell<GlyphCache>>;
 fn text_mid(cx: &mut WCx, c: &mut Canvas, s: &str, st: &TextStyle, r: Rect, al: TextAlign) {
     let (_, h) = cx.text.measure(s, st, Some(r.w.max(1)), Some(1));
     let y = r.y + (r.h as i32 - h as i32) / 2;
-    cx.text.draw(c, s, st, Rect::new(r.x, y, r.w, h + h / 4), al, Some(1));
+    cx.text
+        .draw(c, s, st, Rect::new(r.x, y, r.w, h + h / 4), al, Some(1));
 }
 
 /// A weather glyph of a fixed size.
@@ -33,7 +34,12 @@ pub struct GlyphView {
 }
 
 pub fn glyph_view(glyphs: &Glyphs, glyph: Glyph, size: u32) -> GlyphView {
-    GlyphView { glyphs: glyphs.clone(), glyph, size, r: Rect::new(0, 0, 0, 0) }
+    GlyphView {
+        glyphs: glyphs.clone(),
+        glyph,
+        size,
+        r: Rect::new(0, 0, 0, 0),
+    }
 }
 
 impl<M> Widget<M> for GlyphView {
@@ -45,7 +51,12 @@ impl<M> Widget<M> for GlyphView {
     }
     fn draw(&self, _: &mut WCx, c: &mut Canvas) {
         let s = self.size.min(self.r.w).min(self.r.h);
-        let r = Rect::new(self.r.x + (self.r.w - s) as i32 / 2, self.r.y + (self.r.h - s) as i32 / 2, s, s);
+        let r = Rect::new(
+            self.r.x + (self.r.w - s) as i32 / 2,
+            self.r.y + (self.r.h - s) as i32 / 2,
+            s,
+            s,
+        );
         self.glyphs.borrow_mut().draw(c, self.glyph, r);
     }
     fn rect(&self) -> Rect {
@@ -78,8 +89,22 @@ impl<M> Widget<M> for MetricTile {
         self.glyphs.borrow_mut().draw(c, self.glyph, g);
         let tx = r.x + 52;
         let tw = (r.right() - tx).max(0) as u32;
-        cx.text.draw(c, &self.value, &VALUE, Rect::new(tx, r.y + 2, tw, 34), TextAlign::Left, Some(1));
-        cx.text.draw(c, &self.caption, &CAPTION, Rect::new(tx, r.y + 34, tw, 28), TextAlign::Left, Some(1));
+        cx.text.draw(
+            c,
+            &self.value,
+            &VALUE,
+            Rect::new(tx, r.y + 2, tw, 34),
+            TextAlign::Left,
+            Some(1),
+        );
+        cx.text.draw(
+            c,
+            &self.caption,
+            &CAPTION,
+            Rect::new(tx, r.y + 34, tw, 28),
+            TextAlign::Left,
+            Some(1),
+        );
     }
     fn rect(&self) -> Rect {
         self.r
@@ -149,7 +174,10 @@ impl<M> Widget<M> for HourChart {
         // Light hour gridlines at the labelled hours, from the line area to the bar baseline.
         for i in (0..n).step_by(3) {
             let x = xi(i) as i32;
-            c.fill_rect(Rect::new(x, line_top, 1, (bars_bottom - line_top) as u32), FILL);
+            c.fill_rect(
+                Rect::new(x, line_top, 1, (bars_bottom - line_top) as u32),
+                FILL,
+            );
         }
 
         // Glyph row with hour and temperature labels every 3 hours.
@@ -157,11 +185,27 @@ impl<M> Widget<M> for HourChart {
             let h = &self.hours[i];
             let cxp = xi(i) as i32;
             let g = Rect::new(cxp - GLYPH_PX as i32 / 2, r.y, GLYPH_PX, GLYPH_PX);
-            self.glyphs.borrow_mut().draw(c, crate::wmo::glyph(h.code, h.is_day), g);
+            self.glyphs
+                .borrow_mut()
+                .draw(c, crate::wmo::glyph(h.code, h.is_day), g);
             let lw = (cw * 3.0) as u32;
             let lx = cxp - lw as i32 / 2;
-            text_mid(cx, c, &fmt_hour_short(h.time, self.h24), &HOUR_LABEL, Rect::new(lx, r.y + GLYPH_PX as i32 + 2, lw, 22), TextAlign::Center);
-            text_mid(cx, c, &fmt_temp(h.temp_c, self.unit), &TEMP_LABEL, Rect::new(lx, r.y + GLYPH_PX as i32 + 24, lw, 28), TextAlign::Center);
+            text_mid(
+                cx,
+                c,
+                &fmt_hour_short(h.time, self.h24),
+                &HOUR_LABEL,
+                Rect::new(lx, r.y + GLYPH_PX as i32 + 2, lw, 22),
+                TextAlign::Center,
+            );
+            text_mid(
+                cx,
+                c,
+                &fmt_temp(h.temp_c, self.unit),
+                &TEMP_LABEL,
+                Rect::new(lx, r.y + GLYPH_PX as i32 + 24, lw, 28),
+                TextAlign::Center,
+            );
         }
 
         // Temperature line.
@@ -179,18 +223,44 @@ impl<M> Widget<M> for HourChart {
         let (py0, py1) = (line_top as f32 + pad, (line_top + line_h) as f32 - pad);
         let yt = |t: f32| py1 - (t - lo) / (hi - lo) * (py1 - py0);
         for i in 1..n {
-            c.line(xi(i - 1), yt(hours[i - 1].temp_c), xi(i), yt(hours[i].temp_c), 3.0, INK);
+            c.line(
+                xi(i - 1),
+                yt(hours[i - 1].temp_c),
+                xi(i),
+                yt(hours[i].temp_c),
+                3.0,
+                INK,
+            );
         }
         // Extremes: a dot and the number (above the highest point, below the lowest).
-        let imax = (0..n).fold(0, |b, i| if hours[i].temp_c > hours[b].temp_c { i } else { b });
-        let imin = (0..n).fold(0, |b, i| if hours[i].temp_c < hours[b].temp_c { i } else { b });
+        let imax = (0..n).fold(0, |b, i| {
+            if hours[i].temp_c > hours[b].temp_c {
+                i
+            } else {
+                b
+            }
+        });
+        let imin = (0..n).fold(0, |b, i| {
+            if hours[i].temp_c < hours[b].temp_c {
+                i
+            } else {
+                b
+            }
+        });
         for (i, above) in [(imax, true), (imin, false)] {
             let (x, y) = (xi(i), yt(hours[i].temp_c));
             c.fill_circle(x, y, 5.0, INK);
             let ty = if above { y as i32 - 32 } else { y as i32 + 6 };
             let lx = (x as i32 - 40).clamp(r.x, r.right() - 80);
             let st = TEMP_LABEL.color(INK);
-            cx.text.draw(c, &fmt_temp(hours[i].temp_c, self.unit), &st, Rect::new(lx, ty, 80, 30), TextAlign::Center, Some(1));
+            cx.text.draw(
+                c,
+                &fmt_temp(hours[i].temp_c, self.unit),
+                &st,
+                Rect::new(lx, ty, 80, 30),
+                TextAlign::Center,
+                Some(1),
+            );
         }
 
         // Precipitation bars with a 0 / 50 / 100 hint.
@@ -202,9 +272,20 @@ impl<M> Widget<M> for HourChart {
                 c.fill_rect(Rect::new(x, y, 4, 1), LINE);
             }
         }
-        for (frac, s) in [(1.0f32, &self.scale_labels[0]), (0.5, &self.scale_labels[1]), (0.0, &self.scale_labels[2])] {
+        for (frac, s) in [
+            (1.0f32, &self.scale_labels[0]),
+            (0.5, &self.scale_labels[1]),
+            (0.0, &self.scale_labels[2]),
+        ] {
             let y = bars_bottom - (bh * frac) as i32;
-            cx.text.draw(c, s, &SMALL, Rect::new(r.x, y - 10, GUTTER as u32 - 8, 22), TextAlign::Right, Some(1));
+            cx.text.draw(
+                c,
+                s,
+                &SMALL,
+                Rect::new(r.x, y - 10, GUTTER as u32 - 8, 22),
+                TextAlign::Right,
+                Some(1),
+            );
         }
         let bw = (cw - 6.0).max(4.0) as u32;
         for (i, h) in hours.iter().enumerate() {
@@ -218,9 +299,19 @@ impl<M> Widget<M> for HourChart {
             }
             let x = xi(i) as i32 - bw as i32 / 2;
             c.fill_rect(Rect::new(x, bars_bottom - height as i32, bw, height), LINE);
-            c.fill_rect(Rect::new(x, bars_bottom - height as i32, bw, 3.min(height)), INK_2);
+            c.fill_rect(
+                Rect::new(x, bars_bottom - height as i32, bw, 3.min(height)),
+                INK_2,
+            );
         }
-        cx.text.draw(c, &self.caption, &CAPTION, Rect::new(gx0, bars_bottom + 4, (gx1 - gx0) as u32, 26), TextAlign::Left, Some(1));
+        cx.text.draw(
+            c,
+            &self.caption,
+            &CAPTION,
+            Rect::new(gx0, bars_bottom + 4, (gx1 - gx0) as u32, 26),
+            TextAlign::Left,
+            Some(1),
+        );
     }
     fn rect(&self) -> Rect {
         self.r
@@ -254,12 +345,33 @@ impl<M> Widget<M> for DayRow {
     fn draw(&self, cx: &mut WCx, c: &mut Canvas) {
         let r = self.r;
         let day_st = TextStyle::new(Family::Sans, 11.5, if self.today { 700 } else { 500 }, 1.2);
-        cx.text.draw(c, &self.weekday, &day_st, Rect::new(r.x, r.y + (r.h as i32 - 56) / 2, 150, 32), TextAlign::Left, Some(1));
-        cx.text.draw(c, &self.date, &CAPTION, Rect::new(r.x, r.y + (r.h as i32 - 56) / 2 + 28, 150, 28), TextAlign::Left, Some(1));
+        cx.text.draw(
+            c,
+            &self.weekday,
+            &day_st,
+            Rect::new(r.x, r.y + (r.h as i32 - 56) / 2, 150, 32),
+            TextAlign::Left,
+            Some(1),
+        );
+        cx.text.draw(
+            c,
+            &self.date,
+            &CAPTION,
+            Rect::new(r.x, r.y + (r.h as i32 - 56) / 2 + 28, 150, 28),
+            TextAlign::Left,
+            Some(1),
+        );
         let g = Rect::new(r.x + 150, r.y + (r.h as i32 - 56) / 2, 56, 56);
         self.glyphs.borrow_mut().draw(c, self.glyph, g);
         if let Some(p) = self.prob.filter(|&p| p > 0) {
-            text_mid(cx, c, &format!("{p}%"), &LABEL, Rect::new(r.x + 218, r.y, 72, r.h), TextAlign::Left);
+            text_mid(
+                cx,
+                c,
+                &format!("{p}%"),
+                &LABEL,
+                Rect::new(r.x + 218, r.y, 72, r.h),
+                TextAlign::Left,
+            );
         }
         // Min .. max bar on the shared track.
         let bx = r.x + 296;
@@ -271,10 +383,28 @@ impl<M> Widget<M> for DayRow {
         let track = Rect::new(tx0 as i32, cy as i32 - 5, (tx1 - tx0) as u32, 10);
         c.fill_rounded(track, 5.0, FILL);
         let (a, b) = (pos(self.lo_c), pos(self.hi_c).max(pos(self.lo_c) + 10.0));
-        c.fill_rounded(Rect::new(a as i32, cy as i32 - 6, (b - a) as u32, 12), 6.0, INK);
+        c.fill_rounded(
+            Rect::new(a as i32, cy as i32 - 6, (b - a) as u32, 12),
+            6.0,
+            INK,
+        );
         let num = TextStyle::new(Family::Sans, 12.0, 600, 1.2);
-        text_mid(cx, c, &self.lo_text, &num, Rect::new(bx, r.y, num_w as u32, r.h), TextAlign::Right);
-        text_mid(cx, c, &self.hi_text, &num, Rect::new(r.right() - num_w, r.y, num_w as u32, r.h), TextAlign::Left);
+        text_mid(
+            cx,
+            c,
+            &self.lo_text,
+            &num,
+            Rect::new(bx, r.y, num_w as u32, r.h),
+            TextAlign::Right,
+        );
+        text_mid(
+            cx,
+            c,
+            &self.hi_text,
+            &num,
+            Rect::new(r.right() - num_w, r.y, num_w as u32, r.h),
+            TextAlign::Left,
+        );
         c.fill_rect(Rect::new(r.x, r.bottom() - 1, r.w, 1), LINE);
     }
     fn rect(&self) -> Rect {

@@ -185,7 +185,10 @@ impl Cpu {
         let pc = self.next;
         bus.refill = true;
         self.pipe = if self.thumb() {
-            [bus.fetch16(pc) as u32, bus.fetch16(pc.wrapping_add(2)) as u32]
+            [
+                bus.fetch16(pc) as u32,
+                bus.fetch16(pc.wrapping_add(2)) as u32,
+            ]
         } else {
             [bus.fetch32(pc), bus.fetch32(pc.wrapping_add(4))]
         };
@@ -444,7 +447,11 @@ impl Cpu {
                     v = v.wrapping_add(4);
                 }
                 let (v, c) = self.shift_reg(kind, v, n);
-                let a = if rn == 15 { self.r[15].wrapping_add(4) } else { self.r[rn] };
+                let a = if rn == 15 {
+                    self.r[15].wrapping_add(4)
+                } else {
+                    self.r[rn]
+                };
                 (v, c, a)
             } else {
                 let (v, c) = self.shift_imm(kind, self.r[rm], (op >> 7) & 31);
@@ -514,7 +521,15 @@ impl Cpu {
         if op & (1 << 21) == 0 {
             // MRS
             let rd = ((op >> 12) & 15) as usize;
-            self.r[rd] = if spsr { if self.has_spsr() { self.spsr } else { self.cpsr } } else { self.cpsr };
+            self.r[rd] = if spsr {
+                if self.has_spsr() {
+                    self.spsr
+                } else {
+                    self.cpsr
+                }
+            } else {
+                self.cpsr
+            };
             return;
         }
         let v = if op & (1 << 25) != 0 {
@@ -584,9 +599,14 @@ impl Cpu {
         self.r[lo] = r as u32;
         self.r[hi] = (r >> 32) as u32;
         if op & (1 << 20) != 0 {
-            let kind = if signed { MulKind::Signed } else { MulKind::Unsigned };
+            let kind = if signed {
+                MulKind::Signed
+            } else {
+                MulKind::Unsigned
+            };
             self.set_c(mul_carry(kind, rm, rs, acc));
-            self.cpsr = (self.cpsr & !(N | Z)) | ((r >> 32) as u32 & N) | if r == 0 { Z } else { 0 };
+            self.cpsr =
+                (self.cpsr & !(N | Z)) | ((r >> 32) as u32 & N) | if r == 0 { Z } else { 0 };
         }
     }
 
@@ -615,12 +635,17 @@ impl Cpu {
         let rn = ((op >> 16) & 15) as usize;
         let rd = ((op >> 12) & 15) as usize;
         let off = if op & (1 << 25) != 0 {
-            self.shift_imm((op >> 5) & 3, self.r[(op & 15) as usize], (op >> 7) & 31).0
+            self.shift_imm((op >> 5) & 3, self.r[(op & 15) as usize], (op >> 7) & 31)
+                .0
         } else {
             op & 0xFFF
         };
         let base = self.r[rn];
-        let moved = if up { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+        let moved = if up {
+            base.wrapping_add(off)
+        } else {
+            base.wrapping_sub(off)
+        };
         let addr = if pre { moved } else { base };
         if load {
             let v = if byte {
@@ -634,7 +659,11 @@ impl Cpu {
             }
             self.set(rd, v);
         } else {
-            let v = if rd == 15 { self.r[15].wrapping_add(4) } else { self.r[rd] };
+            let v = if rd == 15 {
+                self.r[15].wrapping_add(4)
+            } else {
+                self.r[rd]
+            };
             if byte {
                 bus.write8(addr, v as u8);
             } else {
@@ -653,9 +682,17 @@ impl Cpu {
         let load = op & (1 << 20) != 0;
         let rn = ((op >> 16) & 15) as usize;
         let rd = ((op >> 12) & 15) as usize;
-        let off = if op & (1 << 22) != 0 { ((op >> 4) & 0xF0) | (op & 15) } else { self.r[(op & 15) as usize] };
+        let off = if op & (1 << 22) != 0 {
+            ((op >> 4) & 0xF0) | (op & 15)
+        } else {
+            self.r[(op & 15) as usize]
+        };
         let base = self.r[rn];
-        let moved = if up { base.wrapping_add(off) } else { base.wrapping_sub(off) };
+        let moved = if up {
+            base.wrapping_add(off)
+        } else {
+            base.wrapping_sub(off)
+        };
         let addr = if pre { moved } else { base };
         let kind = (op >> 5) & 3;
         if load {
@@ -676,7 +713,11 @@ impl Cpu {
             }
             self.set(rd, v);
         } else {
-            let v = if rd == 15 { self.r[15].wrapping_add(4) } else { self.r[rd] };
+            let v = if rd == 15 {
+                self.r[15].wrapping_add(4)
+            } else {
+                self.r[rd]
+            };
             bus.write16(addr, v as u16);
             if !pre || wb {
                 self.set(rn, moved);
@@ -701,7 +742,11 @@ impl Cpu {
             (list.count_ones(), false)
         };
         let size = count * 4;
-        let (start, end) = if up { (base, base.wrapping_add(size)) } else { (base.wrapping_sub(size), base.wrapping_sub(size)) };
+        let (start, end) = if up {
+            (base, base.wrapping_add(size))
+        } else {
+            (base.wrapping_sub(size), base.wrapping_sub(size))
+        };
         let mut addr = match (up, pre) {
             (true, true) => start.wrapping_add(4),
             (true, false) => start,
@@ -775,8 +820,16 @@ impl Cpu {
             }
             3 => {
                 let a = self.r[((op >> 3) & 7) as usize];
-                let b = if op & (1 << 10) != 0 { (op >> 6) & 7 } else { self.r[((op >> 6) & 7) as usize] };
-                let v = if op & (1 << 9) != 0 { self.sub(a, b, true, true) } else { self.add(a, b, false, true) };
+                let b = if op & (1 << 10) != 0 {
+                    (op >> 6) & 7
+                } else {
+                    self.r[((op >> 6) & 7) as usize]
+                };
+                let v = if op & (1 << 9) != 0 {
+                    self.sub(a, b, true, true)
+                } else {
+                    self.add(a, b, false, true)
+                };
                 self.r[(op & 7) as usize] = v;
             }
             4..=7 => {
@@ -807,7 +860,8 @@ impl Cpu {
                 bus.idle(1);
             }
             10 | 11 => {
-                let addr = self.r[((op >> 3) & 7) as usize].wrapping_add(self.r[((op >> 6) & 7) as usize]);
+                let addr =
+                    self.r[((op >> 3) & 7) as usize].wrapping_add(self.r[((op >> 6) & 7) as usize]);
                 let rd = (op & 7) as usize;
                 match (op >> 9) & 7 {
                     0 => bus.write32(addr, self.r[rd]),
@@ -878,13 +932,21 @@ impl Cpu {
                 }
             }
             20 | 21 => {
-                let base = if op & (1 << 11) != 0 { self.r[13] } else { self.r[15] & !2 };
+                let base = if op & (1 << 11) != 0 {
+                    self.r[13]
+                } else {
+                    self.r[15] & !2
+                };
                 self.r[((op >> 8) & 7) as usize] = base.wrapping_add((op & 0xFF) * 4);
             }
             22 | 23 => {
                 if op & 0x0F00 == 0 {
                     let off = (op & 0x7F) * 4;
-                    self.r[13] = if op & 0x80 != 0 { self.r[13].wrapping_sub(off) } else { self.r[13].wrapping_add(off) };
+                    self.r[13] = if op & 0x80 != 0 {
+                        self.r[13].wrapping_sub(off)
+                    } else {
+                        self.r[13].wrapping_add(off)
+                    };
                 } else if op & 0x0600 == 0x0400 {
                     self.push_pop(bus, op);
                 } else {
@@ -1078,7 +1140,11 @@ impl Cpu {
             let first = list.trailing_zeros() as usize;
             for i in 0..8 {
                 if list & (1 << i) != 0 {
-                    let v = if i == rb && i != first { end } else { self.r[i] };
+                    let v = if i == rb && i != first {
+                        end
+                    } else {
+                        self.r[i]
+                    };
                     bus.write32(addr, v);
                     addr = addr.wrapping_add(4);
                 }
@@ -1217,7 +1283,13 @@ fn mul_carry_high(signed: bool, rm: u32, rs: u32, acc_hi: u32) -> bool {
 fn mul_carry_model(kind: MulKind, rm: u32, rs: u32, acc: u64) -> bool {
     const M33: u64 = 0x1_FFFF_FFFF;
     let signed = kind != MulKind::Unsigned;
-    let wide = |v: u32| if signed { (v as i32 as i64 as u64) & 0x3_FFFF_FFFF } else { v as u64 };
+    let wide = |v: u32| {
+        if signed {
+            (v as i32 as i64 as u64) & 0x3_FFFF_FFFF
+        } else {
+            v as u64
+        }
+    };
     let (mut by, rm) = (wide(rs), wide(rm));
     let mut carry = if by & 1 != 0 { !rm } else { 0 };
     let mut sum = acc;
@@ -1324,11 +1396,18 @@ mod tests {
         for i in 0..300_000 {
             let kind = [MulKind::Short, MulKind::Signed, MulKind::Unsigned][i % 3];
             let (rm, rs) = (pick(next()), pick(next()));
-            let mut acc = if next() & 1 == 0 { 0 } else { (pick(next()) as u64) << 32 | pick(next()) as u64 };
+            let mut acc = if next() & 1 == 0 {
+                0
+            } else {
+                (pick(next()) as u64) << 32 | pick(next()) as u64
+            };
             if kind == MulKind::Short {
                 acc &= 0xFFFF_FFFF;
             }
-            let (quick, model) = (mul_carry(kind, rm, rs, acc), mul_carry_model(kind, rm, rs, acc));
+            let (quick, model) = (
+                mul_carry(kind, rm, rs, acc),
+                mul_carry_model(kind, rm, rs, acc),
+            );
             assert_eq!(quick, model, "{:?} {rm:08x} * {rs:08x} + {acc:016x}", i % 3);
         }
     }

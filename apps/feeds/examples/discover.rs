@@ -20,7 +20,14 @@ fn main() {
         Ok(found) if found.is_empty() => println!("no feeds found"),
         Ok(found) => {
             for f in found {
-                println!("{} [{} via {:?}] {} articles\n  {}", f.title(), f.feed.format.label(), f.source, f.feed.entries.len(), f.url);
+                println!(
+                    "{} [{} via {:?}] {} articles\n  {}",
+                    f.title(),
+                    f.feed.format.label(),
+                    f.source,
+                    f.feed.entries.len(),
+                    f.url
+                );
                 for e in f.feed.entries.iter().take(3) {
                     println!("    - {} ({})", e.title, e.url);
                 }

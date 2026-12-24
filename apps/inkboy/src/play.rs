@@ -46,7 +46,8 @@ pub const REWIND_KEEP: usize = 240;
 
 /// How many moments the rewind keeps (the options' REWIND): up to [`REWIND_KEEP`]; with
 /// none, no moment is kept as the game runs.
-static REWIND_MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(REWIND_KEEP);
+static REWIND_MOST: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(REWIND_KEEP);
 
 /// The rewind going back so many seconds (0: none).
 /// The options' MOTION and RUN AHEAD, for the second core and the sender.
@@ -83,7 +84,10 @@ fn show_every() -> u64 {
 
 pub fn set_rewind(seconds: u32) {
     let moments = seconds as u64 * 1_000_000 / (FRAME_US * REWIND_FRAMES as u64);
-    REWIND_MOST.store((moments as usize).min(REWIND_KEEP), std::sync::atomic::Ordering::Relaxed);
+    REWIND_MOST.store(
+        (moments as usize).min(REWIND_KEEP),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 fn rewind_most() -> usize {
@@ -112,7 +116,13 @@ pub struct Engine {
 
 impl Engine {
     fn new(m: Box<dyn Machine>) -> Engine {
-        Engine { m, since: 0, cheats: cheats::Active::default(), cheevos: Vec::new(), fired: Vec::new() }
+        Engine {
+            m,
+            since: 0,
+            cheats: cheats::Active::default(),
+            cheevos: Vec::new(),
+            fired: Vec::new(),
+        }
     }
 
     /// A picture of the game, and the cheats after it; then the achievements are tested
@@ -124,7 +134,9 @@ impl Engine {
             return;
         }
         if !self.cheevos.is_empty() {
-            let Engine { m, cheevos, fired, .. } = self;
+            let Engine {
+                m, cheevos, fired, ..
+            } = self;
             let m: &dyn Machine = &**m;
             let peek = |a: u32| m.ra_peek(a);
             for (id, t) in cheevos.iter_mut() {
@@ -214,7 +226,10 @@ impl Worker {
                         if moment {
                             e.since = 0;
                             let t = std::time::Instant::now();
-                            moments.push(Moment { state: e.save_state(), grey: grey_of(&**e) });
+                            moments.push(Moment {
+                                state: e.save_state(),
+                                grey: grey_of(&**e),
+                            });
                             kept_us += t.elapsed().as_micros() as u64;
                         }
                     }
@@ -238,13 +253,26 @@ impl Worker {
                     let tally = e.m.take_tally();
                     drop(e);
                     let took_us = began.elapsed().as_micros() as u64;
-                    if done.send(Done { moments, grey, took_us, tally, kept_us }).is_err() {
+                    if done
+                        .send(Done {
+                            moments,
+                            grey,
+                            took_us,
+                            tally,
+                            kept_us,
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
             })
             .expect("a thread for the game");
-        Worker { tx, rx, in_flight: 0 }
+        Worker {
+            tx,
+            rx,
+            in_flight: 0,
+        }
     }
 }
 
@@ -301,7 +329,11 @@ fn boot(game: &Game, saves: &Saves) -> Result<Box<dyn Machine>, String> {
     let sav = std::fs::read(saves.battery())
         .ok()
         .or_else(|| beside.and_then(|p| std::fs::read(p).ok()));
-    let hint = game.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let hint = game
+        .path
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
     machine::open(&hint, rom, sav.as_deref())
 }
 
@@ -382,8 +414,17 @@ impl Session {
     /// Hand pictures to the second core: the buttons for each, whether to draw the last,
     /// and the time if it changed. They run while the panel is drawn.
     fn lend(&mut self, buttons: Vec<u16>, draw: bool, clock: Option<i64>) {
-        let w = self.worker.get_or_insert_with(|| Worker::start(self.engine.clone()));
-        if w.tx.send(Batch { buttons, draw, clock }).is_ok() {
+        let w = self
+            .worker
+            .get_or_insert_with(|| Worker::start(self.engine.clone()));
+        if w.tx
+            .send(Batch {
+                buttons,
+                draw,
+                clock,
+            })
+            .is_ok()
+        {
             w.in_flight += 1;
         }
     }
@@ -579,20 +620,28 @@ impl Session {
     /// The cheats switched on, as the game has them.
     pub fn cheats_on(&self) -> usize {
         match &self.cheats {
-            Some(cheats::Found::List(l)) => l.iter().filter(|c| self.cheats_on.contains(&c.name)).count(),
+            Some(cheats::Found::List(l)) => l
+                .iter()
+                .filter(|c| self.cheats_on.contains(&c.name))
+                .count(),
             _ => 0,
         }
     }
 
     /// A cheat of the list on or off (and written down).
     pub fn toggle_cheat(&mut self, i: usize) {
-        let Some(cheats::Found::List(l)) = &self.cheats else { return };
+        let Some(cheats::Found::List(l)) = &self.cheats else {
+            return;
+        };
         let Some(c) = l.get(i) else { return };
         if !self.cheats_on.remove(&c.name) {
             self.cheats_on.insert(c.name.clone());
         }
         let names: Vec<&String> = self.cheats_on.iter().collect();
-        crate::shelf::write_atomic(&self.saves.cheats_on(), &serde_json::to_vec(&names).unwrap_or_default());
+        crate::shelf::write_atomic(
+            &self.saves.cheats_on(),
+            &serde_json::to_vec(&names).unwrap_or_default(),
+        );
         self.switch_cheats();
     }
 
@@ -607,8 +656,11 @@ impl Session {
     /// loaded, the rewind), each waits for its condition not to hold before it can come true.
     fn restart_cheevos(&mut self) -> usize {
         self.settle();
-        let list: Vec<(u32, cheevo::Trigger)> =
-            self.cheevo_src.iter().filter_map(|(id, m)| Some((*id, cheevo::Trigger::parse(m)?))).collect();
+        let list: Vec<(u32, cheevo::Trigger)> = self
+            .cheevo_src
+            .iter()
+            .filter_map(|(id, m)| Some((*id, cheevo::Trigger::parse(m)?)))
+            .collect();
         let n = list.len();
         let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
         e.cheevos = list;
@@ -633,9 +685,14 @@ impl Session {
             }
         }
         let dir = books.join("Screenshots");
-        std::fs::create_dir_all(&dir).map_err(|_| "THE SCREENSHOT COULD NOT BE SAVED".to_string())?;
-        let name: String =
-            self.game.name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+        std::fs::create_dir_all(&dir)
+            .map_err(|_| "THE SCREENSHOT COULD NOT BE SAVED".to_string())?;
+        let name: String = self
+            .game
+            .name
+            .chars()
+            .map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c })
+            .collect();
         let path = (1..10_000)
             .map(|n| dir.join(format!("{name} {n:03}.png")))
             .find(|p| !p.exists())
@@ -663,7 +720,11 @@ impl Session {
     fn switch_cheats(&mut self) {
         self.settle();
         let on: Vec<cheats::Cheat> = match &self.cheats {
-            Some(cheats::Found::List(l)) => l.iter().filter(|c| self.cheats_on.contains(&c.name)).cloned().collect(),
+            Some(cheats::Found::List(l)) => l
+                .iter()
+                .filter(|c| self.cheats_on.contains(&c.name))
+                .cloned()
+                .collect(),
             _ => Vec::new(),
         };
         let mut e = self.engine.lock().unwrap_or_else(|p| p.into_inner());
@@ -807,7 +868,14 @@ impl Show {
     }
 
     /// The buttons in `down` drawn pressed, the others up; only what changed is sent.
-    pub fn buttons(&mut self, cx: &mut Ctx, down: u16, fast: bool, turbo: [bool; 2], look: pad::Look) {
+    pub fn buttons(
+        &mut self,
+        cx: &mut Ctx,
+        down: u16,
+        fast: bool,
+        turbo: [bool; 2],
+        look: pad::Look,
+    ) {
         if down == self.down {
             return;
         }
@@ -822,7 +890,10 @@ impl Show {
                 full: false,
             })
             .collect();
-        let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
+        let _ = cx
+            .platform_mut()
+            .display
+            .present(&self.canvas.frame(), &list);
     }
 
     /// The console's screen as it is, painted into the canvas whole.
@@ -858,7 +929,13 @@ impl Show {
 
     /// Paint the whole screen afresh: the front drawn by `front`, and `pic`. `full`: with
     /// a flash, else only what changed.
-    pub fn everything(&mut self, cx: &mut Ctx, pic: Pic, front: impl FnOnce(&mut Canvas), full: bool) {
+    pub fn everything(
+        &mut self,
+        cx: &mut Ctx,
+        pic: Pic,
+        front: impl FnOnce(&mut Canvas),
+        full: bool,
+    ) {
         front(&mut self.canvas);
         self.down = 0;
         self.take(pic);
@@ -883,12 +960,27 @@ impl Show {
             ];
             let mut list: Vec<Refresh> = around
                 .into_iter()
-                .map(|rect| Refresh { rect, waveform: Waveform::Gc16, full: false })
+                .map(|rect| Refresh {
+                    rect,
+                    waveform: Waveform::Gc16,
+                    full: false,
+                })
                 .collect();
-            list.push(Refresh { rect: p, waveform: self.quick(), full: false });
-            let _ = cx.platform_mut().display.present(&self.canvas.frame(), &list);
+            list.push(Refresh {
+                rect: p,
+                waveform: self.quick(),
+                full: false,
+            });
+            let _ = cx
+                .platform_mut()
+                .display
+                .present(&self.canvas.frame(), &list);
         }
-        self.send.redrawn(&tusche::Frame { pixels: &self.canvas.pixels, width: self.canvas.width as usize, height: self.canvas.height as usize });
+        self.send.redrawn(&tusche::Frame {
+            pixels: &self.canvas.pixels,
+            width: self.canvas.width as usize,
+            height: self.canvas.height as usize,
+        });
     }
 
     /// The console's screen goes from the game's picture to its own or back: all of it at
@@ -897,7 +989,11 @@ impl Show {
         self.take(pic);
         self.paint_all();
         self.present(cx, self.game_area, self.quick(), false);
-        self.send.redrawn(&tusche::Frame { pixels: &self.canvas.pixels, width: self.canvas.width as usize, height: self.canvas.height as usize });
+        self.send.redrawn(&tusche::Frame {
+            pixels: &self.canvas.pixels,
+            width: self.canvas.width as usize,
+            height: self.canvas.height as usize,
+        });
     }
 
     /// The console's own screen, `px` (panel dots), a step of an animation: all of what
@@ -916,7 +1012,12 @@ impl Show {
                 });
                 if differs {
                     let t = HI_TILE as i32;
-                    let r = Rect::new(pad::PICTURE.x + tx as i32 * t, pad::PICTURE.y + ty as i32 * t, t as u32, t as u32);
+                    let r = Rect::new(
+                        pad::PICTURE.x + tx as i32 * t,
+                        pad::PICTURE.y + ty as i32 * t,
+                        t as u32,
+                        t as u32,
+                    );
                     changed = Some(changed.map_or(r, |c| c.union(&r)));
                 }
             }
@@ -925,7 +1026,12 @@ impl Show {
         let Some(rect) = changed.map(|r| r.intersect(&self.game_area)) else {
             return;
         };
-        paint_hi(&mut self.canvas.pixels, self.canvas.width as usize, &self.hi, rect);
+        paint_hi(
+            &mut self.canvas.pixels,
+            self.canvas.width as usize,
+            &self.hi,
+            rect,
+        );
         self.present(cx, rect, self.quick(), false);
     }
 
@@ -955,7 +1061,13 @@ impl Show {
 
     /// A new picture of the game, put in `next` by `fill`: the tiles of it that changed are
     /// marked, to go to the panel with [`flush`](Self::flush).
-    pub fn look(&mut self, cx: &mut Ctx, _now_ms: u64, size: (usize, usize), fill: impl FnOnce(&mut [u8])) {
+    pub fn look(
+        &mut self,
+        cx: &mut Ctx,
+        _now_ms: u64,
+        size: (usize, usize),
+        fill: impl FnOnce(&mut [u8]),
+    ) {
         let resized = self.next.len() != size.0 * size.1;
         self.next.resize(size.0 * size.1, 255);
         fill(&mut self.next);
@@ -965,7 +1077,11 @@ impl Show {
             self.on_hi = false;
             self.paint_all();
             self.present(cx, self.game_area, self.quick(), false);
-            self.send.redrawn(&tusche::Frame { pixels: &self.canvas.pixels, width: self.canvas.width as usize, height: self.canvas.height as usize });
+            self.send.redrawn(&tusche::Frame {
+                pixels: &self.canvas.pixels,
+                width: self.canvas.width as usize,
+                height: self.canvas.height as usize,
+            });
             return;
         }
         let (old, new) = (&self.grey, &self.next);
@@ -1001,24 +1117,41 @@ impl Show {
     pub fn flush(&mut self, cx: &mut Ctx, now_ms: u64) {
         // The options' MOTION. QUICK and BY SPEED: a tile may go at every look, and an
         // update is counted in flight for little more than the panel takes.
-        let pace = if quick_looks() { tusche::Pace { gap_ms: 14, flight_ms: 150, max_in_flight: 48, max_rects: 5, ..PACE } } else { PACE };
+        let pace = if quick_looks() {
+            tusche::Pace {
+                gap_ms: 14,
+                flight_ms: 150,
+                max_in_flight: 48,
+                max_rects: 5,
+                ..PACE
+            }
+        } else {
+            PACE
+        };
         if *self.send.sender().pace() != pace {
             self.send.sender().set_pace(pace);
         }
         self.send.set_options(options());
         let width = self.canvas.width as usize;
         let area = self.shown_area();
-        self.send.set_clip(Some(tusche::Rect::new(area.x, area.y, area.w, area.h)));
+        self.send
+            .set_clip(Some(tusche::Rect::new(area.x, area.y, area.w, area.h)));
         let (grey, hi, on_hi) = (&self.grey, &self.hi, self.on_hi);
-        let mut panel = tusche_rosie::Display { cx, quick: self.quick() };
-        self.send.flush(now_ms, &mut panel, &mut self.canvas.pixels, width, |_, tile, _, pixels| {
-            let rect = Rect::new(tile.x, tile.y, tile.w, tile.h).intersect(&area);
-            if on_hi {
-                paint_hi(pixels, width, hi, rect);
-            } else {
-                pad::paint(pixels, width, grey, rect);
-            }
-        });
+        let mut panel = tusche_rosie::Display::new(cx, self.quick());
+        self.send.flush(
+            now_ms,
+            &mut panel,
+            &mut self.canvas.pixels,
+            width,
+            |_, tile, _, pixels| {
+                let rect = Rect::new(tile.x, tile.y, tile.w, tile.h).intersect(&area);
+                if on_hi {
+                    paint_hi(pixels, width, hi, rect);
+                } else {
+                    pad::paint(pixels, width, grey, rect);
+                }
+            },
+        );
     }
 
     /// Nothing waits to go to the panel.
@@ -1074,7 +1207,12 @@ pub type Sender = Presenter;
 /// was full, all that waited goes as one rectangle.
 fn sender() -> Sender {
     let p = pad::PICTURE;
-    Presenter::new(tusche::Rect::new(p.x, p.y, p.w, p.h), HI_TILE as u32, PACE, options())
+    Presenter::new(
+        tusche::Rect::new(p.x, p.y, p.w, p.h),
+        HI_TILE as u32,
+        PACE,
+        options(),
+    )
 }
 
 /// How the presenter sends, by the options' MOTION.
@@ -1082,7 +1220,10 @@ fn options() -> Options {
     Options {
         skip_unchanged: false,
         whole_after_full: true,
-        by_speed: by_speed().then_some(BySpeed { dot_ms: 120, turn_percent: 0 }),
+        by_speed: by_speed().then_some(BySpeed {
+            dot_ms: 120,
+            turn_percent: 0,
+        }),
         ..Options::default()
     }
 }
@@ -1093,7 +1234,8 @@ fn paint_hi(pixels: &mut [u8], width: usize, hi: &[u8], rect: Rect) {
         let sy = (y - pad::PICTURE.y) as usize;
         let sx = (rect.x - pad::PICTURE.x) as usize;
         let o = y as usize * width + rect.x as usize;
-        pixels[o..o + rect.w as usize].copy_from_slice(&hi[sy * HI_W + sx..sy * HI_W + sx + rect.w as usize]);
+        pixels[o..o + rect.w as usize]
+            .copy_from_slice(&hi[sy * HI_W + sx..sy * HI_W + sx + rect.w as usize]);
     }
 }
 
@@ -1148,7 +1290,16 @@ impl Pace {
     /// Run the pictures that are due at `now` (us), and look at the last of them when the
     /// picture is due.
     #[allow(clippy::too_many_arguments)]
-    pub fn frames(&mut self, s: &mut Session, show: &mut Show, cx: &mut Ctx, set: &Settings, now: u64, sim: bool, unix0: i64) {
+    pub fn frames(
+        &mut self,
+        s: &mut Session,
+        show: &mut Show,
+        cx: &mut Ctx,
+        set: &Settings,
+        now: u64,
+        sim: bool,
+        unix0: i64,
+    ) {
         if now < self.next {
             return;
         }
@@ -1224,7 +1375,12 @@ impl Pace {
             show.poke = false;
             // A game that takes the second core all its time is looked at less often: a
             // picture drawn costs it several run undrawn, and the panel shows no more.
-            show.due_ms = now_ms + if self.pressed { SHOW_PRESSED_MS } else { show_every() };
+            show.due_ms = now_ms
+                + if self.pressed {
+                    SHOW_PRESSED_MS
+                } else {
+                    show_every()
+                };
         }
         if sim {
             s.settle();
@@ -1234,7 +1390,14 @@ impl Pace {
 }
 
 /// The picture the second core last drew, to the panel.
-fn show_drawn(s: &mut Session, show: &mut Show, cx: &mut Ctx, now_ms: u64, speed: u32, told: Option<String>) {
+fn show_drawn(
+    s: &mut Session,
+    show: &mut Show,
+    cx: &mut Ctx,
+    now_ms: u64,
+    speed: u32,
+    told: Option<String>,
+) {
     if let Some(mut grey) = s.drawn.take() {
         let size = s.gb().size();
         if s.fast {
@@ -1346,7 +1509,11 @@ pub fn speed_mark(grey: &mut [u8], (w, h): (usize, usize), text: &str) {
     let mut c = Canvas::new(w as u32, h as u32);
     c.pixels.copy_from_slice(grey);
     let lines: Vec<&str> = text.lines().collect();
-    let tw = lines.iter().map(|l| crate::pixel::width_of(l, 1, true)).max().unwrap_or(0);
+    let tw = lines
+        .iter()
+        .map(|l| crate::pixel::width_of(l, 1, true))
+        .max()
+        .unwrap_or(0);
     let th = lines.len() as i32 * 11 + 2;
     let (x, y) = (w as i32 - tw - 9, h as i32 - th - 3);
     c.fill_rect(Rect::new(x, y, tw as u32 + 6, th as u32), 0);
@@ -1452,7 +1619,11 @@ mod tests {
         assert_eq!(s.shot(), back);
         assert_eq!(s.rewind.len(), 2);
         // Every moment is kept small enough for two minutes of them.
-        assert!(s.rewind[0].state.len() < 200_000, "{}", s.rewind[0].state.len());
+        assert!(
+            s.rewind[0].state.len() < 200_000,
+            "{}",
+            s.rewind[0].state.len()
+        );
         for _ in 0..REWIND_FRAMES as usize * (REWIND_KEEP + 5) {
             s.step(0, false);
         }
@@ -1465,7 +1636,9 @@ mod tests {
         let mut here = Session::open(&Game::practice(), dir.path(), 1000).unwrap();
         let other = tempfile::tempdir().unwrap();
         let mut there = Session::open(&Game::practice(), other.path(), 1000).unwrap();
-        let buttons: Vec<u16> = (0..75).map(|i| if i < 40 { button::RIGHT } else { button::DOWN }).collect();
+        let buttons: Vec<u16> = (0..75)
+            .map(|i| if i < 40 { button::RIGHT } else { button::DOWN })
+            .collect();
         for (i, b) in buttons.iter().enumerate() {
             here.step(*b, i + 1 == buttons.len());
         }

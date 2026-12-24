@@ -34,7 +34,9 @@ pub fn sun_longitude(t: f64) -> f64 {
     let c = centuries(t);
     let mean = 280.46646 + 36_000.76983 * c + 0.0003032 * c * c;
     let m = (357.52911 + 35_999.05029 * c - 0.0001537 * c * c).to_radians();
-    let centre = (1.914602 - 0.004817 * c) * m.sin() + (0.019993 - 0.000101 * c) * (2.0 * m).sin() + 0.000289 * (3.0 * m).sin();
+    let centre = (1.914602 - 0.004817 * c) * m.sin()
+        + (0.019993 - 0.000101 * c) * (2.0 * m).sin()
+        + 0.000289 * (3.0 * m).sin();
     turn(mean + centre - 0.00569 + nutation(c))
 }
 
@@ -97,7 +99,13 @@ const LAT: [([i8; 4], f64); 13] = [
     ([2, 0, 1, 1], 4_200.0),
 ];
 /// The distance's terms, in metres.
-const DIST: [([i8; 4], f64); 5] = [([0, 0, 1, 0], -20_905_355.0), ([2, 0, -1, 0], -3_699_111.0), ([2, 0, 0, 0], -2_955_968.0), ([0, 0, 2, 0], -569_925.0), ([0, 1, 0, 0], 48_888.0)];
+const DIST: [([i8; 4], f64); 5] = [
+    ([0, 0, 1, 0], -20_905_355.0),
+    ([2, 0, -1, 0], -3_699_111.0),
+    ([2, 0, 0, 0], -2_955_968.0),
+    ([0, 0, 2, 0], -569_925.0),
+    ([0, 1, 0, 0], 48_888.0),
+];
 
 pub fn moon(t: f64) -> Moon {
     let c = centuries(t);
@@ -108,8 +116,15 @@ pub fn moon(t: f64) -> Moon {
         134.9633964 + 477_198.8675055 * c + 0.0087414 * c * c,
         93.2720950 + 483_202.0175233 * c - 0.0036539 * c * c,
     ];
-    let angle = |k: &[i8; 4]| k.iter().zip(args).map(|(k, a)| f64::from(*k) * a).sum::<f64>().to_radians();
-    let sines = |terms: &[([i8; 4], f64)]| terms.iter().map(|(k, a)| a * angle(k).sin()).sum::<f64>() / 1e6;
+    let angle = |k: &[i8; 4]| {
+        k.iter()
+            .zip(args)
+            .map(|(k, a)| f64::from(*k) * a)
+            .sum::<f64>()
+            .to_radians()
+    };
+    let sines =
+        |terms: &[([i8; 4], f64)]| terms.iter().map(|(k, a)| a * angle(k).sin()).sum::<f64>() / 1e6;
     Moon {
         lon: turn(mean + sines(&LON) + nutation(c)),
         lat: sines(&LAT),
@@ -154,14 +169,17 @@ pub fn next_season(which: u8, t: i64) -> i64 {
 /// The height above the horizon, in degrees, of what stands at (`lon`, `lat`) on the ecliptic.
 fn altitude(t: f64, lon: f64, lat: f64, at: (f64, f64)) -> f64 {
     let c = centuries(t);
-    let tilt = (23.439291 - 0.0130042 * c + 0.00256 * (125.04 - 1934.136 * c).to_radians().cos()).to_radians();
+    let tilt = (23.439291 - 0.0130042 * c + 0.00256 * (125.04 - 1934.136 * c).to_radians().cos())
+        .to_radians();
     let (l, b) = (lon.to_radians(), lat.to_radians());
     let ra = (l.sin() * tilt.cos() - b.tan() * tilt.sin()).atan2(l.cos());
     let dec = (b.sin() * tilt.cos() + b.cos() * tilt.sin() * l.sin()).asin();
     let sidereal = 280.46061837 + 360.98564736629 * days(t) + nutation(c) * tilt.cos();
     let hour = (sidereal + at.1).to_radians() - ra;
     let phi = at.0.to_radians();
-    (phi.sin() * dec.sin() + phi.cos() * dec.cos() * hour.cos()).asin().to_degrees()
+    (phi.sin() * dec.sin() + phi.cos() * dec.cos() * hour.cos())
+        .asin()
+        .to_degrees()
 }
 
 /// The height of the sun's centre over (latitude, longitude east), without refraction.
@@ -231,7 +249,12 @@ impl Sun {
 pub fn sun_day(noon: i64, at: (f64, f64)) -> Sun {
     // The sun is highest when its hour angle is 0; found on the curve, which is flat enough
     // there that a coarse look followed by a fine one does.
-    let highest = |mid: i64, half: i64, step: i64| (-half..=half).map(|i| mid + i * step).max_by(|a, b| sun_altitude(*a as f64, at).total_cmp(&sun_altitude(*b as f64, at))).unwrap_or(mid);
+    let highest = |mid: i64, half: i64, step: i64| {
+        (-half..=half)
+            .map(|i| mid + i * step)
+            .max_by(|a, b| sun_altitude(*a as f64, at).total_cmp(&sun_altitude(*b as f64, at)))
+            .unwrap_or(mid)
+    };
     let top = highest(highest(noon, 72, 600), 20, 60);
     let edge = |t: f64| sun_altitude(t, at) - SUN_EDGE;
     if edge(top as f64) < 0.0 {
@@ -256,7 +279,10 @@ pub fn moon_up(t: i64, at: (f64, f64)) -> bool {
 /// When the moon rises and sets between `from` and `to`; on about one day a month it does not.
 pub fn moon_day(from: i64, to: i64, at: (f64, f64)) -> (Option<i64>, Option<i64>) {
     let edge = |t: f64| moon_edge(t, at);
-    (crossing(edge, true, from, to), crossing(edge, false, from, to))
+    (
+        crossing(edge, true, from, to),
+        crossing(edge, false, from, to),
+    )
 }
 
 #[cfg(test)]
@@ -265,7 +291,11 @@ mod tests {
     use crate::day::unix;
 
     fn near(got: i64, want: i64, minutes: i64, what: &str) {
-        assert!((got - want).abs() <= minutes * 60, "{what}: {} minutes off", (got - want) as f64 / 60.0);
+        assert!(
+            (got - want).abs() <= minutes * 60,
+            "{what}: {} minutes off",
+            (got - want) as f64 / 60.0
+        );
     }
 
     #[test]
@@ -333,12 +363,32 @@ mod tests {
     fn sunrise_and_sunset_as_published() {
         // (place, noon there in UTC, rise, set)
         let cases = [
-            ("London, June", (51.5, -0.13), unix(2026, 6, 21, 12, 0), unix(2026, 6, 21, 3, 43), unix(2026, 6, 21, 20, 21)),
-            ("New York, December", (40.71, -74.01), unix(2026, 12, 21, 17, 0), unix(2026, 12, 21, 12, 17), unix(2026, 12, 21, 21, 32)),
-            ("Sydney, December", (-33.87, 151.21), unix(2026, 12, 21, 2, 0), unix(2026, 12, 20, 18, 41), unix(2026, 12, 21, 9, 5)),
+            (
+                "London, June",
+                (51.5, -0.13),
+                unix(2026, 6, 21, 12, 0),
+                unix(2026, 6, 21, 3, 43),
+                unix(2026, 6, 21, 20, 21),
+            ),
+            (
+                "New York, December",
+                (40.71, -74.01),
+                unix(2026, 12, 21, 17, 0),
+                unix(2026, 12, 21, 12, 17),
+                unix(2026, 12, 21, 21, 32),
+            ),
+            (
+                "Sydney, December",
+                (-33.87, 151.21),
+                unix(2026, 12, 21, 2, 0),
+                unix(2026, 12, 20, 18, 41),
+                unix(2026, 12, 21, 9, 5),
+            ),
         ];
         for (name, at, noon, rise, set) in cases {
-            let Sun::Rises(r, s) = sun_day(noon, at) else { panic!("{name}") };
+            let Sun::Rises(r, s) = sun_day(noon, at) else {
+                panic!("{name}")
+            };
             near(r, rise, 3, name);
             near(s, set, 3, name);
         }
@@ -349,7 +399,10 @@ mod tests {
         let tromso = (69.65, 18.96);
         assert_eq!(sun_day(unix(2026, 6, 21, 11, 0), tromso), Sun::Up);
         assert_eq!(sun_day(unix(2026, 12, 21, 11, 0), tromso), Sun::Down);
-        assert!(matches!(sun_day(unix(2026, 3, 20, 11, 0), tromso), Sun::Rises(..)));
+        assert!(matches!(
+            sun_day(unix(2026, 3, 20, 11, 0), tromso),
+            Sun::Rises(..)
+        ));
         // At the poles, where the sun is as high all day.
         assert_eq!(sun_day(unix(2026, 6, 21, 12, 0), (90.0, 0.0)), Sun::Up);
         assert_eq!(sun_day(unix(2026, 6, 21, 12, 0), (-90.0, 0.0)), Sun::Down);
@@ -358,31 +411,48 @@ mod tests {
     #[test]
     fn in_a_total_eclipse_the_moon_stands_before_the_sun() {
         // Totality as published: Dallas on 2024-04-08 at 18:42, Reykjavik on 2026-08-12 at 17:48.
-        for (name, at, t) in [("Dallas", (32.78, -96.80), unix(2024, 4, 8, 18, 42)), ("Reykjavik", (64.15, -21.94), unix(2026, 8, 12, 17, 48))] {
+        for (name, at, t) in [
+            ("Dallas", (32.78, -96.80), unix(2024, 4, 8, 18, 42)),
+            ("Reykjavik", (64.15, -21.94), unix(2026, 8, 12, 17, 48)),
+        ] {
             let t = t as f64;
             let m = moon(t);
             let centre = altitude(t, m.lon, m.lat, at);
             let seen = centre - (6378.14 / m.km * centre.to_radians().cos()).to_degrees();
-            assert!((seen - sun_altitude(t, at)).abs() < 0.1, "{name}: {seen} {}", sun_altitude(t, at));
+            assert!(
+                (seen - sun_altitude(t, at)).abs() < 0.1,
+                "{name}: {seen} {}",
+                sun_altitude(t, at)
+            );
         }
     }
 
     #[test]
     fn a_full_moon_rises_about_sunset() {
         let london = (51.5, -0.13);
-        let rise = moon_day(unix(2026, 3, 3, 0, 0), unix(2026, 3, 4, 0, 0), london).0.unwrap();
-        let Sun::Rises(_, set) = sun_day(unix(2026, 3, 3, 12, 0), london) else { panic!() };
+        let rise = moon_day(unix(2026, 3, 3, 0, 0), unix(2026, 3, 4, 0, 0), london)
+            .0
+            .unwrap();
+        let Sun::Rises(_, set) = sun_day(unix(2026, 3, 3, 12, 0), london) else {
+            panic!()
+        };
         near(rise, set, 40, "full moon");
     }
 
     #[test]
     fn the_moon_rises_later_every_day_and_skips_one_a_month() {
         let from = unix(2026, 1, 1, 0, 0);
-        let rises: Vec<Option<i64>> = (0..365).map(|d| moon_day(from + d * DAY, from + (d + 1) * DAY, (40.71, -74.01)).0).collect();
+        let rises: Vec<Option<i64>> = (0..365)
+            .map(|d| moon_day(from + d * DAY, from + (d + 1) * DAY, (40.71, -74.01)).0)
+            .collect();
         assert!((12..=13).contains(&rises.iter().filter(|r| r.is_none()).count()));
         let times: Vec<i64> = rises.into_iter().flatten().collect();
         for w in times.windows(2) {
-            assert!((600..6000).contains(&(w[1] - w[0] - DAY)), "{}", w[1] - w[0]);
+            assert!(
+                (600..6000).contains(&(w[1] - w[0] - DAY)),
+                "{}",
+                w[1] - w[0]
+            );
         }
     }
 }

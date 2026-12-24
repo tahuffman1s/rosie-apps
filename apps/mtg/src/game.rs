@@ -47,12 +47,25 @@ pub struct Entry {
 impl Entry {
     /// "Life −7 → 33".
     pub fn text(&self) -> String {
-        let d = if self.delta < 0 { format!("\u{2212}{}", -self.delta) } else { format!("+{}", self.delta) };
+        let d = if self.delta < 0 {
+            format!("\u{2212}{}", -self.delta)
+        } else {
+            format!("+{}", self.delta)
+        };
         match self.what {
             What::Life => format!("Life {d}  \u{2192}  {}", self.total),
             What::Poison => format!("Poison {d}  \u{2192}  {}", self.total),
-            What::Casts => format!("Commander cast {d}  \u{2192}  {} (tax {})", self.total, self.total * 2),
-            What::Commander(from) => format!("Commander damage from Player {} {d}  \u{2192}  {}, life {}", from + 1, self.total, self.life),
+            What::Casts => format!(
+                "Commander cast {d}  \u{2192}  {} (tax {})",
+                self.total,
+                self.total * 2
+            ),
+            What::Commander(from) => format!(
+                "Commander damage from Player {} {d}  \u{2192}  {}, life {}",
+                from + 1,
+                self.total,
+                self.life
+            ),
         }
     }
 }
@@ -91,7 +104,20 @@ impl Default for Game {
 impl Game {
     pub fn new(players: usize, start: i32) -> Game {
         let n = players.clamp(2, MAX_PLAYERS);
-        Game { players: vec![Player { life: start, ..Player::default() }; n], start, facing: true, landscape: true, log: Vec::new(), merge: false }
+        Game {
+            players: vec![
+                Player {
+                    life: start,
+                    ..Player::default()
+                };
+                n
+            ],
+            start,
+            facing: true,
+            landscape: true,
+            log: Vec::new(),
+            merge: false,
+        }
     }
 
     /// A fresh game with the same setup.
@@ -107,7 +133,11 @@ impl Game {
             return;
         }
         let life = self.players[i].life;
-        match self.log.last_mut().filter(|e| self.merge && e.player as usize == i && e.what == what) {
+        match self
+            .log
+            .last_mut()
+            .filter(|e| self.merge && e.player as usize == i && e.what == what)
+        {
             Some(e) => {
                 e.delta += delta;
                 e.total = total;
@@ -116,7 +146,13 @@ impl Game {
                     self.log.pop();
                 }
             }
-            None => self.log.push(Entry { player: i as u8, what, delta, total, life }),
+            None => self.log.push(Entry {
+                player: i as u8,
+                what,
+                delta,
+                total,
+                life,
+            }),
         }
         if self.log.len() > MAX_LOG {
             self.log.remove(0);
@@ -160,7 +196,9 @@ impl Game {
         if from >= MAX_PLAYERS || from >= self.players.len() || from == i {
             return;
         }
-        let Some(p) = self.players.get_mut(i) else { return };
+        let Some(p) = self.players.get_mut(i) else {
+            return;
+        };
         let old = p.cmd[from];
         p.cmd[from] = step(old, delta, 999);
         let (dealt, total) = (p.cmd[from] as i32 - old as i32, p.cmd[from] as i32);
@@ -170,7 +208,9 @@ impl Game {
 
     /// The most commander damage `i` has taken from one opponent.
     pub fn worst_commander(&self, i: usize) -> u32 {
-        self.players.get(i).map_or(0, |p| p.cmd.iter().copied().max().unwrap_or(0))
+        self.players
+            .get(i)
+            .map_or(0, |p| p.cmd.iter().copied().max().unwrap_or(0))
     }
 
     /// Why player `i` has lost, if so.
@@ -189,7 +229,12 @@ impl Game {
 
     /// Whether anything has happened since the game started.
     pub fn touched(&self) -> bool {
-        self.players.iter().any(|p| *p != Player { life: self.start, ..Player::default() })
+        self.players.iter().any(|p| {
+            *p != Player {
+                life: self.start,
+                ..Player::default()
+            }
+        })
     }
 
     fn valid(&self) -> bool {
@@ -198,7 +243,11 @@ impl Game {
 
     /// The saved game, or a new one when there is none or it cannot be used.
     pub fn load(path: &Path) -> Game {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Game>(&b).ok()).filter(Game::valid).unwrap_or_default()
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Game>(&b).ok())
+            .filter(Game::valid)
+            .unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) {
@@ -277,7 +326,11 @@ mod tests {
         g.poison(3, 1);
         g.merge = true;
         g.poison(3, -1);
-        let lines: Vec<String> = g.log.iter().map(|e| format!("P{} {}", e.player + 1, e.text())).collect();
+        let lines: Vec<String> = g
+            .log
+            .iter()
+            .map(|e| format!("P{} {}", e.player + 1, e.text()))
+            .collect();
         assert_eq!(
             lines,
             [

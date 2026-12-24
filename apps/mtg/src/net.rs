@@ -25,7 +25,10 @@ pub enum NetError {
     Offline,
     ClockNotSet,
     Timeout,
-    Http { status: u16, details: Option<String> },
+    Http {
+        status: u16,
+        details: Option<String>,
+    },
     TooLarge,
     Tls,
     /// The answer could not be read.
@@ -65,7 +68,11 @@ pub struct UreqTransport {
 impl Default for UreqTransport {
     fn default() -> Self {
         let agent = ureq::AgentBuilder::new()
-            .user_agent(concat!("rosie-mtg/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)"))
+            .user_agent(concat!(
+                "rosie-mtg/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/tahuffman1s/rosie-apps)"
+            ))
             .timeout_connect(Duration::from_secs(10))
             .timeout_read(Duration::from_secs(20))
             .timeout(Duration::from_secs(45))
@@ -82,11 +89,17 @@ fn read_bounded(r: impl Read, max: usize) -> Option<Vec<u8>> {
 
 fn classify(kind: ureq::ErrorKind, text: &str) -> NetError {
     let l = text.to_ascii_lowercase();
-    if ["certificate", "tls", "handshake", "notvalidyet", "expired"].iter().any(|k| l.contains(k)) {
+    if ["certificate", "tls", "handshake", "notvalidyet", "expired"]
+        .iter()
+        .any(|k| l.contains(k))
+    {
         NetError::Tls
     } else if l.contains("timed out") || l.contains("timeout") || l.contains("would block") {
         NetError::Timeout
-    } else if matches!(kind, ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed) {
+    } else if matches!(
+        kind,
+        ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed
+    ) {
         NetError::Offline
     } else {
         NetError::Other(text.to_string())
@@ -95,15 +108,23 @@ fn classify(kind: ureq::ErrorKind, text: &str) -> NetError {
 
 impl Transport for UreqTransport {
     fn get(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, NetError> {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         if now < CLOCK_SET_AFTER {
             return Err(NetError::ClockNotSet);
         }
         // Scryfall requires both headers on API requests.
-        match self.agent.get(url).set("Accept", "application/json;q=0.9,*/*;q=0.8").call() {
+        match self
+            .agent
+            .get(url)
+            .set("Accept", "application/json;q=0.9,*/*;q=0.8")
+            .call()
+        {
             Ok(resp) => read_bounded(resp.into_reader(), max_bytes).ok_or(NetError::TooLarge),
             Err(ureq::Error::Status(status, resp)) => {
-                let details = read_bounded(resp.into_reader(), 16 << 10).and_then(|b| scryfall::parse_error(&b));
+                let details = read_bounded(resp.into_reader(), 16 << 10)
+                    .and_then(|b| scryfall::parse_error(&b));
                 Err(NetError::Http { status, details })
             }
             Err(ureq::Error::Transport(t)) => Err(classify(t.kind(), &t.to_string())),
@@ -119,9 +140,15 @@ pub enum Job {
     /// Rulings of the card with this id.
     Rulings(String),
     /// A card picture: read `file` if it is there, else fetch `url` and keep it in `file`.
-    Image { url: String, file: PathBuf },
+    Image {
+        url: String,
+        file: PathBuf,
+    },
     /// Pictures of mana symbols ("W", "2/U", "T"), kept as SVG files in `dir`.
-    Symbols { syms: Vec<String>, dir: PathBuf },
+    Symbols {
+        syms: Vec<String>,
+        dir: PathBuf,
+    },
 }
 
 #[derive(Debug)]
@@ -144,7 +171,12 @@ pub struct Worker {
     gate: Arc<Mutex<Option<Instant>>>,
 }
 
-fn api_get(t: &dyn Transport, gate: &Mutex<Option<Instant>>, url: &str, max: usize) -> Result<Vec<u8>, NetError> {
+fn api_get(
+    t: &dyn Transport,
+    gate: &Mutex<Option<Instant>>,
+    url: &str,
+    max: usize,
+) -> Result<Vec<u8>, NetError> {
     {
         let mut last = gate.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(wait) = last.and_then(|l| API_GAP.checked_sub(l.elapsed())) {
@@ -164,7 +196,11 @@ fn search(t: &dyn Transport, gate: &Mutex<Option<Instant>>, q: &str) -> Result<F
     }
 }
 
-fn rulings(t: &dyn Transport, gate: &Mutex<Option<Instant>>, id: &str) -> Result<Vec<Ruling>, NetError> {
+fn rulings(
+    t: &dyn Transport,
+    gate: &Mutex<Option<Instant>>,
+    id: &str,
+) -> Result<Vec<Ruling>, NetError> {
     let url = scryfall::rulings_url(id).ok_or(NetError::Bad)?;
     let b = api_get(t, gate, &url, scryfall::MAX_RULINGS_BODY)?;
     scryfall::parse_rulings(&b).ok_or(NetError::Bad)
@@ -179,17 +215,28 @@ pub fn decode_jpeg(bytes: &[u8]) -> Option<GreyImage> {
     let n = w as usize * h as usize;
     let pixels: Vec<u8> = match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 => px,
-        jpeg_decoder::PixelFormat::RGB24 => px.chunks_exact(3).map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8).collect(),
+        jpeg_decoder::PixelFormat::RGB24 => px
+            .chunks_exact(3)
+            .map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8)
+            .collect(),
         _ => return None,
     };
-    (n > 0 && pixels.len() == n).then_some(GreyImage { width: w, height: h, pixels })
+    (n > 0 && pixels.len() == n).then_some(GreyImage {
+        width: w,
+        height: h,
+        pixels,
+    })
 }
 
 /// Keep the newest `keep` files of `dir`.
 fn prune(dir: &Path, keep: usize) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> =
-        rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
     files.sort();
     let extra = files.len().saturating_sub(keep);
     for (_, p) in files.into_iter().take(extra) {
@@ -232,7 +279,13 @@ fn symbol(t: &dyn Transport, sym: &str, dir: &Path) -> Option<GreyImage> {
 impl Worker {
     pub fn new(transport: Arc<dyn Transport>) -> Worker {
         let (tx, rx) = channel();
-        Worker { transport, tx, rx, pending: Cell::new(0), gate: Arc::new(Mutex::new(None)) }
+        Worker {
+            transport,
+            tx,
+            rx,
+            pending: Cell::new(0),
+            gate: Arc::new(Mutex::new(None)),
+        }
     }
 
     pub fn system() -> Worker {
@@ -245,7 +298,9 @@ impl Worker {
             Job::Search(q) => Done::Search(q.clone(), Err(NetError::Other("no thread".into()))),
             Job::Rulings(id) => Done::Rulings(id.clone(), Err(NetError::Other("no thread".into()))),
             Job::Card(id) => Done::Card(id.clone(), Err(NetError::Other("no thread".into()))),
-            Job::Image { url, .. } => Done::Image(url.clone(), Err(NetError::Other("no thread".into()))),
+            Job::Image { url, .. } => {
+                Done::Image(url.clone(), Err(NetError::Other("no thread".into())))
+            }
             Job::Symbols { .. } => Done::Symbols(Vec::new()),
         };
         self.pending.set(self.pending.get() + 1);
@@ -257,7 +312,10 @@ impl Worker {
                 }
                 Job::Card(id) => {
                     let r = match scryfall::card_url(&id) {
-                        Some(url) => api_get(t.as_ref(), &gate, &url, scryfall::MAX_RULINGS_BODY).and_then(|b| scryfall::parse_card(&b).map(Box::new).ok_or(NetError::Bad)),
+                        Some(url) => api_get(t.as_ref(), &gate, &url, scryfall::MAX_RULINGS_BODY)
+                            .and_then(|b| {
+                                scryfall::parse_card(&b).map(Box::new).ok_or(NetError::Bad)
+                            }),
                         None => Err(NetError::Bad),
                     };
                     Done::Card(id, r)
@@ -270,11 +328,19 @@ impl Worker {
                     let r = picture(t.as_ref(), &url, &file);
                     Done::Image(url, r)
                 }
-                Job::Symbols { syms, dir } => Done::Symbols(syms.into_iter().filter_map(|s| symbol(t.as_ref(), &s, &dir).map(|i| (s, i))).collect()),
+                Job::Symbols { syms, dir } => Done::Symbols(
+                    syms.into_iter()
+                        .filter_map(|s| symbol(t.as_ref(), &s, &dir).map(|i| (s, i)))
+                        .collect(),
+                ),
             };
             let _ = tx.send(done);
         };
-        if std::thread::Builder::new().name("mtg-net".into()).spawn(work).is_err() {
+        if std::thread::Builder::new()
+            .name("mtg-net".into())
+            .spawn(work)
+            .is_err()
+        {
             let _ = self.tx.send(failed);
         }
     }
@@ -290,7 +356,8 @@ impl Worker {
             out.extend(self.rx.recv_timeout(w).ok());
         }
         out.extend(self.rx.try_iter());
-        self.pending.set(self.pending.get().saturating_sub(out.len()));
+        self.pending
+            .set(self.pending.get().saturating_sub(out.len()));
         out
     }
 }

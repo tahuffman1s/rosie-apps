@@ -96,7 +96,15 @@ impl DiscoverError {
 fn is_feed_type(t: &str) -> bool {
     let t = t.trim().to_ascii_lowercase();
     let t = t.split(';').next().unwrap_or("").trim();
-    matches!(t, "application/rss+xml" | "application/atom+xml" | "application/feed+json" | "application/rdf+xml" | "text/rss+xml" | "text/atom+xml")
+    matches!(
+        t,
+        "application/rss+xml"
+            | "application/atom+xml"
+            | "application/feed+json"
+            | "application/rdf+xml"
+            | "text/rss+xml"
+            | "text/atom+xml"
+    )
 }
 
 /// Whether the path of a link looks like a feed's.
@@ -108,7 +116,8 @@ fn looks_like_feed_url(u: &Url) -> bool {
     let ext = last.rsplit_once('.').map_or("", |(_, e)| e);
     let ext = if last.contains('.') { ext } else { "" };
     matches!(ext, "rss" | "atom" | "rdf")
-        || (matches!(ext, "xml" | "json" | "") && matches!(stem, "feed" | "feeds" | "rss" | "rss2" | "atom"))
+        || (matches!(ext, "xml" | "json" | "")
+            && matches!(stem, "feed" | "feeds" | "rss" | "rss2" | "atom"))
         || (stem == "index" && ext == "xml")
         || p.contains("/feed/")
         || p.contains("/feeds/")
@@ -126,7 +135,9 @@ fn looks_like_feed_url(u: &Url) -> bool {
 /// ([`Source::Anchor`], same site only). `page_url` is where the page came from; a
 /// `<base href>` in the page replaces it for relative links.
 pub fn links_in_page(html: &str, page_url: &str) -> Vec<Candidate> {
-    let Some(page) = Url::parse(page_url) else { return Vec::new() };
+    let Some(page) = Url::parse(page_url) else {
+        return Vec::new();
+    };
     let mut base = page.clone();
     let (mut tags, mut anchors): (Vec<Candidate>, Vec<Candidate>) = (Vec::new(), Vec::new());
     let push = |list: &mut Vec<Candidate>, url: Url, source: Source| {
@@ -136,7 +147,9 @@ pub fn links_in_page(html: &str, page_url: &str) -> Vec<Candidate> {
         }
     };
     for t in markup::html(html) {
-        let Token::Open { name, attrs, .. } = t else { continue };
+        let Token::Open { name, attrs, .. } = t else {
+            continue;
+        };
         match name.as_str() {
             "base" => {
                 if let Some(b) = attr(&attrs, "href").and_then(|h| page.join(h)) {
@@ -145,8 +158,12 @@ pub fn links_in_page(html: &str, page_url: &str) -> Vec<Candidate> {
             }
             "link" => {
                 let rel = attr(&attrs, "rel").unwrap_or("").to_ascii_lowercase();
-                let is_alt = rel.split_whitespace().any(|r| r == "alternate" || r == "feed");
-                if is_alt && is_feed_type(attr(&attrs, "type").unwrap_or("")) || rel.split_whitespace().any(|r| r == "feed") {
+                let is_alt = rel
+                    .split_whitespace()
+                    .any(|r| r == "alternate" || r == "feed");
+                if is_alt && is_feed_type(attr(&attrs, "type").unwrap_or(""))
+                    || rel.split_whitespace().any(|r| r == "feed")
+                {
                     if let Some(u) = attr(&attrs, "href").and_then(|h| base.join(h)) {
                         push(&mut tags, u, Source::LinkTag);
                     }
@@ -156,8 +173,11 @@ pub fn links_in_page(html: &str, page_url: &str) -> Vec<Candidate> {
                 if anchors.len() >= 2 * MAX_CHECKS {
                     continue;
                 }
-                let Some(u) = attr(&attrs, "href").and_then(|h| base.join(h)) else { continue };
-                let same_site = u.host().trim_start_matches("www.") == page.host().trim_start_matches("www.");
+                let Some(u) = attr(&attrs, "href").and_then(|h| base.join(h)) else {
+                    continue;
+                };
+                let same_site =
+                    u.host().trim_start_matches("www.") == page.host().trim_start_matches("www.");
                 let typed = is_feed_type(attr(&attrs, "type").unwrap_or(""));
                 if typed || (same_site && looks_like_feed_url(&u)) {
                     push(&mut anchors, u, Source::Anchor);
@@ -175,20 +195,37 @@ pub fn links_in_page(html: &str, page_url: &str) -> Vec<Candidate> {
 /// page. These are tried like any other candidate, so a rule that no longer holds costs one
 /// request and shows nothing.
 pub fn known_site(u: &Url) -> Vec<Candidate> {
-    let host = u.host().trim_start_matches("www.").trim_start_matches("old.").trim_start_matches("m.");
+    let host = u
+        .host()
+        .trim_start_matches("www.")
+        .trim_start_matches("old.")
+        .trim_start_matches("m.");
     let segs: Vec<&str> = u.path.split('/').filter(|s| !s.is_empty()).collect();
-    let query = |key: &str| -> Option<&str> { u.query.as_deref()?.split('&').find_map(|kv| kv.strip_prefix(key)?.strip_prefix('=')) };
+    let query = |key: &str| -> Option<&str> {
+        u.query
+            .as_deref()?
+            .split('&')
+            .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
+    };
     let mut out: Vec<String> = Vec::new();
     match (host, segs.as_slice()) {
-        ("youtube.com", ["channel", id, ..]) => out.push(format!("https://www.youtube.com/feeds/videos.xml?channel_id={id}")),
+        ("youtube.com", ["channel", id, ..]) => out.push(format!(
+            "https://www.youtube.com/feeds/videos.xml?channel_id={id}"
+        )),
         ("youtube.com", ["playlist"]) => {
             if let Some(list) = query("list") {
-                out.push(format!("https://www.youtube.com/feeds/videos.xml?playlist_id={list}"));
+                out.push(format!(
+                    "https://www.youtube.com/feeds/videos.xml?playlist_id={list}"
+                ));
             }
         }
         ("reddit.com", ["r", sub, ..]) => out.push(format!("https://www.reddit.com/r/{sub}/.rss")),
-        ("reddit.com", ["user" | "u", user, ..]) => out.push(format!("https://www.reddit.com/user/{user}/.rss")),
-        ("github.com", [owner, repo, ..]) if !matches!(*owner, "orgs" | "topics" | "features" | "about") => {
+        ("reddit.com", ["user" | "u", user, ..]) => {
+            out.push(format!("https://www.reddit.com/user/{user}/.rss"))
+        }
+        ("github.com", [owner, repo, ..])
+            if !matches!(*owner, "orgs" | "topics" | "features" | "about") =>
+        {
             out.push(format!("https://github.com/{owner}/{repo}/releases.atom"));
             out.push(format!("https://github.com/{owner}/{repo}/commits.atom"));
             out.push(format!("https://github.com/{owner}/{repo}/tags.atom"));
@@ -197,12 +234,18 @@ pub fn known_site(u: &Url) -> Vec<Candidate> {
         ("gitlab.com", [owner, repo, ..]) => {
             // Groups nest: everything before "/-/" is the project path.
             let path = u.path.split("/-/").next().unwrap_or("").trim_matches('/');
-            let path = if path.is_empty() { format!("{owner}/{repo}") } else { path.to_string() };
+            let path = if path.is_empty() {
+                format!("{owner}/{repo}")
+            } else {
+                path.to_string()
+            };
             out.push(format!("https://gitlab.com/{path}/-/releases.atom"));
             out.push(format!("https://gitlab.com/{path}/-/tags?format=atom"));
         }
         ("medium.com", [first, ..]) => out.push(format!("https://medium.com/feed/{first}")),
-        ("bsky.app", ["profile", who, ..]) => out.push(format!("https://bsky.app/profile/{who}/rss")),
+        ("bsky.app", ["profile", who, ..]) => {
+            out.push(format!("https://bsky.app/profile/{who}/rss"))
+        }
         ("news.ycombinator.com", _) => out.push("https://news.ycombinator.com/rss".into()),
         _ => {}
     }
@@ -222,11 +265,26 @@ pub fn known_site(u: &Url) -> Vec<Candidate> {
             out.push(format!("{origin}/{who}.rss"));
         }
     }
-    out.into_iter().map(|url| Candidate { url, source: Source::KnownSite }).collect()
+    out.into_iter()
+        .map(|url| Candidate {
+            url,
+            source: Source::KnownSite,
+        })
+        .collect()
 }
 
 /// The names feeds usually have, most common first.
-const USUAL: [&str; 9] = ["feed", "rss.xml", "atom.xml", "feed.xml", "index.xml", "rss", "feed/", "feeds/posts/default", "feed.json"];
+const USUAL: [&str; 9] = [
+    "feed",
+    "rss.xml",
+    "atom.xml",
+    "feed.xml",
+    "index.xml",
+    "rss",
+    "feed/",
+    "feeds/posts/default",
+    "feed.json",
+];
 
 /// Usual feed addresses for a page: next to the page's own folder first (a blog under
 /// `/blog/`), then at the top of the site. At most [`MAX_GUESSES`].
@@ -235,7 +293,11 @@ pub fn guesses(u: &Url) -> Vec<Candidate> {
     let mut dirs: Vec<String> = Vec::new();
     // "/blog/post" -> "/blog/"; "/blog/" and "/blog" (no dot: a folder) -> "/blog/".
     let last = u.path.rsplit('/').next().unwrap_or("");
-    let folder = if u.path.ends_with('/') || last.contains('.') { u.path[..u.path.rfind('/').map_or(0, |i| i + 1)].to_string() } else { format!("{}/", u.path) };
+    let folder = if u.path.ends_with('/') || last.contains('.') {
+        u.path[..u.path.rfind('/').map_or(0, |i| i + 1)].to_string()
+    } else {
+        format!("{}/", u.path)
+    };
     if folder != "/" && folder.matches('/').count() <= 3 {
         dirs.push(folder);
     }
@@ -243,11 +305,18 @@ pub fn guesses(u: &Url) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = Vec::new();
     for (di, dir) in dirs.iter().enumerate() {
         // The page's folder gets the four likeliest names; the site root all of them.
-        let names = if di + 1 < dirs.len() { &USUAL[..4] } else { &USUAL[..] };
+        let names = if di + 1 < dirs.len() {
+            &USUAL[..4]
+        } else {
+            &USUAL[..]
+        };
         for name in names {
             let url = format!("{origin}{dir}{name}");
             if out.len() < MAX_GUESSES && !out.iter().any(|c| c.url == url) {
-                out.push(Candidate { url, source: Source::Guess });
+                out.push(Candidate {
+                    url,
+                    source: Source::Guess,
+                });
             }
         }
     }
@@ -266,7 +335,13 @@ fn found_in(resp: &Response, source: Source) -> Option<Found> {
         return None;
     }
     let feed = feed::parse(&text, &resp.url).ok()?;
-    Some(Found { url: resp.url.clone(), source, feed, etag: resp.etag.clone(), last_modified: resp.last_modified.clone() })
+    Some(Found {
+        url: resp.url.clone(),
+        source,
+        feed,
+        etag: resp.etag.clone(),
+        last_modified: resp.last_modified.clone(),
+    })
 }
 
 /// Two addresses for one feed (`/feed` and `/feed/`, or a redirect): same format, title and
@@ -281,7 +356,11 @@ fn same_feed(a: &Found, b: &Found) -> bool {
 
 /// Find the feeds behind `input` (see the module text). `progress` is told what is being
 /// done, for the screen. An empty list means the site answered and has no feed we can find.
-pub fn discover(t: &dyn Transport, input: &str, progress: &dyn Fn(String)) -> Result<Vec<Found>, DiscoverError> {
+pub fn discover(
+    t: &dyn Transport,
+    input: &str,
+    progress: &dyn Fn(String),
+) -> Result<Vec<Found>, DiscoverError> {
     let typed = url::from_input(input).ok_or(DiscoverError::BadAddress)?;
     let had_scheme = input.contains("://");
     let host = typed.host().trim_start_matches("www.").to_string();
@@ -297,9 +376,16 @@ pub fn discover(t: &dyn Transport, input: &str, progress: &dyn Fn(String)) -> Re
     progress(format!("Looking at {host}\u{2026}"));
     let mut page_url = typed.clone();
     let mut first = net::get(t, &typed.to_string(), MAX_FEED);
-    if matches!(first, Err(NetError::Offline | NetError::Tls(_) | NetError::Timeout)) && !had_scheme {
+    if matches!(
+        first,
+        Err(NetError::Offline | NetError::Tls(_) | NetError::Timeout)
+    ) && !had_scheme
+    {
         // Typed without a scheme and https did not work: some old sites only speak http.
-        let plain = Url { scheme: "http".into(), ..typed.clone() };
+        let plain = Url {
+            scheme: "http".into(),
+            ..typed.clone()
+        };
         if let Ok(r) = net::get(t, &plain.to_string(), MAX_FEED) {
             page_url = plain;
             first = Ok(r);
@@ -330,7 +416,11 @@ pub fn discover(t: &dyn Transport, input: &str, progress: &dyn Fn(String)) -> Re
     }
     candidates.sort_by_key(|c| c.source);
     let mut checks = 0;
-    let total = candidates.iter().filter(|c| !tried.contains(&c.url)).count().min(MAX_CHECKS);
+    let total = candidates
+        .iter()
+        .filter(|c| !tried.contains(&c.url))
+        .count()
+        .min(MAX_CHECKS);
     let mut last_error = None;
     for c in candidates {
         if checks >= MAX_CHECKS || tried.contains(&c.url) {
@@ -351,7 +441,10 @@ pub fn discover(t: &dyn Transport, input: &str, progress: &dyn Fn(String)) -> Re
     }
 
     // 5. The usual places, only when nothing was found, and not when the site is unreachable.
-    let reachable = !matches!(page_error, Some(NetError::Offline | NetError::ClockNotSet | NetError::Timeout | NetError::Tls(_)));
+    let reachable = !matches!(
+        page_error,
+        Some(NetError::Offline | NetError::ClockNotSet | NetError::Timeout | NetError::Tls(_))
+    );
     if found.is_empty() && reachable {
         progress(format!("Trying the usual feed addresses on {host}\u{2026}"));
         for c in guesses(&page_url) {
@@ -378,7 +471,9 @@ pub fn discover(t: &dyn Transport, input: &str, progress: &dyn Fn(String)) -> Re
         if let Some(e) = page_error {
             return Err(DiscoverError::Net(e));
         }
-        if let Some(e @ (NetError::Offline | NetError::Timeout | NetError::ClockNotSet)) = last_error {
+        if let Some(e @ (NetError::Offline | NetError::Timeout | NetError::ClockNotSet)) =
+            last_error
+        {
             return Err(DiscoverError::Net(e));
         }
     }
@@ -422,7 +517,15 @@ mod tests {
             <link rel="feed" href="/other">
             </head><body></body></html>"#;
         let c = links_in_page(html, "https://example.com/blog/post");
-        assert_eq!(urls(&c), ["https://example.com/feed.xml", "https://example.com/blog/atom.xml", "https://cdn.example.com/feed.json", "https://example.com/other"]);
+        assert_eq!(
+            urls(&c),
+            [
+                "https://example.com/feed.xml",
+                "https://example.com/blog/atom.xml",
+                "https://cdn.example.com/feed.json",
+                "https://example.com/other"
+            ]
+        );
         assert!(c.iter().all(|c| c.source == Source::LinkTag));
     }
 
@@ -434,34 +537,104 @@ mod tests {
             <a href="https://example.com/index.html">Home</a><a href="https://example.com/index.xml">XML</a>
             <a type="application/atom+xml" href="https://other.org/a">Typed</a>"#;
         let c = links_in_page(html, "https://example.com/");
-        assert_eq!(c[0], Candidate { url: "https://static.example.com/root/rss".into(), source: Source::LinkTag });
-        assert_eq!(urls(&c[1..]), ["https://example.com/rss.xml", "https://example.com/blog/feed/", "https://example.com/index.xml", "https://other.org/a"]);
+        assert_eq!(
+            c[0],
+            Candidate {
+                url: "https://static.example.com/root/rss".into(),
+                source: Source::LinkTag
+            }
+        );
+        assert_eq!(
+            urls(&c[1..]),
+            [
+                "https://example.com/rss.xml",
+                "https://example.com/blog/feed/",
+                "https://example.com/index.xml",
+                "https://other.org/a"
+            ]
+        );
         assert!(c[1..].iter().all(|c| c.source == Source::Anchor));
     }
 
     #[test]
     fn pages_without_feeds_and_bad_input() {
-        assert!(links_in_page("<html><body><p>nothing</p></body></html>", "https://example.com/").is_empty());
-        assert!(links_in_page("<link rel=alternate type=application/rss+xml href='javascript:x'>", "https://example.com/").is_empty());
-        assert!(links_in_page("<link rel=alternate type=application/rss+xml href='/f'>", "not a url").is_empty());
+        assert!(links_in_page(
+            "<html><body><p>nothing</p></body></html>",
+            "https://example.com/"
+        )
+        .is_empty());
+        assert!(links_in_page(
+            "<link rel=alternate type=application/rss+xml href='javascript:x'>",
+            "https://example.com/"
+        )
+        .is_empty());
+        assert!(links_in_page(
+            "<link rel=alternate type=application/rss+xml href='/f'>",
+            "not a url"
+        )
+        .is_empty());
     }
 
     #[test]
     fn known_sites() {
-        let k = |s: &str| -> Vec<String> { known_site(&Url::parse(s).unwrap()).into_iter().map(|c| c.url).collect() };
-        assert_eq!(k("https://www.youtube.com/channel/UCabc123/videos"), ["https://www.youtube.com/feeds/videos.xml?channel_id=UCabc123"]);
-        assert_eq!(k("https://www.youtube.com/playlist?list=PLxyz"), ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLxyz"]);
-        assert_eq!(k("https://old.reddit.com/r/rust/"), ["https://www.reddit.com/r/rust/.rss"]);
-        assert_eq!(k("https://github.com/rust-lang/rust")[0], "https://github.com/rust-lang/rust/releases.atom");
-        assert_eq!(k("https://github.com/octocat"), ["https://github.com/octocat.atom"]);
-        assert_eq!(k("https://gitlab.com/gitlab-org/gitlab-runner/-/tags")[1], "https://gitlab.com/gitlab-org/gitlab-runner/-/tags?format=atom");
-        assert_eq!(k("https://gitlab.com/a/b/c")[0], "https://gitlab.com/a/b/c/-/releases.atom");
-        assert_eq!(k("https://someone.substack.com/p/a-post"), ["https://someone.substack.com/feed"]);
-        assert_eq!(k("https://someone.tumblr.com/"), ["https://someone.tumblr.com/rss"]);
-        assert_eq!(k("https://x.blogspot.com/2026/01/a.html"), ["https://x.blogspot.com/feeds/posts/default"]);
-        assert_eq!(k("https://mastodon.social/@someone"), ["https://mastodon.social/@someone.rss"]);
-        assert_eq!(k("https://medium.com/@someone"), ["https://medium.com/feed/@someone"]);
-        assert_eq!(k("https://bsky.app/profile/someone.bsky.social"), ["https://bsky.app/profile/someone.bsky.social/rss"]);
+        let k = |s: &str| -> Vec<String> {
+            known_site(&Url::parse(s).unwrap())
+                .into_iter()
+                .map(|c| c.url)
+                .collect()
+        };
+        assert_eq!(
+            k("https://www.youtube.com/channel/UCabc123/videos"),
+            ["https://www.youtube.com/feeds/videos.xml?channel_id=UCabc123"]
+        );
+        assert_eq!(
+            k("https://www.youtube.com/playlist?list=PLxyz"),
+            ["https://www.youtube.com/feeds/videos.xml?playlist_id=PLxyz"]
+        );
+        assert_eq!(
+            k("https://old.reddit.com/r/rust/"),
+            ["https://www.reddit.com/r/rust/.rss"]
+        );
+        assert_eq!(
+            k("https://github.com/rust-lang/rust")[0],
+            "https://github.com/rust-lang/rust/releases.atom"
+        );
+        assert_eq!(
+            k("https://github.com/octocat"),
+            ["https://github.com/octocat.atom"]
+        );
+        assert_eq!(
+            k("https://gitlab.com/gitlab-org/gitlab-runner/-/tags")[1],
+            "https://gitlab.com/gitlab-org/gitlab-runner/-/tags?format=atom"
+        );
+        assert_eq!(
+            k("https://gitlab.com/a/b/c")[0],
+            "https://gitlab.com/a/b/c/-/releases.atom"
+        );
+        assert_eq!(
+            k("https://someone.substack.com/p/a-post"),
+            ["https://someone.substack.com/feed"]
+        );
+        assert_eq!(
+            k("https://someone.tumblr.com/"),
+            ["https://someone.tumblr.com/rss"]
+        );
+        assert_eq!(
+            k("https://x.blogspot.com/2026/01/a.html"),
+            ["https://x.blogspot.com/feeds/posts/default"]
+        );
+        assert_eq!(
+            k("https://mastodon.social/@someone"),
+            ["https://mastodon.social/@someone.rss"]
+        );
+        assert_eq!(
+            k("https://medium.com/@someone"),
+            ["https://medium.com/feed/@someone"]
+        );
+        assert_eq!(
+            k("https://bsky.app/profile/someone.bsky.social"),
+            ["https://bsky.app/profile/someone.bsky.social/rss"]
+        );
         assert!(k("https://example.com/blog").is_empty());
     }
 
@@ -475,24 +648,61 @@ mod tests {
         assert_eq!(g[0].url, "https://example.com/blog/feed");
         let g = guesses(&Url::parse("https://example.com/").unwrap());
         assert_eq!(g.len(), USUAL.len());
-        assert_eq!(urls(&g[..3]), ["https://example.com/feed", "https://example.com/rss.xml", "https://example.com/atom.xml"]);
+        assert_eq!(
+            urls(&g[..3]),
+            [
+                "https://example.com/feed",
+                "https://example.com/rss.xml",
+                "https://example.com/atom.xml"
+            ]
+        );
     }
 
     #[test]
     fn feed_like_urls() {
-        let yes = ["/rss", "/feed", "/feed/", "/atom.xml", "/index.xml", "/blog/rss.xml", "/x.rss", "/x.atom", "/feeds/all", "/a?format=rss", "/feed.json", "/p/forge/activity/feed"];
-        let no = ["/", "/about", "/index.html", "/data.json", "/sitemap.xml", "/feedback", "/rssreader/info.html"];
+        let yes = [
+            "/rss",
+            "/feed",
+            "/feed/",
+            "/atom.xml",
+            "/index.xml",
+            "/blog/rss.xml",
+            "/x.rss",
+            "/x.atom",
+            "/feeds/all",
+            "/a?format=rss",
+            "/feed.json",
+            "/p/forge/activity/feed",
+        ];
+        let no = [
+            "/",
+            "/about",
+            "/index.html",
+            "/data.json",
+            "/sitemap.xml",
+            "/feedback",
+            "/rssreader/info.html",
+        ];
         for p in yes {
-            assert!(looks_like_feed_url(&Url::parse(&format!("https://e.com{p}")).unwrap()), "{p}");
+            assert!(
+                looks_like_feed_url(&Url::parse(&format!("https://e.com{p}")).unwrap()),
+                "{p}"
+            );
         }
         for p in no {
-            assert!(!looks_like_feed_url(&Url::parse(&format!("https://e.com{p}")).unwrap()), "{p}");
+            assert!(
+                !looks_like_feed_url(&Url::parse(&format!("https://e.com{p}")).unwrap()),
+                "{p}"
+            );
         }
     }
 
     #[test]
     fn titles() {
-        assert_eq!(page_title("<html><head><title> A &amp;\n B </title></head><body><title>no</title>"), "A & B");
+        assert_eq!(
+            page_title("<html><head><title> A &amp;\n B </title></head><body><title>no</title>"),
+            "A & B"
+        );
         assert_eq!(page_title("<body>none</body>"), "");
     }
 }

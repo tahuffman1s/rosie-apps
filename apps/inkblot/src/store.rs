@@ -20,7 +20,12 @@ pub struct BlotRound {
 
 impl BlotRound {
     pub fn new(seed: u64, day: Option<i64>) -> BlotRound {
-        BlotRound { seed, day, marks: Board::new(MAX_SIZE).to_text(), solved: false }
+        BlotRound {
+            seed,
+            day,
+            marks: Board::new(MAX_SIZE).to_text(),
+            solved: false,
+        }
     }
 }
 
@@ -47,7 +52,10 @@ pub struct Save {
 impl Save {
     /// A missing or broken file is a fresh start; marks that fit no board are dropped.
     pub fn load(path: &Path) -> Save {
-        let mut s: Save = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut s: Save = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let fits = |r: &BlotRound| Board::from_text(&r.marks, MAX_SIZE).is_some();
         s.daily = s.daily.filter(|r| fits(r) && r.day.is_some());
         s.blot = s.blot.filter(|r| fits(r) && r.day.is_none());
@@ -68,7 +76,10 @@ impl Save {
     }
 
     pub fn pictures_solved(&self) -> usize {
-        crate::puzzles::all().iter().filter(|(n, _)| self.pictures.get(*n).is_some_and(|r| r.solved)).count()
+        crate::puzzles::all()
+            .iter()
+            .filter(|(n, _)| self.pictures.get(*n).is_some_and(|r| r.solved))
+            .count()
     }
 }
 
@@ -80,15 +91,30 @@ mod tests {
     fn saved_and_read_back_and_a_broken_file_is_a_fresh_start() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("sub/state.json");
-        let mut s = Save { blots_solved: 3, daily: Some(BlotRound::new(7, Some(20_799))), blot: Some(BlotRound::new(u64::MAX, None)), ..Save::default() };
-        s.pictures.insert("A cat".into(), PictureRound { marks: "#x.".into(), solved: true });
+        let mut s = Save {
+            blots_solved: 3,
+            daily: Some(BlotRound::new(7, Some(20_799))),
+            blot: Some(BlotRound::new(u64::MAX, None)),
+            ..Save::default()
+        };
+        s.pictures.insert(
+            "A cat".into(),
+            PictureRound {
+                marks: "#x.".into(),
+                solved: true,
+            },
+        );
         s.save(&p);
         assert_eq!(Save::load(&p), s);
         assert_eq!(s.pictures_solved(), 1);
 
         std::fs::write(&p, b"{not json").unwrap();
         assert_eq!(Save::load(&p), Save::default());
-        std::fs::write(&p, br##"{"blot":{"seed":4,"marks":"#"},"daily":{"seed":4}}"##).unwrap();
+        std::fs::write(
+            &p,
+            br##"{"blot":{"seed":4,"marks":"#"},"daily":{"seed":4}}"##,
+        )
+        .unwrap();
         assert_eq!(Save::load(&p), Save::default());
     }
 }

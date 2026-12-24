@@ -101,12 +101,22 @@ pub fn find(text: &str, listed: &[String]) -> Vec<(&'static str, &'static str)> 
     let in_text = |k: &str| {
         let k = k.to_lowercase();
         lower.match_indices(&k).any(|(at, _)| {
-            let before = lower[..at].chars().next_back().is_none_or(|c| !c.is_alphabetic());
-            let after = lower[at + k.len()..].chars().next().is_none_or(|c| !c.is_alphabetic());
+            let before = lower[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphabetic());
+            let after = lower[at + k.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphabetic());
             before && after
         })
     };
-    KEYWORDS.iter().filter(|(k, _)| listed.iter().any(|l| l.eq_ignore_ascii_case(k)) || in_text(k)).copied().collect()
+    KEYWORDS
+        .iter()
+        .filter(|(k, _)| listed.iter().any(|l| l.eq_ignore_ascii_case(k)) || in_text(k))
+        .copied()
+        .collect()
 }
 
 /// The keywords matching `query` (any case): names that start with it, then names that contain
@@ -128,7 +138,10 @@ pub fn search(query: &str) -> Vec<(&'static str, &'static str)> {
             None
         }
     };
-    let mut hits: Vec<(u8, (&str, &str))> = KEYWORDS.iter().filter_map(|e| rank(e).map(|r| (r, *e))).collect();
+    let mut hits: Vec<(u8, (&str, &str))> = KEYWORDS
+        .iter()
+        .filter_map(|e| rank(e).map(|r| (r, *e)))
+        .collect();
     hits.sort_by_key(|h| h.0);
     hits.into_iter().map(|h| h.1).collect()
 }
@@ -143,21 +156,37 @@ mod tests {
         assert_eq!(names("").len(), KEYWORDS.len());
         assert_eq!(names("  FLY ")[0], "Flying");
         assert!(names("strike").starts_with(&["Double strike", "First strike"]));
-        assert!(names("flying").len() > 1, "keywords that mention flying follow it");
+        assert!(
+            names("flying").len() > 1,
+            "keywords that mention flying follow it"
+        );
         assert!(names("qqzz").is_empty());
     }
 
     #[test]
     fn sorted_and_unique() {
-        assert!(KEYWORDS.windows(2).all(|w| w[0].0.to_lowercase() < w[1].0.to_lowercase()));
+        assert!(KEYWORDS
+            .windows(2)
+            .all(|w| w[0].0.to_lowercase() < w[1].0.to_lowercase()));
     }
 
     #[test]
     fn finds_whole_words_only() {
-        let names = |t: &str, l: &[&str]| find(t, &l.iter().map(|s| s.to_string()).collect::<Vec<_>>()).iter().map(|k| k.0).collect::<Vec<_>>();
-        assert_eq!(names("Flying, first strike, lifelink", &[]), ["First strike", "Flying", "Lifelink"]);
+        let names = |t: &str, l: &[&str]| {
+            find(t, &l.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+                .iter()
+                .map(|k| k.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names("Flying, first strike, lifelink", &[]),
+            ["First strike", "Flying", "Lifelink"]
+        );
         assert_eq!(names("Flashback {2}{R}", &[]), ["Flashback"], "not Flash");
-        assert_eq!(names("Equipped creature has haste and shroud.\nEquip {0}", &[]), ["Equip", "Haste", "Shroud"]);
+        assert_eq!(
+            names("Equipped creature has haste and shroud.\nEquip {0}", &[]),
+            ["Equip", "Haste", "Shroud"]
+        );
         assert_eq!(names("", &["Ward", "Nonsense"]), ["Ward"]);
         assert!(names("Draw a card.", &[]).is_empty());
     }

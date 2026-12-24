@@ -42,7 +42,9 @@ impl NetError {
         match self {
             NetError::Offline => "No internet connection. Turn on Wi-Fi and try again.".into(),
             NetError::Timeout => "The server did not answer in time. Try again later.".into(),
-            NetError::Http(404) | NetError::Http(410) => "The file was not found on the server.".into(),
+            NetError::Http(404) | NetError::Http(410) => {
+                "The file was not found on the server.".into()
+            }
             NetError::Http(c) => format!("The server returned an error ({c})."),
             NetError::Tls(_) => "Could not make a secure connection.".into(),
             NetError::Insecure => "Refused to download over an insecure connection.".into(),
@@ -55,13 +57,17 @@ impl NetError {
         use std::io::ErrorKind as K;
         match e.kind() {
             K::TimedOut | K::WouldBlock => return NetError::Timeout,
-            K::ConnectionRefused | K::NotConnected | K::AddrNotAvailable => return NetError::Offline,
+            K::ConnectionRefused | K::NotConnected | K::AddrNotAvailable => {
+                return NetError::Offline
+            }
             K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe | K::UnexpectedEof => {
                 return NetError::Other("The connection was interrupted.".into())
             }
             _ => {}
         }
-        if let Some(libc::ENETUNREACH) | Some(libc::EHOSTUNREACH) | Some(libc::ENETDOWN) = e.raw_os_error() {
+        if let Some(libc::ENETUNREACH) | Some(libc::EHOSTUNREACH) | Some(libc::ENETDOWN) =
+            e.raw_os_error()
+        {
             return NetError::Offline;
         }
         let text = e.to_string();
@@ -75,9 +81,17 @@ impl NetError {
 
 fn looks_like_tls(text: &str) -> bool {
     let low = text.to_ascii_lowercase();
-    ["certificate", "tls", "handshake", "rustls", "unknownissuer", "invalid peer", "notvalidforname"]
-        .iter()
-        .any(|k| low.contains(k))
+    [
+        "certificate",
+        "tls",
+        "handshake",
+        "rustls",
+        "unknownissuer",
+        "invalid peer",
+        "notvalidforname",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
 }
 
 impl std::fmt::Display for NetError {
@@ -117,7 +131,12 @@ impl UreqTransport {
     }
 
     pub fn with_timeouts(connect: Duration, read: Duration) -> Self {
-        UreqTransport { agent: build_agent(connect, read, false), connect, read, allow_http: false }
+        UreqTransport {
+            agent: build_agent(connect, read, false),
+            connect,
+            read,
+            allow_http: false,
+        }
     }
 
     /// Permit plain http (tests against a local server only).
@@ -164,14 +183,29 @@ fn map_transport(t: ureq::Transport) -> NetError {
 
 fn to_response(resp: ureq::Response) -> Response {
     let status = resp.status();
-    let len = resp.header("Content-Length").and_then(|v| v.trim().parse().ok());
-    let range_start = if status == 206 { resp.header("Content-Range").and_then(content_range_start) } else { None };
-    Response { status, len, range_start, body: Box::new(resp.into_reader()) }
+    let len = resp
+        .header("Content-Length")
+        .and_then(|v| v.trim().parse().ok());
+    let range_start = if status == 206 {
+        resp.header("Content-Range").and_then(content_range_start)
+    } else {
+        None
+    };
+    Response {
+        status,
+        len,
+        range_start,
+        body: Box::new(resp.into_reader()),
+    }
 }
 
 impl Transport for UreqTransport {
     fn get(&self, url: &str, from: u64) -> Result<Response, NetError> {
-        if !self.allow_http && !url.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) {
+        if !self.allow_http
+            && !url
+                .get(..8)
+                .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        {
             return Err(NetError::Insecure);
         }
         let mut req = self.agent.get(url);
@@ -192,7 +226,10 @@ mod tests {
 
     #[test]
     fn offline_message() {
-        assert_eq!(NetError::Offline.message(), "No internet connection. Turn on Wi-Fi and try again.");
+        assert_eq!(
+            NetError::Offline.message(),
+            "No internet connection. Turn on Wi-Fi and try again."
+        );
     }
 
     #[test]
@@ -213,15 +250,33 @@ mod tests {
     #[test]
     fn from_io_classifies() {
         use std::io::{Error, ErrorKind as K};
-        assert_eq!(NetError::from_io(&Error::from(K::TimedOut)), NetError::Timeout);
-        assert_eq!(NetError::from_io(&Error::from(K::ConnectionRefused)), NetError::Offline);
-        assert_eq!(NetError::from_io(&Error::from_raw_os_error(libc::ENETUNREACH)), NetError::Offline);
-        assert!(matches!(NetError::from_io(&Error::from(K::UnexpectedEof)), NetError::Other(_)));
+        assert_eq!(
+            NetError::from_io(&Error::from(K::TimedOut)),
+            NetError::Timeout
+        );
+        assert_eq!(
+            NetError::from_io(&Error::from(K::ConnectionRefused)),
+            NetError::Offline
+        );
+        assert_eq!(
+            NetError::from_io(&Error::from_raw_os_error(libc::ENETUNREACH)),
+            NetError::Offline
+        );
         assert!(matches!(
-            NetError::from_io(&Error::new(K::InvalidData, "invalid peer certificate: UnknownIssuer")),
+            NetError::from_io(&Error::from(K::UnexpectedEof)),
+            NetError::Other(_)
+        ));
+        assert!(matches!(
+            NetError::from_io(&Error::new(
+                K::InvalidData,
+                "invalid peer certificate: UnknownIssuer"
+            )),
             NetError::Tls(_)
         ));
-        assert!(matches!(NetError::from_io(&Error::new(K::InvalidData, "bad")), NetError::Other(_)));
+        assert!(matches!(
+            NetError::from_io(&Error::new(K::InvalidData, "bad")),
+            NetError::Other(_)
+        ));
     }
 
     #[test]
@@ -235,7 +290,13 @@ mod tests {
     #[test]
     fn plain_http_refused_by_default() {
         let t = UreqTransport::new();
-        assert!(matches!(t.get("http://127.0.0.1:1/x", 0), Err(NetError::Insecure)));
-        assert!(matches!(t.get("ftp://example.org/x", 0), Err(NetError::Insecure)));
+        assert!(matches!(
+            t.get("http://127.0.0.1:1/x", 0),
+            Err(NetError::Insecure)
+        ));
+        assert!(matches!(
+            t.get("ftp://example.org/x", 0),
+            Err(NetError::Insecure)
+        ));
     }
 }

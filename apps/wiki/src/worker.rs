@@ -54,20 +54,38 @@ impl Progress {
     }
     /// "312 MB of 1.2 GB"
     pub fn text(&self) -> String {
-        format!("{} of {}", store::size_text(self.got()), store::size_text(self.total()))
+        format!(
+            "{} of {}",
+            store::size_text(self.got()),
+            store::size_text(self.total())
+        )
     }
     pub fn fraction(&self) -> f32 {
-        if self.total() == 0 { 0.0 } else { (self.got() as f32 / self.total() as f32).clamp(0.0, 1.0) }
+        if self.total() == 0 {
+            0.0
+        } else {
+            (self.got() as f32 / self.total() as f32).clamp(0.0, 1.0)
+        }
     }
 }
 
 #[derive(Debug)]
 pub enum Job {
     /// The files of a project in a language.
-    Editions { tag: u64, lang: String, project: String },
+    Editions {
+        tag: u64,
+        lang: String,
+        project: String,
+    },
     Languages,
     /// Download an edition into `dir`, whose storage holds files of at most `limit` bytes.
-    Download { tag: u64, edition: Edition, dir: PathBuf, limit: u64, progress: Arc<Progress> },
+    Download {
+        tag: u64,
+        edition: Edition,
+        dir: PathBuf,
+        limit: u64,
+        progress: Arc<Progress>,
+    },
 }
 
 #[derive(Debug)]
@@ -82,10 +100,14 @@ pub fn editions(t: &dyn Transport, lang: &str, project: &str) -> Result<Vec<Edit
     let mut all: Vec<Edition> = Vec::new();
     for _ in 0..MAX_PAGES {
         let body = t.get(&catalog::entries_url(lang, project, all.len()), MAX_FEED)?;
-        let (page, total) = catalog::parse_entries(&String::from_utf8_lossy(&body)).ok_or(NetError::NotCatalog)?;
+        let (page, total) =
+            catalog::parse_entries(&String::from_utf8_lossy(&body)).ok_or(NetError::NotCatalog)?;
         let n = page.len();
         // A server that ignores `start` sends the same page again: stop then.
-        let fresh: Vec<Edition> = page.into_iter().filter(|e| !all.iter().any(|a| a.url == e.url)).collect();
+        let fresh: Vec<Edition> = page
+            .into_iter()
+            .filter(|e| !all.iter().any(|a| a.url == e.url))
+            .collect();
         let none = fresh.is_empty();
         all.extend(fresh);
         if none || n < catalog::PAGE / 2 || total.is_some_and(|t| all.len() >= t) {
@@ -128,7 +150,10 @@ fn hex(h: Sha256) -> String {
 /// reader on to a mirror nearby), then Kiwix's own mirror in case that one is out of order.
 pub fn sources(url: &str) -> Vec<String> {
     let mut v = vec![url.to_string()];
-    for host in ["https://lb.download.kiwix.org/", "https://download.kiwix.org/"] {
+    for host in [
+        "https://lb.download.kiwix.org/",
+        "https://download.kiwix.org/",
+    ] {
         if let Some(rest) = url.strip_prefix(host) {
             v.push(format!("https://mirror.download.kiwix.org/{rest}"));
         }
@@ -138,7 +163,14 @@ pub fn sources(url: &str) -> Vec<String> {
 
 /// Whether another address is worth trying after this error.
 fn elsewhere(e: &NetError) -> bool {
-    !matches!(e, NetError::Offline | NetError::ClockNotSet | NetError::Cancelled | NetError::Disk(_) | NetError::NoSpace(..))
+    !matches!(
+        e,
+        NetError::Offline
+            | NetError::ClockNotSet
+            | NetError::Cancelled
+            | NetError::Disk(_)
+            | NetError::NoSpace(..)
+    )
 }
 
 /// What one request brought.
@@ -150,7 +182,14 @@ enum Step {
 }
 
 /// One request: the bytes from where the part ends, written to it.
-fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, limit: u64, progress: &Progress) -> Result<Step, NetError> {
+fn fetch(
+    t: &dyn Transport,
+    url: &str,
+    part: &Path,
+    estimate: u64,
+    limit: u64,
+    progress: &Progress,
+) -> Result<Step, NetError> {
     let have = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     let resp = t.open(url, have)?;
     let from = match (resp.status, have) {
@@ -166,7 +205,16 @@ fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, limit: u64, p
         return Err(NetError::TooLarge);
     }
     let total = size.unwrap_or(estimate.max(from));
-    let mut file = if from > 0 { OpenOptions::new().append(true).open(part) } else { OpenOptions::new().write(true).create(true).truncate(true).open(part) }.map_err(disk)?;
+    let mut file = if from > 0 {
+        OpenOptions::new().append(true).open(part)
+    } else {
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(part)
+    }
+    .map_err(disk)?;
     let mut got = from;
     progress.set(got, total);
     let mut body = resp.body;
@@ -182,7 +230,11 @@ fn fetch(t: &dyn Transport, url: &str, part: &Path, estimate: u64, limit: u64, p
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => {
                 let _ = file.sync_all();
-                return if got > from { Ok(Step::Again) } else { Err(classify_text(&e.to_string())) };
+                return if got > from {
+                    Ok(Step::Again)
+                } else {
+                    Err(classify_text(&e.to_string()))
+                };
             }
         };
         if got + n as u64 > size.unwrap_or(limit) {
@@ -208,7 +260,14 @@ const RETRIES: usize = 12;
 
 /// Download `e` into `dir`, whose storage holds files of at most `limit` bytes. An earlier part is gone on with; network trouble and stopping
 /// keep the part, a wrong checksum deletes it.
-pub fn download(t: &dyn Transport, e: &Edition, dir: &Path, limit: u64, free: &dyn Fn(&Path) -> u64, progress: &Progress) -> Result<PathBuf, NetError> {
+pub fn download(
+    t: &dyn Transport,
+    e: &Edition,
+    dir: &Path,
+    limit: u64,
+    free: &dyn Fn(&Path) -> u64,
+    progress: &Progress,
+) -> Result<PathBuf, NetError> {
     fs::create_dir_all(dir).map_err(disk)?;
     let (part, dest) = (part_path(dir, e), dir.join(e.file_name()));
     if e.size > limit {
@@ -224,7 +283,11 @@ pub fn download(t: &dyn Transport, e: &Edition, dir: &Path, limit: u64, free: &d
     let urls = sources(&e.url);
     // The checksum Kiwix publishes beside the file. Without one (the server has none, or
     // cannot be asked now) the file's own structure is what is checked.
-    let want = urls.iter().find_map(|u| t.get(&format!("{u}.sha256"), 4096).ok().and_then(|b| catalog::parse_sha256(&String::from_utf8_lossy(&b))));
+    let want = urls.iter().find_map(|u| {
+        t.get(&format!("{u}.sha256"), 4096)
+            .ok()
+            .and_then(|b| catalog::parse_sha256(&String::from_utf8_lossy(&b)))
+    });
     let (mut at, mut tries) = (0, 0);
     let size = loop {
         match fetch(t, &urls[at], &part, e.size, limit, progress) {
@@ -233,7 +296,9 @@ pub fn download(t: &dyn Transport, e: &Edition, dir: &Path, limit: u64, free: &d
                 tries += 1;
                 t.pause();
             }
-            Ok(Step::Again) => return Err(NetError::Other("the connection kept breaking off".into())),
+            Ok(Step::Again) => {
+                return Err(NetError::Other("the connection kept breaking off".into()))
+            }
             Err(err) if at + 1 < urls.len() && elsewhere(&err) => at += 1,
             Err(err) => return Err(err),
         }
@@ -268,7 +333,13 @@ pub struct Worker {
 impl Worker {
     pub fn new(transport: Arc<dyn Transport>) -> Worker {
         let (tx, rx) = channel();
-        Worker { transport, tx, rx, pending: Cell::new(0), free: Arc::new(|p| store::free_space(p).unwrap_or(u64::MAX)) }
+        Worker {
+            transport,
+            tx,
+            rx,
+            pending: Cell::new(0),
+            free: Arc::new(|p| store::free_space(p).unwrap_or(u64::MAX)),
+        }
     }
 
     pub fn system() -> Worker {
@@ -287,13 +358,32 @@ impl Worker {
         let work = move || {
             let t = t.as_ref();
             let done = match job {
-                Job::Editions { tag, lang, project } => Done::Editions(tag, editions(t, &lang, &project)),
-                Job::Languages => Done::Languages(t.get(&catalog::languages_url(), MAX_FEED).ok().and_then(|b| catalog::parse_languages(&String::from_utf8_lossy(&b)))),
-                Job::Download { tag, edition, dir, limit, progress } => Done::Download(tag, download(t, &edition, &dir, limit, &|p| free(p), &progress)),
+                Job::Editions { tag, lang, project } => {
+                    Done::Editions(tag, editions(t, &lang, &project))
+                }
+                Job::Languages => Done::Languages(
+                    t.get(&catalog::languages_url(), MAX_FEED)
+                        .ok()
+                        .and_then(|b| catalog::parse_languages(&String::from_utf8_lossy(&b))),
+                ),
+                Job::Download {
+                    tag,
+                    edition,
+                    dir,
+                    limit,
+                    progress,
+                } => Done::Download(
+                    tag,
+                    download(t, &edition, &dir, limit, &|p| free(p), &progress),
+                ),
             };
             let _ = tx.send(done);
         };
-        if std::thread::Builder::new().name("wiki-net".into()).spawn(work).is_err() {
+        if std::thread::Builder::new()
+            .name("wiki-net".into())
+            .spawn(work)
+            .is_err()
+        {
             let _ = self.tx.send(failed);
         }
     }
@@ -309,7 +399,8 @@ impl Worker {
             out.extend(self.rx.recv_timeout(w).ok());
         }
         out.extend(self.rx.try_iter());
-        self.pending.set(self.pending.get().saturating_sub(out.len()));
+        self.pending
+            .set(self.pending.get().saturating_sub(out.len()));
         out
     }
 }

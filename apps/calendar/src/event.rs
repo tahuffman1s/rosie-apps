@@ -99,7 +99,10 @@ pub struct Alarm {
 impl Alarm {
     pub fn before(secs_before: i64) -> Alarm {
         Alarm {
-            trigger: Trigger::Relative { secs: -secs_before, from_end: false },
+            trigger: Trigger::Relative {
+                secs: -secs_before,
+                from_end: false,
+            },
             action: "DISPLAY".into(),
             description: String::new(),
             extra: vec![],
@@ -157,7 +160,14 @@ pub fn generate_uid() -> String {
 }
 
 /// Properties whose non-model parameters are preserved.
-const PARAM_PROPS: [&str; 6] = ["DTSTART", "DTEND", "RECURRENCE-ID", "SUMMARY", "DESCRIPTION", "LOCATION"];
+const PARAM_PROPS: [&str; 6] = [
+    "DTSTART",
+    "DTEND",
+    "RECURRENCE-ID",
+    "SUMMARY",
+    "DESCRIPTION",
+    "LOCATION",
+];
 
 impl Event {
     /// New event with a fresh UID.
@@ -189,12 +199,16 @@ impl Event {
 
     /// The TZID of DTSTART (or, failing that, DTEND).
     pub fn tzid(&self) -> Option<&str> {
-        self.start.tzid().or_else(|| self.end.as_ref().and_then(|e| e.tzid()))
+        self.start
+            .tzid()
+            .or_else(|| self.end.as_ref().and_then(|e| e.tzid()))
     }
 
     /// `STATUS:CANCELLED`.
     pub fn is_cancelled(&self) -> bool {
-        self.extra.iter().any(|p| p.name == "STATUS" && p.value.trim().eq_ignore_ascii_case("CANCELLED"))
+        self.extra
+            .iter()
+            .any(|p| p.name == "STATUS" && p.value.trim().eq_ignore_ascii_case("CANCELLED"))
     }
 
     /// Length in seconds (all-day events are at least one day). Between two instants
@@ -243,7 +257,9 @@ impl Event {
                 "DTSTART" => start = Some(parse_when(p, &p.value)?),
                 "DTEND" => ev.end = Some(parse_when(p, &p.value)?),
                 "DURATION" => ev.duration = Some(parse_duration(&p.value)?),
-                "SUMMARY" | "DESCRIPTION" | "LOCATION" if p.value.is_empty() => ev.extra.push(p.clone()),
+                "SUMMARY" | "DESCRIPTION" | "LOCATION" if p.value.is_empty() => {
+                    ev.extra.push(p.clone())
+                }
                 "SUMMARY" => ev.summary = unescape_text(&p.value),
                 "DESCRIPTION" => ev.description = unescape_text(&p.value),
                 "LOCATION" => ev.location = unescape_text(&p.value),
@@ -252,8 +268,12 @@ impl Event {
                     _ => ev.extra.push(p.clone()),
                 },
                 "EXDATE" => {
-                    let vals: Result<Vec<When>> =
-                        p.value.split(',').filter(|v| !v.trim().is_empty()).map(|v| parse_when(p, v)).collect();
+                    let vals: Result<Vec<When>> = p
+                        .value
+                        .split(',')
+                        .filter(|v| !v.trim().is_empty())
+                        .map(|v| parse_when(p, v))
+                        .collect();
                     match vals {
                         Ok(v) => ev.exdates.extend(v),
                         Err(_) => ev.extra.push(p.clone()),
@@ -277,8 +297,11 @@ impl Event {
             }
         }
         // Canonical order (the order the properties are written in), so a re-parse is equal.
-        ev.params.sort_by_key(|(p, _, _)| PARAM_PROPS.iter().position(|x| x == p));
-        ev.uid = uid.filter(|u| !u.is_empty()).ok_or_else(|| Error::Parse("VEVENT without UID".into()))?;
+        ev.params
+            .sort_by_key(|(p, _, _)| PARAM_PROPS.iter().position(|x| x == p));
+        ev.uid = uid
+            .filter(|u| !u.is_empty())
+            .ok_or_else(|| Error::Parse("VEVENT without UID".into()))?;
         ev.start = start.ok_or_else(|| Error::Parse("VEVENT without DTSTART".into()))?;
         Ok(ev)
     }
@@ -297,7 +320,8 @@ impl Event {
         let mut c = Component::new("VEVENT");
         c.props.push(Prop::new("UID", self.uid.clone()));
         if let Some(t) = self.dtstamp {
-            c.props.push(Prop::new("DTSTAMP", format!("{}Z", t.to_ical())));
+            c.props
+                .push(Prop::new("DTSTAMP", format!("{}Z", t.to_ical())));
         }
         c.props.push(self.prop(when_prop("DTSTART", &self.start)));
         if let Some(e) = &self.end {
@@ -308,7 +332,11 @@ impl Event {
         if let Some(r) = &self.recurrence_id {
             c.props.push(self.prop(when_prop("RECURRENCE-ID", r)));
         }
-        for (k, v) in [("SUMMARY", &self.summary), ("DESCRIPTION", &self.description), ("LOCATION", &self.location)] {
+        for (k, v) in [
+            ("SUMMARY", &self.summary),
+            ("DESCRIPTION", &self.description),
+            ("LOCATION", &self.location),
+        ] {
             if !v.is_empty() {
                 c.props.push(self.prop(Prop::new(k, escape_text(v))));
             }
@@ -342,7 +370,10 @@ impl Event {
 /// Parse one DATE / DATE-TIME value using the VALUE and TZID parameters of `p`.
 fn parse_when(p: &Prop, value: &str) -> Result<When> {
     let v = value.trim();
-    if p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || v.len() == 8 {
+    if p.param("VALUE")
+        .is_some_and(|x| x.eq_ignore_ascii_case("DATE"))
+        || v.len() == 8
+    {
         return Ok(When::Date(Date::parse_ical(v)?));
     }
     let (t, utc) = Ndt::parse_ical(v)?;
@@ -364,7 +395,10 @@ fn parse_rdates(p: &Prop) -> Option<Vec<Rdate>> {
             Some((a, b)) => (a, Some(b.to_string())),
             None => (v, None),
         };
-        out.push(Rdate { when: parse_when(p, start).ok()?, period_end: end });
+        out.push(Rdate {
+            when: parse_when(p, start).ok()?,
+            period_end: end,
+        });
     }
     Some(out)
 }
@@ -389,7 +423,9 @@ fn when_prop(name: &str, w: &When) -> Prop {
 /// Same kind and zone: values can share one property line.
 fn same_kind(a: &When, b: &When) -> bool {
     match (a, b) {
-        (When::Date(_), When::Date(_)) | (When::Floating(_), When::Floating(_)) | (When::Utc(_), When::Utc(_)) => true,
+        (When::Date(_), When::Date(_))
+        | (When::Floating(_), When::Floating(_))
+        | (When::Utc(_), When::Utc(_)) => true,
         (When::Zoned(_, x), When::Zoned(_, y)) => x == y,
         _ => false,
     }
@@ -420,7 +456,10 @@ fn rdate_props(rs: &[Rdate]) -> Vec<Prop> {
             v.push_str(e);
         }
         match out.last_mut() {
-            Some((p, first)) if same_kind(first, &r.when) && period == p.param("VALUE").is_some_and(|x| x == "PERIOD") => {
+            Some((p, first))
+                if same_kind(first, &r.when)
+                    && period == p.param("VALUE").is_some_and(|x| x == "PERIOD") =>
+            {
                 p.value.push(',');
                 p.value.push_str(&v);
             }
@@ -440,17 +479,31 @@ fn rdate_props(rs: &[Rdate]) -> Vec<Prop> {
 
 fn parse_alarm(c: &Component) -> Option<Alarm> {
     let mut trigger = None;
-    let mut a = Alarm { trigger: Trigger::Relative { secs: 0, from_end: false }, action: "DISPLAY".into(), description: String::new(), extra: vec![] };
+    let mut a = Alarm {
+        trigger: Trigger::Relative {
+            secs: 0,
+            from_end: false,
+        },
+        action: "DISPLAY".into(),
+        description: String::new(),
+        extra: vec![],
+    };
     for p in &c.props {
         match p.name.as_str() {
             "TRIGGER" => {
-                let abs = p.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME"));
+                let abs = p
+                    .param("VALUE")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME"));
                 trigger = if abs {
-                    Ndt::parse_ical(p.value.trim()).ok().map(|x| Trigger::Absolute(x.0))
+                    Ndt::parse_ical(p.value.trim())
+                        .ok()
+                        .map(|x| Trigger::Absolute(x.0))
                 } else {
                     parse_duration(&p.value).ok().map(|secs| Trigger::Relative {
                         secs,
-                        from_end: p.param("RELATED").is_some_and(|v| v.eq_ignore_ascii_case("END")),
+                        from_end: p
+                            .param("RELATED")
+                            .is_some_and(|v| v.eq_ignore_ascii_case("END")),
                     })
                 };
                 trigger.as_ref()?;
@@ -479,10 +532,13 @@ fn alarm_component(a: &Alarm) -> Component {
                 p
             }
         }
-        Trigger::Absolute(t) => Prop::new("TRIGGER", format!("{}Z", t.to_ical())).with_param("VALUE", "DATE-TIME"),
+        Trigger::Absolute(t) => {
+            Prop::new("TRIGGER", format!("{}Z", t.to_ical())).with_param("VALUE", "DATE-TIME")
+        }
     });
     if !a.description.is_empty() {
-        c.props.push(Prop::new("DESCRIPTION", escape_text(&a.description)));
+        c.props
+            .push(Prop::new("DESCRIPTION", escape_text(&a.description)));
     }
     c.props.extend(a.extra.iter().cloned());
     c
@@ -505,7 +561,10 @@ pub enum Item {
 impl Calendar {
     pub fn new() -> Calendar {
         Calendar {
-            props: vec![Prop::new("VERSION", "2.0"), Prop::new("PRODID", "-//rosie//calendar//EN")],
+            props: vec![
+                Prop::new("VERSION", "2.0"),
+                Prop::new("PRODID", "-//rosie//calendar//EN"),
+            ],
             items: vec![],
         }
     }
@@ -520,7 +579,10 @@ impl Calendar {
     }
 
     fn from_components(tops: Vec<Component>) -> Result<Calendar> {
-        let mut cal = Calendar { props: vec![], items: vec![] };
+        let mut cal = Calendar {
+            props: vec![],
+            items: vec![],
+        };
         let mut first = true;
         for top in tops {
             let (props, children) = if top.name == "VCALENDAR" {
@@ -589,8 +651,14 @@ impl Calendar {
         if self.has_vtimezone(tzid) {
             return false;
         }
-        let Some(c) = tz.vtimezone_for(tzid) else { return false };
-        let at = self.items.iter().position(|i| matches!(i, Item::Event(_))).unwrap_or(self.items.len());
+        let Some(c) = tz.vtimezone_for(tzid) else {
+            return false;
+        };
+        let at = self
+            .items
+            .iter()
+            .position(|i| matches!(i, Item::Event(_)))
+            .unwrap_or(self.items.len());
         self.items.insert(at, Item::Other(c));
         true
     }
@@ -600,7 +668,12 @@ impl Calendar {
         let mut ids: Vec<String> = Vec::new();
         for e in self.events() {
             let all = [Some(&e.start), e.end.as_ref(), e.recurrence_id.as_ref()];
-            for w in all.into_iter().flatten().chain(e.exdates.iter()).chain(e.rdates.iter().map(|r| &r.when)) {
+            for w in all
+                .into_iter()
+                .flatten()
+                .chain(e.exdates.iter())
+                .chain(e.rdates.iter().map(|r| &r.when))
+            {
                 if let Some(z) = w.tzid() {
                     if !ids.iter().any(|i| i == z) {
                         ids.push(z.to_string());
@@ -652,7 +725,13 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(e.rrule.as_ref().unwrap().freq, Freq::Weekly);
         assert_eq!(e.exdates.len(), 1);
         assert_eq!(e.alarms.len(), 1);
-        assert_eq!(e.alarms[0].trigger, Trigger::Relative { secs: -600, from_end: false });
+        assert_eq!(
+            e.alarms[0].trigger,
+            Trigger::Relative {
+                secs: -600,
+                from_end: false
+            }
+        );
         assert_eq!(e.alarms[0].extra.len(), 1);
         assert_eq!(e.extra.len(), 2); // CATEGORIES, X-CUSTOM
         assert_eq!(e.span_secs(&Tz::fixed(0)), 3600);

@@ -10,7 +10,11 @@ fn secs(s: &Sleeps) -> Vec<u64> {
 }
 
 fn propfind_cal(s: &Session, f: &Fake) -> Result<Resp, NetError> {
-    s.propfind(&f.cal_url(), 0, "<D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>")
+    s.propfind(
+        &f.cal_url(),
+        0,
+        "<D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>",
+    )
 }
 
 #[test]
@@ -89,7 +93,12 @@ fn stalled_server_times_out() {
     cfg.max_retries = 0;
     let s2 = sleeps.clone();
     cfg.sleep = std::sync::Arc::new(move |d| s2.lock().unwrap().push(d));
-    let s = Session::new(std::sync::Arc::new(UreqTransport::new(cfg)), USER, Secret::new(PASS), true);
+    let s = Session::new(
+        std::sync::Arc::new(UreqTransport::new(cfg)),
+        USER,
+        Secret::new(PASS),
+        true,
+    );
     assert_eq!(propfind_cal(&s, &f).unwrap_err(), NetError::Timeout);
 }
 
@@ -99,7 +108,9 @@ fn refused_connection_is_connect_error() {
     let port = l.local_addr().unwrap().port();
     drop(l);
     let (s, _) = session();
-    let e = s.send("GET", &format!("http://127.0.0.1:{port}/"), &[], vec![]).unwrap_err();
+    let e = s
+        .send("GET", &format!("http://127.0.0.1:{port}/"), &[], vec![])
+        .unwrap_err();
     assert_eq!(e, NetError::Connect);
 }
 
@@ -108,8 +119,13 @@ fn redirect_loop_stops_after_five_hops() {
     let f = Fake::start();
     f.redirect_wellknown_to(&f.url("/.well-known/caldav"));
     let (s, _) = session();
-    let e = s.send("GET", &f.url("/.well-known/caldav"), &[], vec![]).unwrap_err();
-    assert!(matches!(e, NetError::Protocol(ref m) if m.contains("redirect")), "{e:?}");
+    let e = s
+        .send("GET", &f.url("/.well-known/caldav"), &[], vec![])
+        .unwrap_err();
+    assert!(
+        matches!(e, NetError::Protocol(ref m) if m.contains("redirect")),
+        "{e:?}"
+    );
     assert_eq!(f.count("GET"), 6);
 }
 
@@ -118,13 +134,17 @@ fn put_is_not_redirected() {
     let f = Fake::start();
     let (s, _) = session();
     // a 301 to a PUT would be returned as is, not followed
-    let r = s.send("PUT", &f.url("/.well-known/caldav"), &[], b"x".to_vec()).unwrap();
+    let r = s
+        .send("PUT", &f.url("/.well-known/caldav"), &[], b"x".to_vec())
+        .unwrap();
     assert_eq!(r.status, 301);
 }
 
 #[test]
 fn clock_hint_for_tls_errors() {
-    let e = NetError::Tls { detail: "certificate not yet valid".into() };
+    let e = NetError::Tls {
+        detail: "certificate not yet valid".into(),
+    };
     assert!(e.message_at(0).contains("clock"));
     assert!(!e.message_at(1_800_000_000).contains("clock"));
 }
@@ -134,7 +154,9 @@ fn every_error_has_a_short_message() {
     let all = [
         NetError::Offline,
         NetError::Connect,
-        NetError::Tls { detail: "certificate expired".into() },
+        NetError::Tls {
+            detail: "certificate expired".into(),
+        },
         NetError::Timeout,
         NetError::Auth,
         NetError::Forbidden,
@@ -156,7 +178,10 @@ fn every_error_has_a_short_message() {
 fn passwords_never_appear_in_debug_output() {
     let pw = "hunter2-very-secret";
     let secret = Secret::new(pw);
-    let creds = Credentials { user: "alice".into(), pass: secret.clone() };
+    let creds = Credentials {
+        user: "alice".into(),
+        pass: secret.clone(),
+    };
     let req = Req {
         method: "PROPFIND".into(),
         url: "http://127.0.0.1:1/x".into(),
@@ -180,7 +205,13 @@ fn passwords_never_appear_in_debug_output() {
         NetError::InsecureNotAllowed,
         NetError::GoogleUnsupported,
     ];
-    let mut all = vec![format!("{secret:?} {secret}"), format!("{creds:?}"), format!("{req:?}"), format!("{req:#?}"), format!("{sess:?}")];
+    let mut all = vec![
+        format!("{secret:?} {secret}"),
+        format!("{creds:?}"),
+        format!("{req:?}"),
+        format!("{req:#?}"),
+        format!("{sess:?}"),
+    ];
     for e in &errors {
         all.push(format!("{e:?} {e}"));
     }

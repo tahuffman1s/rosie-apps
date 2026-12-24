@@ -34,11 +34,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn write_json<T: Serialize>(path: &Path, v: &T) {
-    if let Err(e) = serde_json::to_vec_pretty(v).map_err(io::Error::other).and_then(|b| write_atomic(path, &b)) {
+    if let Err(e) = serde_json::to_vec_pretty(v)
+        .map_err(io::Error::other)
+        .and_then(|b| write_atomic(path, &b))
+    {
         eprintln!("wiki: {}: {e}", path.display());
     }
 }
@@ -53,7 +59,12 @@ pub enum TextSize {
 }
 
 impl TextSize {
-    pub const ALL: [TextSize; 4] = [TextSize::Small, TextSize::Medium, TextSize::Large, TextSize::Huge];
+    pub const ALL: [TextSize; 4] = [
+        TextSize::Small,
+        TextSize::Medium,
+        TextSize::Large,
+        TextSize::Huge,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -98,13 +109,23 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { size: TextSize::Medium, serif: true, lang: english(), project: wikipedia(), last: String::new(), folder: String::new() }
+        Settings {
+            size: TextSize::Medium,
+            serif: true,
+            lang: english(),
+            project: wikipedia(),
+            last: String::new(),
+            folder: String::new(),
+        }
     }
 }
 
 impl Settings {
     pub fn load(dir: &Path) -> Settings {
-        std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        std::fs::read(dir.join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, dir: &Path) {
@@ -139,7 +160,8 @@ impl History {
 
     /// Put a visit on top (an earlier visit of the same article goes).
     pub fn add(&mut self, v: Visit) {
-        self.visits.retain(|o| !(o.file == v.file && o.path == v.path));
+        self.visits
+            .retain(|o| !(o.file == v.file && o.path == v.path));
         self.visits.insert(0, v);
         self.visits.truncate(MAX_HISTORY);
     }
@@ -187,11 +209,18 @@ pub fn library(dir: &Path) -> Vec<Book> {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
-        if !name.to_ascii_lowercase().ends_with(".zim") || name.starts_with('.') || !path.is_file() {
+        if !name.to_ascii_lowercase().ends_with(".zim") || name.starts_with('.') || !path.is_file()
+        {
             continue;
         }
         let size = e.metadata().map_or(0, |m| m.len());
-        let mut b = Book { path: path.clone(), title: name.trim_end_matches(".zim").replace('_', " "), name, size, ..Default::default() };
+        let mut b = Book {
+            path: path.clone(),
+            title: name.trim_end_matches(".zim").replace('_', " "),
+            name,
+            size,
+            ..Default::default()
+        };
         match Zim::open(&path) {
             Ok(z) => {
                 if let Some(t) = z.metadata("Title") {
@@ -200,8 +229,16 @@ pub fn library(dir: &Path) -> Vec<Book> {
                 b.description = z.metadata("Description").unwrap_or_default();
                 b.date = z.metadata("Date").unwrap_or_default();
                 b.articles = z.article_count();
-                if let Some(f) = z.metadata("Flavour").map(|f| flavour(&f)).filter(|f| !f.is_empty()) {
-                    b.description = if b.description.is_empty() { f.to_string() } else { format!("{} ({})", b.description, f.to_lowercase()) };
+                if let Some(f) = z
+                    .metadata("Flavour")
+                    .map(|f| flavour(&f))
+                    .filter(|f| !f.is_empty())
+                {
+                    b.description = if b.description.is_empty() {
+                        f.to_string()
+                    } else {
+                        format!("{} ({})", b.description, f.to_lowercase())
+                    };
                 }
             }
             Err(e) => b.broken = Some(e.to_string()),
@@ -217,7 +254,8 @@ pub fn library(dir: &Path) -> Vec<Book> {
 /// name); when that cannot be read, from the name it is mounted under.
 pub fn large_files(device: &Path, fstype: &str) -> bool {
     let mut sector = [0u8; 512];
-    let read = std::fs::File::open(device).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sector));
+    let read = std::fs::File::open(device)
+        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut sector));
     match read {
         Ok(()) => sector_large_files(&sector).unwrap_or(fstype != "vfat" && fstype != "msdos"),
         Err(_) => !matches!(fstype, "vfat" | "msdos" | ""),
@@ -230,7 +268,11 @@ pub fn sector_large_files(sector: &[u8]) -> Option<bool> {
     let at = |from: usize, name: &[u8]| sector.get(from..from + name.len()) == Some(name);
     if at(3, b"EXFAT   ") || at(3, b"NTFS    ") {
         Some(true)
-    } else if at(82, b"FAT32   ") || at(54, b"FAT16   ") || at(54, b"FAT12   ") || at(54, b"FAT     ") {
+    } else if at(82, b"FAT32   ")
+        || at(54, b"FAT16   ")
+        || at(54, b"FAT12   ")
+        || at(54, b"FAT     ")
+    {
         Some(false)
     } else {
         None
@@ -259,7 +301,12 @@ pub fn subfolders(dir: &Path) -> Vec<String> {
         .flatten()
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| !n.starts_with('.') && !n.eq_ignore_ascii_case("system") && !n.eq_ignore_ascii_case("System Volume Information") && !n.eq_ignore_ascii_case("LOST.DIR"))
+        .filter(|n| {
+            !n.starts_with('.')
+                && !n.eq_ignore_ascii_case("system")
+                && !n.eq_ignore_ascii_case("System Volume Information")
+                && !n.eq_ignore_ascii_case("LOST.DIR")
+        })
         .collect();
     out.sort_by_key(|n| n.to_lowercase());
     out
@@ -303,9 +350,25 @@ pub fn thousands(n: u64) -> String {
 
 /// "2024-06-18" as "June 2024".
 pub fn month_year(date: &str) -> Option<String> {
-    const M: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const M: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
     let mut p = date.split(['-', 'T']);
-    let (y, m) = (p.next()?.parse::<u32>().ok()?, p.next()?.parse::<usize>().ok()?);
+    let (y, m) = (
+        p.next()?.parse::<u32>().ok()?,
+        p.next()?.parse::<usize>().ok()?,
+    );
     let month = M.get(m.checked_sub(1)?)?;
     (1990..2200).contains(&y).then(|| format!("{month} {y}"))
 }
@@ -323,7 +386,8 @@ pub fn free_space(path: &Path) -> io::Result<u64> {
             }
         }
     }
-    let c = std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
+    let c = std::ffi::CString::new(p.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: `c` is a valid NUL-terminated string and `st` a valid out-pointer.
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
@@ -349,7 +413,9 @@ mod tests {
         assert_eq!(sector_large_files(&s[..40]), None);
         // A device that cannot be read: the name of the mount decides.
         let none = Path::new("/nonexistent/device");
-        assert!(large_files(none, "exfat") && large_files(none, "sdfat") && !large_files(none, "vfat"));
+        assert!(
+            large_files(none, "exfat") && large_files(none, "sdfat") && !large_files(none, "vfat")
+        );
     }
 
     #[test]
@@ -361,7 +427,10 @@ mod tests {
         assert_eq!(thousands(6841233), "6\u{202f}841\u{202f}233");
         assert_eq!(thousands(12), "12");
         assert_eq!(month_year("2024-06-18").as_deref(), Some("June 2024"));
-        assert_eq!(month_year("2024-06-18T00:00:00Z").as_deref(), Some("June 2024"));
+        assert_eq!(
+            month_year("2024-06-18T00:00:00Z").as_deref(),
+            Some("June 2024")
+        );
         assert_eq!(month_year("soon"), None);
         assert_eq!(flavour("mini"), "Introductions only");
         assert_eq!(flavour("_nopic"), "Without pictures");
@@ -372,14 +441,27 @@ mod tests {
     fn settings_and_history_survive() {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(Settings::load(d.path()), Settings::default());
-        let s = Settings { size: TextSize::Large, serif: false, lang: "deu".into(), ..Default::default() };
+        let s = Settings {
+            size: TextSize::Large,
+            serif: false,
+            lang: "deu".into(),
+            ..Default::default()
+        };
         s.save(d.path());
         assert_eq!(Settings::load(d.path()), s);
         let mut h = History::default();
         for i in 0..MAX_HISTORY + 5 {
-            h.add(Visit { file: "a.zim".into(), path: format!("P{i}"), title: format!("P {i}") });
+            h.add(Visit {
+                file: "a.zim".into(),
+                path: format!("P{i}"),
+                title: format!("P {i}"),
+            });
         }
-        h.add(Visit { file: "a.zim".into(), path: "P3".into(), title: "again".into() });
+        h.add(Visit {
+            file: "a.zim".into(),
+            path: "P3".into(),
+            title: "again".into(),
+        });
         assert_eq!(h.visits.len(), MAX_HISTORY);
         assert_eq!(h.visits[0].title, "again");
         h.save(d.path());
@@ -392,17 +474,29 @@ mod tests {
     fn the_library_lists_zim_files_with_their_own_titles() {
         let d = tempfile::tempdir().unwrap();
         let mut w = crate::zimw::Writer::new();
-        w.article("Tea", "Tea", "<p>Tea.</p>").meta("Title", "Tea Wiki").meta("Date", "2025-03-01").meta("Counter", "text/html=1").meta("Flavour", "nopic").meta("Description", "All about tea");
+        w.article("Tea", "Tea", "<p>Tea.</p>")
+            .meta("Title", "Tea Wiki")
+            .meta("Date", "2025-03-01")
+            .meta("Counter", "text/html=1")
+            .meta("Flavour", "nopic")
+            .meta("Description", "All about tea");
         w.write(&d.path().join("tea_2025-03.zim")).unwrap();
         std::fs::write(d.path().join("broken.zim"), b"not a zim file at all").unwrap();
         std::fs::write(d.path().join("other.zim.part"), b"half").unwrap();
         std::fs::write(d.path().join("notes.txt"), b"x").unwrap();
         let lib = library(d.path());
         assert_eq!(lib.len(), 2);
-        assert_eq!((lib[0].title.as_str(), lib[0].broken.is_some()), ("broken", true));
+        assert_eq!(
+            (lib[0].title.as_str(), lib[0].broken.is_some()),
+            ("broken", true)
+        );
         assert_eq!(lib[1].title, "Tea Wiki");
         assert_eq!(lib[1].description, "All about tea (without pictures)");
-        assert!(lib[1].facts().starts_with("1 articles  \u{b7}  March 2025"), "{}", lib[1].facts());
+        assert!(
+            lib[1].facts().starts_with("1 articles  \u{b7}  March 2025"),
+            "{}",
+            lib[1].facts()
+        );
         assert!(free_space(d.path()).unwrap() > 0);
     }
 }

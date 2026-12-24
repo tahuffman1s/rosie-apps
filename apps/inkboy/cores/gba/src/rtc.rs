@@ -196,7 +196,11 @@ impl Rtc {
         let (y, m, d) = civil(days);
         let bcd = |v: i64| (((v / 10) << 4) | (v % 10)) as u8;
         let hour = secs / 3600;
-        let shown = if self.control & HOUR24 != 0 { hour } else { hour % 12 };
+        let shown = if self.control & HOUR24 != 0 {
+            hour
+        } else {
+            hour % 12
+        };
         self.time = [
             bcd(y.rem_euclid(100)),
             bcd(m),

@@ -7,7 +7,9 @@ use std::time::Instant;
 use inkboy_gba::Gba;
 
 fn roms() -> Vec<std::path::PathBuf> {
-    let Ok(list) = std::env::var("INKBOY_SELFCHECK_ROMS") else { return Vec::new() };
+    let Ok(list) = std::env::var("INKBOY_SELFCHECK_ROMS") else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for p in list.split(':') {
         let p = std::path::PathBuf::from(p);
@@ -28,7 +30,10 @@ fn roms() -> Vec<std::path::PathBuf> {
 
 #[test]
 fn the_recompiler_agrees_with_the_interpreter() {
-    let frames: u32 = std::env::var("INKBOY_SELFCHECK_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
+    let frames: u32 = std::env::var("INKBOY_SELFCHECK_FRAMES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(600);
     for rom in roms() {
         let data = std::fs::read(&rom).unwrap();
         let mut g = Gba::new(data, None).unwrap();
@@ -51,7 +56,12 @@ fn the_recompiler_agrees_with_the_interpreter() {
             g.run_frame(f % 4 == 0);
             found.extend(g.take_log());
         }
-        eprintln!("{}: {frames} pictures in {:?}, {} unlike", rom.display(), t.elapsed(), found.len());
+        eprintln!(
+            "{}: {frames} pictures in {:?}, {} unlike",
+            rom.display(),
+            t.elapsed(),
+            found.len()
+        );
         for w in found.iter().take(12) {
             eprintln!("  {w}");
         }

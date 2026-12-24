@@ -80,18 +80,30 @@ pub struct Save {
 
 impl Default for Save {
     fn default() -> Save {
-        Save { hard: false, length: DAILY_LEN, daily: None, practice: None, daily_stats: Stats::default(), practice_stats: Stats::default() }
+        Save {
+            hard: false,
+            length: DAILY_LEN,
+            daily: None,
+            practice: None,
+            daily_stats: Stats::default(),
+            practice_stats: Stats::default(),
+        }
     }
 }
 
 impl Save {
     /// A missing or broken file is a fresh start; rounds that cannot be played are dropped.
     pub fn load(path: &Path) -> Save {
-        let mut s: Save = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut s: Save = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         if !LENGTHS.contains(&s.length) {
             s.length = DAILY_LEN;
         }
-        s.daily = s.daily.filter(|g| g.sound() && g.day.is_some() && g.len() == DAILY_LEN);
+        s.daily = s
+            .daily
+            .filter(|g| g.sound() && g.day.is_some() && g.len() == DAILY_LEN);
         s.practice = s.practice.filter(|g| g.sound() && g.day.is_none());
         s
     }
@@ -132,9 +144,15 @@ mod tests {
         assert_eq!(s.played, 0, "a round in progress is not counted");
         s.record(&played("crane", &["pilot", "crane"], None));
         s.record(&played("crane", &["crane"], None));
-        assert_eq!((s.played, s.won, s.streak, s.best, s.dist), (2, 2, 2, 2, [1, 1, 0, 0, 0, 0]));
+        assert_eq!(
+            (s.played, s.won, s.streak, s.best, s.dist),
+            (2, 2, 2, 2, [1, 1, 0, 0, 0, 0])
+        );
         s.record(&played("crane", &["pilot"; 6], None));
-        assert_eq!((s.played, s.won, s.streak, s.best, s.percent()), (3, 2, 0, 2, 67));
+        assert_eq!(
+            (s.played, s.won, s.streak, s.best, s.percent()),
+            (3, 2, 0, 2, 67)
+        );
         assert_eq!(Stats::default().percent(), 0);
     }
 
@@ -145,7 +163,15 @@ mod tests {
             s.record(&played("crane", &["crane"], Some(d)));
         }
         assert_eq!((s.streak, s.best, s.last_day), (3, 3, Some(12)));
-        assert_eq!((s.streak_on(Some(12)), s.streak_on(Some(13)), s.streak_on(Some(14)), s.streak_on(None)), (3, 3, 0, 3));
+        assert_eq!(
+            (
+                s.streak_on(Some(12)),
+                s.streak_on(Some(13)),
+                s.streak_on(Some(14)),
+                s.streak_on(None)
+            ),
+            (3, 3, 0, 3)
+        );
         s.record(&played("crane", &["crane"], Some(14)));
         assert_eq!((s.streak, s.best), (1, 3));
     }
@@ -154,7 +180,11 @@ mod tests {
     fn saved_and_read_back_and_a_broken_file_is_a_fresh_start() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("sub/state.json");
-        let mut s = Save { hard: true, length: 6, ..Save::default() };
+        let mut s = Save {
+            hard: true,
+            length: 6,
+            ..Save::default()
+        };
         s.practice = Some(played("crane", &["pilot"], None));
         s.daily = Some(played("apple", &["apple"], Some(20_800)));
         s.daily_stats.record(s.daily.as_ref().unwrap());
@@ -163,7 +193,11 @@ mod tests {
 
         std::fs::write(&p, b"{not json").unwrap();
         assert_eq!(Save::load(&p), Save::default());
-        std::fs::write(&p, br#"{"length":12,"practice":{"answer":"qqqqq"},"daily":{"answer":"crane"}}"#).unwrap();
+        std::fs::write(
+            &p,
+            br#"{"length":12,"practice":{"answer":"qqqqq"},"daily":{"answer":"crane"}}"#,
+        )
+        .unwrap();
         let s = Save::load(&p);
         assert_eq!((s.length, s.practice, s.daily), (DAILY_LEN, None, None));
         assert_eq!(Save::load(&d.path().join("none.json")), Save::default());

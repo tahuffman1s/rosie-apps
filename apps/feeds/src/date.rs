@@ -33,15 +33,26 @@ pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 fn month_by_name(s: &str) -> Option<i64> {
     let s = s.get(..3)?;
-    MONTHS.iter().position(|m| m.eq_ignore_ascii_case(s)).map(|i| i as i64 + 1)
+    MONTHS
+        .iter()
+        .position(|m| m.eq_ignore_ascii_case(s))
+        .map(|i| i as i64 + 1)
 }
 
 fn unix_of(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64, offset_s: i64) -> Option<i64> {
-    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 24 || mi > 59 || s > 60 || !(1000..=9999).contains(&y) {
+    if !(1..=12).contains(&mo)
+        || !(1..=31).contains(&d)
+        || h > 24
+        || mi > 59
+        || s > 60
+        || !(1000..=9999).contains(&y)
+    {
         return None;
     }
     Some(days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + s - offset_s)
@@ -55,8 +66,14 @@ fn zone(s: &str) -> i64 {
         let digits: String = s[1..].chars().filter(char::is_ascii_digit).collect();
         let (h, m) = match digits.len() {
             1 | 2 => (digits.parse::<i64>().unwrap_or(0), 0),
-            3 => (digits[..1].parse().unwrap_or(0), digits[1..].parse().unwrap_or(0)),
-            n if n >= 4 => (digits[..2].parse().unwrap_or(0), digits[2..4].parse().unwrap_or(0)),
+            3 => (
+                digits[..1].parse().unwrap_or(0),
+                digits[1..].parse().unwrap_or(0),
+            ),
+            n if n >= 4 => (
+                digits[..2].parse().unwrap_or(0),
+                digits[2..4].parse().unwrap_or(0),
+            ),
             _ => (0, 0),
         };
         let v = h * 3600 + m * 60;
@@ -202,7 +219,15 @@ mod tests {
 
     #[test]
     fn nonsense_is_none() {
-        for s in ["", "yesterday", "2026-13-01", "32 Dec 2026 10:00:00 GMT", "Fri, 11 Foo 2026", "0000-00-00", "2026-12-11T99:00:00Z"] {
+        for s in [
+            "",
+            "yesterday",
+            "2026-13-01",
+            "32 Dec 2026 10:00:00 GMT",
+            "Fri, 11 Foo 2026",
+            "0000-00-00",
+            "2026-12-11T99:00:00Z",
+        ] {
             assert_eq!(parse(s), None, "{s}");
         }
     }

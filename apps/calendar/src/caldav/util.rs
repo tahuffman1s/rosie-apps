@@ -47,15 +47,26 @@ pub fn fmt_utc(t: i64) -> String {
     let days = t.div_euclid(86400);
     let s = t.rem_euclid(86400);
     let (y, m, d) = civil_from_days(days);
-    format!("{y:04}{m:02}{d:02}T{:02}{:02}{:02}Z", s / 3600, (s % 3600) / 60, s % 60)
+    format!(
+        "{y:04}{m:02}{d:02}T{:02}{:02}{:02}Z",
+        s / 3600,
+        (s % 3600) / 60,
+        s % 60
+    )
 }
 
 /// Parse `YYYYMMDD` or `YYYYMMDDTHHMMSS[Z]` as UTC (floating times count as UTC).
 pub fn parse_utc(s: &str) -> Option<i64> {
     let b = s.trim().as_bytes();
-    let num = |a: usize, n: usize| -> Option<i64> { std::str::from_utf8(b.get(a..a + n)?).ok()?.parse().ok() };
+    let num = |a: usize, n: usize| -> Option<i64> {
+        std::str::from_utf8(b.get(a..a + n)?).ok()?.parse().ok()
+    };
     let (y, m, d) = (num(0, 4)?, num(4, 2)?, num(6, 2)?);
-    let (hh, mm, ss) = if b.len() >= 15 && b[8] == b'T' { (num(9, 2)?, num(11, 2)?, num(13, 2)?) } else { (0, 0, 0) };
+    let (hh, mm, ss) = if b.len() >= 15 && b[8] == b'T' {
+        (num(9, 2)?, num(11, 2)?, num(13, 2)?)
+    } else {
+        (0, 0, 0)
+    };
     Some(unix_from_civil(y, m, d, hh, mm, ss))
 }
 
@@ -124,12 +135,21 @@ pub fn canon_href(base: &str, href: &str) -> String {
 pub fn href_key(base: &str, href: &str) -> String {
     let c = canon_href(base, href);
     let t = c.trim_end_matches('/');
-    if t.is_empty() { "/".into() } else { t.to_string() }
+    if t.is_empty() {
+        "/".into()
+    } else {
+        t.to_string()
+    }
 }
 
 /// `scheme://host[:port]` of a URL (the "origin" for credential scoping).
 pub fn origin(u: &Url) -> String {
-    format!("{}://{}:{}", u.scheme(), u.host_str().unwrap_or(""), u.port_or_known_default().unwrap_or(0))
+    format!(
+        "{}://{}:{}",
+        u.scheme(),
+        u.host_str().unwrap_or(""),
+        u.port_or_known_default().unwrap_or(0)
+    )
 }
 
 #[cfg(test)]
@@ -150,7 +170,10 @@ mod tests {
         let b = "https://h.example/dav/cal/";
         assert_eq!(canon_href(b, "/dav/cal/a%40b.ics"), "/dav/cal/a@b.ics");
         assert_eq!(canon_href(b, "/dav/cal/a@b.ics"), "/dav/cal/a@b.ics");
-        assert_eq!(canon_href(b, "https://h.example/dav/cal/x%20y.ics"), "/dav/cal/x%20y.ics");
+        assert_eq!(
+            canon_href(b, "https://h.example/dav/cal/x%20y.ics"),
+            "/dav/cal/x%20y.ics"
+        );
         assert_eq!(canon_href(b, "x.ics"), "/dav/cal/x.ics");
         assert_eq!(href_key(b, "/dav/cal/"), "/dav/cal");
         assert_eq!(pct_decode("100%"), "100%");

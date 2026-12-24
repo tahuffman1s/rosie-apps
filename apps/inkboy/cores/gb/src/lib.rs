@@ -359,7 +359,11 @@ impl GameBoy {
             0xD000..=0xDFFF => b.wram[0x1000 + addr as usize - 0xD000],
             0xE000..=0xFDFF => b.wram[(addr as usize - 0xE000) & 0x1FFF],
             0..=0xFFFF => b.peek(addr as u16),
-            0x10000..=0x15FFF => b.wram.get(0x2000 + (addr as usize - 0x10000)).copied().unwrap_or(0),
+            0x10000..=0x15FFF => b
+                .wram
+                .get(0x2000 + (addr as usize - 0x10000))
+                .copied()
+                .unwrap_or(0),
             0x16000..=0x33FFF => cart(0x2000 + (addr as usize - 0x16000)),
             _ => 0,
         }
@@ -382,7 +386,9 @@ impl GameBoy {
         let rom = &mut self.bus.cart.rom;
         let spots: Vec<usize> = match addr {
             0..=0x3FFF => vec![addr as usize],
-            0x4000..=0x7FFF => (0..rom.len() / 0x4000).map(|b| b * 0x4000 + (addr as usize - 0x4000)).collect(),
+            0x4000..=0x7FFF => (0..rom.len() / 0x4000)
+                .map(|b| b * 0x4000 + (addr as usize - 0x4000))
+                .collect(),
             _ => Vec::new(),
         };
         let mut was = Vec::new();
@@ -438,7 +444,11 @@ fn tones<'a>(palettes: impl Iterator<Item = (&'a [u16], bool)>) -> Vec<(u16, u8)
                 [0, 85, 170, 255][(l as usize * 3 + 127) / 255]
             } else {
                 let lighter = used.iter().filter(|o| luma(**o) > l).count();
-                let ranked: u8 = if obj { [255, 170, 0][lighter] } else { [255, 170, 85, 0][lighter] };
+                let ranked: u8 = if obj {
+                    [255, 170, 0][lighter]
+                } else {
+                    [255, 170, 85, 0][lighter]
+                };
                 // Never lighter than its own brightness, and at most one grey darker.
                 let own = [0u8, 85, 170, 255][(l as usize * 3 + 127) / 255];
                 ranked.clamp(own.saturating_sub(85), own)

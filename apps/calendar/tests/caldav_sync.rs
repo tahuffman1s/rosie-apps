@@ -65,10 +65,20 @@ fn initial_sync_is_windowed() {
     assert_eq!(e.summaries(), vec!["One", "Three", "Two"]);
     // state PROPFIND, windowed query, one multiget
     let log = e.fake.log();
-    assert_eq!(log.len(), 3, "{:?}", log.iter().map(|l| (&l.method, &l.report)).collect::<Vec<_>>());
+    assert_eq!(
+        log.len(),
+        3,
+        "{:?}",
+        log.iter()
+            .map(|l| (&l.method, &l.report))
+            .collect::<Vec<_>>()
+    );
     assert_eq!(log[0].method, "PROPFIND");
     assert_eq!(e.fake.count_report("calendar-query"), 1);
-    let q = log.iter().find(|l| l.report.as_deref() == Some("calendar-query")).unwrap();
+    let q = log
+        .iter()
+        .find(|l| l.report.as_deref() == Some("calendar-query"))
+        .unwrap();
     assert!(q.body.contains("start=\"20261110T120000Z\""), "{}", q.body);
     assert!(q.body.contains("end=\"20271205T120000Z\""));
     assert_eq!(e.fake.count_report("calendar-multiget"), 1);
@@ -107,7 +117,10 @@ fn incremental_sync_via_token() {
     assert_eq!(log.len(), 2);
     assert_eq!(e.fake.count_report("sync-collection"), 1);
     assert_eq!(e.fake.count_report("calendar-multiget"), 1);
-    let mg = log.iter().find(|l| l.report.as_deref() == Some("calendar-multiget")).unwrap();
+    let mg = log
+        .iter()
+        .find(|l| l.report.as_deref() == Some("calendar-multiget"))
+        .unwrap();
     assert!(!mg.body.contains("u3.ics"), "unchanged resource refetched");
     // and quiet again afterwards
     e.fake.clear_log();
@@ -159,8 +172,13 @@ fn ctag_mode_without_sync_collection() {
     assert_eq!(e.fake.count("PROPFIND"), 1);
     assert_eq!(e.fake.count_report("calendar-query"), 1);
     let log = e.fake.log();
-    let mg = log.iter().find(|l| l.report.as_deref() == Some("calendar-multiget")).unwrap();
-    assert!(mg.body.contains("u1.ics") && mg.body.contains("u4.ics") && !mg.body.contains("u3.ics"));
+    let mg = log
+        .iter()
+        .find(|l| l.report.as_deref() == Some("calendar-multiget"))
+        .unwrap();
+    assert!(
+        mg.body.contains("u1.ics") && mg.body.contains("u4.ics") && !mg.body.contains("u3.ics")
+    );
 }
 
 #[test]
@@ -210,14 +228,35 @@ fn push_uses_conditional_headers() {
     e.fake.clear_log();
     let r = e.sync();
     assert_eq!((r.pushed, r.conflicts), (1, 0));
-    let put = e.fake.log().into_iter().find(|l| l.method == "PUT").unwrap();
+    let put = e
+        .fake
+        .log()
+        .into_iter()
+        .find(|l| l.method == "PUT")
+        .unwrap();
     assert_eq!(put.path, href("new1"));
-    assert_eq!(put.headers.get("if-none-match").map(String::as_str), Some("*"));
+    assert_eq!(
+        put.headers.get("if-none-match").map(String::as_str),
+        Some("*")
+    );
     assert!(put.headers.get("if-match").is_none());
-    assert!(put.headers.get("content-type").unwrap().starts_with("text/calendar"));
+    assert!(put
+        .headers
+        .get("content-type")
+        .unwrap()
+        .starts_with("text/calendar"));
     assert!(put.body.contains("SUMMARY:Created"));
     let etag = e.fake.etag_of(&href("new1")).unwrap();
-    assert_eq!(e.cache.lock().unwrap().get(&href("new1")).unwrap().etag.as_deref(), Some(etag.as_str()));
+    assert_eq!(
+        e.cache
+            .lock()
+            .unwrap()
+            .get(&href("new1"))
+            .unwrap()
+            .etag
+            .as_deref(),
+        Some(etag.as_str())
+    );
     assert!(!e.cache.lock().unwrap().get(&href("new1")).unwrap().dirty);
     assert_eq!(outbox_len(&e), 0);
 
@@ -225,7 +264,12 @@ fn push_uses_conditional_headers() {
     e.fake.clear_log();
     let r = e.sync();
     assert_eq!(r.pushed, 1);
-    let put = e.fake.log().into_iter().find(|l| l.method == "PUT").unwrap();
+    let put = e
+        .fake
+        .log()
+        .into_iter()
+        .find(|l| l.method == "PUT")
+        .unwrap();
     assert_eq!(put.headers.get("if-match"), Some(&etag));
     assert!(put.headers.get("if-none-match").is_none());
     assert_eq!(e.fake.summary_of("new1").as_deref(), Some("Edited"));
@@ -235,7 +279,12 @@ fn push_uses_conditional_headers() {
     e.fake.clear_log();
     let r = e.sync();
     assert_eq!(r.pushed, 1);
-    let del = e.fake.log().into_iter().find(|l| l.method == "DELETE").unwrap();
+    let del = e
+        .fake
+        .log()
+        .into_iter()
+        .find(|l| l.method == "DELETE")
+        .unwrap();
     assert_eq!(del.headers.get("if-match"), Some(&etag2));
     assert!(!e.fake.has("new1"));
     assert!(e.cache.lock().unwrap().get(&href("new1")).is_none());
@@ -272,13 +321,25 @@ fn conflict_412_keeps_server_version_and_writes_a_note() {
     assert_eq!(r.conflicts, 1);
     assert_eq!(r.pushed, 0);
     assert_eq!(r.notes.len(), 1);
-    assert_eq!(e.fake.summary_of("u1").as_deref(), Some("Theirs"), "server untouched");
-    assert_eq!(e.summaries(), vec!["Theirs"], "cache has the server version");
+    assert_eq!(
+        e.fake.summary_of("u1").as_deref(),
+        Some("Theirs"),
+        "server untouched"
+    );
+    assert_eq!(
+        e.summaries(),
+        vec!["Theirs"],
+        "cache has the server version"
+    );
     assert_eq!(outbox_len(&e), 0);
     assert_eq!(e.notes(), vec!["Conflict copy: Mine"]);
     let ev = &e.note_events()[0];
     assert_ne!(ev.uid, "u1", "note has a fresh UID");
-    assert!(ev.description.contains("Personal") && ev.description.contains("changed on the server"), "{}", ev.description);
+    assert!(
+        ev.description.contains("Personal") && ev.description.contains("changed on the server"),
+        "{}",
+        ev.description
+    );
     // the next sync is quiet
     e.fake.clear_log();
     e.sync();
@@ -299,10 +360,15 @@ fn edit_of_server_deleted_event_becomes_a_note() {
         assert_eq!(r.error, None, "as_404={as_404}");
         assert_eq!(r.conflicts, 1);
         assert_eq!(e.notes(), vec!["Conflict copy: Mine"]);
-        assert!(e.summaries().is_empty(), "deleted on the server, so gone from the cache");
+        assert!(
+            e.summaries().is_empty(),
+            "deleted on the server, so gone from the cache"
+        );
         assert_eq!(outbox_len(&e), 0);
         assert!(!e.fake.has("u1"));
-        assert!(e.note_events()[0].description.contains("deleted on the server"));
+        assert!(e.note_events()[0]
+            .description
+            .contains("deleted on the server"));
     }
 }
 
@@ -312,7 +378,10 @@ fn retried_create_with_identical_server_copy_is_not_a_conflict() {
     e.sync();
     local_create(&e, "dup", "Same");
     // as if an earlier attempt arrived but its answer was lost; the server rewrote DTSTAMP
-    let text = ics("dup", "Same", IN1).replace("DTSTAMP:20261201T000000Z", "DTSTAMP:20261209T101010Z\r\nSEQUENCE:3");
+    let text = ics("dup", "Same", IN1).replace(
+        "DTSTAMP:20261201T000000Z",
+        "DTSTAMP:20261209T101010Z\r\nSEQUENCE:3",
+    );
     e.fake.put_raw(&href("dup"), &text);
     let r = e.sync();
     assert_eq!(r.error, None);
@@ -408,7 +477,13 @@ fn server_error_during_push_keeps_the_outbox() {
     }
     let r = e.sync();
     assert_eq!(r.error, Some(NetError::Http(503)));
-    assert_eq!(*e.sleeps.lock().unwrap(), vec![1, 2, 4].into_iter().map(std::time::Duration::from_secs).collect::<Vec<_>>());
+    assert_eq!(
+        *e.sleeps.lock().unwrap(),
+        vec![1, 2, 4]
+            .into_iter()
+            .map(std::time::Duration::from_secs)
+            .collect::<Vec<_>>()
+    );
     assert_eq!(outbox_len(&e), 1);
     assert!(e.cache.lock().unwrap().get(&href("n1")).unwrap().dirty);
     let r = e.sync();
@@ -429,7 +504,9 @@ fn rejected_create_is_saved_as_a_note_not_lost() {
     assert_eq!(r.error, None);
     assert_eq!(r.conflicts, 1);
     assert_eq!(e.notes(), vec!["Conflict copy: Rejected"]);
-    assert!(e.note_events()[0].description.contains("read-only on the server"));
+    assert!(e.note_events()[0]
+        .description
+        .contains("read-only on the server"));
     assert_eq!(outbox_len(&e), 0);
     assert!(e.summaries().is_empty());
 }
@@ -443,7 +520,10 @@ fn missing_etag_header_is_fetched_in_the_pull() {
     let r = e.sync();
     assert_eq!((r.error, r.pushed), (None, 1));
     let c = e.cache.lock().unwrap();
-    assert_eq!(c.get(&href("n1")).unwrap().etag, e.fake.etag_of(&href("n1")));
+    assert_eq!(
+        c.get(&href("n1")).unwrap().etag,
+        e.fake.etag_of(&href("n1"))
+    );
     assert!(!c.get(&href("n1")).unwrap().dirty);
 }
 
@@ -451,7 +531,8 @@ fn missing_etag_header_is_fetched_in_the_pull() {
 fn multiget_batches_halve_on_413() {
     let e = Env::new();
     for i in 0..7 {
-        e.fake.put_event(&format!("b{i}"), &format!("Event {i}"), IN1);
+        e.fake
+            .put_event(&format!("b{i}"), &format!("Event {i}"), IN1);
     }
     e.fake.set_multiget_max(Some(3));
     let r = e.sync();
@@ -462,7 +543,8 @@ fn multiget_batches_halve_on_413() {
     // the same limit with a lower floor works for a single resource
     e.fake.set_multiget_max(Some(1));
     for i in 7..10 {
-        e.fake.put_event(&format!("b{i}"), &format!("Event {i}"), IN1);
+        e.fake
+            .put_event(&format!("b{i}"), &format!("Event {i}"), IN1);
     }
     let r = e.sync();
     assert_eq!((r.error, r.added), (None, 3));
@@ -481,11 +563,25 @@ fn edits_during_a_push_are_not_lost() {
         let en = c.get(&href("n1")).unwrap();
         (en.rev, en.etag.clone().unwrap(), en.text())
     };
-    let resp = e.session.send("PUT", &e.fake.url(&href("n1")), &[("If-Match", etag.as_str())], text.into_bytes()).unwrap();
+    let resp = e
+        .session
+        .send(
+            "PUT",
+            &e.fake.url(&href("n1")),
+            &[("If-Match", etag.as_str())],
+            text.into_bytes(),
+        )
+        .unwrap();
     assert_eq!(resp.status, 204);
     local_edit(&e, "n1", "Third"); // user edit while the request was running
-    e.cache.lock().unwrap().mark_pushed(&href("n1"), rev, resp.etag());
-    assert!(e.cache.lock().unwrap().get(&href("n1")).unwrap().dirty, "newer edit must stay pending");
+    e.cache
+        .lock()
+        .unwrap()
+        .mark_pushed(&href("n1"), rev, resp.etag());
+    assert!(
+        e.cache.lock().unwrap().get(&href("n1")).unwrap().dirty,
+        "newer edit must stay pending"
+    );
     let r = e.sync();
     assert_eq!((r.error, r.pushed, r.conflicts), (None, 1, 0));
     assert_eq!(e.fake.summary_of("n1").as_deref(), Some("Third"));
@@ -511,7 +607,10 @@ fn put_without_etag_header_fetches_it_immediately() {
     assert_eq!(log[put + 1].method, "PROPFIND");
     assert_eq!(log[put + 1].path, href("n1"));
     assert_eq!(log[put + 1].depth.as_deref(), Some("0"));
-    assert_eq!(e.cache.lock().unwrap().get(&href("n1")).unwrap().etag, e.fake.etag_of(&href("n1")));
+    assert_eq!(
+        e.cache.lock().unwrap().get(&href("n1")).unwrap().etag,
+        e.fake.etag_of(&href("n1"))
+    );
 }
 
 #[test]
@@ -561,9 +660,18 @@ fn delete_with_unknown_etag_is_conditional_or_done() {
     e.fake.clear_log();
     let r = e.sync();
     assert_eq!((r.error, r.pushed, r.conflicts), (None, 2, 0));
-    let del = e.fake.log().into_iter().find(|l| l.method == "DELETE").unwrap();
+    let del = e
+        .fake
+        .log()
+        .into_iter()
+        .find(|l| l.method == "DELETE")
+        .unwrap();
     assert!(del.headers.contains_key("if-match"));
-    assert_eq!(e.fake.count("DELETE"), 1, "the vanished one needs no DELETE");
+    assert_eq!(
+        e.fake.count("DELETE"),
+        1,
+        "the vanished one needs no DELETE"
+    );
     assert!(!e.fake.has("u1"));
 }
 

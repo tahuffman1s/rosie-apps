@@ -39,16 +39,29 @@ impl UnpackError {
     /// A short sentence for the user.
     pub fn message(&self) -> String {
         match self {
-            UnpackError::Archive(ArchiveError::Unsafe(_)) => "The download contains unsafe file names.".into(),
-            UnpackError::Archive(ArchiveError::TooLarge) => "The download is too large to install.".into(),
-            UnpackError::Archive(ArchiveError::Corrupt(_)) => "The download is damaged or in an unsupported format.".into(),
-            UnpackError::Archive(ArchiveError::Io(e)) if is_nospace(e) => UnpackError::NoSpace.message(),
+            UnpackError::Archive(ArchiveError::Unsafe(_)) => {
+                "The download contains unsafe file names.".into()
+            }
+            UnpackError::Archive(ArchiveError::TooLarge) => {
+                "The download is too large to install.".into()
+            }
+            UnpackError::Archive(ArchiveError::Corrupt(_)) => {
+                "The download is damaged or in an unsupported format.".into()
+            }
+            UnpackError::Archive(ArchiveError::Io(e)) if is_nospace(e) => {
+                UnpackError::NoSpace.message()
+            }
             UnpackError::Archive(ArchiveError::Io(_)) => "The download could not be read.".into(),
-            UnpackError::Archive(ArchiveError::Cancelled) | UnpackError::Cancelled => "Cancelled.".into(),
+            UnpackError::Archive(ArchiveError::Cancelled) | UnpackError::Cancelled => {
+                "Cancelled.".into()
+            }
             UnpackError::Io(e) => format!("Could not write the dictionary: {e}"),
             UnpackError::NoSpace => "Not enough free space on the reader.".into(),
             UnpackError::NoDictionary => "No dictionary was found in the download.".into(),
-            UnpackError::Many => "The download holds several dictionaries; only one can be installed at a time.".into(),
+            UnpackError::Many => {
+                "The download holds several dictionaries; only one can be installed at a time."
+                    .into()
+            }
             UnpackError::Corrupt(e) => format!("The dictionary data is damaged: {e}"),
         }
     }
@@ -108,7 +121,12 @@ pub fn stardict_cmp(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
 }
 
 /// Copies at most `limit` bytes (more is `TooLarge`), checking `cancel` between blocks.
-fn copy_limited(src: &mut dyn Read, dst: &mut dyn Write, limit: u64, cancel: &AtomicBool) -> Result<u64, UnpackError> {
+fn copy_limited(
+    src: &mut dyn Read,
+    dst: &mut dyn Write,
+    limit: u64,
+    cancel: &AtomicBool,
+) -> Result<u64, UnpackError> {
     let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
@@ -130,7 +148,10 @@ fn copy_limited(src: &mut dyn Read, dst: &mut dyn Write, limit: u64, cancel: &At
 }
 
 fn create(p: &Path) -> Result<BufWriter<File>, UnpackError> {
-    Ok(BufWriter::with_capacity(64 * 1024, File::create(p).map_err(wio)?))
+    Ok(BufWriter::with_capacity(
+        64 * 1024,
+        File::create(p).map_err(wio)?,
+    ))
 }
 
 fn finish(mut w: BufWriter<File>) -> Result<(), UnpackError> {
@@ -148,7 +169,12 @@ const MAX_CHUNKS: u64 = (65535 - 4 - 6) / 2;
 
 /// Writes `size` bytes from `src` as a dictzip file (gzip with a random-access chunk table,
 /// as `dictzip` does it). Returns the bytes written.
-pub fn dictzip_write(src: &mut dyn Read, size: u64, out: &Path, cancel: &AtomicBool) -> Result<u64, UnpackError> {
+pub fn dictzip_write(
+    src: &mut dyn Read,
+    size: u64,
+    out: &Path,
+    cancel: &AtomicBool,
+) -> Result<u64, UnpackError> {
     let chunks = size.div_ceil(CHLEN as u64).max(1);
     if chunks > MAX_CHUNKS {
         return Err(corrupt("too large to compress as dictzip"));
@@ -201,13 +227,24 @@ pub fn dictzip_write(src: &mut dyn Read, size: u64, out: &Path, cancel: &AtomicB
 
 /// One chunk as raw deflate: `Z_FULL_FLUSH` (decodable on its own, the dictionary is reset)
 /// or, for the last, `Z_FINISH`. `out` gets exactly this chunk's bytes.
-fn deflate_chunk(c: &mut Compress, input: &[u8], out: &mut Vec<u8>, last: bool) -> Result<(), UnpackError> {
+fn deflate_chunk(
+    c: &mut Compress,
+    input: &[u8],
+    out: &mut Vec<u8>,
+    last: bool,
+) -> Result<(), UnpackError> {
     out.clear();
     let mut rest = input;
     loop {
         let before = c.total_in();
-        let flush = if last { FlushCompress::Finish } else { FlushCompress::Full };
-        let st = c.compress_vec(rest, out, flush).map_err(|e| UnpackError::Corrupt(e.to_string()))?;
+        let flush = if last {
+            FlushCompress::Finish
+        } else {
+            FlushCompress::Full
+        };
+        let st = c
+            .compress_vec(rest, out, flush)
+            .map_err(|e| UnpackError::Corrupt(e.to_string()))?;
         rest = &rest[(c.total_in() - before) as usize..];
         if out.len() > u16::MAX as usize || out.len() == out.capacity() {
             return Err(corrupt("a dictzip chunk did not fit 16 bits"));
@@ -223,7 +260,12 @@ fn deflate_chunk(c: &mut Compress, input: &[u8], out: &mut Vec<u8>, last: bool) 
 }
 
 /// Writes everything `src` yields (at most `limit` bytes) to `dest`; returns the length.
-fn spool(src: &mut dyn Read, dest: &Path, limit: u64, cancel: &AtomicBool) -> Result<u64, UnpackError> {
+fn spool(
+    src: &mut dyn Read,
+    dest: &Path,
+    limit: u64,
+    cancel: &AtomicBool,
+) -> Result<u64, UnpackError> {
     let mut w = create(dest)?;
     let n = copy_limited(src, &mut w, limit, cancel)?;
     finish(w)?;
@@ -232,7 +274,10 @@ fn spool(src: &mut dyn Read, dest: &Path, limit: u64, cancel: &AtomicBool) -> Re
 
 /// Bytes still allowed for one more file.
 fn room(limits: &Limits, written: u64) -> u64 {
-    limits.max_total.saturating_sub(written).min(limits.max_file)
+    limits
+        .max_total
+        .saturating_sub(written)
+        .min(limits.max_file)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -267,8 +312,22 @@ struct Ent {
 /// Converts a dictd database (`index` lines `headword<TAB>offset<TAB>length`, base64 numbers,
 /// and the `.dict.dz` they point into) into `<base>.ifo`, `<base>.idx` and a plain `<base>.dict`
 /// in `out`. Returns the number of headwords.
-pub fn dictd_to_stardict(index: &mut dyn BufRead, dict_dz: &Path, out: &Path, base: &str, bookname: &str) -> Result<u32, UnpackError> {
-    dictd_convert(index, dict_dz, out, base, bookname, &Limits::default(), &AtomicBool::new(false))
+pub fn dictd_to_stardict(
+    index: &mut dyn BufRead,
+    dict_dz: &Path,
+    out: &Path,
+    base: &str,
+    bookname: &str,
+) -> Result<u32, UnpackError> {
+    dictd_convert(
+        index,
+        dict_dz,
+        out,
+        base,
+        bookname,
+        &Limits::default(),
+        &AtomicBool::new(false),
+    )
 }
 
 fn dictd_convert(
@@ -290,7 +349,10 @@ fn dictd_convert(
             return Err(UnpackError::Cancelled);
         }
         line.clear();
-        let n = (&mut *index).take(MAX_LINE).read_until(b'\n', &mut line).map_err(rio)?;
+        let n = (&mut *index)
+            .take(MAX_LINE)
+            .read_until(b'\n', &mut line)
+            .map_err(rio)?;
         if n == 0 {
             break;
         }
@@ -298,7 +360,10 @@ fn dictd_convert(
             // Absurdly long line: drop the rest of it.
             loop {
                 scratch.clear();
-                let m = (&mut *index).take(MAX_LINE).read_until(b'\n', &mut scratch).map_err(rio)?;
+                let m = (&mut *index)
+                    .take(MAX_LINE)
+                    .read_until(b'\n', &mut scratch)
+                    .map_err(rio)?;
                 if m == 0 || scratch.last() == Some(&b'\n') {
                     break;
                 }
@@ -309,19 +374,34 @@ fn dictd_convert(
             line.pop();
         }
         let mut it = line.rsplitn(3, |&b| b == b'\t');
-        let (Some(size_s), Some(off_s), Some(word)) = (it.next(), it.next(), it.next()) else { continue };
-        if word.is_empty() || word.len() > 255 || word.contains(&0) || std::str::from_utf8(word).is_err() {
+        let (Some(size_s), Some(off_s), Some(word)) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        if word.is_empty()
+            || word.len() > 255
+            || word.contains(&0)
+            || std::str::from_utf8(word).is_err()
+        {
             continue;
         }
         if word.starts_with(b"00database") || word.starts_with(b"00-database") {
             continue;
         }
-        let (Some(off), Some(size)) = (b64(off_s), b64(size_s)) else { continue };
-        let Ok(size) = u32::try_from(size) else { continue };
+        let (Some(off), Some(size)) = (b64(off_s), b64(size_s)) else {
+            continue;
+        };
+        let Ok(size) = u32::try_from(size) else {
+            continue;
+        };
         if words.len() > (1 << 30) || ents.len() > 20_000_000 {
             return Err(corrupt("the index is too large"));
         }
-        ents.push(Ent { start: words.len() as u32, len: word.len() as u8, off, size });
+        ents.push(Ent {
+            start: words.len() as u32,
+            len: word.len() as u8,
+            off,
+            size,
+        });
         words.extend_from_slice(word);
     }
     if ents.is_empty() {
@@ -354,7 +434,10 @@ fn dictd_convert(
         idx_bytes += word.len() as u64 + 1 + if wide { 8 } else { 4 } + 4;
     }
     finish(w)?;
-    let name: String = bookname.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let name: String = bookname
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let mut ifo = format!(
         "StarDict's dict ifo file\nversion=2.4.2\nbookname={name}\nwordcount={}\nidxfilesize={idx_bytes}\nsametypesequence=m\n",
         ents.len()
@@ -407,17 +490,27 @@ impl Read for Ticker<'_> {
 type Handler<'a> = &'a mut dyn FnMut(&Path, u64, &mut dyn Read) -> Result<(), UnpackError>;
 
 /// `each_tar_file` with a handler that speaks `UnpackError`.
-fn walk(stream: &mut dyn Read, limits: &Limits, cancel: &AtomicBool, handler: Handler) -> Result<(), UnpackError> {
+fn walk(
+    stream: &mut dyn Read,
+    limits: &Limits,
+    cancel: &AtomicBool,
+    handler: Handler,
+) -> Result<(), UnpackError> {
     let mut pending: Option<UnpackError> = None;
-    let r = each_tar_file(stream, limits, cancel, &mut |p, s, r| match handler(p, s, r) {
-        Ok(()) => Ok(()),
-        Err(UnpackError::Archive(a)) => Err(a),
-        Err(UnpackError::Cancelled) => Err(ArchiveError::Cancelled),
-        Err(e) => {
-            pending = Some(e);
-            Err(ArchiveError::Corrupt("stopped".into()))
-        }
-    });
+    let r = each_tar_file(
+        stream,
+        limits,
+        cancel,
+        &mut |p, s, r| match handler(p, s, r) {
+            Ok(()) => Ok(()),
+            Err(UnpackError::Archive(a)) => Err(a),
+            Err(UnpackError::Cancelled) => Err(ArchiveError::Cancelled),
+            Err(e) => {
+                pending = Some(e);
+                Err(ArchiveError::Corrupt("stopped".into()))
+            }
+        },
+    );
     match r {
         Ok(()) => Ok(()),
         Err(a) => Err(pending.take().unwrap_or_else(|| a.into())),
@@ -425,11 +518,23 @@ fn walk(stream: &mut dyn Read, limits: &Limits, cancel: &AtomicBool, handler: Ha
 }
 
 fn is_doc(lower: &str) -> bool {
-    ["copying", "license", "licence", "readme", "authors", "notice"].iter().any(|p| lower.starts_with(p)) || lower == "copyright"
+    [
+        "copying", "license", "licence", "readme", "authors", "notice",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p))
+        || lower == "copyright"
 }
 
 /// Writes a licence/readme into `out` under `name`, or `name-2`, ... if taken.
-fn write_doc(out: &Path, reserved: &[PathBuf], name: &str, r: &mut dyn Read, limits: &Limits, cancel: &AtomicBool) -> Result<PathBuf, UnpackError> {
+fn write_doc(
+    out: &Path,
+    reserved: &[PathBuf],
+    name: &str,
+    r: &mut dyn Read,
+    limits: &Limits,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, UnpackError> {
     let mut path = out.join(name);
     let mut k = 2;
     while path.exists() || reserved.contains(&path) {
@@ -459,18 +564,31 @@ impl Names {
         }
     }
     fn all(&self) -> Vec<PathBuf> {
-        vec![self.ifo.clone(), self.idx.clone(), self.dict.clone(), self.syn.clone()]
+        vec![
+            self.ifo.clone(),
+            self.idx.clone(),
+            self.dict.clone(),
+            self.syn.clone(),
+        ]
     }
 }
 
-fn stardict_walk(stream: &mut dyn Read, out: &Path, base: &str, limits: &Limits, cancel: &AtomicBool) -> Result<Vec<PathBuf>, UnpackError> {
+fn stardict_walk(
+    stream: &mut dyn Read,
+    out: &Path,
+    base: &str,
+    limits: &Limits,
+    cancel: &AtomicBool,
+) -> Result<Vec<PathBuf>, UnpackError> {
     let names = Names::new(out, base);
     let reserved = names.all();
     let (mut ifo, mut idx, mut dict, mut syn) = (false, false, false, false);
     let mut written = 0u64;
     let mut docs = Vec::new();
     walk(stream, limits, cancel, &mut |rel, size, r| {
-        let Some(file) = rel.file_name() else { return Ok(()) };
+        let Some(file) = rel.file_name() else {
+            return Ok(());
+        };
         let orig = file.to_string_lossy().into_owned();
         let lower = orig.to_lowercase();
         if lower.ends_with(".ifo") {
@@ -489,7 +607,12 @@ fn stardict_walk(stream: &mut dyn Read, out: &Path, base: &str, limits: &Limits,
                 return Ok(());
             }
             written += if lower.ends_with(".gz") {
-                spool(&mut gz_reader(&mut *r), &names.idx, room(limits, written), cancel)?
+                spool(
+                    &mut gz_reader(&mut *r),
+                    &names.idx,
+                    room(limits, written),
+                    cancel,
+                )?
             } else {
                 spool(r, &names.idx, room(limits, written), cancel)?
             };
@@ -499,7 +622,12 @@ fn stardict_walk(stream: &mut dyn Read, out: &Path, base: &str, limits: &Limits,
                 return Ok(());
             }
             let n = if lower.ends_with(".dz") {
-                spool(&mut gz_reader(&mut *r), &names.dict, room(limits, written), cancel)?
+                spool(
+                    &mut gz_reader(&mut *r),
+                    &names.dict,
+                    room(limits, written),
+                    cancel,
+                )?
             } else {
                 spool(r, &names.dict, room(limits, written), cancel)?
             };
@@ -510,7 +638,12 @@ fn stardict_walk(stream: &mut dyn Read, out: &Path, base: &str, limits: &Limits,
                 return Ok(());
             }
             written += if lower.ends_with(".gz") {
-                spool(&mut gz_reader(&mut *r), &names.syn, room(limits, written), cancel)?
+                spool(
+                    &mut gz_reader(&mut *r),
+                    &names.syn,
+                    room(limits, written),
+                    cancel,
+                )?
             } else {
                 spool(r, &names.syn, room(limits, written), cancel)?
             };
@@ -526,14 +659,24 @@ fn stardict_walk(stream: &mut dyn Read, out: &Path, base: &str, limits: &Limits,
     Ok(docs)
 }
 
-fn dictd_walk(stream: &mut dyn Read, out: &Path, base: &str, bookname: &str, limits: &Limits, cancel: &AtomicBool) -> Result<Vec<PathBuf>, UnpackError> {
+fn dictd_walk(
+    stream: &mut dyn Read,
+    out: &Path,
+    base: &str,
+    bookname: &str,
+    limits: &Limits,
+    cancel: &AtomicBool,
+) -> Result<Vec<PathBuf>, UnpackError> {
     let reserved = Names::new(out, base).all();
     let index_tmp = out.join(format!("{base}.index.tmp"));
     let dz_tmp = out.join(format!("{base}.dict.dz.tmp"));
     let (mut index_stem, mut dz_stem): (Option<String>, Option<String>) = (None, None);
     let mut docs = Vec::new();
     let r = walk(stream, limits, cancel, &mut |rel, size, r| {
-        let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let parts: Vec<String> = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
         let p: Vec<&str> = parts.iter().map(|s| s.as_str()).collect();
         match p.as_slice() {
             ["usr", "share", "dictd", file] => {
@@ -591,15 +734,30 @@ pub fn unpack(
 ) -> Result<Unpacked, UnpackError> {
     let file = File::open(archive).map_err(|e| UnpackError::Archive(ArchiveError::Io(e)))?;
     let n = Arc::new(AtomicU64::new(0));
-    let src = CountRead { inner: file, n: n.clone() };
+    let src = CountRead {
+        inner: file,
+        n: n.clone(),
+    };
     let stream: Box<dyn Read> = match format {
         Format::StardictTarXz => Box::new(xz_reader(src)),
         Format::StardictTarGz => Box::new(gz_reader(src)),
         Format::DictdDeb => deb_data(src)?,
     };
-    let mut ticker = Ticker { inner: stream, n: n.clone(), last: 0, progress };
+    let mut ticker = Ticker {
+        inner: stream,
+        n: n.clone(),
+        last: 0,
+        progress,
+    };
     let docs = match format {
-        Format::DictdDeb => dictd_walk(&mut ticker, out, base, bookname.unwrap_or(base), limits, cancel)?,
+        Format::DictdDeb => dictd_walk(
+            &mut ticker,
+            out,
+            base,
+            bookname.unwrap_or(base),
+            limits,
+            cancel,
+        )?,
         _ => stardict_walk(&mut ticker, out, base, limits, cancel)?,
     };
     drop(ticker.inner);
@@ -618,7 +776,12 @@ pub fn unpack(
     for e in fs::read_dir(out).map_err(wio)?.flatten() {
         bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
     }
-    Ok(Unpacked { ifo, docs, bytes, words })
+    Ok(Unpacked {
+        ifo,
+        docs,
+        bytes,
+        words,
+    })
 }
 
 #[cfg(test)]
@@ -633,7 +796,9 @@ mod tests {
     fn inflate_chunk(comp: &[u8]) -> (Vec<u8>, bool) {
         let mut d = flate2::Decompress::new(false);
         let mut out = Vec::with_capacity(CHLEN + 1024);
-        let st = d.decompress_vec(comp, &mut out, flate2::FlushDecompress::Sync).expect("chunk inflates");
+        let st = d
+            .decompress_vec(comp, &mut out, flate2::FlushDecompress::Sync)
+            .expect("chunk inflates");
         assert_eq!(d.total_in() as usize, comp.len(), "whole chunk consumed");
         (out, st == Status::StreamEnd)
     }
@@ -676,12 +841,29 @@ mod tests {
         format!("StarDict's dict ifo file\nversion=2.4.2\nbookname={name}\nwordcount={n}\nidxfilesize={idx_len}\nsametypesequence=m\n").into_bytes()
     }
 
-    fn run(format: Format, archive: &Path, out: &Path, base: &str) -> Result<Unpacked, UnpackError> {
-        unpack(format, archive, out, base, Some("Test Book"), &Limits::default(), &mut |_| {}, &no_cancel())
+    fn run(
+        format: Format,
+        archive: &Path,
+        out: &Path,
+        base: &str,
+    ) -> Result<Unpacked, UnpackError> {
+        unpack(
+            format,
+            archive,
+            out,
+            base,
+            Some("Test Book"),
+            &Limits::default(),
+            &mut |_| {},
+            &no_cancel(),
+        )
     }
 
     fn listing(d: &Path) -> Vec<String> {
-        let mut v: Vec<String> = fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         v.sort();
         v
     }
@@ -738,9 +920,25 @@ mod tests {
 
     #[test]
     fn dictzip_round_trips() {
-        let comp = |n: usize| -> Vec<u8> { (0..n).map(|i| b"the quick brown fox jumps over the lazy dog. "[(i * 7 / 3) % 45]).collect() };
-        let sizes = [0, 1, CHLEN - 1, CHLEN, CHLEN + 1, 2 * CHLEN, 3 * CHLEN + 17, 700_000];
-        for (kind, gen) in [("compressible", &comp as &dyn Fn(usize) -> Vec<u8>), ("random", &|n| rng(n as u64 + 5, n))] {
+        let comp = |n: usize| -> Vec<u8> {
+            (0..n)
+                .map(|i| b"the quick brown fox jumps over the lazy dog. "[(i * 7 / 3) % 45])
+                .collect()
+        };
+        let sizes = [
+            0,
+            1,
+            CHLEN - 1,
+            CHLEN,
+            CHLEN + 1,
+            2 * CHLEN,
+            3 * CHLEN + 17,
+            700_000,
+        ];
+        for (kind, gen) in [
+            ("compressible", &comp as &dyn Fn(usize) -> Vec<u8>),
+            ("random", &|n| rng(n as u64 + 5, n)),
+        ] {
             for &n in &sizes {
                 let data = gen(n);
                 let dz = dz_bytes(&data);
@@ -755,13 +953,20 @@ mod tests {
                 for c in 0..starts.len() - 1 {
                     let (raw, proper) = inflate_chunk(&dz[starts[c]..starts[c + 1]]);
                     // Only the last chunk is finished.
-                    assert_eq!(proper, c + 1 == starts.len() - 1, "{kind} {n}: chunk {c} end");
+                    assert_eq!(
+                        proper,
+                        c + 1 == starts.len() - 1,
+                        "{kind} {n}: chunk {c} end"
+                    );
                     let from = (c * CHLEN).min(n);
                     let to = ((c + 1) * CHLEN).min(n);
                     assert!(raw == data[from..to], "{kind} {n}: chunk {c}");
                 }
                 if kind == "random" && n >= CHLEN {
-                    let biggest = (0..starts.len() - 1).map(|c| starts[c + 1] - starts[c]).max().unwrap();
+                    let biggest = (0..starts.len() - 1)
+                        .map(|c| starts[c + 1] - starts[c])
+                        .max()
+                        .unwrap();
                     assert!(biggest < 65535, "incompressible chunk {biggest}");
                 }
             }
@@ -770,7 +975,9 @@ mod tests {
 
     #[test]
     fn dictzip_passes_gzip_t() {
-        let Ok(st) = Command::new("gzip").arg("--version").output() else { return };
+        let Ok(st) = Command::new("gzip").arg("--version").output() else {
+            return;
+        };
         if !st.status.success() {
             return;
         }
@@ -782,7 +989,11 @@ mod tests {
             let p = d.path().join(format!("t{i}.dz"));
             dictzip_write(&mut &dat[..], dat.len() as u64, &p, &no_cancel()).unwrap();
             let o = Command::new("gzip").arg("-t").arg(&p).output().unwrap();
-            assert!(o.status.success(), "gzip -t: {}", String::from_utf8_lossy(&o.stderr));
+            assert!(
+                o.status.success(),
+                "gzip -t: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
             let o = Command::new("gzip").arg("-dc").arg(&p).output().unwrap();
             assert!(o.stdout == *dat);
         }
@@ -793,9 +1004,17 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("x.dz");
         let r = dictzip_write(&mut &[1u8; 10][..], 100, &p, &no_cancel());
-        assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))), "{r:?}");
+        assert!(
+            matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))),
+            "{r:?}"
+        );
         // More chunks than the table can hold: refused before anything is read.
-        let r = dictzip_write(&mut io::empty(), (MAX_CHUNKS + 1) * CHLEN as u64, &p, &no_cancel());
+        let r = dictzip_write(
+            &mut io::empty(),
+            (MAX_CHUNKS + 1) * CHLEN as u64,
+            &p,
+            &no_cancel(),
+        );
         assert!(matches!(r, Err(UnpackError::Corrupt(_))));
         let r = dictzip_write(&mut &[1u8; 10][..], 10, &p, &AtomicBool::new(true));
         assert!(matches!(r, Err(UnpackError::Cancelled)));
@@ -806,7 +1025,12 @@ mod tests {
         if !Path::new("/dev/full").exists() {
             return;
         }
-        let r = dictzip_write(&mut &[7u8; 1000][..], 1000, Path::new("/dev/full"), &no_cancel());
+        let r = dictzip_write(
+            &mut &[7u8; 1000][..],
+            1000,
+            Path::new("/dev/full"),
+            &no_cancel(),
+        );
         assert!(matches!(r, Err(UnpackError::NoSpace)), "{r:?}");
     }
 
@@ -827,13 +1051,19 @@ mod tests {
     fn stardict_files(n: usize) -> (Files, Vec<(String, String)>) {
         let (idx, dict, words) = make_dict(n);
         let files = vec![
-            ("eng-foo/eng-foo.ifo".to_string(), ifo_text("Foo", n, idx.len())),
+            (
+                "eng-foo/eng-foo.ifo".to_string(),
+                ifo_text("Foo", n, idx.len()),
+            ),
             ("eng-foo/eng-foo.idx.gz".to_string(), gz(&idx)),
             ("eng-foo/eng-foo.dict".to_string(), dict),
             ("eng-foo/README".to_string(), Vec::new()),
             ("eng-foo/COPYING".to_string(), b"GPL text".to_vec()),
             ("eng-foo/INSTALL".to_string(), b"ignore me".to_vec()),
-            ("eng-foo/sub/COPYING".to_string(), b"second licence".to_vec()),
+            (
+                "eng-foo/sub/COPYING".to_string(),
+                b"second licence".to_vec(),
+            ),
         ];
         (files, words)
     }
@@ -849,13 +1079,32 @@ mod tests {
         let a = Area::new();
         let arch = a.archive(&xzd);
         let mut calls = Vec::new();
-        let u = unpack(Format::StardictTarXz, &arch, &a.out(), "foo", None, &Limits::default(), &mut |d| calls.push(d), &no_cancel()).unwrap();
-        assert_eq!(listing(&a.out()), ["COPYING", "COPYING-2", "foo.dict", "foo.idx", "foo.ifo"]);
+        let u = unpack(
+            Format::StardictTarXz,
+            &arch,
+            &a.out(),
+            "foo",
+            None,
+            &Limits::default(),
+            &mut |d| calls.push(d),
+            &no_cancel(),
+        )
+        .unwrap();
+        assert_eq!(
+            listing(&a.out()),
+            ["COPYING", "COPYING-2", "foo.dict", "foo.idx", "foo.ifo"]
+        );
         assert!(fs::read(a.out().join("foo.dict")).unwrap() == files[2].1);
         assert_eq!(u.words, 3000);
         assert_eq!(u.docs.len(), 2);
-        assert_eq!(fs::read(a.out().join("COPYING-2")).unwrap(), b"second licence");
-        let total: u64 = listing(&a.out()).iter().map(|n| fs::metadata(a.out().join(n)).unwrap().len()).sum();
+        assert_eq!(
+            fs::read(a.out().join("COPYING-2")).unwrap(),
+            b"second licence"
+        );
+        let total: u64 = listing(&a.out())
+            .iter()
+            .map(|n| fs::metadata(a.out().join(n)).unwrap().len())
+            .sum();
         assert_eq!(u.bytes, total);
         assert_eq!(*calls.last().unwrap(), xzd.len() as u64);
         assert!(calls.windows(2).all(|w| w[0] <= w[1]));
@@ -885,14 +1134,19 @@ mod tests {
             let a = Area::new();
             let arch = a.archive(&gz(&tar_of(&as_refs(&files))));
             let u = run(Format::StardictTarGz, &arch, &a.out(), "d").unwrap();
-            assert_eq!(listing(&a.out()), ["LICENSE.txt", "d.dict", "d.idx", "d.ifo", "d.syn"]);
+            assert_eq!(
+                listing(&a.out()),
+                ["LICENSE.txt", "d.dict", "d.idx", "d.ifo", "d.syn"]
+            );
             assert!(fs::read(a.out().join("d.dict")).unwrap() == dict);
             let d = rosie_dict::Dictionary::open(&u.ifo).unwrap();
             assert_eq!(d.word_count(), 1500);
             assert_eq!(fs::read(a.out().join("d.syn")).unwrap(), syn);
             assert_eq!(lookup_text(&u.ifo, "w1499"), words[1499].1.trim());
             assert_eq!(lookup_text(&u.ifo, "w0007"), words[7].1.trim());
-            assert!(listing(&a.out()).iter().all(|n| !n.ends_with(".plain") && !n.ends_with(".new")));
+            assert!(listing(&a.out())
+                .iter()
+                .all(|n| !n.ends_with(".plain") && !n.ends_with(".new")));
         }
     }
 
@@ -902,17 +1156,26 @@ mod tests {
         files.push(("other/other.ifo".into(), ifo_text("O", 1, 1)));
         let a = Area::new();
         let arch = a.archive(&xz(&tar_of(&as_refs(&files))));
-        assert!(matches!(run(Format::StardictTarXz, &arch, &a.out(), "foo"), Err(UnpackError::Many)));
+        assert!(matches!(
+            run(Format::StardictTarXz, &arch, &a.out(), "foo"),
+            Err(UnpackError::Many)
+        ));
 
         let (mut files, _) = stardict_files(10);
         files.retain(|(n, _)| !n.ends_with(".dict"));
         let a = Area::new();
         let arch = a.archive(&xz(&tar_of(&as_refs(&files))));
-        assert!(matches!(run(Format::StardictTarXz, &arch, &a.out(), "foo"), Err(UnpackError::NoDictionary)));
+        assert!(matches!(
+            run(Format::StardictTarXz, &arch, &a.out(), "foo"),
+            Err(UnpackError::NoDictionary)
+        ));
 
         let a = Area::new();
         let arch = a.archive(&xz(&tar_of(&[("readme", b"just docs")])));
-        assert!(matches!(run(Format::StardictTarXz, &arch, &a.out(), "foo"), Err(UnpackError::NoDictionary)));
+        assert!(matches!(
+            run(Format::StardictTarXz, &arch, &a.out(), "foo"),
+            Err(UnpackError::NoDictionary)
+        ));
     }
 
     #[test]
@@ -925,13 +1188,28 @@ mod tests {
             let a = Area::new();
             let arch = a.archive(&gz(&tar_of(&as_refs(&f))));
             let r = run(Format::StardictTarGz, &arch, &a.out(), "foo");
-            assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Unsafe(_)))), "{bad}: {r:?}");
+            assert!(
+                matches!(r, Err(UnpackError::Archive(ArchiveError::Unsafe(_)))),
+                "{bad}: {r:?}"
+            );
             a.untouched();
         }
         // A symlink named like the .ifo, a hard link, a device: skipped, never created.
         let mut b = tar::Builder::new(Vec::new());
-        raw_entry(&mut b, "x/x.ifo", tar::EntryType::Symlink, Some("/etc/passwd"), b"");
-        raw_entry(&mut b, "x/x.idx", tar::EntryType::Link, Some("x/other"), b"");
+        raw_entry(
+            &mut b,
+            "x/x.ifo",
+            tar::EntryType::Symlink,
+            Some("/etc/passwd"),
+            b"",
+        );
+        raw_entry(
+            &mut b,
+            "x/x.idx",
+            tar::EntryType::Link,
+            Some("x/other"),
+            b"",
+        );
         raw_entry(&mut b, "x/x.dict", tar::EntryType::Char, None, b"");
         let a = Area::new();
         let arch = a.archive(&gz(&b.into_inner().unwrap()));
@@ -943,14 +1221,37 @@ mod tests {
         let a = Area::new();
         let arch = a.archive(&gz(&tar_of(&as_refs(&files))));
         for lim in [
-            Limits { max_file: 100, ..Limits::default() },
-            Limits { max_total: 100, ..Limits::default() },
-            Limits { max_entries: 3, ..Limits::default() },
+            Limits {
+                max_file: 100,
+                ..Limits::default()
+            },
+            Limits {
+                max_total: 100,
+                ..Limits::default()
+            },
+            Limits {
+                max_entries: 3,
+                ..Limits::default()
+            },
         ] {
-            let r = unpack(Format::StardictTarGz, &arch, &a.out(), "foo", None, &lim, &mut |_| {}, &no_cancel());
-            assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::TooLarge))), "{r:?}");
+            let r = unpack(
+                Format::StardictTarGz,
+                &arch,
+                &a.out(),
+                "foo",
+                None,
+                &lim,
+                &mut |_| {},
+                &no_cancel(),
+            );
+            assert!(
+                matches!(r, Err(UnpackError::Archive(ArchiveError::TooLarge))),
+                "{r:?}"
+            );
         }
-        assert!(UnpackError::Archive(ArchiveError::TooLarge).message().contains("too large"));
+        assert!(UnpackError::Archive(ArchiveError::TooLarge)
+            .message()
+            .contains("too large"));
     }
 
     #[test]
@@ -961,37 +1262,65 @@ mod tests {
         let a = Area::new();
         let arch = a.archive(&good[..good.len() / 2]);
         let r = run(Format::StardictTarXz, &arch, &a.out(), "foo");
-        assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))), "truncated xz {r:?}");
+        assert!(
+            matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))),
+            "truncated xz {r:?}"
+        );
         let mut bad = good.clone();
         for b in &mut bad[300..340] {
             *b ^= 0xa5;
         }
         let arch = a.archive(&bad);
         let r = run(Format::StardictTarXz, &arch, &a.out(), "foo");
-        assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))), "corrupt xz {r:?}");
+        assert!(
+            matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))),
+            "corrupt xz {r:?}"
+        );
         let arch = a.archive(&gz(&tar[..tar.len() / 2]));
         let r = run(Format::StardictTarGz, &arch, &a.out(), "foo");
-        assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))), "truncated tar {r:?}");
+        assert!(
+            matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))),
+            "truncated tar {r:?}"
+        );
         let arch = a.archive(b"this is not an archive");
-        for f in [Format::StardictTarXz, Format::StardictTarGz, Format::DictdDeb] {
+        for f in [
+            Format::StardictTarXz,
+            Format::StardictTarGz,
+            Format::DictdDeb,
+        ] {
             assert!(run(f, &arch, &a.out(), "foo").is_err());
         }
-        assert!(!UnpackError::Archive(ArchiveError::Corrupt("x".into())).message().is_empty());
+        assert!(!UnpackError::Archive(ArchiveError::Corrupt("x".into()))
+            .message()
+            .is_empty());
     }
 
     #[test]
     fn cancel_midway() {
         let big = rng(11, 3_000_000);
         let ifo = ifo_text("Big", 1, 8);
-        let tar = tar_of(&[("b.ifo", &ifo), ("b.idx", b"a\0\0\0\0\0\0\0\0\x01"), ("b.dict", &big)]);
+        let tar = tar_of(&[
+            ("b.ifo", &ifo),
+            ("b.idx", b"a\0\0\0\0\0\0\0\0\x01"),
+            ("b.dict", &big),
+        ]);
         let a = Area::new();
         let arch = a.archive(&gz(&tar));
         let cancel = AtomicBool::new(false);
         let mut ticks = 0;
-        let r = unpack(Format::StardictTarGz, &arch, &a.out(), "b", None, &Limits::default(), &mut |_| {
-            ticks += 1;
-            cancel.store(true, Ordering::Relaxed);
-        }, &cancel);
+        let r = unpack(
+            Format::StardictTarGz,
+            &arch,
+            &a.out(),
+            "b",
+            None,
+            &Limits::default(),
+            &mut |_| {
+                ticks += 1;
+                cancel.store(true, Ordering::Relaxed);
+            },
+            &cancel,
+        );
         assert!(ticks >= 1);
         assert!(matches!(r, Err(UnpackError::Cancelled)), "{r:?}");
         assert!(UnpackError::Cancelled.message().contains("ancel"));
@@ -1017,7 +1346,11 @@ mod tests {
         let (mut index, mut dict) = (String::new(), Vec::new());
         index.push_str(&format!("00-database-short\t{}\t{}\n", b64e(0), b64e(3)));
         for (w, d) in entries {
-            index.push_str(&format!("{w}\t{}\t{}\n", b64e(dict.len() as u64), b64e(d.len() as u64)));
+            index.push_str(&format!(
+                "{w}\t{}\t{}\n",
+                b64e(dict.len() as u64),
+                b64e(d.len() as u64)
+            ));
             dict.extend_from_slice(d.as_bytes());
         }
         index.push_str("00database-info\t0\t0\nbroken line without tabs\nbad\t!!!\t???\n");
@@ -1025,27 +1358,57 @@ mod tests {
         let tar = tar_of(&[
             ("./usr/share/dictd/x.index", index.as_bytes()),
             ("./usr/share/dictd/x.dict.dz", &dz),
-            (&format!("./usr/share/doc/{pkg}/copyright"), b"Licence: free"),
+            (
+                &format!("./usr/share/doc/{pkg}/copyright"),
+                b"Licence: free",
+            ),
             ("./usr/share/doc/other/changelog", b"nope"),
         ]);
         let data = if comp == "xz" { xz(&tar) } else { tar };
-        let name = if comp == "xz" { "data.tar.xz" } else { "data.tar" };
-        (ar_of(&[("debian-binary", b"2.0\n"), ("control.tar.xz", &xz(&tar_of(&[("./control", b"Package: x\n")]))), (name, &data)]), dict)
+        let name = if comp == "xz" {
+            "data.tar.xz"
+        } else {
+            "data.tar"
+        };
+        (
+            ar_of(&[
+                ("debian-binary", b"2.0\n"),
+                (
+                    "control.tar.xz",
+                    &xz(&tar_of(&[("./control", b"Package: x\n")])),
+                ),
+                (name, &data),
+            ]),
+            dict,
+        )
     }
 
     #[test]
     fn dictd_deb_converts_and_opens() {
-        let entries = [("house", "a building"), ("Apple", "a fruit"), ("banana", "yellow fruit"), ("apple", "lowercase apple"), ("Zebra", "striped")];
+        let entries = [
+            ("house", "a building"),
+            ("Apple", "a fruit"),
+            ("banana", "yellow fruit"),
+            ("apple", "lowercase apple"),
+            ("Zebra", "striped"),
+        ];
         for comp in ["xz", "plain"] {
             let (deb, _) = dictd_deb(&entries, "dict-x", comp);
             let a = Area::new();
             let arch = a.archive(&deb);
             let u = run(Format::DictdDeb, &arch, &a.out(), "devil").unwrap();
-            assert_eq!(listing(&a.out()), ["copyright", "devil.dict", "devil.idx", "devil.ifo"]);
+            assert_eq!(
+                listing(&a.out()),
+                ["copyright", "devil.dict", "devil.idx", "devil.ifo"]
+            );
             assert_eq!(u.words, 5);
             assert_eq!(u.docs.len(), 1);
             let ifo = fs::read_to_string(&u.ifo).unwrap();
-            assert!(ifo.contains("bookname=Test Book\n") && ifo.contains("wordcount=5\n") && ifo.contains("sametypesequence=m\n"));
+            assert!(
+                ifo.contains("bookname=Test Book\n")
+                    && ifo.contains("wordcount=5\n")
+                    && ifo.contains("sametypesequence=m\n")
+            );
             let idx = fs::read(a.out().join("devil.idx")).unwrap();
             assert!(ifo.contains(&format!("idxfilesize={}\n", idx.len())));
             // Mixed case order: case-insensitive, ties bytewise (uppercase first).
@@ -1069,15 +1432,32 @@ mod tests {
     fn dictd_deb_problems() {
         let (deb, _) = dictd_deb(&[("a", "b")], "p", "xz");
         // data.tar.zst
-        let zst = ar_of(&[("debian-binary", b"2.0\n"), ("data.tar.zst", b"\x28\xb5\x2f\xfd....")]);
+        let zst = ar_of(&[
+            ("debian-binary", b"2.0\n"),
+            ("data.tar.zst", b"\x28\xb5\x2f\xfd...."),
+        ]);
         let a = Area::new();
         let r = run(Format::DictdDeb, &a.archive(&zst), &a.out(), "d");
-        assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(m))) if m == "unsupported package compression"), "zst");
+        assert!(
+            matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(m))) if m == "unsupported package compression"),
+            "zst"
+        );
         // Truncated deb.
-        let r = run(Format::DictdDeb, &a.archive(&deb[..deb.len() - 40]), &a.out(), "d");
-        assert!(matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))), "{r:?}");
+        let r = run(
+            Format::DictdDeb,
+            &a.archive(&deb[..deb.len() - 40]),
+            &a.out(),
+            "d",
+        );
+        assert!(
+            matches!(r, Err(UnpackError::Archive(ArchiveError::Corrupt(_)))),
+            "{r:?}"
+        );
         // Two databases.
-        let tar = tar_of(&[("./usr/share/dictd/a.index", b"x\t0\t1\n"), ("./usr/share/dictd/b.index", b"x\t0\t1\n")]);
+        let tar = tar_of(&[
+            ("./usr/share/dictd/a.index", b"x\t0\t1\n"),
+            ("./usr/share/dictd/b.index", b"x\t0\t1\n"),
+        ]);
         let two = ar_of(&[("debian-binary", b"2.0\n"), ("data.tar.xz", &xz(&tar))]);
         let r = run(Format::DictdDeb, &a.archive(&two), &a.out(), "d");
         assert!(matches!(r, Err(UnpackError::Many)), "{r:?}");
@@ -1094,7 +1474,15 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let dz = d.path().join("in.dz");
         fs::write(&dz, dz_bytes(b"hello")).unwrap();
-        let index = format!("big\t{}\t{}\nsmall\t{}\t{}\n\tAA\tAB\nno\ttab\n{}\tAA\tAB\nlong\t{}\tAB\n", b64e(5_000_000_000), b64e(5), b64e(0), b64e(5), "x".repeat(300), "A".repeat(20));
+        let index = format!(
+            "big\t{}\t{}\nsmall\t{}\t{}\n\tAA\tAB\nno\ttab\n{}\tAA\tAB\nlong\t{}\tAB\n",
+            b64e(5_000_000_000),
+            b64e(5),
+            b64e(0),
+            b64e(5),
+            "x".repeat(300),
+            "A".repeat(20)
+        );
         let mut r = io::Cursor::new(index.into_bytes());
         let n = dictd_to_stardict(&mut r, &dz, d.path(), "z", "Bk\nname").unwrap();
         assert_eq!(n, 2);
@@ -1113,7 +1501,10 @@ mod tests {
         let dz = d.path().join("in.dz");
         fs::write(&dz, b"definitely not gzip data").unwrap();
         let mut r = io::Cursor::new(b"a\tA\tB\n".to_vec());
-        assert!(matches!(dictd_to_stardict(&mut r, &dz, d.path(), "z", "n"), Err(UnpackError::Archive(ArchiveError::Corrupt(_)))));
+        assert!(matches!(
+            dictd_to_stardict(&mut r, &dz, d.path(), "z", "n"),
+            Err(UnpackError::Archive(ArchiveError::Corrupt(_)))
+        ));
     }
 
     // ---- the real downloads ----
@@ -1134,9 +1525,26 @@ mod tests {
             let d = tempfile::tempdir().unwrap();
             let t = std::time::Instant::now();
             let mut last = 0;
-            let u = unpack(format, &arch, d.path(), name, Some(name), &Limits::default(), &mut |n| last = n, &no_cancel()).unwrap();
+            let u = unpack(
+                format,
+                &arch,
+                d.path(),
+                name,
+                Some(name),
+                &Limits::default(),
+                &mut |n| last = n,
+                &no_cancel(),
+            )
+            .unwrap();
             let el = t.elapsed();
-            eprintln!("{name}: {:?} archive {} B (progress {last}), out {} B, {} words, {:?}", el, fs::metadata(&arch).unwrap().len(), u.bytes, u.words, listing(d.path()));
+            eprintln!(
+                "{name}: {:?} archive {} B (progress {last}), out {} B, {} words, {:?}",
+                el,
+                fs::metadata(&arch).unwrap().len(),
+                u.bytes,
+                u.words,
+                listing(d.path())
+            );
             for n in listing(d.path()) {
                 eprintln!("   {n}: {}", fs::metadata(d.path().join(&n)).unwrap().len());
             }
@@ -1144,7 +1552,13 @@ mod tests {
             let _ = dict;
             let text = lookup_text(&u.ifo, word);
             assert!(!text.is_empty(), "{word} not found");
-            eprintln!("   {word}: {}", text.chars().take(80).collect::<String>().replace('\n', " | "));
+            eprintln!(
+                "   {word}: {}",
+                text.chars()
+                    .take(80)
+                    .collect::<String>()
+                    .replace('\n', " | ")
+            );
         }
     }
 }

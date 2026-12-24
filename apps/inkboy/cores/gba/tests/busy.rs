@@ -13,7 +13,11 @@ fn run(recompile: bool) -> (u32, u32, Vec<u16>) {
         gba.run_frame(i == 119);
     }
     // The program keeps a running checksum and how many times it went round.
-    (gba.peek(0x0203_FFF0), gba.peek(0x0203_FFF4), gba.frame().to_vec())
+    (
+        gba.peek(0x0203_FFF0),
+        gba.peek(0x0203_FFF4),
+        gba.frame().to_vec(),
+    )
 }
 
 #[test]

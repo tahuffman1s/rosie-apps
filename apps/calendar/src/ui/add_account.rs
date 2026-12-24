@@ -98,7 +98,9 @@ impl AddForm {
 impl CalApp {
     pub(super) fn form_msg(&mut self, msg: Msg, now: i64) -> Flow {
         let _ = now;
-        let Screen::AddAccount(f) = &mut self.screen else { return Flow::Stay };
+        let Screen::AddAccount(f) = &mut self.screen else {
+            return Flow::Stay;
+        };
         match msg {
             Msg::FormFocus(fld, i) => f.focus_at(fld, Some(i)),
             Msg::Key(k) => f.key(k),
@@ -108,7 +110,9 @@ impl CalApp {
                     return Flow::Stay;
                 }
                 if f.server.trim().is_empty() {
-                    f.status = FormStatus::Failed("Enter the server address or your e-mail address.".into());
+                    f.status = FormStatus::Failed(
+                        "Enter the server address or your e-mail address.".into(),
+                    );
                 } else if let Some(svc) = self.remote.svc.clone() {
                     f.status = FormStatus::Working("Contacting the server\u{2026}".into());
                     if msg == Msg::FormTest {
@@ -128,7 +132,10 @@ impl CalApp {
     pub(super) fn add_view(&self, cx: &Ctx, f: &AddForm) -> El<Msg> {
         let field = |fld: Field, value: &str, ph: &str| {
             let on = f.focus == Some(fld);
-            let mut t = text_field(value, ph).focused(on).on_tap_at(move |i| Msg::FormFocus(fld, i)).masked(fld == Field::Pass);
+            let mut t = text_field(value, ph)
+                .focused(on)
+                .on_tap_at(move |i| Msg::FormFocus(fld, i))
+                .masked(fld == Field::Pass);
             if on {
                 t = t.cursor(f.cursor);
             }
@@ -156,7 +163,16 @@ impl CalApp {
                 .fixed(FIELD_H, pass.el());
             // The fields keep the page margin; the keyboard goes edge to edge, as in every app.
             let col = column(vec![]).push(col.el()).spacer();
-            let col = if cx.has_keyboard() { col } else { col.push(keyboard(f.kb, Msg::Key).cursor_keys(true).enter_label(if last { "Done" } else { "Next" }).el()) };
+            let col = if cx.has_keyboard() {
+                col
+            } else {
+                col.push(
+                    keyboard(f.kb, Msg::Key)
+                        .cursor_keys(true)
+                        .enter_label(if last { "Done" } else { "Next" })
+                        .el(),
+                )
+            };
             return app_frame(cx, "Add account", Msg::Back, col.el());
         }
         let caption = |s: &str, lines: usize| label(s, CAPTION).lines(lines).el();
@@ -174,14 +190,24 @@ impl CalApp {
                 row(vec![])
                     .gap(S)
                     .cross(Cross::Center)
-                    .flex(1, label("Allow plain http (local servers only)", BODY).lines(1).el())
+                    .flex(
+                        1,
+                        label("Allow plain http (local servers only)", BODY)
+                            .lines(1)
+                            .el(),
+                    )
                     .item(Size::Auto, toggle(f.allow_http, Msg::FormToggleHttp).el())
                     .el(),
             );
         if f.allow_http {
             col = col.fixed(
                 72,
-                label("Your password and calendar travel unencrypted. Use only on your own network.", BODY).lines(2).el(),
+                label(
+                    "Your password and calendar travel unencrypted. Use only on your own network.",
+                    BODY,
+                )
+                .lines(2)
+                .el(),
             );
         }
         col = col
@@ -220,8 +246,18 @@ mod tests {
         let mut f = AddForm::default();
         f.focus = Some(Field::Pass);
         f.key(KeyPress::Char('~'));
-        let mods = Mods { shift: true, ..Mods::default() };
-        let k = TypedKey { code: 41, down: true, repeat: false, mods, ch: Some('~'), time_ms: 0 };
+        let mods = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        let k = TypedKey {
+            code: 41,
+            down: true,
+            repeat: false,
+            mods,
+            ch: Some('~'),
+            time_ms: 0,
+        };
         f.key(k.key_press().expect("a typed tilde is text"));
         assert_eq!(f.pass, "~~");
     }

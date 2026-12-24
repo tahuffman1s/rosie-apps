@@ -52,7 +52,9 @@ pub type TransportFactory = Arc<dyn Fn(bool) -> Arc<dyn Transport> + Send + Sync
 
 /// The real HTTP stack (ureq + rustls).
 pub fn default_transport_factory() -> TransportFactory {
-    Arc::new(|allow_http| Arc::new(UreqTransport::new(HttpConfig::new(allow_http))) as Arc<dyn Transport>)
+    Arc::new(|allow_http| {
+        Arc::new(UreqTransport::new(HttpConfig::new(allow_http))) as Arc<dyn Transport>
+    })
 }
 
 /// Tunables; `Default` is what the app uses.
@@ -170,7 +172,12 @@ impl CalDav {
         CalDav::open_with(base_dir, conflict_dir, factory, Options::default())
     }
 
-    pub fn open_with(base_dir: &Path, conflict_dir: &Path, factory: TransportFactory, opts: Options) -> Result<CalDav> {
+    pub fn open_with(
+        base_dir: &Path,
+        conflict_dir: &Path,
+        factory: TransportFactory,
+        opts: Options,
+    ) -> Result<CalDav> {
         let accounts = AccountStore::load(base_dir)?;
         Ok(CalDav {
             inner: Arc::new(Inner {
@@ -334,8 +341,13 @@ impl CalDav {
         let ev = &ev;
         {
             let mut c = lock(&cache);
-            let href = c.href_for_uid(&ev.uid).ok_or_else(|| Error::NotFound(ev.uid.clone()))?;
-            let mut cal = c.get(&href).and_then(|e| e.cal.clone()).ok_or_else(|| Error::Invalid("event cannot be edited".into()))?;
+            let href = c
+                .href_for_uid(&ev.uid)
+                .ok_or_else(|| Error::NotFound(ev.uid.clone()))?;
+            let mut cal = c
+                .get(&href)
+                .and_then(|e| e.cal.clone())
+                .ok_or_else(|| Error::Invalid("event cannot be edited".into()))?;
             let mut replaced = false;
             for it in cal.items.iter_mut() {
                 if let Item::Event(e) = it {
@@ -361,7 +373,9 @@ impl CalDav {
         let (cache, _) = self.writable_cache(calendar_id)?;
         {
             let mut c = lock(&cache);
-            let href = c.href_for_uid(uid).ok_or_else(|| Error::NotFound(uid.to_string()))?;
+            let href = c
+                .href_for_uid(uid)
+                .ok_or_else(|| Error::NotFound(uid.to_string()))?;
             c.local_delete(&href);
             c.save_all()?;
         }
@@ -378,8 +392,13 @@ impl CalDav {
         let (dst, dcfg) = self.writable_cache(to)?;
         let (cal, shref) = {
             let c = lock(&src);
-            let href = c.href_for_uid(uid).ok_or_else(|| Error::NotFound(uid.to_string()))?;
-            let cal = c.get(&href).and_then(|e| e.cal.clone()).ok_or_else(|| Error::Invalid("event cannot be moved".into()))?;
+            let href = c
+                .href_for_uid(uid)
+                .ok_or_else(|| Error::NotFound(uid.to_string()))?;
+            let cal = c
+                .get(&href)
+                .and_then(|e| e.cal.clone())
+                .ok_or_else(|| Error::Invalid("event cannot be moved".into()))?;
             (cal, href)
         };
         let href = format!("{}{}", dir_href(&dcfg.href), uid_to_filename(uid)?);
@@ -406,8 +425,14 @@ impl CalDav {
         let (aid, hash) = split_id(calendar_id)?;
         {
             let mut a = lock(&self.inner.accounts);
-            let acc = a.get_mut(aid).ok_or_else(|| Error::NotFound(calendar_id.to_string()))?;
-            let cfg = acc.calendars.iter_mut().find(|c| c.hash() == hash).ok_or_else(|| Error::NotFound(calendar_id.to_string()))?;
+            let acc = a
+                .get_mut(aid)
+                .ok_or_else(|| Error::NotFound(calendar_id.to_string()))?;
+            let cfg = acc
+                .calendars
+                .iter_mut()
+                .find(|c| c.hash() == hash)
+                .ok_or_else(|| Error::NotFound(calendar_id.to_string()))?;
             cfg.visible = visible;
             a.save()?;
         }
@@ -420,7 +445,9 @@ impl CalDav {
     /// Remove an account with its password and caches. Refused while a sync runs.
     pub fn remove_account(&self, account_id: &str) -> Result<()> {
         if self.inner.syncing.load(Ordering::SeqCst) {
-            return Err(Error::Invalid("a sync is running; try again in a moment".into()));
+            return Err(Error::Invalid(
+                "a sync is running; try again in a moment".into(),
+            ));
         }
         lock(&self.inner.caches).retain(|k, _| !k.starts_with(&format!("{account_id}/")));
         lock(&self.inner.accounts).remove(account_id)
@@ -451,7 +478,10 @@ impl CalDav {
         if self.is_syncing() {
             return false;
         }
-        let has_visible = lock(&self.inner.accounts).accounts.iter().any(|a| a.calendars.iter().any(|c| c.visible));
+        let has_visible = lock(&self.inner.accounts)
+            .accounts
+            .iter()
+            .any(|a| a.calendars.iter().any(|c| c.visible));
         if !has_visible {
             return false;
         }
@@ -497,11 +527,25 @@ impl CalDav {
         self.spawn_discovery(input, username, password, allow_http, false);
     }
 
-    fn spawn_discovery(&self, input: &str, username: &str, password: &str, allow_http: bool, save: bool) {
+    fn spawn_discovery(
+        &self,
+        input: &str,
+        username: &str,
+        password: &str,
+        allow_http: bool,
+        save: bool,
+    ) {
         let inner = self.inner.clone();
-        let (input, username, pass) = (input.to_string(), username.to_string(), Secret::new(password));
+        let (input, username, pass) = (
+            input.to_string(),
+            username.to_string(),
+            Secret::new(password),
+        );
         std::thread::spawn(move || {
-            push_event(&inner, ServiceEvent::Progress("Contacting the server...".into()));
+            push_event(
+                &inner,
+                ServiceEvent::Progress("Contacting the server...".into()),
+            );
             let ev = match discover_account(&inner, &input, &username, pass, allow_http, save) {
                 Ok(e) => e,
                 Err(e) => ServiceEvent::AccountError(e),
@@ -516,7 +560,8 @@ fn push_event(inner: &Inner, e: ServiceEvent) {
 }
 
 fn split_id(id: &str) -> Result<(&str, &str)> {
-    id.split_once('/').ok_or_else(|| Error::NotFound(id.to_string()))
+    id.split_once('/')
+        .ok_or_else(|| Error::NotFound(id.to_string()))
 }
 
 fn cal_id(account: &str, c: &CalendarCfg) -> String {
@@ -524,7 +569,11 @@ fn cal_id(account: &str, c: &CalendarCfg) -> String {
 }
 
 fn dir_href(h: &str) -> String {
-    if h.ends_with('/') { h.to_string() } else { format!("{h}/") }
+    if h.ends_with('/') {
+        h.to_string()
+    } else {
+        format!("{h}/")
+    }
 }
 
 fn get_cache(inner: &Inner, id: &str) -> Result<(Arc<Mutex<Cache>>, String, CalendarCfg)> {
@@ -532,7 +581,12 @@ fn get_cache(inner: &Inner, id: &str) -> Result<(Arc<Mutex<Cache>>, String, Cale
     let (cfg, dir) = {
         let a = lock(&inner.accounts);
         let acc = a.get(aid).ok_or_else(|| Error::NotFound(id.to_string()))?;
-        let cfg = acc.calendars.iter().find(|c| c.hash() == hash).ok_or_else(|| Error::NotFound(id.to_string()))?.clone();
+        let cfg = acc
+            .calendars
+            .iter()
+            .find(|c| c.hash() == hash)
+            .ok_or_else(|| Error::NotFound(id.to_string()))?
+            .clone();
         let dir = a.calendar_dir(aid, &cfg);
         (cfg, dir)
     };
@@ -546,8 +600,15 @@ fn get_cache(inner: &Inner, id: &str) -> Result<(Arc<Mutex<Cache>>, String, Cale
 }
 
 fn session_for(inner: &Inner, acc: &Account) -> std::result::Result<Session, NetError> {
-    let pass = lock(&inner.accounts).password(&acc.id).map_err(|_| NetError::Auth)?;
-    Ok(Session::new((inner.factory)(acc.allow_http), &acc.username, pass, acc.allow_http))
+    let pass = lock(&inner.accounts)
+        .password(&acc.id)
+        .map_err(|_| NetError::Auth)?;
+    Ok(Session::new(
+        (inner.factory)(acc.allow_http),
+        &acc.username,
+        pass,
+        acc.allow_http,
+    ))
 }
 
 fn discover_account(
@@ -572,15 +633,21 @@ fn discover_account(
     let session = Session::new((inner.factory)(allow_http), &user, pass.clone(), allow_http);
     if !save {
         let cals = discovery::test_connection(&session, input, &opts)?;
-        return Ok(ServiceEvent::TestOk(cals.into_iter().map(|c| c.displayname).collect()));
+        return Ok(ServiceEvent::TestOk(
+            cals.into_iter().map(|c| c.displayname).collect(),
+        ));
     }
     let (acc, _cals) = discovery::discover(&session, input, &opts)?;
     let mut a = lock(&inner.accounts);
-    if a.accounts.iter().any(|x| x.home_url == acc.home_url && x.username == acc.username) {
+    if a.accounts
+        .iter()
+        .any(|x| x.home_url == acc.home_url && x.username == acc.username)
+    {
         return Err(NetError::Protocol("this account is already added".into()));
     }
     let id = acc.id.clone();
-    a.add(acc, &pass).map_err(|_| NetError::Protocol("cannot save the account".into()))?;
+    a.add(acc, &pass)
+        .map_err(|_| NetError::Protocol("cannot save the account".into()))?;
     Ok(ServiceEvent::AccountAdded(id))
 }
 
@@ -594,7 +661,12 @@ fn run_sync(inner: &Arc<Inner>, only: Option<&str>) -> SyncReport {
         now,
     };
     let mut total = SyncReport::default();
-    let accs: Vec<Account> = lock(&inner.accounts).accounts.iter().filter(|a| only.map(|o| o == a.id).unwrap_or(true)).cloned().collect();
+    let accs: Vec<Account> = lock(&inner.accounts)
+        .accounts
+        .iter()
+        .filter(|a| only.map(|o| o == a.id).unwrap_or(true))
+        .cloned()
+        .collect();
     for acc in accs {
         let session = match session_for(inner, &acc) {
             Ok(s) => s,
@@ -622,13 +694,19 @@ fn run_sync(inner: &Arc<Inner>, only: Option<&str>) -> SyncReport {
             }
         }
         for cal in acc.calendars.iter().filter(|c| c.visible) {
-            push_event(inner, ServiceEvent::Progress(format!("Syncing {}...", cal.displayname)));
+            push_event(
+                inner,
+                ServiceEvent::Progress(format!("Syncing {}...", cal.displayname)),
+            );
             let id = cal_id(&acc.id, cal);
             let cache = match get_cache(inner, &id) {
                 Ok((c, _, _)) => c,
                 Err(_) => continue,
             };
-            let target = Target { url: cal.url.clone(), name: cal.displayname.clone() };
+            let target = Target {
+                url: cal.url.clone(),
+                name: cal.displayname.clone(),
+            };
             let rep = sync_calendar(&session, &cache, &target, &cfg);
             {
                 let (ctag, token) = {
@@ -636,7 +714,10 @@ fn run_sync(inner: &Arc<Inner>, only: Option<&str>) -> SyncReport {
                     (c.meta.ctag.clone(), c.meta.sync_token.clone())
                 };
                 let mut a = lock(&inner.accounts);
-                if let Some(live) = a.get_mut(&acc.id).and_then(|x| x.calendars.iter_mut().find(|c| c.href == cal.href)) {
+                if let Some(live) = a
+                    .get_mut(&acc.id)
+                    .and_then(|x| x.calendars.iter_mut().find(|c| c.href == cal.href))
+                {
                     live.ctag = ctag;
                     live.sync_token = token;
                     match &rep.error {

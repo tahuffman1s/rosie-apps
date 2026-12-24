@@ -24,7 +24,10 @@ fn data(n: usize) -> Vec<u8> {
 }
 
 fn sha_hex(d: &[u8]) -> String {
-    Sha256::digest(d).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(d)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 struct Server {
@@ -55,7 +58,11 @@ fn read_request(s: &mut TcpStream) -> Option<(String, Option<u64>)> {
         if !k.eq_ignore_ascii_case("range") {
             return None;
         }
-        v.trim().strip_prefix("bytes=")?.trim_end_matches('-').parse().ok()
+        v.trim()
+            .strip_prefix("bytes=")?
+            .trim_end_matches('-')
+            .parse()
+            .ok()
     });
     Some((path, from))
 }
@@ -71,7 +78,9 @@ fn serve(body: Vec<u8>) -> Server {
             let body = body.clone();
             let drops = d2.clone();
             std::thread::spawn(move || {
-                let Some((path, from)) = read_request(&mut s) else { return };
+                let Some((path, from)) = read_request(&mut s) else {
+                    return;
+                };
                 match path.as_str() {
                     "/missing" => {
                         let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -83,7 +92,8 @@ fn serve(body: Vec<u8>) -> Server {
                         );
                     }
                     "/file" | "/drop" => {
-                        let first_drop = path == "/drop" && drops.fetch_add(1, Ordering::SeqCst) == 0;
+                        let first_drop =
+                            path == "/drop" && drops.fetch_add(1, Ordering::SeqCst) == 0;
                         let start = from.unwrap_or(0) as usize;
                         if start >= body.len() {
                             let _ = s.write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -102,12 +112,18 @@ fn serve(body: Vec<u8>) -> Server {
                             format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", part.len())
                         };
                         let _ = s.write_all(head.as_bytes());
-                        let send = if first_drop { part.len() / 2 } else { part.len() };
+                        let send = if first_drop {
+                            part.len() / 2
+                        } else {
+                            part.len()
+                        };
                         let _ = s.write_all(&part[..send]);
                         let _ = s.flush();
                     }
                     _ => {
-                        let _ = s.write_all(b"HTTP/1.1 500 Oops\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        let _ = s.write_all(
+                            b"HTTP/1.1 500 Oops\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
                     }
                 }
             });
@@ -139,7 +155,10 @@ fn range_gives_206() {
     let s = serve(d.clone());
     let t = UreqTransport::new().allow_http();
     let r = t.get(&s.url("/file"), 40_000).unwrap();
-    assert_eq!((r.status, r.len, r.range_start), (206, Some(60_000), Some(40_000)));
+    assert_eq!(
+        (r.status, r.len, r.range_start),
+        (206, Some(60_000), Some(40_000))
+    );
     assert_eq!(read_all(r).unwrap(), d[40_000..]);
     let r = t.get(&s.url("/file"), 100_000).unwrap();
     assert_eq!(r.status, 416);
@@ -156,7 +175,8 @@ fn not_found_is_a_response() {
 #[test]
 fn stalled_server_times_out() {
     let s = serve(vec![]);
-    let t = UreqTransport::with_timeouts(Duration::from_secs(2), Duration::from_millis(300)).allow_http();
+    let t = UreqTransport::with_timeouts(Duration::from_secs(2), Duration::from_millis(300))
+        .allow_http();
     let started = std::time::Instant::now();
     assert!(matches!(t.get(&s.url("/stall"), 0), Err(NetError::Timeout)));
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -164,9 +184,16 @@ fn stalled_server_times_out() {
 
 #[test]
 fn connection_refused_is_offline() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let t = UreqTransport::new().allow_http();
-    assert!(matches!(t.get(&format!("http://127.0.0.1:{port}/x"), 0), Err(NetError::Offline)));
+    assert!(matches!(
+        t.get(&format!("http://127.0.0.1:{port}/x"), 0),
+        Err(NetError::Offline)
+    ));
 }
 
 #[test]
@@ -198,14 +225,36 @@ fn fetch_verified_through_a_dropped_connection() {
     let free = |p: &Path| free_space(p);
     let cancel = AtomicBool::new(false);
 
-    let e = fetch_verified(&t, &urls, 500_000, &sha, &dest, 0, &free, &mut |_| {}, &cancel).unwrap_err();
+    let e = fetch_verified(
+        &t,
+        &urls,
+        500_000,
+        &sha,
+        &dest,
+        0,
+        &free,
+        &mut |_| {},
+        &cancel,
+    )
+    .unwrap_err();
     assert!(matches!(e, DownloadError::Net(_)), "{e:?}");
     let part = dir.join("dict.bin.part");
     let have = std::fs::metadata(&part).unwrap().len();
     assert!(have > 0 && have < 500_000, "{have}");
     assert!(!dest.exists());
 
-    fetch_verified(&t, &urls, 500_000, &sha, &dest, 0, &free, &mut |_| {}, &cancel).unwrap();
+    fetch_verified(
+        &t,
+        &urls,
+        500_000,
+        &sha,
+        &dest,
+        0,
+        &free,
+        &mut |_| {},
+        &cancel,
+    )
+    .unwrap();
     assert_eq!(s.drops.load(Ordering::SeqCst), 2);
     assert_eq!(std::fs::read(&dest).unwrap(), d);
     assert_eq!(sha256_file(&dest).unwrap(), sha);
@@ -214,7 +263,11 @@ fn fetch_verified_through_a_dropped_connection() {
 }
 
 fn tempfile_dir() -> std::path::PathBuf {
-    let p = std::env::temp_dir().join(format!("rosie-dict-http-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let p = std::env::temp_dir().join(format!(
+        "rosie-dict-http-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p
@@ -227,11 +280,25 @@ fn real(url: &str, size: u64, expect: Option<&str>) {
     let sha = expect.map(str::to_string).unwrap_or_default();
     let mut urls = vec![url.to_string()];
     urls.truncate(1);
-    let r = fetch_verified(&t, &urls, size, &sha, &dest, 0, &|p| free_space(p), &mut |_| {}, &AtomicBool::new(false));
+    let r = fetch_verified(
+        &t,
+        &urls,
+        size,
+        &sha,
+        &dest,
+        0,
+        &|p| free_space(p),
+        &mut |_| {},
+        &AtomicBool::new(false),
+    );
     match expect {
         // Unknown checksum: expect a mismatch and print the real one from the part-less download.
         None => {
-            assert_eq!(r, Err(DownloadError::Checksum), "download failed before the checksum: {r:?}");
+            assert_eq!(
+                r,
+                Err(DownloadError::Checksum),
+                "download failed before the checksum: {r:?}"
+            );
             let resp = t.get(url, 0).expect("GET");
             assert_eq!(resp.status, 200);
             let bytes = read_all(resp).unwrap();

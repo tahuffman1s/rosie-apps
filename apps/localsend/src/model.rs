@@ -136,7 +136,10 @@ mod tests {
         let f = &r.files["some file id"];
         assert_eq!(f.file_name, "my image.jpg");
         assert_eq!(f.size, 324242);
-        assert_eq!(f.metadata.as_ref().unwrap().modified.as_deref(), Some("2021-01-01T12:34:56Z"));
+        assert_eq!(
+            f.metadata.as_ref().unwrap().modified.as_deref(),
+            Some("2021-01-01T12:34:56Z")
+        );
         let resp = r#"{"sessionId":"mySessionId","files":{"someFileId":"someFileToken"}}"#;
         let p: PrepareUploadResponse = serde_json::from_str(resp).unwrap();
         assert_eq!(p.session_id, "mySessionId");

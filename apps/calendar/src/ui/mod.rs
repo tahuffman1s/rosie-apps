@@ -43,8 +43,20 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub(crate) const MONTHS: [&str; 12] =
-    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+pub(crate) const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 const DAY_ITEMS_PER_PAGE: usize = 6;
 const POLL_SECS: u64 = 30;
 /// Longest the UI waits for the cache warm-up when a screen needs the calendar list.
@@ -73,7 +85,11 @@ pub fn sim_now() -> i64 {
 /// Service options for the app: the persisted sync window, the sim clock in the sim.
 pub fn caldav_options(env: &AppEnv) -> Options {
     let s = Settings::load(&env.data);
-    let mut o = Options { months_back: s.months_back, months_forward: s.months_forward, ..Options::default() };
+    let mut o = Options {
+        months_back: s.months_back,
+        months_forward: s.months_forward,
+        ..Options::default()
+    };
     if env.platform == "sim" {
         o.now = sim_now;
     }
@@ -82,7 +98,13 @@ pub fn caldav_options(env: &AppEnv) -> Options {
 
 /// Open the service on `$ROSIE_APP_DATA/caldav`; conflict copies go to the events folder.
 pub fn open_caldav(env: &AppEnv, events: &Path) -> Option<CalDav> {
-    CalDav::open_with(&env.data.join("caldav"), events, default_transport_factory(), caldav_options(env)).ok()
+    CalDav::open_with(
+        &env.data.join("caldav"),
+        events,
+        default_transport_factory(),
+        caldav_options(env),
+    )
+    .ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,11 +208,17 @@ fn unix_now(env: &AppEnv) -> i64 {
     if env.platform == "sim" {
         return sim_now();
     }
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 fn load_state(path: &Path, now: i64) -> ReminderState {
-    std::fs::read_to_string(path).ok().and_then(|s| ReminderState::from_text(&s)).unwrap_or_else(|| ReminderState::starting_at(now))
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| ReminderState::from_text(&s))
+        .unwrap_or_else(|| ReminderState::starting_at(now))
 }
 
 impl CalApp {
@@ -289,7 +317,10 @@ impl CalApp {
         if cal == 0 {
             return self.store.get(uid);
         }
-        self.merged[self.local_n..].iter().find(|e| e.cal == cal && e.uid == uid && e.recurrence_id.is_none()).cloned()
+        self.merged[self.local_n..]
+            .iter()
+            .find(|e| e.cal == cal && e.uid == uid && e.recurrence_id.is_none())
+            .cloned()
     }
 
     /// Re-read the local events into the merged list. Returns whether they changed.
@@ -306,7 +337,8 @@ impl CalApp {
 
     /// Re-read the calendar list and the remote events (cheap when nothing moved).
     fn reload_remote(&mut self) -> bool {
-        self.remote.refresh(&mut self.merged, self.local_n, BTreeMap::new(), &self.tz)
+        self.remote
+            .refresh(&mut self.merged, self.local_n, BTreeMap::new(), &self.tz)
     }
 
     /// Read the clock, rescan the store and collect due reminders. Returns whether
@@ -367,7 +399,9 @@ impl CalApp {
     }
 
     fn poll_service(&mut self, unix: i64, cx: &mut Ctx) -> bool {
-        let Some(svc) = self.remote.svc.clone() else { return false };
+        let Some(svc) = self.remote.svc.clone() else {
+            return false;
+        };
         let mut changed = false;
         if let Some(warm) = self.remote.take_warm() {
             self.apply_warm(&svc, warm);
@@ -406,7 +440,10 @@ impl CalApp {
                 ServiceEvent::TestOk(names) => {
                     if let Screen::AddAccount(f) = &mut self.screen {
                         let n = names.len();
-                        f.status = FormStatus::Ok(format!("Connected: {n} calendar{}", if n == 1 { "" } else { "s" }));
+                        f.status = FormStatus::Ok(format!(
+                            "Connected: {n} calendar{}",
+                            if n == 1 { "" } else { "s" }
+                        ));
                     }
                 }
                 ServiceEvent::AccountError(e) => {
@@ -425,7 +462,11 @@ impl CalApp {
                 }
             }
         }
-        if self.remote.warmed && !svc.is_syncing() && svc.should_auto_sync(unix) && svc.start_sync(None) {
+        if self.remote.warmed
+            && !svc.is_syncing()
+            && svc.should_auto_sync(unix)
+            && svc.start_sync(None)
+        {
             self.remote.progress = Some("Syncing\u{2026}".into());
             changed = true;
         }
@@ -438,15 +479,21 @@ impl CalApp {
 
     fn apply_warm(&mut self, svc: &CalDav, warm: remote::Warm) {
         let infos: Vec<_> = warm.iter().map(|(i, _)| i.clone()).collect();
-        let mut pre: BTreeMap<String, _> = warm.into_iter().filter_map(|(i, s)| s.map(|s| (i.id, s))).collect();
+        let mut pre: BTreeMap<String, _> = warm
+            .into_iter()
+            .filter_map(|(i, s)| s.map(|s| (i.id, s)))
+            .collect();
         self.remote.accounts = svc.accounts();
-        self.remote.set_infos(infos, &mut self.merged, self.local_n, &mut pre, &self.tz);
+        self.remote
+            .set_infos(infos, &mut self.merged, self.local_n, &mut pre, &self.tz);
     }
 
     /// Finish the cache warm-up now if it is still running (bounded wait), so a screen
     /// that needs the calendar list never sees it half loaded.
     fn ensure_warm(&mut self) {
-        let Some(svc) = self.remote.svc.clone() else { return };
+        let Some(svc) = self.remote.svc.clone() else {
+            return;
+        };
         if let Some(warm) = self.remote.wait_warm(WARM_WAIT) {
             self.apply_warm(&svc, warm);
         }
@@ -492,13 +539,37 @@ impl CalApp {
                 let s = crate::views::week_start_of(c, &self.cfg);
                 let e = s.add_days(6);
                 if s.month == e.month {
-                    format!("{} - {} {} {}", s.day, e.day, &MONTHS[e.month as usize - 1][..3], e.year)
+                    format!(
+                        "{} - {} {} {}",
+                        s.day,
+                        e.day,
+                        &MONTHS[e.month as usize - 1][..3],
+                        e.year
+                    )
                 } else {
-                    format!("{} {} - {} {} {}", s.day, &MONTHS[s.month as usize - 1][..3], e.day, &MONTHS[e.month as usize - 1][..3], e.year)
+                    format!(
+                        "{} {} - {} {} {}",
+                        s.day,
+                        &MONTHS[s.month as usize - 1][..3],
+                        e.day,
+                        &MONTHS[e.month as usize - 1][..3],
+                        e.year
+                    )
                 }
             }
-            Mode::Day => format!("{} {} {} {}", c.weekday().short_name(), c.day, &MONTHS[c.month as usize - 1][..3], c.year),
-            Mode::Agenda => format!("From {} {} {}", c.day, &MONTHS[c.month as usize - 1][..3], c.year),
+            Mode::Day => format!(
+                "{} {} {} {}",
+                c.weekday().short_name(),
+                c.day,
+                &MONTHS[c.month as usize - 1][..3],
+                c.year
+            ),
+            Mode::Agenda => format!(
+                "From {} {} {}",
+                c.day,
+                &MONTHS[c.month as usize - 1][..3],
+                c.year
+            ),
         }
     }
 
@@ -513,21 +584,34 @@ impl CalApp {
 
     fn open_new(&mut self) {
         self.ensure_warm();
-        let hour = if self.cursor == self.today { 9.max(self.reminders_hour() + 1).min(22) } else { 9 };
+        let hour = if self.cursor == self.today {
+            9.max(self.reminders_hour() + 1).min(22)
+        } else {
+            9
+        };
         let mut ed = Editor::new_event(self.cursor, hour, &self.tz);
         let targets = self.remote.targets();
-        let cal = if targets.contains(&self.last_cal) { self.last_cal } else { 0 };
+        let cal = if targets.contains(&self.last_cal) {
+            self.last_cal
+        } else {
+            0
+        };
         ed.set_calendars(targets, cal);
         self.screen = Screen::Edit(Box::new(ed));
     }
 
     fn reminders_hour(&self) -> i32 {
-        self.tz.utc_to_local(Ndt(self.reminders.last_check_unix)).hms().0 as i32
+        self.tz
+            .utc_to_local(Ndt(self.reminders.last_check_unix))
+            .hms()
+            .0 as i32
     }
 
     fn open_event(&mut self, cal: u32, uid: &str) -> bool {
         self.ensure_warm();
-        let Some(ev) = self.find_event(cal, uid) else { return false };
+        let Some(ev) = self.find_event(cal, uid) else {
+            return false;
+        };
         let writable = cal == 0 || self.remote.info(cal).is_some_and(|i| i.writable);
         if !writable {
             self.screen = Screen::Detail(Box::new(ev));
@@ -545,14 +629,27 @@ impl CalApp {
         let (from, to) = (ed.orig_cal, ed.cal);
         let e = |x: crate::Error| x.to_string();
         let svc = self.remote.svc.clone();
-        let id_of = |cal: u32, me: &Self| me.remote.id_of(cal).ok_or_else(|| "That calendar is not available.".to_string());
+        let id_of = |cal: u32, me: &Self| {
+            me.remote
+                .id_of(cal)
+                .ok_or_else(|| "That calendar is not available.".to_string())
+        };
         if ed.base.is_none() || from == to {
             match (to, ed.base.is_some()) {
-                (0, false) => self.store.create_with_tz(ev, &self.tz).map(|_| ()).map_err(e)?,
+                (0, false) => self
+                    .store
+                    .create_with_tz(ev, &self.tz)
+                    .map(|_| ())
+                    .map_err(e)?,
                 (0, true) => self.store.update_with_tz(&ev, &self.tz).map_err(e)?,
                 (c, is_edit) => {
                     let (id, svc) = (id_of(c, self)?, svc.ok_or("No account.")?);
-                    if is_edit { svc.update_event(&id, &ev) } else { svc.create_event(&id, &ev).map(|_| ()) }.map_err(e)?;
+                    if is_edit {
+                        svc.update_event(&id, &ev)
+                    } else {
+                        svc.create_event(&id, &ev).map(|_| ())
+                    }
+                    .map_err(e)?;
                 }
             }
         } else if from == 0 {
@@ -564,7 +661,11 @@ impl CalApp {
             self.store.create_with_tz(ev.clone(), &self.tz).map_err(e)?;
             svc.delete_event(&id, &ev.uid).map_err(e)?;
         } else {
-            let (a, b, svc) = (id_of(from, self)?, id_of(to, self)?, svc.ok_or("No account.")?);
+            let (a, b, svc) = (
+                id_of(from, self)?,
+                id_of(to, self)?,
+                svc.ok_or("No account.")?,
+            );
             svc.update_event(&a, &ev).map_err(e)?;
             svc.move_event(&a, &b, &ev.uid).map_err(e)?;
         }
@@ -578,7 +679,10 @@ impl CalApp {
         if cal == 0 {
             self.store.delete(uid).map_err(|e| e.to_string())?;
         } else {
-            let id = self.remote.id_of(cal).ok_or("That calendar is not available.")?;
+            let id = self
+                .remote
+                .id_of(cal)
+                .ok_or("That calendar is not available.")?;
             let svc = self.remote.svc.clone().ok_or("No account.")?;
             svc.delete_event(&id, uid).map_err(|e| e.to_string())?;
         }
@@ -762,7 +866,11 @@ impl RosieApp for CalApp {
             }
             Msg::PagePrev | Msg::PageNext => {
                 let d: isize = if msg == Msg::PageNext { 1 } else { -1 };
-                let page = if matches!(self.screen, Screen::Accounts) { &mut self.acc_page } else { &mut self.day_page };
+                let page = if matches!(self.screen, Screen::Accounts) {
+                    &mut self.acc_page
+                } else {
+                    &mut self.day_page
+                };
                 *page = (*page as isize + d).max(0) as usize;
                 return content;
             }
@@ -771,7 +879,11 @@ impl RosieApp for CalApp {
                 return screen;
             }
             Msg::OpenEvent(cal, uid) => {
-                return if self.open_event(cal, &uid) { screen } else { Flow::Stay };
+                return if self.open_event(cal, &uid) {
+                    screen
+                } else {
+                    Flow::Stay
+                };
             }
             Msg::Dismiss(i) => {
                 if i < self.banner.len() {
@@ -809,11 +921,22 @@ impl RosieApp for CalApp {
                 self.screen = Screen::Browse;
                 return screen;
             }
-            Msg::OpenAccounts | Msg::ToggleCal(_) | Msg::SyncNow(_) | Msg::AskRemove(_) | Msg::ConfirmRemove | Msg::WindowBack(_) | Msg::WindowForward(_) | Msg::AddAccount => {
+            Msg::OpenAccounts
+            | Msg::ToggleCal(_)
+            | Msg::SyncNow(_)
+            | Msg::AskRemove(_)
+            | Msg::ConfirmRemove
+            | Msg::WindowBack(_)
+            | Msg::WindowForward(_)
+            | Msg::AddAccount => {
                 return self.accounts_msg(msg, now);
             }
-            Msg::FormFocus(..) | Msg::FormToggleHttp | Msg::FormTest | Msg::FormAdd => return self.form_msg(msg, now),
-            Msg::Key(_) if matches!(self.screen, Screen::AddAccount(_)) => return self.form_msg(msg, now),
+            Msg::FormFocus(..) | Msg::FormToggleHttp | Msg::FormTest | Msg::FormAdd => {
+                return self.form_msg(msg, now)
+            }
+            Msg::Key(_) if matches!(self.screen, Screen::AddAccount(_)) => {
+                return self.form_msg(msg, now)
+            }
             _ => {}
         }
         self.editor_msg(msg, now)
@@ -878,8 +1001,17 @@ impl RosieApp for CalApp {
     fn tick_every(&self) -> Option<Duration> {
         // Fast while the first clock read or warm-up is pending, a worker runs or a test
         // has messages queued; else every 30 s.
-        let queued = self.probe.as_ref().is_some_and(|p| !p.borrow().inject.is_empty());
-        Some(Duration::from_secs(if !self.synced || self.busy() || queued { 1 } else { POLL_SECS }))
+        let queued = self
+            .probe
+            .as_ref()
+            .is_some_and(|p| !p.borrow().inject.is_empty());
+        Some(Duration::from_secs(
+            if !self.synced || self.busy() || queued {
+                1
+            } else {
+                POLL_SECS
+            },
+        ))
     }
 }
 
@@ -904,7 +1036,9 @@ impl CalApp {
                 }
             };
         }
-        let Screen::Edit(ed) = &mut self.screen else { return Flow::Stay };
+        let Screen::Edit(ed) = &mut self.screen else {
+            return Flow::Stay;
+        };
         match msg {
             Msg::Focus(f, i) => ed.focus_at(f, Some(i)),
             Msg::Key(k) => {
@@ -950,4 +1084,3 @@ impl CalApp {
 pub fn first_weekday(cfg: &ViewConfig) -> Weekday {
     cfg.week_start
 }
-

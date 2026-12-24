@@ -24,13 +24,25 @@ const NOW: i64 = DEMO_NOW;
 
 fn tap(x: i32, y: i32, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 400;
-    let e = |phase, time_ms| vec![Event::Touch { id: 0, phase, x, y, time_ms }];
+    let e = |phase, time_ms| {
+        vec![Event::Touch {
+            id: 0,
+            phase,
+            x,
+            y,
+            time_ms,
+        }]
+    };
     vec![e(TouchPhase::Down, *t), e(TouchPhase::Up, *t + 60)]
 }
 
 fn key(k: Key, t: &mut u64) -> Vec<Vec<Event>> {
     *t += 400;
-    vec![vec![Event::Key { key: k, down: true, time_ms: *t }]]
+    vec![vec![Event::Key {
+        key: k,
+        down: true,
+        time_ms: *t,
+    }]]
 }
 
 /// Let virtual time pass (the tick fires) with a tap in a dead spot.
@@ -51,7 +63,15 @@ fn env_for(root: &Path) -> AppEnv {
 }
 
 fn place(name: &str, lat: f64, lon: f64) -> Place {
-    Place { id: 1, name: name.into(), region: "Somewhere".into(), country_code: "XX".into(), lat, lon, timezone: String::new() }
+    Place {
+        id: 1,
+        name: name.into(),
+        region: "Somewhere".into(),
+        country_code: "XX".into(),
+        lat,
+        lon,
+        timezone: String::new(),
+    }
 }
 fn bergen() -> Place {
     place("Bergen", 60.39299, 5.32415)
@@ -63,11 +83,18 @@ fn phoenix() -> Place {
 /// Settings and caches in `<root>/data`; each cache is (place, fixture name, fetched time).
 fn seed(root: &Path, places: &[Place], caches: &[(&Place, &str, i64)]) {
     let data = root.join("data");
-    let s = Settings { places: places.to_vec(), ..Settings::default() };
+    let s = Settings {
+        places: places.to_vec(),
+        ..Settings::default()
+    };
     s.save(&data).unwrap();
     for (p, name, fetched) in caches {
         let bytes = std::fs::read(fixture_dir().join(format!("forecast-{name}.json"))).unwrap();
-        cache::save(&data.join("cache"), &parse_forecast(&bytes, p, *fetched).unwrap()).unwrap();
+        cache::save(
+            &data.join("cache"),
+            &parse_forecast(&bytes, p, *fetched).unwrap(),
+        )
+        .unwrap();
     }
 }
 
@@ -140,7 +167,13 @@ struct Setup {
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { transport_fail: None, now: NOW, wifi_off: false, demo: None, screen: None }
+        Setup {
+            transport_fail: None,
+            now: NOW,
+            wifi_off: false,
+            demo: None,
+            screen: None,
+        }
     }
 }
 
@@ -170,13 +203,26 @@ fn run(root: &Path, setup: Setup, script: Vec<Vec<Event>>) -> Run {
         st.wifi.state = WifiState::Off;
     }
     h.borrow_mut().script = script.into();
-    let code = run_with(Spy { app, seen: seen.clone() }, p, env).unwrap();
+    let code = run_with(
+        Spy {
+            app,
+            seen: seen.clone(),
+        },
+        p,
+        env,
+    )
+    .unwrap();
     assert_eq!(code, 0);
     Run { calls, seen, h }
 }
 
 fn forecast_calls(r: &Run) -> usize {
-    r.calls.lock().unwrap().iter().filter(|u| u.contains("/v1/forecast")).count()
+    r.calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|u| u.contains("/v1/forecast"))
+        .count()
 }
 
 fn dark_pixels(h: &SimHandle, x0: usize, y0: usize, w: usize, hgt: usize) -> usize {
@@ -195,12 +241,19 @@ fn dark_pixels(h: &SimHandle, x0: usize, y0: usize, w: usize, hgt: usize) -> usi
 #[test]
 fn fresh_cache_shows_on_the_first_frame_without_a_request() {
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), &[bergen()], &[(&bergen(), "bergen", NOW - 600)]);
+    seed(
+        root.path(),
+        &[bergen()],
+        &[(&bergen(), "bergen", NOW - 600)],
+    );
     let mut t = 1000;
     let mut s = vec![];
     s.extend(tap(5, 700, &mut t)); // before the first tick
     let r = run(root.path(), Setup::default(), s);
-    assert!(r.calls.lock().unwrap().is_empty(), "no request for a fresh forecast");
+    assert!(
+        r.calls.lock().unwrap().is_empty(),
+        "no request for a fresh forecast"
+    );
     assert_eq!(r.seen.borrow().status, "Updated 10 min ago");
     // The hero glyph (rain cloud) is on screen.
     assert!(dark_pixels(&r.h, 50, 390, 140, 160) > 300);
@@ -211,7 +264,10 @@ fn stale_cache_triggers_one_fetch_and_is_rewritten() {
     let root = tempfile::tempdir().unwrap();
     let old = NOW - 2 * 3600;
     seed(root.path(), &[bergen()], &[(&bergen(), "bergen", old)]);
-    assert_eq!(load_cache(root.path(), &bergen()).unwrap().fetched_unix, old);
+    assert_eq!(
+        load_cache(root.path(), &bergen()).unwrap().fetched_unix,
+        old
+    );
     let mut t = 1000;
     let mut s = vec![];
     for _ in 0..4 {
@@ -219,7 +275,10 @@ fn stale_cache_triggers_one_fetch_and_is_rewritten() {
     }
     let r = run(root.path(), Setup::default(), s);
     assert_eq!(forecast_calls(&r), 1);
-    assert_eq!(load_cache(root.path(), &bergen()).unwrap().fetched_unix, NOW);
+    assert_eq!(
+        load_cache(root.path(), &bergen()).unwrap().fetched_unix,
+        NOW
+    );
     assert_eq!(r.seen.borrow().status, "Updated just now");
 }
 
@@ -239,14 +298,24 @@ fn no_cache_fetches_and_shows_the_forecast() {
 #[test]
 fn page_keys_switch_places_and_remember_it() {
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), &[bergen(), phoenix()], &[(&bergen(), "bergen", NOW - 60), (&phoenix(), "phoenix", NOW - 60)]);
+    seed(
+        root.path(),
+        &[bergen(), phoenix()],
+        &[
+            (&bergen(), "bergen", NOW - 60),
+            (&phoenix(), "phoenix", NOW - 60),
+        ],
+    );
     let mut t = 1000;
     let mut s = vec![];
     s.extend(key(Key::PageForward, &mut t));
     s.extend(pause(&mut t));
     let r = run(root.path(), Setup::default(), s);
     assert_eq!(load_settings(root.path()).current, 1);
-    assert!(r.calls.lock().unwrap().is_empty(), "fresh caches need no request");
+    assert!(
+        r.calls.lock().unwrap().is_empty(),
+        "fresh caches need no request"
+    );
 
     let mut t = 1000;
     let mut s = vec![];
@@ -258,7 +327,11 @@ fn page_keys_switch_places_and_remember_it() {
 #[test]
 fn search_by_keyboard_then_tap_a_result_adds_and_selects_it() {
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), &[phoenix()], &[(&phoenix(), "phoenix", NOW - 60)]);
+    seed(
+        root.path(),
+        &[phoenix()],
+        &[(&phoenix(), "phoenix", NOW - 60)],
+    );
     let mut t = 1000;
     let mut s = vec![];
     s.extend(pause(&mut t));
@@ -266,7 +339,15 @@ fn search_by_keyboard_then_tap_a_result_adds_and_selects_it() {
     s.extend(tap(160, 285, &mut t));
     s.extend(tap(412, 1150, &mut t));
     // Keyboard: b e r g e n, then Search.
-    for (x, y) in [(449, 1062), (229, 906), (302, 906), (412, 984), (229, 906), (522, 1062), (701, 1139)] {
+    for (x, y) in [
+        (449, 1062),
+        (229, 906),
+        (302, 906),
+        (412, 984),
+        (229, 906),
+        (522, 1062),
+        (701, 1139),
+    ] {
         s.extend(tap(x, y, &mut t));
     }
     s.extend(pause(&mut t));
@@ -274,7 +355,11 @@ fn search_by_keyboard_then_tap_a_result_adds_and_selects_it() {
     s.extend(pause(&mut t));
     let r = run(root.path(), Setup::default(), s);
     let urls = r.calls.lock().unwrap().clone();
-    assert!(urls.iter().any(|u| u.contains("geocoding") && u.contains("name=bergen")), "{urls:?}");
+    assert!(
+        urls.iter()
+            .any(|u| u.contains("geocoding") && u.contains("name=bergen")),
+        "{urls:?}"
+    );
     let st = load_settings(root.path());
     assert_eq!(st.places.len(), 2, "{:?}", st.places);
     assert_eq!(st.places[1].name, "Bergen");
@@ -289,22 +374,56 @@ fn search_by_keyboard_then_tap_a_result_adds_and_selects_it() {
 #[test]
 fn search_by_usb_keyboard() {
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), &[phoenix()], &[(&phoenix(), "phoenix", NOW - 60)]);
+    seed(
+        root.path(),
+        &[phoenix()],
+        &[(&phoenix(), "phoenix", NOW - 60)],
+    );
     let mut t = 1000;
-    let mut s = vec![vec![Event::Devices { keyboards: 1, pointers: 0, time_ms: t }]];
+    let mut s = vec![vec![Event::Devices {
+        keyboards: 1,
+        pointers: 0,
+        time_ms: t,
+    }]];
     s.extend(pause(&mut t));
     s.extend(tap(160, 285, &mut t)); // Places
     s.extend(tap(412, 1150, &mut t)); // Add place
     let mods = Default::default();
-    for (code, ch) in [(48, Some('b')), (18, Some('e')), (19, Some('r')), (34, Some('g')), (18, Some('e')), (49, Some('n')), (28, None)] {
+    for (code, ch) in [
+        (48, Some('b')),
+        (18, Some('e')),
+        (19, Some('r')),
+        (34, Some('g')),
+        (18, Some('e')),
+        (49, Some('n')),
+        (28, None),
+    ] {
         t += 100;
-        s.push(vec![Event::Typed { code, down: true, repeat: false, mods, ch, time_ms: t }]);
-        s.push(vec![Event::Typed { code, down: false, repeat: false, mods, ch: None, time_ms: t + 20 }]);
+        s.push(vec![Event::Typed {
+            code,
+            down: true,
+            repeat: false,
+            mods,
+            ch,
+            time_ms: t,
+        }]);
+        s.push(vec![Event::Typed {
+            code,
+            down: false,
+            repeat: false,
+            mods,
+            ch: None,
+            time_ms: t + 20,
+        }]);
     }
     s.extend(pause(&mut t));
     let r = run(root.path(), Setup::default(), s);
     let urls = r.calls.lock().unwrap().clone();
-    assert!(urls.iter().any(|u| u.contains("geocoding") && u.contains("name=bergen")), "{urls:?}");
+    assert!(
+        urls.iter()
+            .any(|u| u.contains("geocoding") && u.contains("name=bergen")),
+        "{urls:?}"
+    );
 }
 
 #[test]
@@ -313,7 +432,14 @@ fn not_found_search_says_so_and_adds_nothing() {
     seed(root.path(), &[bergen()], &[(&bergen(), "bergen", NOW - 60)]);
     let mut t = 1000;
     let s = pause(&mut t);
-    let r = run(root.path(), Setup { demo: Some("Xqzzqyvv"), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            demo: Some("Xqzzqyvv"),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(r.seen.borrow().screen, Some(Screen::Search));
     assert_eq!(load_settings(root.path()).places.len(), 1);
     assert_eq!(r.calls.lock().unwrap().len(), 1);
@@ -340,12 +466,26 @@ fn settings_rows_cycle_and_persist() {
 #[test]
 fn wifi_off_makes_no_request_and_says_so_then_turning_it_on_fetches() {
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), &[bergen()], &[(&bergen(), "bergen", NOW - 3 * 3600)]);
+    seed(
+        root.path(),
+        &[bergen()],
+        &[(&bergen(), "bergen", NOW - 3 * 3600)],
+    );
     let mut t = 1000;
     let s = pause(&mut t);
-    let r = run(root.path(), Setup { wifi_off: true, ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            wifi_off: true,
+            ..Setup::default()
+        },
+        s,
+    );
     assert!(r.calls.lock().unwrap().is_empty());
-    assert_eq!(r.seen.borrow().status, "Wi-Fi is off. Showing the forecast from 3 h ago.");
+    assert_eq!(
+        r.seen.borrow().status,
+        "Wi-Fi is off. Showing the forecast from 3 h ago."
+    );
     assert!(!r.h.borrow().wifi.enabled);
 
     // The button turns Wi-Fi on and the forecast follows.
@@ -353,10 +493,20 @@ fn wifi_off_makes_no_request_and_says_so_then_turning_it_on_fetches() {
     let mut s = pause(&mut t);
     s.extend(tap(412, 397, &mut t));
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { wifi_off: true, ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            wifi_off: true,
+            ..Setup::default()
+        },
+        s,
+    );
     assert!(r.h.borrow().wifi.enabled);
     assert_eq!(forecast_calls(&r), 1);
-    assert_eq!(load_cache(root.path(), &bergen()).unwrap().fetched_unix, NOW);
+    assert_eq!(
+        load_cache(root.path(), &bergen()).unwrap().fetched_unix,
+        NOW
+    );
 }
 
 #[test]
@@ -365,9 +515,20 @@ fn clock_not_set_makes_no_request() {
     seed(root.path(), &[bergen()], &[]);
     let mut t = 1000;
     let s = pause(&mut t);
-    let r = run(root.path(), Setup { now: 0, ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            now: 0,
+            ..Setup::default()
+        },
+        s,
+    );
     assert!(r.calls.lock().unwrap().is_empty());
-    assert!(r.seen.borrow().status.contains("clock is not set"), "{}", r.seen.borrow().status);
+    assert!(
+        r.seen.borrow().status.contains("clock is not set"),
+        "{}",
+        r.seen.borrow().status
+    );
 }
 
 #[test]
@@ -379,11 +540,27 @@ fn http_429_keeps_the_cache_and_says_why() {
     let mut s = vec![];
     s.extend(pause(&mut t));
     s.extend(pause(&mut t));
-    let r = run(root.path(), Setup { transport_fail: Some(NetError::Http { status: 429, reason: None }), ..Setup::default() }, s);
+    let r = run(
+        root.path(),
+        Setup {
+            transport_fail: Some(NetError::Http {
+                status: 429,
+                reason: None,
+            }),
+            ..Setup::default()
+        },
+        s,
+    );
     assert_eq!(forecast_calls(&r), 1, "no retry within five minutes");
-    assert_eq!(load_cache(root.path(), &bergen()).unwrap().fetched_unix, old);
+    assert_eq!(
+        load_cache(root.path(), &bergen()).unwrap().fetched_unix,
+        old
+    );
     let status = r.seen.borrow().status.clone();
-    assert!(status.contains("429") && status.contains("Showing the forecast from 2 h ago"), "{status}");
+    assert!(
+        status.contains("429") && status.contains("Showing the forecast from 2 h ago"),
+        "{status}"
+    );
 }
 
 #[test]
@@ -403,7 +580,14 @@ fn manual_refresh_is_limited_to_once_a_minute() {
 #[test]
 fn removing_a_place_asks_first_and_deletes_its_cache() {
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), &[phoenix(), bergen()], &[(&phoenix(), "phoenix", NOW - 60), (&bergen(), "bergen", NOW - 60)]);
+    seed(
+        root.path(),
+        &[phoenix(), bergen()],
+        &[
+            (&phoenix(), "phoenix", NOW - 60),
+            (&bergen(), "bergen", NOW - 60),
+        ],
+    );
     let mut t = 1000;
     let mut s = vec![];
     s.extend(tap(160, 285, &mut t)); // Places

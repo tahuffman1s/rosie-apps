@@ -13,6 +13,6 @@ pub mod net;
 pub mod opml;
 pub mod store;
 pub mod text;
+pub mod ui;
 pub mod url;
 pub mod worker;
-pub mod ui;

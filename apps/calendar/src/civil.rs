@@ -118,7 +118,11 @@ impl Date {
     }
     pub fn from_days(z: i64) -> Date {
         let (y, m, d) = civil_from_days(z);
-        Date { year: y as i32, month: m as u8, day: d as u8 }
+        Date {
+            year: y as i32,
+            month: m as u8,
+            day: d as u8,
+        }
     }
     pub fn weekday(self) -> Weekday {
         Weekday::from_index(self.days() + 3)
@@ -132,7 +136,11 @@ impl Date {
     /// Add months, clamping the day to the target month's length.
     pub fn add_months(self, n: i64) -> Date {
         let (y, m) = ym_add(self.year, self.month, n);
-        Date { year: y, month: m, day: self.day.min(days_in_month(y, m)) }
+        Date {
+            year: y,
+            month: m,
+            day: self.day.min(days_in_month(y, m)),
+        }
     }
     pub fn midnight(self) -> Ndt {
         Ndt(self.days() * 86400)
@@ -244,8 +252,14 @@ mod tests {
     #[test]
     fn add_months_clamps() {
         assert_eq!(Date::ymd(2026, 1, 31).add_months(1), Date::ymd(2026, 2, 28));
-        assert_eq!(Date::ymd(2026, 12, 15).add_months(2), Date::ymd(2027, 2, 15));
-        assert_eq!(Date::ymd(2026, 1, 15).add_months(-2), Date::ymd(2025, 11, 15));
+        assert_eq!(
+            Date::ymd(2026, 12, 15).add_months(2),
+            Date::ymd(2027, 2, 15)
+        );
+        assert_eq!(
+            Date::ymd(2026, 1, 15).add_months(-2),
+            Date::ymd(2025, 11, 15)
+        );
         assert_eq!(ym_add(2026, 1, -1), (2025, 12));
     }
 

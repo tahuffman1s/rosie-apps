@@ -94,7 +94,12 @@ impl Entry {
 
     /// The archive's file name in the downloads folder.
     pub fn file_name(&self) -> String {
-        format!("{}-{}.{}", self.id, sanitize_edition(&self.edition), self.format.suffix())
+        format!(
+            "{}-{}.{}",
+            self.id,
+            sanitize_edition(&self.edition),
+            self.format.suffix()
+        )
     }
 
     /// "English", "English → Swedish".
@@ -102,12 +107,21 @@ impl Entry {
         if self.monolingual() {
             crate::lang::name(&self.from).to_string()
         } else {
-            format!("{} \u{2192} {}", crate::lang::name(&self.from), crate::lang::name(&self.to))
+            format!(
+                "{} \u{2192} {}",
+                crate::lang::name(&self.from),
+                crate::lang::name(&self.to)
+            )
         }
     }
 
     fn check(&self) -> Result<(), String> {
-        let id_ok = (3..=64).contains(&self.id.len()) && self.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !self.id.starts_with('-');
+        let id_ok = (3..=64).contains(&self.id.len())
+            && self
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !self.id.starts_with('-');
         if !id_ok {
             return Err(format!("bad id {:?}", self.id));
         }
@@ -120,10 +134,20 @@ impl Entry {
                 return e("bad language code");
             }
         }
-        if self.urls.is_empty() || !self.urls.iter().all(|u| u.starts_with("https://") && !u.contains(char::is_whitespace)) {
+        if self.urls.is_empty()
+            || !self
+                .urls
+                .iter()
+                .all(|u| u.starts_with("https://") && !u.contains(char::is_whitespace))
+        {
             return e("urls must be https");
         }
-        if self.sha256.len() != 64 || !self.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        if self.sha256.len() != 64
+            || !self
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return e("sha256 must be 64 lowercase hex digits");
         }
         if self.size == 0 || self.installed_size == 0 {
@@ -140,7 +164,15 @@ impl Entry {
 }
 
 fn sanitize_edition(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 impl Catalogue {
@@ -187,11 +219,25 @@ impl Catalogue {
     /// The dictionaries involving `lang`: monolingual first, then from `lang`, then into it;
     /// each group by the other language's name.
     pub fn for_language(&self, lang: &str) -> Vec<&Entry> {
-        let mut v: Vec<&Entry> = self.dictionaries.iter().filter(|d| d.from == lang || d.to == lang).collect();
+        let mut v: Vec<&Entry> = self
+            .dictionaries
+            .iter()
+            .filter(|d| d.from == lang || d.to == lang)
+            .collect();
         v.sort_by_key(|d| {
-            let group = if d.monolingual() { 0 } else if d.from == lang { 1 } else { 2 };
+            let group = if d.monolingual() {
+                0
+            } else if d.from == lang {
+                1
+            } else {
+                2
+            };
             let other = if d.from == lang { &d.to } else { &d.from };
-            (group, crate::lang::name(other).to_lowercase(), d.name.to_lowercase())
+            (
+                group,
+                crate::lang::name(other).to_lowercase(),
+                d.name.to_lowercase(),
+            )
         });
         v
     }
@@ -225,7 +271,13 @@ mod tests {
     }
 
     fn json(entries: Vec<Entry>) -> Vec<u8> {
-        serde_json::to_vec(&Catalogue { format: 1, version: 3, generated: "2026-12-10T00:00:00Z".into(), dictionaries: entries }).unwrap()
+        serde_json::to_vec(&Catalogue {
+            format: 1,
+            version: 3,
+            generated: "2026-12-10T00:00:00Z".into(),
+            dictionaries: entries,
+        })
+        .unwrap()
     }
 
     #[test]
@@ -235,8 +287,18 @@ mod tests {
         assert!(c.get("wordnet").is_some());
         for d in &c.dictionaries {
             assert!(!d.sample.is_empty(), "{}", d.id);
-            assert_ne!(crate::lang::name(&d.from), d.from.as_str(), "no name for {}", d.from);
-            assert_ne!(crate::lang::name(&d.to), d.to.as_str(), "no name for {}", d.to);
+            assert_ne!(
+                crate::lang::name(&d.from),
+                d.from.as_str(),
+                "no name for {}",
+                d.from
+            );
+            assert_ne!(
+                crate::lang::name(&d.to),
+                d.to.as_str(),
+                "no name for {}",
+                d.to
+            );
         }
     }
 
@@ -247,7 +309,9 @@ mod tests {
         let c = Catalogue::parse(&json(vec![d.clone(), entry("eng-swe", "eng", "swe")])).unwrap();
         assert_eq!(c.version, 3);
         assert_eq!(c.dictionaries[0], d);
-        assert!(String::from_utf8(json(vec![d])).unwrap().contains("\"dictd-deb\""));
+        assert!(String::from_utf8(json(vec![d]))
+            .unwrap()
+            .contains("\"dictd-deb\""));
         assert_eq!(c.get("eng-swe").unwrap().file_name(), "eng-swe-1.0.tar.xz");
     }
 
@@ -257,7 +321,10 @@ mod tests {
         let bad: Vec<(&str, Damage)> = vec![
             ("id with slash", Box::new(|e| e.id = "../x".into())),
             ("uppercase id", Box::new(|e| e.id = "ABC".into())),
-            ("http url", Box::new(|e| e.urls = vec!["http://example.org/x".into()])),
+            (
+                "http url",
+                Box::new(|e| e.urls = vec!["http://example.org/x".into()]),
+            ),
             ("no url", Box::new(|e| e.urls.clear())),
             ("short sha", Box::new(|e| e.sha256 = "abc".into())),
             ("upper sha", Box::new(|e| e.sha256 = "A".repeat(64))),
@@ -271,7 +338,14 @@ mod tests {
             f(&mut e);
             assert!(Catalogue::parse(&json(vec![e])).is_err(), "{what} accepted");
         }
-        assert!(Catalogue::parse(&json(vec![entry("abc", "eng", "deu"), entry("abc", "eng", "fra")])).is_err(), "duplicate id");
+        assert!(
+            Catalogue::parse(&json(vec![
+                entry("abc", "eng", "deu"),
+                entry("abc", "eng", "fra")
+            ]))
+            .is_err(),
+            "duplicate id"
+        );
         assert!(Catalogue::parse(b"{not json").is_err());
         let mut v: serde_json::Value = serde_json::from_slice(&json(vec![])).unwrap();
         v["format"] = 2.into();
@@ -287,10 +361,21 @@ mod tests {
             entry("fra-deu", "fra", "deu"),
         ]))
         .unwrap();
-        let langs: Vec<_> = c.languages().into_iter().map(|(k, n)| format!("{k}:{n}")).collect();
+        let langs: Vec<_> = c
+            .languages()
+            .into_iter()
+            .map(|(k, n)| format!("{k}:{n}"))
+            .collect();
         assert_eq!(langs, ["eng:3", "fra:1", "deu:3"]);
-        let ids: Vec<_> = c.for_language("deu").iter().map(|d| d.id.as_str()).collect();
+        let ids: Vec<_> = c
+            .for_language("deu")
+            .iter()
+            .map(|d| d.id.as_str())
+            .collect();
         assert_eq!(ids, ["deu-eng", "eng-deu", "fra-deu"]);
-        assert_eq!(c.get("eng-deu").unwrap().languages(), "English \u{2192} German");
+        assert_eq!(
+            c.get("eng-deu").unwrap().languages(),
+            "English \u{2192} German"
+        );
     }
 }

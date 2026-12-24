@@ -21,11 +21,25 @@ fn seed_020(rig: &Rig) {
         fs::copy(e.path(), rig.events().join(e.file_name())).unwrap();
     }
     // One hour before the sim clock: the Call Mum reminder (09:15 alarm) is due.
-    fs::write(rig.data().join("last-check"), format!("{}\n", sim_now() - 3600)).unwrap();
+    fs::write(
+        rig.data().join("last-check"),
+        format!("{}\n", sim_now() - 3600),
+    )
+    .unwrap();
 }
 
 fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()).map(|e| (e.file_name().to_string_lossy().to_string(), fs::read(e.path()).unwrap())).collect()
+    fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().to_string(),
+                fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -46,9 +60,17 @@ fn upgrade_without_network_changes_nothing() {
         let dec8 = p.month.iter().find(|(d, _)| d.day == 8).unwrap().1;
         assert!(dec8 >= 1);
     }
-    assert_eq!(snapshot(&rig.events()), before, "event files are byte-identical");
+    assert_eq!(
+        snapshot(&rig.events()),
+        before,
+        "event files are byte-identical"
+    );
     // Nothing new in the app data folder but the reminder state.
-    let names: Vec<String> = fs::read_dir(rig.data()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    let names: Vec<String> = fs::read_dir(rig.data())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
     assert_eq!(names, ["last-check"]);
 }
 
@@ -60,7 +82,12 @@ fn upgrade_then_add_account_and_move_an_event_to_it() {
     let before = snapshot(&rig.events());
 
     // Add the account through the UI.
-    let mut m = vec![Msg::OpenAccounts, Msg::AddAccount, Msg::FormToggleHttp, Msg::FormFocus(Field::Server, 0)];
+    let mut m = vec![
+        Msg::OpenAccounts,
+        Msg::AddAccount,
+        Msg::FormToggleHttp,
+        Msg::FormFocus(Field::Server, 0),
+    ];
     m.extend(type_text(&f.base()));
     m.push(Msg::Key(KeyPress::Enter));
     m.extend(type_text(USER));
@@ -69,15 +96,27 @@ fn upgrade_then_add_account_and_move_an_event_to_it() {
     m.extend([Msg::Key(KeyPress::Enter), Msg::FormAdd]);
     let (p, _) = rig.run(m, 80);
     assert_eq!(p.borrow().screen, "accounts");
-    assert_eq!(snapshot(&rig.events()), before, "adding an account leaves local files alone");
+    assert_eq!(
+        snapshot(&rig.events()),
+        before,
+        "adding an account leaves local files alone"
+    );
 
     // Move "Lunch" to the remote calendar with the editor's Calendar row.
     let svc = CalDav::open(&rig.data().join("caldav"), &rig.events(), real_factory()).unwrap();
     let acc = svc.accounts()[0].id.clone();
-    let m = vec![Msg::OpenEvent(0, "lunch@sample".into()), Msg::CycleCalendar, Msg::Save, Msg::SyncNow(acc)];
+    let m = vec![
+        Msg::OpenEvent(0, "lunch@sample".into()),
+        Msg::CycleCalendar,
+        Msg::Save,
+        Msg::SyncNow(acc),
+    ];
     rig.run(m, 80);
     assert!(f.has("lunch@sample"), "the event is on the server");
-    assert!(!rig.events().join("lunch.ics").exists(), "and gone from the local folder");
+    assert!(
+        !rig.events().join("lunch.ics").exists(),
+        "and gone from the local folder"
+    );
     let mut expect = before;
     expect.remove("lunch.ics");
     // the other local files are untouched

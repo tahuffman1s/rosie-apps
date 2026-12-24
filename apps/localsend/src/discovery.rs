@@ -21,7 +21,12 @@ pub struct Discovery {
 impl Discovery {
     /// Bind the multicast port (`0` = ephemeral, for tests), join the group on `interface`
     /// (`UNSPECIFIED` = default route) and start listening. Sends one announcement.
-    pub fn start(own: DeviceInfo, state: State, mcast_port: u16, interface: Ipv4Addr) -> Result<Discovery> {
+    pub fn start(
+        own: DeviceInfo,
+        state: State,
+        mcast_port: u16,
+        interface: Ipv4Addr,
+    ) -> Result<Discovery> {
         let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         s.set_reuse_address(true)?;
         #[cfg(all(unix, not(any(target_os = "solaris", target_os = "illumos"))))]
@@ -38,14 +43,24 @@ impl Discovery {
         let group = SocketAddrV4::new(crate::MULTICAST_ADDR, port);
         let stop = Arc::new(AtomicBool::new(false));
         let (t_sock, t_own, t_stop) = (sock.clone(), own.clone(), stop.clone());
-        let thread = std::thread::Builder::new().name("localsend-disco".into()).spawn(move || {
-            let mut buf = vec![0u8; 8192];
-            while !t_stop.load(Ordering::Relaxed) {
-                let Ok((n, from)) = t_sock.recv_from(&mut buf) else { continue };
-                handle_datagram(&t_sock, &t_own, &state, &buf[..n], from);
-            }
-        })?;
-        let d = Discovery { sock, own, group, stop, thread: Some(thread) };
+        let thread = std::thread::Builder::new()
+            .name("localsend-disco".into())
+            .spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                while !t_stop.load(Ordering::Relaxed) {
+                    let Ok((n, from)) = t_sock.recv_from(&mut buf) else {
+                        continue;
+                    };
+                    handle_datagram(&t_sock, &t_own, &state, &buf[..n], from);
+                }
+            })?;
+        let d = Discovery {
+            sock,
+            own,
+            group,
+            stop,
+            thread: Some(thread),
+        };
         d.announce();
         Ok(d)
     }
@@ -66,7 +81,12 @@ impl Discovery {
 
     /// Legacy/manual discovery: register with a given address (e.g. when multicast does not work).
     pub fn probe(&self, state: &State, ip: IpAddr, port: u16, https: bool) -> Result<DeviceInfo> {
-        let t = Target { ip, port, https, fingerprint: None };
+        let t = Target {
+            ip,
+            port,
+            https,
+            fingerprint: None,
+        };
         let info = client::register(&t, &self.own)?;
         if info.fingerprint != self.own.fingerprint {
             state.upsert_peer(info.clone(), ip);
@@ -82,8 +102,16 @@ impl Discovery {
     }
 }
 
-fn handle_datagram(sock: &Arc<UdpSocket>, own: &DeviceInfo, state: &State, data: &[u8], from: SocketAddr) {
-    let Ok(peer) = serde_json::from_slice::<DeviceInfo>(data) else { return };
+fn handle_datagram(
+    sock: &Arc<UdpSocket>,
+    own: &DeviceInfo,
+    state: &State,
+    data: &[u8],
+    from: SocketAddr,
+) {
+    let Ok(peer) = serde_json::from_slice::<DeviceInfo>(data) else {
+        return;
+    };
     if peer.fingerprint == own.fingerprint {
         return;
     }
@@ -94,17 +122,24 @@ fn handle_datagram(sock: &Arc<UdpSocket>, own: &DeviceInfo, state: &State, data:
     }
     // Answer with a register call to the announcer; if that fails, a UDP reply.
     let (sock, own, state) = (sock.clone(), own.clone(), state.clone());
-    let _ = std::thread::Builder::new().name("localsend-reply".into()).spawn(move || {
-        let t = Target { ip, port: peer.port.unwrap_or(crate::DEFAULT_PORT), https: peer.is_https(), fingerprint: Some(peer.fingerprint.clone()) };
-        match client::register(&t, &own) {
-            Ok(info) if info.fingerprint == peer.fingerprint => state.upsert_peer(info, ip),
-            _ => {
-                let mut me = own;
-                me.announce = Some(false);
-                if let Ok(b) = serde_json::to_vec(&me) {
-                    let _ = sock.send_to(&b, from);
+    let _ = std::thread::Builder::new()
+        .name("localsend-reply".into())
+        .spawn(move || {
+            let t = Target {
+                ip,
+                port: peer.port.unwrap_or(crate::DEFAULT_PORT),
+                https: peer.is_https(),
+                fingerprint: Some(peer.fingerprint.clone()),
+            };
+            match client::register(&t, &own) {
+                Ok(info) if info.fingerprint == peer.fingerprint => state.upsert_peer(info, ip),
+                _ => {
+                    let mut me = own;
+                    me.announce = Some(false);
+                    if let Ok(b) = serde_json::to_vec(&me) {
+                        let _ = sock.send_to(&b, from);
+                    }
                 }
             }
-        }
-    });
+        });
 }

@@ -1,8 +1,8 @@
 //! The Rosie UI of the weather app: forecast (now / 10 days), places, search and settings.
 //! State and the fetch policy live here; `views` builds widgets, `widgets` draws the chart.
 
-mod views;
 pub mod demo;
+mod views;
 pub mod widgets;
 
 use std::cell::RefCell;
@@ -87,7 +87,14 @@ pub struct Search {
 
 impl Search {
     fn new() -> Search {
-        Search { query: String::new(), cursor: 0, kb: KeyboardState::default(), kb_open: true, phase: Phase::Idle, from_places: false }
+        Search {
+            query: String::new(),
+            cursor: 0,
+            kb: KeyboardState::default(),
+            kb_open: true,
+            phase: Phase::Idle,
+            from_places: false,
+        }
     }
 }
 
@@ -169,7 +176,11 @@ fn key_of(p: &Place) -> String {
 
 impl WeatherApp {
     /// Loads the settings and the current place's cache (JSON files only; no network).
-    pub fn new(env: &AppEnv, worker: Worker, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> WeatherApp {
+    pub fn new(
+        env: &AppEnv,
+        worker: Worker,
+        now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> WeatherApp {
         let data = env.data.clone();
         let settings = Settings::load(&data);
         let mut app = WeatherApp {
@@ -206,7 +217,11 @@ impl WeatherApp {
 
     /// The real transport and the system clock.
     pub fn from_env(env: &AppEnv) -> WeatherApp {
-        WeatherApp::new(env, Worker::new(Arc::new(UreqTransport::new()), Arc::new(system_unix)), Arc::new(system_unix))
+        WeatherApp::new(
+            env,
+            Worker::new(Arc::new(UreqTransport::new()), Arc::new(system_unix)),
+            Arc::new(system_unix),
+        )
     }
 
     // ---------------------------------------------------------- accessors (tests)
@@ -313,11 +328,15 @@ impl WeatherApp {
 
     fn check_net(&mut self, cx: &mut Ctx) -> Net {
         let now = self.now();
-        let Some(w) = cx.platform_mut().wifi.as_mut() else { return Net::Usable };
+        let Some(w) = cx.platform_mut().wifi.as_mut() else {
+            return Net::Usable;
+        };
         if !w.enabled() {
             return Net::Off;
         }
-        let Ok(s) = w.status() else { return Net::Usable };
+        let Ok(s) = w.status() else {
+            return Net::Usable;
+        };
         match s.state {
             WifiState::Connected => {
                 self.wifi_wait_until = 0;
@@ -334,7 +353,11 @@ impl WeatherApp {
         if self.forced {
             return true;
         }
-        if self.last_try.get(key).is_some_and(|t| now.saturating_sub(*t) < RETRY_SECS) {
+        if self
+            .last_try
+            .get(key)
+            .is_some_and(|t| now.saturating_sub(*t) < RETRY_SECS)
+        {
             return false;
         }
         match self.forecasts.get(key).and_then(|f| f.as_ref()) {
@@ -343,7 +366,11 @@ impl WeatherApp {
                 let age = cache::age_secs(f, now);
                 if self.start_pending {
                     let every = self.settings.refresh.secs();
-                    age >= if every > 0 { STALE_SECS.min(every) } else { STALE_SECS }
+                    age >= if every > 0 {
+                        STALE_SECS.min(every)
+                    } else {
+                        STALE_SECS
+                    }
                 } else {
                     let every = self.settings.refresh.secs();
                     every > 0 && age >= every
@@ -354,7 +381,9 @@ impl WeatherApp {
 
     /// Apply the fetch policy to the current place. Returns whether anything visible changed.
     fn maintain(&mut self, cx: &mut Ctx) -> bool {
-        let Some(place) = self.settings.current_place().cloned() else { return false };
+        let Some(place) = self.settings.current_place().cloned() else {
+            return false;
+        };
         let key = key_of(&place);
         self.ensure_loaded(&place);
         if self.in_flight.contains(&key) {
@@ -494,7 +523,9 @@ impl WeatherApp {
     }
 
     fn place_hour(&self) -> u8 {
-        self.forecast().map_or(0, |f| crate::time::place_now(self.now(), f.utc_offset_s).hour)
+        self.forecast().map_or(0, |f| {
+            crate::time::place_now(self.now(), f.utc_offset_s).hour
+        })
     }
 
     // ---------------------------------------------------------- status
@@ -502,18 +533,27 @@ impl WeatherApp {
     /// The one-line status of the forecast screen, and whether a "Turn on Wi-Fi" button goes
     /// with it.
     fn status_line(&self) -> (String, bool) {
-        let Some(place) = self.settings.current_place() else { return (String::new(), false) };
+        let Some(place) = self.settings.current_place() else {
+            return (String::new(), false);
+        };
         let key = key_of(place);
         let now = self.now();
         let fc = self.forecasts.get(&key).and_then(|f| f.as_ref());
-        let from = fc.map(|f| format!("Showing the forecast from {}.", fmt_age(cache::age_secs(f, now))));
+        let from = fc.map(|f| {
+            format!(
+                "Showing the forecast from {}.",
+                fmt_age(cache::age_secs(f, now))
+            )
+        });
         if let Some(n) = &self.notice {
             return (n.clone(), false);
         }
         if self.in_flight.contains(&key) {
             return ("Updating\u{2026}".into(), false);
         }
-        let Some(from) = from else { return (String::new(), false) };
+        let Some(from) = from else {
+            return (String::new(), false);
+        };
         match self.blocked {
             Some(Net::Off) => return (format!("Wi-Fi is off. {from}"), true),
             Some(Net::Waiting) => return ("Waiting for Wi-Fi\u{2026}".into(), false),
@@ -557,9 +597,15 @@ impl WeatherApp {
     }
 
     fn pick_result(&mut self, i: usize, cx: &mut Ctx) -> Flow {
-        let Phase::Results(_, found) = &self.search.phase else { return Flow::Stay };
-        let Some(p) = found.get(i).cloned() else { return Flow::Stay };
-        let Some(idx) = self.settings.add_place(p) else { return Flow::Stay };
+        let Phase::Results(_, found) = &self.search.phase else {
+            return Flow::Stay;
+        };
+        let Some(p) = found.get(i).cloned() else {
+            return Flow::Stay;
+        };
+        let Some(idx) = self.settings.add_place(p) else {
+            return Flow::Stay;
+        };
         self.search.phase = Phase::Idle;
         self.search.query.clear();
         self.search.cursor = 0;
@@ -574,7 +620,9 @@ impl WeatherApp {
     }
 
     fn remove_place(&mut self, i: usize, cx: &mut Ctx) {
-        let Some(p) = self.settings.places.get(i).cloned() else { return };
+        let Some(p) = self.settings.places.get(i).cloned() else {
+            return;
+        };
         self.settings.remove_place(i);
         let key = key_of(&p);
         cache::remove(&self.cache_dir, &p);
@@ -621,10 +669,18 @@ impl RosieApp for WeatherApp {
                 Flow::Redraw(Change::Screen)
             }
             Msg::PrevPlace => {
-                if self.step_place(-1, cx) { content } else { Flow::Stay }
+                if self.step_place(-1, cx) {
+                    content
+                } else {
+                    Flow::Stay
+                }
             }
             Msg::NextPlace => {
-                if self.step_place(1, cx) { content } else { Flow::Stay }
+                if self.step_place(1, cx) {
+                    content
+                } else {
+                    Flow::Stay
+                }
             }
             Msg::OpenPlaces => {
                 let places = self.settings.places.clone();
@@ -635,11 +691,20 @@ impl RosieApp for WeatherApp {
             }
             Msg::OpenSettings => self.goto(Screen::Settings),
             Msg::Refresh => {
-                let Some(key) = self.current_key() else { return Flow::Stay };
+                let Some(key) = self.current_key() else {
+                    return Flow::Stay;
+                };
                 let now = self.now();
-                let recent = self.last_try.get(&key).is_some_and(|t| now.saturating_sub(*t) < MANUAL_GAP_SECS);
+                let recent = self
+                    .last_try
+                    .get(&key)
+                    .is_some_and(|t| now.saturating_sub(*t) < MANUAL_GAP_SECS);
                 let has = self.forecasts.get(&key).is_some_and(|f| f.is_some());
-                if recent && has && !self.errors.contains_key(&key) && !self.in_flight.contains(&key) {
+                if recent
+                    && has
+                    && !self.errors.contains_key(&key)
+                    && !self.in_flight.contains(&key)
+                {
                     self.notice = Some("Up to date".into());
                     return content;
                 }
@@ -786,8 +851,13 @@ impl RosieApp for WeatherApp {
     }
 
     fn tick_every(&self) -> Option<Duration> {
-        let waiting = matches!(self.blocked, Some(Net::Waiting)) || matches!(self.search.phase, Phase::WaitNet(..)) || self.forced;
-        let fast = !self.started || self.worker.busy() || waiting || self.in_flight.len() + usize::from(self.demo.search.is_some()) > 0;
+        let waiting = matches!(self.blocked, Some(Net::Waiting))
+            || matches!(self.search.phase, Phase::WaitNet(..))
+            || self.forced;
+        let fast = !self.started
+            || self.worker.busy()
+            || waiting
+            || self.in_flight.len() + usize::from(self.demo.search.is_some()) > 0;
         // The SDK schedules the next tick with the interval read before the previous one, so a
         // long idle interval would delay the result of a fetch the user just asked for.
         Some(Duration::from_millis(if fast { FAST_MS } else { IDLE_MS }))

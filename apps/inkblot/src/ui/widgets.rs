@@ -13,7 +13,14 @@ const ZERO: Rect = Rect::new(0, 0, 0, 0);
 fn text_mid(cx: &mut Ctx, c: &mut Canvas, s: &str, st: &TextStyle, r: Rect) {
     let (_, h) = cx.text.measure(s, st, None, Some(1));
     let y = r.y + (r.h as i32 - h as i32) / 2;
-    cx.text.draw(c, s, st, Rect::new(r.x, y, r.w, h + h / 4), TextAlign::Center, Some(1));
+    cx.text.draw(
+        c,
+        s,
+        st,
+        Rect::new(r.x, y, r.w, h + h / 4),
+        TextAlign::Center,
+        Some(1),
+    );
 }
 
 /// Where a tap on the board landed.
@@ -25,7 +32,11 @@ enum Spot {
 
 /// The sizes of a board: a square, the room for the clues left of and above the squares.
 pub const fn sizes(size: usize) -> (u32, u32) {
-    if size <= 5 { (104, 130) } else { (58, 165) }
+    if size <= 5 {
+        (104, 130)
+    } else {
+        (58, 165)
+    }
 }
 
 pub struct BoardView<M> {
@@ -39,7 +50,14 @@ pub struct BoardView<M> {
     r: Rect,
 }
 
-pub fn board_view<M>(p: &Picture, b: &Board, hint: Option<Line>, on_tap: fn(usize) -> M, on_long: fn(usize) -> M, on_clue: fn(Line) -> M) -> BoardView<M> {
+pub fn board_view<M>(
+    p: &Picture,
+    b: &Board,
+    hint: Option<Line>,
+    on_tap: fn(usize) -> M,
+    on_long: fn(usize) -> M,
+    on_clue: fn(Line) -> M,
+) -> BoardView<M> {
     let clues = Line::all(p.size)
         .map(|l| {
             let clue = p.clue(l);
@@ -47,7 +65,15 @@ pub fn board_view<M>(p: &Picture, b: &Board, hint: Option<Line>, on_tap: fn(usiz
             (l, clue, met)
         })
         .collect();
-    BoardView { board: b.clone(), clues, hint, on_tap, on_long, on_clue, r: ZERO }
+    BoardView {
+        board: b.clone(),
+        clues,
+        hint,
+        on_tap,
+        on_long,
+        on_clue,
+        r: ZERO,
+    }
 }
 
 impl<M> BoardView<M> {
@@ -55,7 +81,10 @@ impl<M> BoardView<M> {
     fn origin(&self) -> (i32, i32) {
         let (cell, clue) = sizes(self.board.size);
         let w = clue + cell * self.board.size as u32;
-        (self.r.x + (self.r.w as i32 - w as i32) / 2 + clue as i32, self.r.y + clue as i32)
+        (
+            self.r.x + (self.r.w as i32 - w as i32) / 2 + clue as i32,
+            self.r.y + clue as i32,
+        )
     }
 
     fn rect_of(&self, spot: Spot) -> Rect {
@@ -63,7 +92,12 @@ impl<M> BoardView<M> {
         let (x0, y0) = self.origin();
         let at = |i: usize| i as i32 * cell as i32;
         match spot {
-            Spot::Square(i) => Rect::new(x0 + at(i % self.board.size), y0 + at(i / self.board.size), cell, cell),
+            Spot::Square(i) => Rect::new(
+                x0 + at(i % self.board.size),
+                y0 + at(i / self.board.size),
+                cell,
+                cell,
+            ),
             Spot::Clue(Line::Row(y)) => Rect::new(x0 - clue as i32, y0 + at(y), clue, cell),
             Spot::Clue(Line::Col(x)) => Rect::new(x0 + at(x), y0 - clue as i32, cell, clue),
         }
@@ -91,7 +125,13 @@ impl<M> BoardView<M> {
         // The room of one number, packed towards the squares.
         let step = if self.board.size <= 5 { 40 } else { 31 };
         let px = if self.board.size <= 5 { 34.0 } else { 27.0 };
-        let st = TextStyle::new(Family::Sans, px * 72.0 / DPI, if met { 400 } else { 700 }, 1.0).color(if met { INK_3 } else { INK });
+        let st = TextStyle::new(
+            Family::Sans,
+            px * 72.0 / DPI,
+            if met { 400 } else { 700 },
+            1.0,
+        )
+        .color(if met { INK_3 } else { INK });
         let numbers: &[u8] = if clue.is_empty() { &[0] } else { clue };
         for (k, n) in numbers.iter().rev().enumerate() {
             let off = 6 + (k as i32 + 1) * step;
@@ -141,7 +181,9 @@ impl<M> Widget<M> for BoardView<M> {
             let r = self.rect_of(Spot::Square(i));
             match m {
                 Mark::None => {}
-                Mark::Black => c.fill_rounded(Rect::new(r.x + 4, r.y + 4, r.w - 8, r.h - 8), 5.0, INK),
+                Mark::Black => {
+                    c.fill_rounded(Rect::new(r.x + 4, r.y + 4, r.w - 8, r.h - 8), 5.0, INK)
+                }
                 Mark::Cross => {
                     let (a, b) = (r.w as f32 * 0.36, r.w as f32 * 0.64);
                     let (x, y) = (r.x as f32, r.y as f32);
@@ -160,7 +202,9 @@ impl<M> Widget<M> for BoardView<M> {
             Spot::Square(i) => (self.on_tap)(i),
             Spot::Clue(l) => {
                 // Only a clue that is met does something.
-                self.clues.iter().find(|(line, _, met)| *line == l && *met)?;
+                self.clues
+                    .iter()
+                    .find(|(line, _, met)| *line == l && *met)?;
                 (self.on_clue)(l)
             }
         };
@@ -186,12 +230,24 @@ pub struct Ink {
 }
 
 pub fn ink(p: &Picture, side: u32) -> Ink {
-    Ink { size: p.size, black: p.black.clone(), side, grey: INK, r: ZERO }
+    Ink {
+        size: p.size,
+        black: p.black.clone(),
+        side,
+        grey: INK,
+        r: ZERO,
+    }
 }
 
 /// The black squares marked so far, paler: a puzzle in progress.
 pub fn draft(b: &Board, side: u32) -> Ink {
-    Ink { size: b.size, black: b.marks.iter().map(|m| *m == Mark::Black).collect(), side, grey: LINE, r: ZERO }
+    Ink {
+        size: b.size,
+        black: b.marks.iter().map(|m| *m == Mark::Black).collect(),
+        side,
+        grey: LINE,
+        r: ZERO,
+    }
 }
 
 impl<M> Widget<M> for Ink {
@@ -204,10 +260,21 @@ impl<M> Widget<M> for Ink {
     fn draw(&self, _: &mut Ctx, c: &mut Canvas) {
         let cell = self.side.min(self.r.w).min(self.r.h) / self.size as u32;
         let side = cell * self.size as u32;
-        let (x0, y0) = (self.r.x + (self.r.w as i32 - side as i32) / 2, self.r.y + (self.r.h as i32 - side as i32) / 2);
+        let (x0, y0) = (
+            self.r.x + (self.r.w as i32 - side as i32) / 2,
+            self.r.y + (self.r.h as i32 - side as i32) / 2,
+        );
         for (i, _) in self.black.iter().enumerate().filter(|(_, b)| **b) {
             let (x, y) = (i % self.size, i / self.size);
-            c.fill_rect(Rect::new(x0 + (x as u32 * cell) as i32, y0 + (y as u32 * cell) as i32, cell, cell), self.grey);
+            c.fill_rect(
+                Rect::new(
+                    x0 + (x as u32 * cell) as i32,
+                    y0 + (y as u32 * cell) as i32,
+                    cell,
+                    cell,
+                ),
+                self.grey,
+            );
         }
     }
     fn rect(&self) -> Rect {
@@ -223,7 +290,11 @@ pub struct Frame {
 }
 
 pub fn frame(number: Option<usize>, side: u32) -> Frame {
-    Frame { number, side, r: ZERO }
+    Frame {
+        number,
+        side,
+        r: ZERO,
+    }
 }
 
 impl<M> Widget<M> for Frame {
@@ -236,7 +307,12 @@ impl<M> Widget<M> for Frame {
     fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
         let x = self.r.x + (self.r.w as i32 - self.side as i32) / 2;
         let r = Rect::new(x, self.r.y, self.side, self.side);
-        c.stroke_rounded(Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2), RADIUS, 2.0, LINE);
+        c.stroke_rounded(
+            Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2),
+            RADIUS,
+            2.0,
+            LINE,
+        );
         if let Some(n) = self.number {
             text_mid(cx, c, &n.to_string(), &HEADLINE.color(INK_3), r);
         }

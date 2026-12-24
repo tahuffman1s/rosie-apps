@@ -14,7 +14,12 @@ use ui_harness::*;
 
 /// Same, with the real fake-server address typed in.
 fn add_flow_for(f: &Fake, user: &str, pass: &str, then: Msg) -> Vec<Msg> {
-    let mut m = vec![Msg::OpenAccounts, Msg::AddAccount, Msg::FormToggleHttp, Msg::FormFocus(Field::Server, 0)];
+    let mut m = vec![
+        Msg::OpenAccounts,
+        Msg::AddAccount,
+        Msg::FormToggleHttp,
+        Msg::FormFocus(Field::Server, 0),
+    ];
     m.extend(type_text(&f.base()));
     m.push(Msg::Key(KeyPress::Enter));
     m.extend(type_text(user));
@@ -63,14 +68,25 @@ fn right_password_lists_the_calendars() {
     let rig = rig_with_account(&f);
     let (p, _) = rig.run(vec![Msg::OpenAccounts], 5);
     let p = p.borrow();
-    assert_eq!(p.accounts_calendars, vec![("Personal & Co".to_string(), true), ("Work".to_string(), true)]);
+    assert_eq!(
+        p.accounts_calendars,
+        vec![
+            ("Personal & Co".to_string(), true),
+            ("Work".to_string(), true)
+        ]
+    );
     // The password is in the secret file only, never in accounts.json.
     let acc = fs::read_to_string(rig.data().join("caldav/accounts.json")).unwrap();
     assert!(!acc.contains(PASS));
 }
 
 fn month_count(p: &rosie_calendar::ui::probe::Probe, d: Date) -> usize {
-    p.borrow().month.iter().find(|(x, _)| *x == d).map(|x| x.1).unwrap_or(999)
+    p.borrow()
+        .month
+        .iter()
+        .find(|(x, _)| *x == d)
+        .map(|x| x.1)
+        .unwrap_or(999)
 }
 
 #[test]
@@ -80,10 +96,25 @@ fn hiding_a_calendar_removes_its_events_from_the_month() {
     let rig = rig_with_account(&f);
     let (p, _) = rig.run(vec![], 30);
     assert_eq!(month_count(&p, Date::ymd(2026, 12, 15)), 1);
-    let id = service(&rig).calendars().into_iter().find(|c| c.name == "Personal & Co").unwrap().id;
-    let (p, _) = rig.run(vec![Msg::OpenAccounts, Msg::ToggleCal(id.clone()), Msg::Back], 10);
+    let id = service(&rig)
+        .calendars()
+        .into_iter()
+        .find(|c| c.name == "Personal & Co")
+        .unwrap()
+        .id;
+    let (p, _) = rig.run(
+        vec![Msg::OpenAccounts, Msg::ToggleCal(id.clone()), Msg::Back],
+        10,
+    );
     assert_eq!(month_count(&p, Date::ymd(2026, 12, 15)), 0);
-    assert!(!service(&rig).calendars().iter().find(|c| c.id == id).unwrap().visible);
+    assert!(
+        !service(&rig)
+            .calendars()
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .visible
+    );
     // and back on
     let (p, _) = rig.run(vec![Msg::OpenAccounts, Msg::ToggleCal(id), Msg::Back], 10);
     assert_eq!(month_count(&p, Date::ymd(2026, 12, 15)), 1);
@@ -103,7 +134,11 @@ fn agenda_lists_local_and_remote_events_in_order() {
     let (p, _) = rig.run(vec![Msg::SetMode(Mode::Agenda)], 30);
     assert_eq!(
         p.borrow().agenda,
-        ["Server early [Personal & Co]", "Local mid [Local]", "Server late [Personal & Co]"]
+        [
+            "Server early [Personal & Co]",
+            "Local mid [Local]",
+            "Server late [Personal & Co]"
+        ]
     );
 }
 
@@ -112,11 +147,18 @@ fn editor_calendar_picker_cycles_writable_calendars_only() {
     let f = Fake::start();
     let rig = rig_with_account(&f);
     let (p, _) = rig.run(vec![Msg::NewEvent], 5);
-    assert_eq!(p.borrow().editor_choices, ["Local", "Personal & Co"], "read-only Work is not offered");
+    assert_eq!(
+        p.borrow().editor_choices,
+        ["Local", "Personal & Co"],
+        "read-only Work is not offered"
+    );
     assert_eq!(p.borrow().editor_cal, "Local");
     let (p, _) = rig.run(vec![Msg::NewEvent, Msg::CycleCalendar], 5);
     assert_eq!(p.borrow().editor_cal, "Personal & Co");
-    let (p, _) = rig.run(vec![Msg::NewEvent, Msg::CycleCalendar, Msg::CycleCalendar], 5);
+    let (p, _) = rig.run(
+        vec![Msg::NewEvent, Msg::CycleCalendar, Msg::CycleCalendar],
+        5,
+    );
     assert_eq!(p.borrow().editor_cal, "Local");
 }
 
@@ -127,10 +169,19 @@ fn seed_work_event(rig: &Rig, uid: &str, summary: &str, start: &str) {
     let base = rig.data().join("caldav");
     let a = AccountStore::load(&base).unwrap();
     let acc = &a.accounts[0];
-    let cfg = acc.calendars.iter().find(|c| c.displayname == "Work").unwrap();
+    let cfg = acc
+        .calendars
+        .iter()
+        .find(|c| c.displayname == "Work")
+        .unwrap();
     let mut c = Cache::load(&a.calendar_dir(&acc.id, cfg)).unwrap();
     let href = format!("{WORK}{uid}.ics");
-    c.remote_put(&href, Some("\"e1\"".into()), &ics(uid, summary, start), false);
+    c.remote_put(
+        &href,
+        Some("\"e1\"".into()),
+        &ics(uid, summary, start),
+        false,
+    );
     c.save_all().unwrap();
 }
 
@@ -141,7 +192,12 @@ fn read_only_event_opens_a_detail_without_save() {
     seed_work_event(&rig, "w1", "Work thing", "20261214T100000Z");
     rig.offline = true; // keep the seeded cache: the fake's Work calendar is empty
     let svc = service(&rig);
-    let work = svc.calendars().iter().position(|c| c.name == "Work").unwrap() as u32 + 1;
+    let work = svc
+        .calendars()
+        .iter()
+        .position(|c| c.name == "Work")
+        .unwrap() as u32
+        + 1;
     let (p, _) = rig.run(vec![Msg::OpenEvent(work, "w1".into())], 10);
     let p = p.borrow();
     assert_eq!(p.screen, "detail");
@@ -159,20 +215,31 @@ fn new_event_in_a_remote_calendar_reaches_the_server() {
     rig.run(m, 60);
     let n = f.log().iter().filter(|l| l.method == "PUT").count();
     assert_eq!(n, 1);
-    assert!(fs::read_dir(rig.events()).unwrap().next().is_none(), "nothing written to Local");
+    assert!(
+        fs::read_dir(rig.events()).unwrap().next().is_none(),
+        "nothing written to Local"
+    );
 }
 
 #[test]
 fn cloud_button_and_add_button_open_the_accounts_screens_by_touch() {
     use rosie_app::rosie_platform::sim::headless_in;
     use rosie_app::rosie_platform::{Event, TouchPhase};
-    use rosie_app::{run_with};
+    use rosie_app::run_with;
     let rig = Rig::new();
     let mut app = rig.app();
     let probe = app.probe();
     let (p, h) = headless_in(rig.root.path());
     let tap = |x, y, t: u64| {
-        let e = move |phase, time_ms| vec![Event::Touch { id: 0, phase, x, y, time_ms }];
+        let e = move |phase, time_ms| {
+            vec![Event::Touch {
+                id: 0,
+                phase,
+                x,
+                y,
+                time_ms,
+            }]
+        };
         vec![e(TouchPhase::Down, t), e(TouchPhase::Up, t + 60)]
     };
     let mut s = vec![];

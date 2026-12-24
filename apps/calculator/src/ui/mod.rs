@@ -57,7 +57,12 @@ pub struct CalcApp {
 impl CalcApp {
     pub fn from_env(env: &AppEnv) -> CalcApp {
         let data = env.data.clone();
-        CalcApp { save: Save::load(&data.join("state.json")), data, screen: Screen::Calc, page: 0 }
+        CalcApp {
+            save: Save::load(&data.join("state.json")),
+            data,
+            screen: Screen::Calc,
+            page: 0,
+        }
     }
 
     fn persist(&self) {
@@ -163,14 +168,20 @@ impl RosieApp for CalcApp {
                 Flow::Redraw(Change::Screen)
             }
             Msg::Use(i) => {
-                let Some(e) = self.save.calc.history.get(i) else { return Flow::Stay };
+                let Some(e) = self.save.calc.history.get(i) else {
+                    return Flow::Stay;
+                };
                 let v = e.value;
                 self.save.calc.insert(v);
                 self.screen = Screen::Calc;
                 Flow::Redraw(Change::Screen)
             }
             Msg::PrevPage | Msg::NextPage => {
-                let p = if matches!(msg, Msg::NextPage) { (self.page + 1).min(self.pages() - 1) } else { self.page.saturating_sub(1) };
+                let p = if matches!(msg, Msg::NextPage) {
+                    (self.page + 1).min(self.pages() - 1)
+                } else {
+                    self.page.saturating_sub(1)
+                };
                 if p == self.page {
                     return Flow::Stay;
                 }

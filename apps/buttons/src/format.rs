@@ -104,7 +104,10 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
 
     for (i, raw) in text.lines().enumerate() {
         let n = i + 1;
-        let err = |m: String| ParseError { line: n, message: m };
+        let err = |m: String| ParseError {
+            line: n,
+            message: m,
+        };
         let line = strip_comment(raw).trim();
         if line.is_empty() {
             continue;
@@ -211,7 +214,10 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         }
         _ => {}
     }
-    Ok(Parsed { keymap: km, warnings })
+    Ok(Parsed {
+        keymap: km,
+        warnings,
+    })
 }
 
 /// Stable, commented serialization. Writes every binding explicitly so the file
@@ -252,9 +258,15 @@ pub fn serialize(km: &Keymap) -> String {
 
 /// Write via a temp file in the same directory, fsync, then rename.
 pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("keymap.toml");
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("keymap.toml");
     let tmp = dir.join(format!(".{name}.tmp"));
     {
         let mut f = fs::File::create(&tmp)?;
@@ -286,9 +298,10 @@ pub fn load(path: &Path) -> Parsed {
                 warnings: vec![format!("{}: {e}; using defaults", path.display())],
             },
         },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            Parsed { keymap: Keymap::defaults(), warnings: vec![] }
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Parsed {
+            keymap: Keymap::defaults(),
+            warnings: vec![],
+        },
         Err(e) => Parsed {
             keymap: Keymap::defaults(),
             warnings: vec![format!("{}: {e}; using defaults", path.display())],

@@ -55,7 +55,11 @@ pub fn snippet(line: &str, col: usize, qlen: usize, max: usize) -> String {
     let start = col.saturating_sub(ctx);
     let end = (start + max).min(chars.len());
     let start = end.saturating_sub(max).min(start);
-    let mut s: String = chars[start..end].iter().collect::<String>().trim().to_string();
+    let mut s: String = chars[start..end]
+        .iter()
+        .collect::<String>()
+        .trim()
+        .to_string();
     if start > 0 {
         s.insert_str(0, "...");
     }
@@ -74,7 +78,11 @@ pub fn search_text(text: &str, query: &str, per_note: usize) -> Vec<Match> {
             if out.len() >= per_note {
                 return out;
             }
-            out.push(Match { line: i + 1, col, snippet: snippet(line, col, qlen, 70) });
+            out.push(Match {
+                line: i + 1,
+                col,
+                snippet: snippet(line, col, qlen, 70),
+            });
         }
     }
     out
@@ -89,10 +97,16 @@ pub fn search(store: &NoteStore, query: &str, per_note: usize) -> Vec<SearchHit>
     }
     let mut hits = Vec::new();
     for info in store.list(crate::store::Sort::Modified).unwrap_or_default() {
-        let Ok(text) = store.read(&info.path) else { continue };
+        let Ok(text) = store.read(&info.path) else {
+            continue;
+        };
         let matches = search_text(&text, q, per_note);
         if !matches.is_empty() || !find_in_line(&info.title, q).is_empty() {
-            hits.push(SearchHit { path: info.path, title: info.title, matches });
+            hits.push(SearchHit {
+                path: info.path,
+                title: info.title,
+                matches,
+            });
         }
     }
     hits
@@ -126,7 +140,10 @@ mod tests {
     #[test]
     fn text_matches_lines() {
         let m = search_text("one\nTwo apple\nthree\napple apple", "APPLE", 10);
-        assert_eq!(m.iter().map(|x| (x.line, x.col)).collect::<Vec<_>>(), vec![(2, 4), (4, 0), (4, 6)]);
+        assert_eq!(
+            m.iter().map(|x| (x.line, x.col)).collect::<Vec<_>>(),
+            vec![(2, 4), (4, 0), (4, 6)]
+        );
         assert_eq!(search_text("x x x", "x", 2).len(), 2);
     }
 
@@ -134,7 +151,13 @@ mod tests {
     fn store_search() {
         let d = tempfile::tempdir().unwrap();
         let s = NoteStore::new(d.path());
-        s.create("Groceries", "md", None, "# Groceries\nmilk\nEggs and Milk\n").unwrap();
+        s.create(
+            "Groceries",
+            "md",
+            None,
+            "# Groceries\nmilk\nEggs and Milk\n",
+        )
+        .unwrap();
         s.create("Other", "txt", None, "nothing here").unwrap();
         s.create("Milk run", "md", None, "# Milk run\n").unwrap();
         let hits = search(&s, "milk", 5);

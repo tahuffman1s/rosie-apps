@@ -5,7 +5,15 @@ use rosie_notes::ui::Notes;
 use std::fs;
 
 fn tap(x: i32, y: i32, t: u64) -> Vec<Vec<Event>> {
-    let e = |phase, time_ms| vec![Event::Touch { id: 0, phase, x, y, time_ms }];
+    let e = |phase, time_ms| {
+        vec![Event::Touch {
+            id: 0,
+            phase,
+            x,
+            y,
+            time_ms,
+        }]
+    };
     vec![e(TouchPhase::Down, t), e(TouchPhase::Up, t + 50)]
 }
 
@@ -59,7 +67,11 @@ fn new_note_typed_saved_listed_and_home_exits() {
         add(&mut s, x, y);
     }
     add(&mut s, 60, 76); // X: save and back to the list
-    s.push(vec![Event::Key { key: Key::Home, down: true, time_ms: t + 500 }]);
+    s.push(vec![Event::Key {
+        key: Key::Home,
+        down: true,
+        time_ms: t + 500,
+    }]);
     assert_eq!(run(root.path(), s), 0);
     let text = fs::read_to_string(root.path().join("notes/hi.md")).unwrap();
     assert_eq!(text, "# hi");
@@ -111,33 +123,73 @@ fn search_finds_and_opens_a_hit() {
         t += 300;
     }
     s.extend(tap(300, 230, t)); // the hit opens the note at its line
-    s.push(vec![Event::Key { key: Key::Home, down: true, time_ms: t + 600 }]);
+    s.push(vec![Event::Key {
+        key: Key::Home,
+        down: true,
+        time_ms: t + 600,
+    }]);
     assert_eq!(run(root.path(), s), 0);
-    assert_eq!(fs::read_to_string(d.join("a.md")).unwrap(), "# A\nthe milk is here");
+    assert_eq!(
+        fs::read_to_string(d.join("a.md")).unwrap(),
+        "# A\nthe milk is here"
+    );
 }
 
 fn typed(code: u16, ch: Option<char>, shift: bool, t: u64) -> Vec<Event> {
     use rosie_app::rosie_platform::Mods;
-    let mods = Mods { shift, ..Mods::default() };
+    let mods = Mods {
+        shift,
+        ..Mods::default()
+    };
     vec![
-        Event::Typed { code, down: true, repeat: false, mods, ch, time_ms: t },
-        Event::Typed { code, down: false, repeat: false, mods, ch, time_ms: t + 30 },
+        Event::Typed {
+            code,
+            down: true,
+            repeat: false,
+            mods,
+            ch,
+            time_ms: t,
+        },
+        Event::Typed {
+            code,
+            down: false,
+            repeat: false,
+            mods,
+            ch,
+            time_ms: t + 30,
+        },
     ]
 }
 
 #[test]
 fn hardware_keyboard_types_into_a_new_note() {
     let root = tempfile::tempdir().unwrap();
-    let mut s = vec![vec![Event::Devices { keyboards: 1, pointers: 0, time_ms: 900 }]];
+    let mut s = vec![vec![Event::Devices {
+        keyboards: 1,
+        pointers: 0,
+        time_ms: 900,
+    }]];
     s.extend(tap(765, 148, 1000)); // + (new note, "# " prefilled)
     let mut t = 1500;
     // "Hi" with Shift, Enter, "x", Backspace, "yo"
-    for (code, ch, shift) in [(35, 'H', true), (23, 'i', false), (28, '\0', false), (45, 'x', false), (14, '\0', false), (21, 'y', false), (24, 'o', false)] {
+    for (code, ch, shift) in [
+        (35, 'H', true),
+        (23, 'i', false),
+        (28, '\0', false),
+        (45, 'x', false),
+        (14, '\0', false),
+        (21, 'y', false),
+        (24, 'o', false),
+    ] {
         s.push(typed(code, (ch != '\0').then_some(ch), shift, t));
         t += 100;
     }
     s.extend(tap(60, 76, t)); // X: save and back to the list
-    s.push(vec![Event::Key { key: Key::Home, down: true, time_ms: t + 500 }]);
+    s.push(vec![Event::Key {
+        key: Key::Home,
+        down: true,
+        time_ms: t + 500,
+    }]);
     assert_eq!(run(root.path(), s), 0);
     let text = fs::read_to_string(root.path().join("notes/Hi.md")).unwrap();
     assert_eq!(text, "# Hi\nyo");

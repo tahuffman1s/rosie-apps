@@ -128,7 +128,8 @@ impl WordApp {
             None => {
                 let clock = &cx.platform_mut().clock;
                 let unix = clock.unix();
-                (unix >= CLOCK_SET).then(|| (unix + i64::from(clock.utc_offset())).div_euclid(86_400))
+                (unix >= CLOCK_SET)
+                    .then(|| (unix + i64::from(clock.utc_offset())).div_euclid(86_400))
             }
         };
         let changed = !self.clock_read || day != self.today;
@@ -158,12 +159,18 @@ impl WordApp {
 
     /// Today's round, if it was started.
     pub fn todays(&self) -> Option<&Game> {
-        self.save.daily.as_ref().filter(|g| g.day.is_some() && g.day == self.today)
+        self.save
+            .daily
+            .as_ref()
+            .filter(|g| g.day.is_some() && g.day == self.today)
     }
 
     /// The practice round that "Practice" goes on with: one of the chosen length.
     pub fn practice_going(&self) -> Option<&Game> {
-        self.save.practice.as_ref().filter(|g| g.len() == self.save.length && g.state() == State::Playing)
+        self.save
+            .practice
+            .as_ref()
+            .filter(|g| g.len() == self.save.length && g.state() == State::Playing)
     }
 
     pub fn stats(&self, tab: usize) -> &Stats {
@@ -189,13 +196,23 @@ impl WordApp {
 
     /// The meaning of the hidden word, when the round is over.
     fn look_up(&mut self) {
-        let Some(word) = self.game().filter(|g| g.state() != State::Playing).map(|g| g.answer.clone()) else { return };
+        let Some(word) = self
+            .game()
+            .filter(|g| g.state() != State::Playing)
+            .map(|g| g.answer.clone())
+        else {
+            return;
+        };
         self.has_dictionary = define::available(&self.books);
         self.meaning = define::define(&self.books, &word);
     }
 
     fn new_practice(&mut self) -> Flow {
-        let last = self.save.practice.as_ref().map_or(String::new(), |g| g.answer.clone());
+        let last = self
+            .save
+            .practice
+            .as_ref()
+            .map_or(String::new(), |g| g.answer.clone());
         let word = words::random(self.save.length, &mut self.rng, &last);
         self.save.practice = Some(Game::new(word, None));
         self.persist();
@@ -204,7 +221,9 @@ impl WordApp {
 
     fn submit(&mut self) -> Flow {
         let (word, hard) = (self.entry.clone(), self.save.hard);
-        let Some(game) = self.game_mut() else { return Flow::Stay };
+        let Some(game) = self.game_mut() else {
+            return Flow::Stay;
+        };
         let result = game.guess(&word, hard);
         let after = game.clone();
         match result {
@@ -228,20 +247,34 @@ impl WordApp {
                     self.look_up();
                 }
                 self.persist();
-                Flow::Redraw(if over { Change::Screen } else { Change::Content })
+                Flow::Redraw(if over {
+                    Change::Screen
+                } else {
+                    Change::Content
+                })
             }
         }
     }
 
     fn key_press(&mut self, key: KeyPress) -> Flow {
-        let Some(len) = self.game().filter(|g| g.state() == State::Playing).map(Game::len) else { return Flow::Stay };
+        let Some(len) = self
+            .game()
+            .filter(|g| g.state() == State::Playing)
+            .map(Game::len)
+        else {
+            return Flow::Stay;
+        };
         match key {
             KeyPress::Char(c) | KeyPress::Literal(c) => {
                 // Keeps the one-shot shift of a keyboard drawn by the app in step.
                 let was = self.kb;
                 self.kb.apply(key, &mut String::new());
                 if !c.is_ascii_alphabetic() || self.entry.len() >= len {
-                    return if self.kb == was { Flow::Stay } else { Flow::Redraw(Change::Typing) };
+                    return if self.kb == was {
+                        Flow::Stay
+                    } else {
+                        Flow::Redraw(Change::Typing)
+                    };
                 }
                 self.entry.push(c.to_ascii_lowercase());
                 self.note = None;
@@ -296,7 +329,9 @@ impl RosieApp for WordApp {
             Msg::Quit => Flow::Exit(0),
             Msg::Close | Msg::Back => self.back(),
             Msg::Daily => {
-                let Some(day) = self.today else { return Flow::Stay };
+                let Some(day) = self.today else {
+                    return Flow::Stay;
+                };
                 if self.todays().is_none() {
                     self.save.daily = Some(Game::new(words::daily(day), Some(day)));
                     self.persist();
@@ -320,7 +355,11 @@ impl RosieApp for WordApp {
                 Flow::Redraw(Change::Content)
             }
             Msg::Stats => {
-                self.stats_tab = if self.screen == Screen::Game && self.mode == Mode::Practice { 1 } else { 0 };
+                self.stats_tab = if self.screen == Screen::Game && self.mode == Mode::Practice {
+                    1
+                } else {
+                    0
+                };
                 self.screen = Screen::Stats;
                 Flow::Redraw(Change::Screen)
             }
@@ -373,7 +412,8 @@ impl RosieApp for WordApp {
         // first known and it says something else, and when the day changes.
         let first = !self.clock_read;
         let changed = self.read_clock(cx);
-        let shows = self.screen == Screen::Home && (!first || self.today.is_none() || self.todays().is_some());
+        let shows = self.screen == Screen::Home
+            && (!first || self.today.is_none() || self.todays().is_some());
         (changed && shows).then_some(Msg::Changed)
     }
 

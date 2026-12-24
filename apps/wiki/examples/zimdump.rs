@@ -9,8 +9,22 @@ fn main() {
     let z = Zim::open(std::path::Path::new(&args[1])).expect("open");
     match args.get(2) {
         None => {
-            println!("version {}.{} entries {} articles {:?}", z.major, z.minor, z.entry_count(), z.article_count());
-            for k in ["Title", "Description", "Language", "Date", "Name", "Flavour", "Creator"] {
+            println!(
+                "version {}.{} entries {} articles {:?}",
+                z.major,
+                z.minor,
+                z.entry_count(),
+                z.article_count()
+            );
+            for k in [
+                "Title",
+                "Description",
+                "Language",
+                "Date",
+                "Name",
+                "Flavour",
+                "Creator",
+            ] {
                 println!("{k}: {:?}", z.metadata(k));
             }
             let m = z.main_page();
@@ -20,7 +34,9 @@ fn main() {
                 let e = z.entry(i).unwrap();
                 if let Some(r) = z.resolve(e.clone()) {
                     let b = z.read(&r).unwrap_or_else(|x| panic!("{}: {x}", e.path));
-                    let sum = b.iter().fold(0u32, |a, c| a.wrapping_mul(31).wrapping_add(*c as u32));
+                    let sum = b
+                        .iter()
+                        .fold(0u32, |a, c| a.wrapping_mul(31).wrapping_add(*c as u32));
                     println!("{} {} {} {sum}", e.ns as char, e.path, b.len());
                 }
             }
@@ -31,7 +47,10 @@ fn main() {
             }
         }
         Some(p) => {
-            let e = z.lookup(p).and_then(|e| z.resolve(e)).expect("no such entry");
+            let e = z
+                .lookup(p)
+                .and_then(|e| z.resolve(e))
+                .expect("no such entry");
             use std::io::Write;
             std::io::stdout().write_all(&z.read(&e).unwrap()).unwrap();
         }

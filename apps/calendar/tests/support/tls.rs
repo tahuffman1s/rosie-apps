@@ -20,7 +20,9 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 /// Certificate valid for 127.0.0.1 and localhost.
 pub fn identity() -> Identity {
-    let ck = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string(), "localhost".to_string()]).unwrap();
+    let ck =
+        rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string(), "localhost".to_string()])
+            .unwrap();
     let cert = CertificateDer::from_pem_slice(ck.cert.pem().as_bytes()).unwrap();
     let key = PrivateKeyDer::from_pem_slice(ck.signing_key.serialize_pem().as_bytes()).unwrap();
     let server = Arc::new(
@@ -42,7 +44,11 @@ pub struct TlsServer {
 
 impl TlsServer {
     pub fn got_auth(&self) -> bool {
-        self.heads.lock().unwrap().iter().any(|h| h.to_ascii_lowercase().contains("\r\nauthorization:"))
+        self.heads
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|h| h.to_ascii_lowercase().contains("\r\nauthorization:"))
     }
     pub fn requests(&self) -> usize {
         self.heads.lock().unwrap().len()
@@ -57,7 +63,9 @@ pub fn serve(id: &Identity, respond: impl Fn(&str) -> String + Send + 'static) -
     let (h2, cfg) = (heads.clone(), id.server.clone());
     std::thread::spawn(move || {
         while let Ok((tcp, _)) = l.accept() {
-            let Ok(conn) = rustls::ServerConnection::new(cfg.clone()) else { continue };
+            let Ok(conn) = rustls::ServerConnection::new(cfg.clone()) else {
+                continue;
+            };
             let mut s = rustls::StreamOwned::new(conn, tcp);
             let mut head = Vec::new();
             let mut buf = [0u8; 2048];
@@ -97,5 +105,10 @@ pub fn trusting_session(id: &Identity, user: &str, pass: &str) -> Session {
     let mut hc = HttpConfig::new(false);
     hc.tls_config = Some(Arc::new(cfg));
     hc.sleep = Arc::new(|_| {});
-    Session::new(Arc::new(UreqTransport::new(hc)), user, Secret::new(pass), false)
+    Session::new(
+        Arc::new(UreqTransport::new(hc)),
+        user,
+        Secret::new(pass),
+        false,
+    )
 }

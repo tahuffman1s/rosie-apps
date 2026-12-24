@@ -158,11 +158,19 @@ mod tests {
 
     #[test]
     fn in_order_once_each_and_on_the_globe() {
-        let plain = |p: &Place| p.name.replace('ã', "a").replace('á', "a").replace('ø', "o").to_lowercase();
+        let plain = |p: &Place| {
+            p.name
+                .replace('ã', "a")
+                .replace('á', "a")
+                .replace('ø', "o")
+                .to_lowercase()
+        };
         for w in PLACES.windows(2) {
             assert!(plain(&w[0]) < plain(&w[1]), "{} {}", w[0].name, w[1].name);
         }
-        assert!(PLACES.iter().all(|p| p.lat.abs() < 80.0 && p.lon.abs() <= 180.0));
+        assert!(PLACES
+            .iter()
+            .all(|p| p.lat.abs() < 80.0 && p.lon.abs() <= 180.0));
         assert_eq!(find("Oslo").map(Place::at), Some((59.91, 10.75)));
     }
 }

@@ -77,7 +77,9 @@ pub fn safe_filename(title: &str) -> String {
     let mut out = String::new();
     let mut last_space = true;
     for c in title.chars() {
-        let c = if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+        let c = if c.is_control()
+            || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        {
             ' '
         } else {
             c
@@ -175,9 +177,16 @@ impl NoteStore {
             self.walk(&self.root, 0, &mut out)?;
         }
         match sort {
-            Sort::Modified => out.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path))),
+            Sort::Modified => out.sort_by(|a, b| {
+                b.modified
+                    .cmp(&a.modified)
+                    .then_with(|| a.path.cmp(&b.path))
+            }),
             Sort::Title => out.sort_by(|a, b| {
-                a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.path.cmp(&b.path))
+                a.title
+                    .to_lowercase()
+                    .cmp(&b.title.to_lowercase())
+                    .then_with(|| a.path.cmp(&b.path))
             }),
         }
         Ok(out)
@@ -211,7 +220,9 @@ impl NoteStore {
     fn probe_title(&self, path: &Path, fallback: &str) -> String {
         use std::io::Read;
         let mut buf = vec![0u8; TITLE_PROBE];
-        let n = fs::File::open(path).and_then(|mut f| f.read(&mut buf)).unwrap_or(0);
+        let n = fs::File::open(path)
+            .and_then(|mut f| f.read(&mut buf))
+            .unwrap_or(0);
         buf.truncate(n);
         // a cut multi-byte char at the end is dropped by lossy conversion's replacement
         let s = String::from_utf8_lossy(&buf);
@@ -246,7 +257,11 @@ impl NoteStore {
     fn unique(dir: &Path, base: &str, ext: &str) -> PathBuf {
         let mut n = 1;
         loop {
-            let name = if n == 1 { format!("{base}.{ext}") } else { format!("{base} {n}.{ext}") };
+            let name = if n == 1 {
+                format!("{base}.{ext}")
+            } else {
+                format!("{base} {n}.{ext}")
+            };
             let p = dir.join(name);
             if !p.exists() {
                 return p;
@@ -257,8 +272,18 @@ impl NoteStore {
 
     /// Create a new note named after `title` (`ext` is "md" or "txt"; anything else becomes
     /// "md") in optional `folder`, with initial `content`. Returns its relative path.
-    pub fn create(&self, title: &str, ext: &str, folder: Option<&str>, content: &str) -> Result<String> {
-        let ext = if ext.eq_ignore_ascii_case("txt") { "txt" } else { "md" };
+    pub fn create(
+        &self,
+        title: &str,
+        ext: &str,
+        folder: Option<&str>,
+        content: &str,
+    ) -> Result<String> {
+        let ext = if ext.eq_ignore_ascii_case("txt") {
+            "txt"
+        } else {
+            "md"
+        };
         let dir = match folder {
             Some(f) if !f.is_empty() => self.resolve(f)?,
             _ => self.root.clone(),
@@ -266,7 +291,10 @@ impl NoteStore {
         fs::create_dir_all(&dir)?;
         let path = Self::unique(&dir, &safe_filename(title), ext);
         // create_new so a race cannot clobber an existing note
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         f.write_all(content.as_bytes())?;
         f.sync_all()?;
         Ok(self.rel_of(&path))
@@ -275,7 +303,10 @@ impl NoteStore {
     /// Atomically replace the note's contents (write temp file, fsync, rename).
     pub fn save(&self, rel: &str, content: &str) -> Result<()> {
         let path = self.resolve(rel)?;
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let tmp = path.with_file_name(format!(".{name}.tmp"));
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -306,7 +337,10 @@ impl NoteStore {
             return Err(StoreError::NotFound(rel.to_string()));
         }
         let name = from.file_name().unwrap().to_string_lossy().into_owned();
-        let ext = name.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_else(|| "md".into());
+        let ext = name
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_string())
+            .unwrap_or_else(|| "md".into());
         let dir = from.parent().unwrap().to_path_buf();
         let base = safe_filename(new_title);
         let same = dir.join(format!("{base}.{ext}"));
@@ -346,7 +380,10 @@ mod tests {
         assert_eq!(safe_filename(".."), "untitled");
         assert_eq!(safe_filename(""), "untitled");
         assert_eq!(safe_filename("tab\tnew\nline"), "tab new line");
-        assert_eq!(safe_filename(&"é".repeat(200)).chars().count(), MAX_NAME_CHARS);
+        assert_eq!(
+            safe_filename(&"é".repeat(200)).chars().count(),
+            MAX_NAME_CHARS
+        );
         assert_eq!(safe_filename("Ünï cödé"), "Ünï cödé");
     }
 
@@ -383,8 +420,14 @@ mod tests {
         fs::write(s.root().join("UP.MD"), b"# Up").unwrap();
         fs::write(s.root().join("t.txt"), b"").unwrap();
         let l = s.list(Sort::Title).unwrap();
-        assert_eq!(l.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(), vec!["t", "Up"]);
-        assert!(NoteStore::new("/nonexistent/zzz").list(Sort::Title).unwrap().is_empty());
+        assert_eq!(
+            l.iter().map(|n| n.title.as_str()).collect::<Vec<_>>(),
+            vec!["t", "Up"]
+        );
+        assert!(NoteStore::new("/nonexistent/zzz")
+            .list(Sort::Title)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -394,7 +437,10 @@ mod tests {
         let b = s.create("b", "md", None, "B").unwrap();
         let t = SystemTime::now();
         let set = |rel: &str, when: SystemTime| {
-            let f = fs::File::options().write(true).open(s.root().join(rel)).unwrap();
+            let f = fs::File::options()
+                .write(true)
+                .open(s.root().join(rel))
+                .unwrap();
             f.set_modified(when).unwrap();
         };
         set(&a, t);
@@ -411,7 +457,10 @@ mod tests {
         let p = s.create("n", "md", None, "old").unwrap();
         s.save(&p, "new content").unwrap();
         assert_eq!(s.read(&p).unwrap(), "new content");
-        let names: Vec<_> = fs::read_dir(s.root()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let names: Vec<_> = fs::read_dir(s.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names.len(), 1, "temp file must not linger: {names:?}");
     }
 
@@ -423,18 +472,34 @@ mod tests {
         assert_eq!(s.rename(&a, "b").unwrap(), "f/b 2.md");
         assert_eq!(s.rename("f/b 2.md", "b 2").unwrap(), "f/b 2.md");
         assert_eq!(s.rename("f/b 2.md", "new/name").unwrap(), "f/new name.md");
-        assert!(matches!(s.rename("f/zz.md", "q"), Err(StoreError::NotFound(_))));
+        assert!(matches!(
+            s.rename("f/zz.md", "q"),
+            Err(StoreError::NotFound(_))
+        ));
         s.delete("f/new name.md").unwrap();
-        assert!(matches!(s.delete("f/new name.md"), Err(StoreError::NotFound(_))));
+        assert!(matches!(
+            s.delete("f/new name.md"),
+            Err(StoreError::NotFound(_))
+        ));
         assert_eq!(s.list(Sort::Title).unwrap().len(), 1);
     }
 
     #[test]
     fn path_traversal_rejected() {
         let (_d, s) = store();
-        for bad in ["../x.md", "/etc/passwd", "a/../../x.md", "", ".hidden.md", "a/.x.md"] {
+        for bad in [
+            "../x.md",
+            "/etc/passwd",
+            "a/../../x.md",
+            "",
+            ".hidden.md",
+            "a/.x.md",
+        ] {
             assert!(matches!(s.read(bad), Err(StoreError::BadPath(_))), "{bad}");
-            assert!(matches!(s.save(bad, "x"), Err(StoreError::BadPath(_))), "{bad}");
+            assert!(
+                matches!(s.save(bad, "x"), Err(StoreError::BadPath(_))),
+                "{bad}"
+            );
         }
         assert!(s.create("t", "md", Some("../out"), "").is_err());
     }

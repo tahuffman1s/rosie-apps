@@ -16,7 +16,9 @@ const BOOK: &[&str] = &[
     "epub", "pdf", "cbz", "fb2", "fbz", "mobi", "prc", "azw", "azw3", "cbr", "rtf", "docx", "odt",
     "djvu", "djv",
 ];
-const IMAGE: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg"];
+const IMAGE: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg",
+];
 const TEXT: &[&str] = &[
     "txt", "md", "log", "conf", "cfg", "ini", "toml", "json", "yaml", "yml", "xml", "csv", "sh",
     "rs", "py", "c", "h", "lua", "html", "htm", "xhtml",

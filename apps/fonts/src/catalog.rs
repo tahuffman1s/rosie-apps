@@ -20,8 +20,14 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 6] =
-        [Category::Serif, Category::Sans, Category::Slab, Category::Mono, Category::Accessible, Category::World];
+    pub const ALL: [Category; 6] = [
+        Category::Serif,
+        Category::Sans,
+        Category::Slab,
+        Category::Mono,
+        Category::Accessible,
+        Category::World,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -191,7 +197,11 @@ pub fn parse_name(stem: &str) -> (String, Slot) {
         }
         toks.pop();
     }
-    let name = if toks.is_empty() { stem.replace('_', " ") } else { toks.join(" ") };
+    let name = if toks.is_empty() {
+        stem.replace('_', " ")
+    } else {
+        toks.join(" ")
+    };
     let slot = match (bold, italic, medium) {
         (true, true, _) => Slot::BoldItalic,
         (true, false, _) => Slot::Bold,
@@ -208,14 +218,19 @@ fn plain_file_name(n: &str) -> bool {
     !n.is_empty()
         && !n.starts_with('.')
         && !n.contains("..")
-        && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
 }
 
 fn check_remote(what: &str, url: &str, sha: &str, size: u64) -> Result<(), String> {
     if !url.starts_with("https://") {
         return Err(format!("{what}: url is not https"));
     }
-    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+    if sha.len() != 64
+        || !sha
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
         return Err(format!("{what}: bad sha256"));
     }
     if size == 0 || size > MAX_FILE_SIZE {
@@ -225,7 +240,12 @@ fn check_remote(what: &str, url: &str, sha: &str, size: u64) -> Result<(), Strin
 }
 
 fn validate(f: &Family) -> Result<(), String> {
-    if f.id.is_empty() || !f.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+    if f.id.is_empty()
+        || !f
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
         return Err("bad id".into());
     }
     if f.name.trim().is_empty() {
@@ -247,7 +267,10 @@ fn validate(f: &Family) -> Result<(), String> {
         if !names.insert(ff.file.to_ascii_lowercase()) {
             return Err(format!("{}: duplicate file name", ff.file));
         }
-        let (stem, ext) = ff.file.rsplit_once('.').ok_or_else(|| format!("{}: no extension", ff.file))?;
+        let (stem, ext) = ff
+            .file
+            .rsplit_once('.')
+            .ok_or_else(|| format!("{}: no extension", ff.file))?;
         if ext != "ttf" && ext != "otf" {
             return Err(format!("{}: not a .ttf or .otf", ff.file));
         }
@@ -257,7 +280,10 @@ fn validate(f: &Family) -> Result<(), String> {
         };
         let (name, slot) = parse_name(stem);
         if slot != ff.face.slot() || name != f.name {
-            return Err(format!("{}: Rosie would read this as \"{name}\" {slot:?}", ff.file));
+            return Err(format!(
+                "{}: Rosie would read this as \"{name}\" {slot:?}",
+                ff.file
+            ));
         }
         prefix.get_or_insert_with(|| pre.to_string());
         check_remote(&ff.file, &ff.url, &ff.sha256, ff.size)?;
@@ -269,7 +295,10 @@ fn validate(f: &Family) -> Result<(), String> {
     if !plain_file_name(&lf.file) {
         return Err(format!("{}: not a plain file name", lf.file));
     }
-    let lpre = lf.file.strip_suffix("-LICENSE.txt").ok_or_else(|| format!("{}: expected <name>-LICENSE.txt", lf.file))?;
+    let lpre = lf
+        .file
+        .strip_suffix("-LICENSE.txt")
+        .ok_or_else(|| format!("{}: expected <name>-LICENSE.txt", lf.file))?;
     if lpre.replace(['-', '_'], " ").trim() != f.name {
         return Err(format!("{}: licence name does not match family", lf.file));
     }
@@ -287,11 +316,21 @@ pub fn parse(bytes: &[u8]) -> Result<Catalogue, CatalogError> {
     if raw.format != 1 {
         return Err(CatalogError::Format(raw.format));
     }
-    let mut out = Catalogue { format: 1, version: raw.version, generated: raw.generated, families: vec![], rejected: vec![] };
+    let mut out = Catalogue {
+        format: 1,
+        version: raw.version,
+        generated: raw.generated,
+        families: vec![],
+        rejected: vec![],
+    };
     let mut ids = HashSet::new();
     let mut names = HashSet::new();
     for v in raw.families {
-        let label = v.get("id").and_then(|i| i.as_str()).unwrap_or("?").to_string();
+        let label = v
+            .get("id")
+            .and_then(|i| i.as_str())
+            .unwrap_or("?")
+            .to_string();
         let fam: Family = match serde_json::from_value(v) {
             Ok(f) => f,
             Err(e) => {
@@ -370,7 +409,11 @@ mod tests {
 
     #[test]
     fn valid_fixture() {
-        let c = parse(&doc(vec![fam("lora", "Lora"), fam("fira-mono", "Fira Mono")])).unwrap();
+        let c = parse(&doc(vec![
+            fam("lora", "Lora"),
+            fam("fira-mono", "Fira Mono"),
+        ]))
+        .unwrap();
         assert_eq!(c.version, 3);
         assert_eq!(c.families.len(), 2);
         assert!(c.rejected.is_empty());
@@ -382,8 +425,14 @@ mod tests {
     #[test]
     fn broken_json_and_format_error() {
         assert!(matches!(parse(b"{nope"), Err(CatalogError::Json(_))));
-        assert!(matches!(parse(br#"{"format":2,"families":[]}"#), Err(CatalogError::Format(2))));
-        assert!(matches!(parse(br#"{"format":1}"#), Err(CatalogError::Json(_))));
+        assert!(matches!(
+            parse(br#"{"format":2,"families":[]}"#),
+            Err(CatalogError::Format(2))
+        ));
+        assert!(matches!(
+            parse(br#"{"format":1}"#),
+            Err(CatalogError::Json(_))
+        ));
     }
 
     #[test]
@@ -452,7 +501,12 @@ mod tests {
         for n in ["Literata", "bitter", "Noto Serif", "ATKINSON HYPERLEGIBLE"] {
             assert!(rejected_with(fam("x", n)).contains("bundled"), "{n}");
         }
-        let c = parse(&doc(vec![fam("lora", "Lora"), fam("lora", "Lora2"), fam("other", "Lora")])).unwrap();
+        let c = parse(&doc(vec![
+            fam("lora", "Lora"),
+            fam("lora", "Lora2"),
+            fam("other", "Lora"),
+        ]))
+        .unwrap();
         assert_eq!(c.families.len(), 1);
         assert_eq!(c.rejected.len(), 2);
     }
@@ -477,6 +531,9 @@ mod tests {
     #[test]
     fn rosie_names() {
         assert_eq!(parse_name("Lora-SemiBold"), ("Lora".into(), Slot::Medium));
-        assert_eq!(parse_name("Crimson-BoldItalic"), ("Crimson".into(), Slot::BoldItalic));
+        assert_eq!(
+            parse_name("Crimson-BoldItalic"),
+            ("Crimson".into(), Slot::BoldItalic)
+        );
     }
 }

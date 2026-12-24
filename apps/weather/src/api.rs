@@ -89,7 +89,11 @@ pub fn parse_api_error(bytes: &[u8]) -> Option<String> {
     if b.error != Some(true) {
         return None;
     }
-    Some(b.reason.filter(|r| !r.is_empty()).unwrap_or_else(|| "unknown error".into()))
+    Some(
+        b.reason
+            .filter(|r| !r.is_empty())
+            .unwrap_or_else(|| "unknown error".into()),
+    )
 }
 
 #[derive(Deserialize)]
@@ -160,12 +164,15 @@ fn num(v: Option<f64>) -> f32 {
 
 /// A percentage 0..=100, None when missing.
 fn pct(v: Option<f64>) -> Option<u8> {
-    v.filter(|x| x.is_finite()).map(|x| x.round().clamp(0.0, 100.0) as u8)
+    v.filter(|x| x.is_finite())
+        .map(|x| x.round().clamp(0.0, 100.0) as u8)
 }
 
 /// A WMO code; 255 (unknown) when missing.
 fn code(v: Option<f64>) -> u8 {
-    v.filter(|x| x.is_finite()).map(|x| x.round().clamp(0.0, 255.0) as u8).unwrap_or(255)
+    v.filter(|x| x.is_finite())
+        .map(|x| x.round().clamp(0.0, 255.0) as u8)
+        .unwrap_or(255)
 }
 
 /// A date-time string that may be missing or unparseable.
@@ -178,23 +185,36 @@ fn check_len<T>(name: &str, v: &[T], n: usize) -> Result<(), ApiError> {
     if v.len() == n {
         Ok(())
     } else {
-        Err(ApiError::Malformed(format!("{name} has {} entries, expected {n}", v.len())))
+        Err(ApiError::Malformed(format!(
+            "{name} has {} entries, expected {n}",
+            v.len()
+        )))
     }
 }
 
 fn build_current(c: &RawCurrent) -> Result<Current, ApiError> {
-    let time = parse_datetime(&c.time).ok_or_else(|| ApiError::Malformed("bad current time".into()))?;
-    let temp = c.temperature_2m.filter(|t| t.is_finite()).ok_or_else(|| ApiError::Malformed("no current temperature".into()))? as f32;
+    let time =
+        parse_datetime(&c.time).ok_or_else(|| ApiError::Malformed("bad current time".into()))?;
+    let temp = c
+        .temperature_2m
+        .filter(|t| t.is_finite())
+        .ok_or_else(|| ApiError::Malformed("no current temperature".into()))? as f32;
     Ok(Current {
         time,
         temp_c: temp,
-        feels_c: c.apparent_temperature.filter(|t| t.is_finite()).map_or(temp, |t| t as f32),
+        feels_c: c
+            .apparent_temperature
+            .filter(|t| t.is_finite())
+            .map_or(temp, |t| t as f32),
         humidity: pct(c.relative_humidity_2m).unwrap_or(0),
         precip_mm: num(c.precipitation),
         code: code(c.weather_code),
         is_day: c.is_day.unwrap_or(1.0) >= 0.5,
         wind_kmh: num(c.wind_speed_10m),
-        wind_dir_deg: c.wind_direction_10m.filter(|d| d.is_finite()).map_or(0, |d| d.rem_euclid(360.0) as u16),
+        wind_dir_deg: c
+            .wind_direction_10m
+            .filter(|d| d.is_finite())
+            .map_or(0, |d| d.rem_euclid(360.0) as u16),
         gust_kmh: num(c.wind_gusts_10m),
     })
 }
@@ -203,15 +223,22 @@ fn build_current(c: &RawCurrent) -> Result<Current, ApiError> {
 fn build_hourly(h: &RawHourly, now: LocalDateTime) -> Result<Vec<Hour>, ApiError> {
     let n = h.time.len();
     check_len("hourly.temperature_2m", &h.temperature_2m, n)?;
-    check_len("hourly.precipitation_probability", &h.precipitation_probability, n)?;
+    check_len(
+        "hourly.precipitation_probability",
+        &h.precipitation_probability,
+        n,
+    )?;
     check_len("hourly.precipitation", &h.precipitation, n)?;
     check_len("hourly.weather_code", &h.weather_code, n)?;
     check_len("hourly.is_day", &h.is_day, n)?;
     let floor = LocalDateTime { minute: 0, ..now };
     let mut out = Vec::new();
     for i in 0..n {
-        let time = parse_datetime(&h.time[i]).ok_or_else(|| ApiError::Malformed("bad hourly time".into()))?;
-        let Some(t) = h.temperature_2m[i].filter(|t| t.is_finite()) else { continue };
+        let time = parse_datetime(&h.time[i])
+            .ok_or_else(|| ApiError::Malformed("bad hourly time".into()))?;
+        let Some(t) = h.temperature_2m[i].filter(|t| t.is_finite()) else {
+            continue;
+        };
         if time < floor {
             continue;
         }
@@ -237,14 +264,22 @@ fn build_daily(d: &RawDaily) -> Result<Vec<Day>, ApiError> {
     check_len("daily.temperature_2m_max", &d.temperature_2m_max, n)?;
     check_len("daily.temperature_2m_min", &d.temperature_2m_min, n)?;
     check_len("daily.precipitation_sum", &d.precipitation_sum, n)?;
-    check_len("daily.precipitation_probability_max", &d.precipitation_probability_max, n)?;
+    check_len(
+        "daily.precipitation_probability_max",
+        &d.precipitation_probability_max,
+        n,
+    )?;
     check_len("daily.sunrise", &d.sunrise, n)?;
     check_len("daily.sunset", &d.sunset, n)?;
     check_len("daily.wind_speed_10m_max", &d.wind_speed_10m_max, n)?;
     let mut out = Vec::new();
     for i in 0..n {
-        let date: LocalDate = parse_date(&d.time[i]).ok_or_else(|| ApiError::Malformed("bad daily date".into()))?;
-        let (Some(hi), Some(lo)) = (d.temperature_2m_max[i].filter(|t| t.is_finite()), d.temperature_2m_min[i].filter(|t| t.is_finite())) else {
+        let date: LocalDate =
+            parse_date(&d.time[i]).ok_or_else(|| ApiError::Malformed("bad daily date".into()))?;
+        let (Some(hi), Some(lo)) = (
+            d.temperature_2m_max[i].filter(|t| t.is_finite()),
+            d.temperature_2m_min[i].filter(|t| t.is_finite()),
+        ) else {
             continue;
         };
         out.push(Day {
@@ -266,13 +301,20 @@ fn build_daily(d: &RawDaily) -> Result<Vec<Day>, ApiError> {
 }
 
 /// Parse a forecast response for `place`, received at `fetched_unix`.
-pub fn parse_forecast(bytes: &[u8], place: &Place, fetched_unix: i64) -> Result<Forecast, ApiError> {
+pub fn parse_forecast(
+    bytes: &[u8],
+    place: &Place,
+    fetched_unix: i64,
+) -> Result<Forecast, ApiError> {
     if bytes.len() > MAX_BODY {
         return Err(ApiError::TooLarge);
     }
     let raw: RawForecast = match serde_json::from_slice(bytes) {
         Ok(r) => r,
-        Err(e) => return Err(parse_api_error(bytes).map_or_else(|| ApiError::Parse(e.to_string()), ApiError::Server)),
+        Err(e) => {
+            return Err(parse_api_error(bytes)
+                .map_or_else(|| ApiError::Parse(e.to_string()), ApiError::Server))
+        }
     };
     let current = build_current(&raw.current)?;
     let hourly = build_hourly(&raw.hourly, current.time)?;
@@ -346,7 +388,14 @@ pub fn parse_geocode(bytes: &[u8]) -> Result<Vec<Place>, ApiError> {
     }
     let r: GeoResp = match serde_json::from_slice(bytes) {
         Ok(r) => r,
-        Err(e) => return Err(parse_api_error(bytes).map_or_else(|| ApiError::Parse(e.to_string()), ApiError::Server)),
+        Err(e) => {
+            return Err(parse_api_error(bytes)
+                .map_or_else(|| ApiError::Parse(e.to_string()), ApiError::Server))
+        }
     };
-    Ok(r.results.into_iter().filter_map(place_from).take(MAX_RESULTS).collect())
+    Ok(r.results
+        .into_iter()
+        .filter_map(place_from)
+        .take(MAX_RESULTS)
+        .collect())
 }

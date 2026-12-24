@@ -9,12 +9,30 @@ const URL: &str = "https://example.org/freedict-eng-tst-1.0.stardict.tar.xz";
 
 fn archive() -> Vec<u8> {
     let tmp = tempfile::tempdir().unwrap();
-    crate::demo::write_stardict(tmp.path(), "eng-tst", "English-Test", &[("house", "Haus"), ("tree", "Baum")]).unwrap();
+    crate::demo::write_stardict(
+        tmp.path(),
+        "eng-tst",
+        "English-Test",
+        &[("house", "Haus"), ("tree", "Baum")],
+    )
+    .unwrap();
     let mut b = tar::Builder::new(Vec::new());
     for ext in ["ifo", "idx", "dict"] {
-        raw_entry(&mut b, &format!("eng-tst/eng-tst.{ext}"), tar::EntryType::Regular, None, &fs::read(tmp.path().join(format!("eng-tst.{ext}"))).unwrap());
+        raw_entry(
+            &mut b,
+            &format!("eng-tst/eng-tst.{ext}"),
+            tar::EntryType::Regular,
+            None,
+            &fs::read(tmp.path().join(format!("eng-tst.{ext}"))).unwrap(),
+        );
     }
-    raw_entry(&mut b, "eng-tst/COPYING", tar::EntryType::Regular, None, b"GNU GENERAL PUBLIC LICENSE text\n");
+    raw_entry(
+        &mut b,
+        "eng-tst/COPYING",
+        tar::EntryType::Regular,
+        None,
+        b"GNU GENERAL PUBLIC LICENSE text\n",
+    );
     xz(&b.into_inner().unwrap())
 }
 
@@ -68,7 +86,11 @@ fn browse_download_try_a_word_licence_and_remove() {
     assert!(a.busy());
     a.settle();
     assert!(!a.busy());
-    assert!(a.notice().unwrap().starts_with("Installed"), "{:?}", a.notice());
+    assert!(
+        a.notice().unwrap().starts_with("Installed"),
+        "{:?}",
+        a.notice()
+    );
     assert_eq!(a.state_word(&a.cat.dictionaries[0].clone()), "Installed");
     a.apply(Msg::TryWord("freedict-eng-tst".into()));
     assert_eq!(a.query, "house", "prefilled with the sample");
@@ -80,11 +102,17 @@ fn browse_download_try_a_word_licence_and_remove() {
     a.query = "trees".into();
     a.apply(Msg::Key(KeyPress::Enter));
     a.settle();
-    assert!(matches!(&a.lookup, Some(LookupResult::Done(s)) if s.contains("Baum")), "stemming falls back to tree");
+    assert!(
+        matches!(&a.lookup, Some(LookupResult::Done(s)) if s.contains("Baum")),
+        "stemming falls back to tree"
+    );
     a.apply(Msg::Back);
     a.apply(Msg::Licence("freedict-eng-tst".into()));
     let lic = a.licence_text("freedict-eng-tst");
-    assert!(lic.contains("GNU GPL 2 or later") && lic.contains("GNU GENERAL PUBLIC LICENSE text"), "{lic}");
+    assert!(
+        lic.contains("GNU GPL 2 or later") && lic.contains("GNU GENERAL PUBLIC LICENSE text"),
+        "{lic}"
+    );
     a.apply(Msg::Back);
     a.apply(Msg::AskRemove("freedict-eng-tst".into()));
     a.apply(Msg::Remove("freedict-eng-tst".into()));
@@ -113,7 +141,11 @@ fn low_storage_refuses_without_a_request() {
     a.apply(Msg::OpenDict("freedict-eng-tst".into()));
     a.apply(Msg::Download("freedict-eng-tst".into()));
     assert!(!a.busy());
-    assert!(a.notice().unwrap().contains("Not enough free space"), "{:?}", a.notice());
+    assert!(
+        a.notice().unwrap().contains("Not enough free space"),
+        "{:?}",
+        a.notice()
+    );
     assert_eq!(t.request_count(), 0);
 }
 
@@ -127,7 +159,10 @@ fn cancel_stops_the_download() {
     a.settle();
     // Either it finished before the cancel landed, or it was cancelled cleanly.
     let n = a.notice().unwrap();
-    assert!(n.starts_with("Cancelled") || n.starts_with("Installed"), "{n}");
+    assert!(
+        n.starts_with("Cancelled") || n.starts_with("Installed"),
+        "{n}"
+    );
 }
 
 #[test]
@@ -143,25 +178,54 @@ fn signed_catalogue_refresh() {
     let sig = rosie_update::sign_file(&key, &file).unwrap();
     let base = "https://example.org/rel";
     let t = FakeTransport::new()
-        .with_file(&format!("{base}/{}", refresh::CAT_NAME), &fs::read(&file).unwrap())
-        .with_file(&format!("{base}/{}.minisig", refresh::CAT_NAME), &fs::read(&sig).unwrap());
+        .with_file(
+            &format!("{base}/{}", refresh::CAT_NAME),
+            &fs::read(&file).unwrap(),
+        )
+        .with_file(
+            &format!("{base}/{}.minisig", refresh::CAT_NAME),
+            &fs::read(&sig).unwrap(),
+        );
     let data = tempfile::tempdir().unwrap();
     // Newer: taken and saved with its signature.
-    let got = refresh_catalogue_with_key(&t, base, data.path(), 1, &pubkey).unwrap().unwrap();
+    let got = refresh_catalogue_with_key(&t, base, data.path(), 1, &pubkey)
+        .unwrap()
+        .unwrap();
     assert_eq!(got.version, 5);
-    assert!(data.path().join(refresh::CAT_NAME).exists() && data.path().join(format!("{}.minisig", refresh::CAT_NAME)).exists());
+    assert!(
+        data.path().join(refresh::CAT_NAME).exists()
+            && data
+                .path()
+                .join(format!("{}.minisig", refresh::CAT_NAME))
+                .exists()
+    );
     // Not newer: ignored.
-    assert_eq!(refresh_catalogue_with_key(&t, base, data.path(), 5, &pubkey).unwrap(), None);
+    assert_eq!(
+        refresh_catalogue_with_key(&t, base, data.path(), 5, &pubkey).unwrap(),
+        None
+    );
     // Wrong key: refused with a message.
     let other = tempfile::tempdir().unwrap();
     let (opub, _) = rosie_update::keygen(other.path()).unwrap();
-    let okey = fs::read_to_string(opub).unwrap().lines().last().unwrap().trim().to_string();
+    let okey = fs::read_to_string(opub)
+        .unwrap()
+        .lines()
+        .last()
+        .unwrap()
+        .trim()
+        .to_string();
     assert!(refresh_catalogue_with_key(&t, base, data.path(), 1, &okey).is_err());
     // Not published: quietly up to date.
     let empty = FakeTransport::new();
-    assert_eq!(refresh_catalogue_with_key(&empty, base, data.path(), 1, &pubkey).unwrap(), None);
+    assert_eq!(
+        refresh_catalogue_with_key(&empty, base, data.path(), 1, &pubkey).unwrap(),
+        None
+    );
     // A saved copy signed by another key is not trusted at start (the release key is fixed).
-    assert_eq!(load_catalogue(data.path()).version, Catalogue::builtin().version);
+    assert_eq!(
+        load_catalogue(data.path()).version,
+        Catalogue::builtin().version
+    );
 }
 
 #[test]
@@ -179,7 +243,18 @@ fn text_pages_split_long_text() {
 /// Every demo scene renders in the headless sim (no panics, a frame is drawn).
 #[test]
 fn demo_scenes_render() {
-    for scene in ["home", "language", "detail", "detail-installed", "installed", "progress", "lookup", "licence", "nospace", "remove"] {
+    for scene in [
+        "home",
+        "language",
+        "detail",
+        "detail-installed",
+        "installed",
+        "progress",
+        "lookup",
+        "licence",
+        "nospace",
+        "remove",
+    ] {
         let root = tempfile::tempdir().unwrap();
         let (p, h) = headless_in(root.path());
         h.borrow_mut().script = vec![vec![]].into();

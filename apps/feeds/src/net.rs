@@ -60,7 +60,12 @@ pub struct Request {
 
 impl Request {
     pub fn new(url: &str, max_bytes: usize) -> Request {
-        Request { url: url.to_string(), etag: None, last_modified: None, max_bytes }
+        Request {
+            url: url.to_string(),
+            etag: None,
+            last_modified: None,
+            max_bytes,
+        }
     }
 }
 
@@ -101,7 +106,9 @@ pub fn get(t: &dyn Transport, url: &str, max_bytes: usize) -> Result<Response, N
 
 /// The device's unix time now (0 if the system clock is before 1970).
 pub fn system_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// The real transport: ureq with rustls.
@@ -122,7 +129,11 @@ impl UreqTransport {
     /// An agent with 10 s connect, 20 s read and 45 s overall timeouts, at most 5 redirects.
     pub fn new() -> UreqTransport {
         let agent = ureq::AgentBuilder::new()
-            .user_agent(concat!("rosie-feeds/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)"))
+            .user_agent(concat!(
+                "rosie-feeds/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/tahuffman1s/rosie-apps)"
+            ))
             .timeout_connect(Duration::from_secs(10))
             .timeout_read(Duration::from_secs(20))
             .timeout(Duration::from_secs(45))
@@ -135,17 +146,30 @@ impl UreqTransport {
 /// Read at most `max` bytes; None when there is more.
 fn read_bounded(r: impl Read, max: usize) -> Result<Option<Vec<u8>>, NetError> {
     let mut v = Vec::new();
-    r.take(max as u64 + 1).read_to_end(&mut v).map_err(|e| classify_text(&e.to_string(), system_unix()))?;
+    r.take(max as u64 + 1)
+        .read_to_end(&mut v)
+        .map_err(|e| classify_text(&e.to_string(), system_unix()))?;
     Ok((v.len() <= max).then_some(v))
 }
 
 fn is_tls_text(lower: &str) -> bool {
-    ["certificate", "tls", "handshake", "notvalidyet", "expired", "not valid"].iter().any(|k| lower.contains(k))
+    [
+        "certificate",
+        "tls",
+        "handshake",
+        "notvalidyet",
+        "expired",
+        "not valid",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
 }
 
 /// Whether error text looks like a certificate-date problem (what a wrong clock causes).
 fn is_cert_date_text(lower: &str) -> bool {
-    ["notvalidyet", "expired", "not valid"].iter().any(|k| lower.contains(k))
+    ["notvalidyet", "expired", "not valid"]
+        .iter()
+        .any(|k| lower.contains(k))
 }
 
 fn classify_text(text: &str, unix: i64) -> NetError {
@@ -164,8 +188,17 @@ fn classify_text(text: &str, unix: i64) -> NetError {
 
 fn classify_transport(kind: ureq::ErrorKind, text: &str, unix: i64) -> NetError {
     match classify_text(text, unix) {
-        NetError::Other(_) if matches!(kind, ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed) => NetError::Offline,
-        NetError::Other(_) if matches!(kind, ureq::ErrorKind::TooManyRedirects) => NetError::Other("too many redirects".into()),
+        NetError::Other(_)
+            if matches!(
+                kind,
+                ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed
+            ) =>
+        {
+            NetError::Offline
+        }
+        NetError::Other(_) if matches!(kind, ureq::ErrorKind::TooManyRedirects) => {
+            NetError::Other("too many redirects".into())
+        }
         e => e,
     }
 }
@@ -185,7 +218,9 @@ impl Transport for UreqTransport {
         let resp = match r.call() {
             Ok(resp) => resp,
             Err(ureq::Error::Status(status, _)) => return Err(NetError::Http(status)),
-            Err(ureq::Error::Transport(t)) => return Err(classify_transport(t.kind(), &t.to_string(), system_unix())),
+            Err(ureq::Error::Transport(t)) => {
+                return Err(classify_transport(t.kind(), &t.to_string(), system_unix()))
+            }
         };
         if resp.status() == 304 {
             return Ok(Fetched::NotModified);
@@ -193,14 +228,28 @@ impl Transport for UreqTransport {
         if !(200..300).contains(&resp.status()) {
             return Err(NetError::Http(resp.status()));
         }
-        let header = |n: &str| resp.header(n).map(str::to_string).filter(|v| !v.is_empty() && v.len() < 512);
+        let header = |n: &str| {
+            resp.header(n)
+                .map(str::to_string)
+                .filter(|v| !v.is_empty() && v.len() < 512)
+        };
         let (url, content_type) = (resp.get_url().to_string(), resp.content_type().to_string());
         let charset = resp.charset().to_string();
         let (etag, last_modified) = (header("ETag"), header("Last-Modified"));
         let body = read_bounded(resp.into_reader(), req.max_bytes)?.ok_or(NetError::TooLarge)?;
         // Keep the charset parameter: `content_type()` drops it.
-        let content_type = if resp_has_charset(&charset) { format!("{content_type}; charset={charset}") } else { content_type };
-        Ok(Fetched::Body(Response { url, content_type, body, etag, last_modified }))
+        let content_type = if resp_has_charset(&charset) {
+            format!("{content_type}; charset={charset}")
+        } else {
+            content_type
+        };
+        Ok(Fetched::Body(Response {
+            url,
+            content_type,
+            body,
+            etag,
+            last_modified,
+        }))
     }
 }
 
@@ -219,16 +268,34 @@ mod tests {
         let kind = ureq::ErrorKind::Io;
         let msg = "invalid peer certificate: NotValidYet";
         assert_eq!(classify_transport(kind, msg, 0), NetError::ClockNotSet);
-        assert!(matches!(classify_transport(kind, msg, SANE_UNIX + 1), NetError::Tls(_)));
-        assert!(matches!(classify_transport(kind, "invalid peer certificate: UnknownIssuer", 0), NetError::Tls(_)));
+        assert!(matches!(
+            classify_transport(kind, msg, SANE_UNIX + 1),
+            NetError::Tls(_)
+        ));
+        assert!(matches!(
+            classify_transport(kind, "invalid peer certificate: UnknownIssuer", 0),
+            NetError::Tls(_)
+        ));
     }
 
     #[test]
     fn classify_offline_and_timeout() {
-        assert_eq!(classify_transport(ureq::ErrorKind::Dns, "dns failed", SANE_UNIX), NetError::Offline);
-        assert_eq!(classify_transport(ureq::ErrorKind::ConnectionFailed, "refused", SANE_UNIX), NetError::Offline);
-        assert_eq!(classify_transport(ureq::ErrorKind::Io, "timed out reading response", SANE_UNIX), NetError::Timeout);
-        assert!(matches!(classify_transport(ureq::ErrorKind::BadStatus, "weird", SANE_UNIX), NetError::Other(_)));
+        assert_eq!(
+            classify_transport(ureq::ErrorKind::Dns, "dns failed", SANE_UNIX),
+            NetError::Offline
+        );
+        assert_eq!(
+            classify_transport(ureq::ErrorKind::ConnectionFailed, "refused", SANE_UNIX),
+            NetError::Offline
+        );
+        assert_eq!(
+            classify_transport(ureq::ErrorKind::Io, "timed out reading response", SANE_UNIX),
+            NetError::Timeout
+        );
+        assert!(matches!(
+            classify_transport(ureq::ErrorKind::BadStatus, "weird", SANE_UNIX),
+            NetError::Other(_)
+        ));
     }
 
     #[test]

@@ -37,7 +37,10 @@ pub struct Piece {
 
 impl Piece {
     pub fn new(kind: Kind, text: impl Into<String>) -> Piece {
-        Piece { kind, text: text.into() }
+        Piece {
+            kind,
+            text: text.into(),
+        }
     }
 }
 
@@ -83,7 +86,11 @@ impl Typo {
     }
 
     pub fn style(&self, kind: Kind) -> TextStyle {
-        let family = if self.serif { Family::Serif } else { Family::Sans };
+        let family = if self.serif {
+            Family::Serif
+        } else {
+            Family::Sans
+        };
         let pt = self.body_pt();
         let lh = if self.serif { 1.42 } else { 1.38 };
         match kind {
@@ -137,7 +144,10 @@ pub fn height(text: &mut Text, p: &Piece, typo: Typo, width: u32) -> u32 {
 
 /// Scripts written without spaces, in full-width characters.
 fn is_wide(c: char) -> bool {
-    ('\u{2e80}'..='\u{9fff}').contains(&c) || ('\u{ac00}'..='\u{d7af}').contains(&c) || ('\u{f900}'..='\u{faff}').contains(&c) || ('\u{ff00}'..='\u{ffef}').contains(&c)
+    ('\u{2e80}'..='\u{9fff}').contains(&c)
+        || ('\u{ac00}'..='\u{d7af}').contains(&c)
+        || ('\u{f900}'..='\u{faff}').contains(&c)
+        || ('\u{ff00}'..='\u{ffef}').contains(&c)
 }
 
 /// Byte offsets where `s` may be cut: after each run of spaces, and between CJK characters
@@ -202,14 +212,25 @@ fn fit(text: &mut Text, p: &Piece, typo: Typo, width: u32, room: u32) -> Fit {
     }
     let cuts = cut_points(start);
     if cuts.is_empty() {
-        return if whole && height(text, p, typo, width) <= room { Fit::All(height(text, p, typo, width)) } else { Fit::Nothing };
+        return if whole && height(text, p, typo, width) <= room {
+            Fit::All(height(text, p, typo, width))
+        } else {
+            Fit::Nothing
+        };
     }
     // Candidate `i` is the text up to `cuts[i]`; candidate `cuts.len()` is all of it (only
     // a candidate when all of it was looked at).
     let n = if whole { cuts.len() } else { cuts.len() - 1 };
     let end = |i: usize| if i >= cuts.len() { len } else { cuts[i] };
     let at_bytes = |bytes: usize| cuts.partition_point(|&c| c <= bytes).min(n);
-    let tall = |text: &mut Text, i: usize| height(text, &Piece::new(p.kind, p.text[..end(i)].trim_end()), typo, width);
+    let tall = |text: &mut Text, i: usize| {
+        height(
+            text,
+            &Piece::new(p.kind, p.text[..end(i)].trim_end()),
+            typo,
+            width,
+        )
+    };
     // `lo`: the longest candidate known to fit; `hi`: the shortest known not to.
     let (mut lo, mut hi): (Option<usize>, usize) = (None, n + 1);
     let mut probe = at_bytes(est * 9 / 10);
@@ -251,7 +272,10 @@ fn fit(text: &mut Text, p: &Piece, typo: Typo, width: u32, room: u32) -> Fit {
         }
     }
     let at = end(lo);
-    Fit::Part(Piece::new(p.kind, p.text[..at].trim_end()), Piece::new(p.kind, &p.text[at..]))
+    Fit::Part(
+        Piece::new(p.kind, p.text[..at].trim_end()),
+        Piece::new(p.kind, &p.text[at..]),
+    )
 }
 
 fn splittable(k: Kind) -> bool {
@@ -265,7 +289,11 @@ pub fn paginate(text: &mut Text, all: &[Piece], typo: Typo, width: u32, page_h: 
     let mut pages: Vec<Page> = Vec::new();
     let mut cur: Page = Vec::new();
     let mut y: u32 = 0;
-    let mut queue: VecDeque<Piece> = all.iter().filter(|p| p.kind == Kind::Rule || !p.text.is_empty()).cloned().collect();
+    let mut queue: VecDeque<Piece> = all
+        .iter()
+        .filter(|p| p.kind == Kind::Rule || !p.text.is_empty())
+        .cloned()
+        .collect();
     while let Some(p) = queue.pop_front() {
         let gap = cur.last().map_or(0, |l| typo.gap(l.kind, p.kind));
         let room = page_h.saturating_sub(y + gap);
@@ -274,7 +302,9 @@ pub fn paginate(text: &mut Text, all: &[Piece], typo: Typo, width: u32, page_h: 
         match fit(text, &p, typo, width, room) {
             Fit::All(h) => {
                 // Room for a heading and two lines of what follows, or it moves on.
-                let stranded = p.kind == Kind::Heading && !cur.is_empty() && y + gap + h + typo.gap(Kind::Heading, Kind::Para) + 2 * line > page_h;
+                let stranded = p.kind == Kind::Heading
+                    && !cur.is_empty()
+                    && y + gap + h + typo.gap(Kind::Heading, Kind::Para) + 2 * line > page_h;
                 if !stranded {
                     y += gap + h;
                     cur.push(p);
@@ -370,12 +400,31 @@ impl<M: Clone> Widget<M> for PageView<M> {
         let label = format!("Page {} of {n}", at + 1);
         let st = LABEL.color(INK_2);
         let (_, lh) = cx.text.measure(&label, &st, Some(r.w), Some(1));
-        cx.text.draw(c, &label, &st, Rect::new(r.x, fy + (FOOT_H as i32 - lh as i32) / 2, r.w, lh + lh / 4), TextAlign::Center, Some(1));
+        cx.text.draw(
+            c,
+            &label,
+            &st,
+            Rect::new(r.x, fy + (FOOT_H as i32 - lh as i32) / 2, r.w, lh + lh / 4),
+            TextAlign::Center,
+            Some(1),
+        );
         let arrow = |x: i32| Rect::new(x, fy + (FOOT_H as i32 - ICON as i32) / 2, ICON, ICON);
         let grey = |on: bool| if on { INK } else { LINE };
-        rosie_app::icons::draw(c, rosie_app::Icon::Back, arrow(r.x), grey(at > 0 || self.has_prev));
-        rosie_app::icons::draw(c, rosie_app::Icon::Forward, arrow(r.right() - ICON as i32), grey(at + 1 < n || self.has_next));
-        let Some(page) = laid.pages.get(at) else { return };
+        rosie_app::icons::draw(
+            c,
+            rosie_app::Icon::Back,
+            arrow(r.x),
+            grey(at > 0 || self.has_prev),
+        );
+        rosie_app::icons::draw(
+            c,
+            rosie_app::Icon::Forward,
+            arrow(r.right() - ICON as i32),
+            grey(at + 1 < n || self.has_next),
+        );
+        let Some(page) = laid.pages.get(at) else {
+            return;
+        };
         let mut y = r.y;
         let mut before: Option<Kind> = None;
         for p in page {
@@ -385,14 +434,24 @@ impl<M: Clone> Widget<M> for PageView<M> {
             let h = height(cx.text, p, self.typo, r.w);
             let indent = self.typo.indent(p.kind);
             match p.kind {
-                Kind::Rule => c.fill_rect(Rect::new(r.x + r.w as i32 / 4, y + RULE_H as i32 / 2, r.w / 2, 1), LINE),
+                Kind::Rule => c.fill_rect(
+                    Rect::new(r.x + r.w as i32 / 4, y + RULE_H as i32 / 2, r.w / 2, 1),
+                    LINE,
+                ),
                 kind => {
                     if kind == Kind::Quote {
                         c.fill_rect(Rect::new(r.x + 6, y + 2, 4, h.saturating_sub(4)), LINE);
                     }
                     let w = (r.w as i32 - indent).max(40) as u32;
                     // Room below the last line for descenders.
-                    cx.text.draw(c, &p.text, &self.typo.style(kind), Rect::new(r.x + indent, y, w, h + 8), TextAlign::Left, None);
+                    cx.text.draw(
+                        c,
+                        &p.text,
+                        &self.typo.style(kind),
+                        Rect::new(r.x + indent, y, w, h + 8),
+                        TextAlign::Left,
+                        None,
+                    );
                 }
             }
             y += h as i32;
@@ -408,7 +467,11 @@ impl<M: Clone> Widget<M> for PageView<M> {
         if !self.r.contains(x, y) {
             return None;
         }
-        let m = if x < self.r.x + self.r.w as i32 / 3 { self.prev.clone() } else { self.next.clone() };
+        let m = if x < self.r.x + self.r.w as i32 / 3 {
+            self.prev.clone()
+        } else {
+            self.next.clone()
+        };
         // An empty rect: nothing is inverted.
         Some((m, Rect::new(x, y, 0, 0)))
     }
@@ -418,12 +481,18 @@ impl<M: Clone> Widget<M> for PageView<M> {
 mod tests {
     use super::*;
 
-    const TYPO: Typo = Typo { size: TextSize::Medium, serif: true };
+    const TYPO: Typo = Typo {
+        size: TextSize::Medium,
+        serif: true,
+    };
     const W: u32 = 745;
     const H: u32 = 900;
 
     fn words(n: usize) -> String {
-        (0..n).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ")
+        (0..n)
+            .map(|i| format!("word{i}"))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     fn page_height(text: &mut Text, page: &Page) -> u32 {
@@ -442,7 +511,15 @@ mod tests {
     #[test]
     fn short_articles_are_one_page() {
         let mut text = Text::new();
-        let all = pieces("Title", "Feed · 3 h ago", &[Block::Para("Hello.".into()), Block::Rule, Block::Item("• one".into())]);
+        let all = pieces(
+            "Title",
+            "Feed · 3 h ago",
+            &[
+                Block::Para("Hello.".into()),
+                Block::Rule,
+                Block::Item("• one".into()),
+            ],
+        );
         let pages = paginate(&mut text, &all, TYPO, W, H);
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0], all);
@@ -453,7 +530,11 @@ mod tests {
     fn long_paragraphs_continue_on_the_next_page_without_losing_words() {
         let mut text = Text::new();
         let body = words(1500);
-        let all = pieces("A long one", "", &[Block::Para(body.clone()), Block::Para("The end.".into())]);
+        let all = pieces(
+            "A long one",
+            "",
+            &[Block::Para(body.clone()), Block::Para("The end.".into())],
+        );
         let pages = paginate(&mut text, &all, TYPO, W, H);
         assert!(pages.len() >= 4, "{} pages", pages.len());
         for (i, p) in pages.iter().enumerate() {
@@ -464,7 +545,12 @@ mod tests {
                 assert!(h + 2 * TYPO.body_line() > H, "page {i} is only {h} px");
             }
         }
-        let joined: Vec<String> = pages.iter().flatten().filter(|p| p.kind == Kind::Para).map(|p| p.text.clone()).collect();
+        let joined: Vec<String> = pages
+            .iter()
+            .flatten()
+            .filter(|p| p.kind == Kind::Para)
+            .map(|p| p.text.clone())
+            .collect();
         assert_eq!(joined.join(" "), format!("{body} The end."));
     }
 
@@ -495,7 +581,13 @@ mod tests {
         assert!(!pages.is_empty() && pages.len() < 5);
         // (A short page: the bundled fonts have no CJK glyphs and measuring those is slow.)
         let cjk = "日本語のテキスト".repeat(40);
-        let pages = paginate(&mut text, &[Piece::new(Kind::Para, cjk.clone())], TYPO, W, 150);
+        let pages = paginate(
+            &mut text,
+            &[Piece::new(Kind::Para, cjk.clone())],
+            TYPO,
+            W,
+            150,
+        );
         assert!(pages.len() >= 2);
         let joined: String = pages.iter().flatten().map(|p| p.text.as_str()).collect();
         assert_eq!(joined, cjk);
@@ -512,8 +604,28 @@ mod tests {
     fn bigger_type_makes_more_pages() {
         let mut text = Text::new();
         let all = pieces("T", "", &[Block::Para(words(900))]);
-        let small = paginate(&mut text, &all, Typo { size: TextSize::Small, serif: true }, W, H).len();
-        let huge = paginate(&mut text, &all, Typo { size: TextSize::Huge, serif: true }, W, H).len();
+        let small = paginate(
+            &mut text,
+            &all,
+            Typo {
+                size: TextSize::Small,
+                serif: true,
+            },
+            W,
+            H,
+        )
+        .len();
+        let huge = paginate(
+            &mut text,
+            &all,
+            Typo {
+                size: TextSize::Huge,
+                serif: true,
+            },
+            W,
+            H,
+        )
+        .len();
         assert!(huge > small, "{small} vs {huge}");
     }
 }

@@ -52,13 +52,20 @@ fn run(args: Vec<String>) -> Result<()> {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
     match cmd.as_str() {
         "package" => {
-            let out = package::package_all(&root, &flag(&flags, "target")?, &PathBuf::from(flag(&flags, "out")?))?;
+            let out = package::package_all(
+                &root,
+                &flag(&flags, "target")?,
+                &PathBuf::from(flag(&flags, "out")?),
+            )?;
             for p in out {
                 println!("{}", p.display());
             }
         }
         "index" => {
-            let p = package::write_index(&PathBuf::from(flag(&flags, "out")?), &flag(&flags, "base-url")?)?;
+            let p = package::write_index(
+                &PathBuf::from(flag(&flags, "out")?),
+                &flag(&flags, "base-url")?,
+            )?;
             println!("{}", p.display());
         }
         "sign" => {

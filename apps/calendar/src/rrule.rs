@@ -75,7 +75,11 @@ impl Rrule {
                     have_freq = true;
                 }
                 "INTERVAL" => {
-                    r.interval = v.parse().ok().filter(|n| *n >= 1).ok_or_else(|| bad("INTERVAL"))?
+                    r.interval = v
+                        .parse()
+                        .ok()
+                        .filter(|n| *n >= 1)
+                        .ok_or_else(|| bad("INTERVAL"))?
                 }
                 "COUNT" => r.count = Some(v.parse().map_err(|_| bad("COUNT"))?),
                 "UNTIL" => {
@@ -166,14 +170,22 @@ impl Rrule {
         match &self.until {
             Some(When::Date(d)) => p.push(format!("UNTIL={}", d.to_ical())),
             Some(When::Utc(t)) => p.push(format!("UNTIL={}Z", t.to_ical())),
-            Some(When::Floating(t)) | Some(When::Zoned(t, _)) => p.push(format!("UNTIL={}", t.to_ical())),
+            Some(When::Floating(t)) | Some(When::Zoned(t, _)) => {
+                p.push(format!("UNTIL={}", t.to_ical()))
+            }
             None => {}
         }
         if !self.byday.is_empty() {
             let v: Vec<String> = self
                 .byday
                 .iter()
-                .map(|(n, w)| format!("{}{}", n.map(|n| n.to_string()).unwrap_or_default(), w.ical()))
+                .map(|(n, w)| {
+                    format!(
+                        "{}{}",
+                        n.map(|n| n.to_string()).unwrap_or_default(),
+                        w.ical()
+                    )
+                })
                 .collect();
             p.push(format!("BYDAY={}", v.join(",")));
         }
@@ -201,7 +213,10 @@ impl Rrule {
     /// False when the rule uses parts this engine cannot expand (BYWEEKNO,
     /// BYYEARDAY): the event is then shown once, at DTSTART.
     pub fn supported(&self) -> bool {
-        !self.unknown.iter().any(|(k, _)| k == "BYWEEKNO" || k == "BYYEARDAY")
+        !self
+            .unknown
+            .iter()
+            .any(|(k, _)| k == "BYWEEKNO" || k == "BYYEARDAY")
     }
 
     fn month_ok(&self, m: u8) -> bool {
@@ -213,7 +228,11 @@ impl Rrule {
     }
 
     fn monthday_ok(&self, d: Date) -> bool {
-        self.bymonthday.is_empty() || self.bymonthday.iter().any(|n| resolve_monthday(*n, d.year, d.month) == Some(d.day))
+        self.bymonthday.is_empty()
+            || self
+                .bymonthday
+                .iter()
+                .any(|n| resolve_monthday(*n, d.year, d.month) == Some(d.day))
     }
 
     /// Dates of period `k` (0 = the period containing `start`), sorted.
@@ -274,9 +293,14 @@ impl Rrule {
             Freq::Yearly => {
                 let y = start.year + step as i32;
                 let mut v: Vec<Date> = if !self.bymonth.is_empty() {
-                    self.bymonth.iter().flat_map(|m| self.month_dates(y, *m, start.day)).collect()
+                    self.bymonth
+                        .iter()
+                        .flat_map(|m| self.month_dates(y, *m, start.day))
+                        .collect()
                 } else if !self.bymonthday.is_empty() {
-                    (1..=12u8).flat_map(|m| self.month_dates(y, m, start.day)).collect()
+                    (1..=12u8)
+                        .flat_map(|m| self.month_dates(y, m, start.day))
+                        .collect()
                 } else if !self.byday.is_empty() {
                     self.year_byday_dates(y)
                 } else {
@@ -296,7 +320,10 @@ impl Rrule {
         let days = if crate::civil::is_leap(y) { 366 } else { 365 };
         let mut v = Vec::new();
         for (ord, wd) in &self.byday {
-            let all: Vec<Date> = (0..days).map(|i| first.add_days(i)).filter(|d| d.weekday() == *wd).collect();
+            let all: Vec<Date> = (0..days)
+                .map(|i| first.add_days(i))
+                .filter(|d| d.weekday() == *wd)
+                .collect();
             pick_nth(&all, *ord, &mut v);
         }
         v.retain(|d| self.month_ok(d.month));
@@ -309,7 +336,11 @@ impl Rrule {
         if !self.bymonthday.is_empty() {
             for md in &self.bymonthday {
                 if let Some(d) = resolve_monthday(*md, y, m) {
-                    v.push(Date { year: y, month: m, day: d });
+                    v.push(Date {
+                        year: y,
+                        month: m,
+                        day: d,
+                    });
                 }
             }
             if !self.byday.is_empty() {
@@ -318,13 +349,21 @@ impl Rrule {
         } else if !self.byday.is_empty() {
             for (ord, wd) in &self.byday {
                 let all: Vec<Date> = (1..=n)
-                    .map(|d| Date { year: y, month: m, day: d })
+                    .map(|d| Date {
+                        year: y,
+                        month: m,
+                        day: d,
+                    })
                     .filter(|d| d.weekday() == *wd)
                     .collect();
                 pick_nth(&all, *ord, &mut v);
             }
         } else if default_day <= n {
-            v.push(Date { year: y, month: m, day: default_day });
+            v.push(Date {
+                year: y,
+                month: m,
+                day: default_day,
+            });
         }
         v.sort();
         v.dedup();
@@ -344,7 +383,9 @@ impl Rrule {
                 (target.days() - (start.days() - back)) / 7 / iv
             }
             Freq::Monthly => {
-                ((target.year as i64 * 12 + target.month as i64) - (start.year as i64 * 12 + start.month as i64)) / iv
+                ((target.year as i64 * 12 + target.month as i64)
+                    - (start.year as i64 * 12 + start.month as i64))
+                    / iv
             }
             Freq::Yearly => (target.year - start.year) as i64 / iv,
         };
@@ -381,7 +422,10 @@ mod tests {
         let s = "FREQ=MONTHLY;INTERVAL=2;COUNT=5;BYDAY=-1FR,MO;BYMONTH=1,2;WKST=SU;X-FOO=bar";
         let r = Rrule::parse(s).unwrap();
         assert_eq!(r.freq, Freq::Monthly);
-        assert_eq!(r.byday, vec![(Some(-1), Weekday::Fri), (None, Weekday::Mon)]);
+        assert_eq!(
+            r.byday,
+            vec![(Some(-1), Weekday::Fri), (None, Weekday::Mon)]
+        );
         assert_eq!(r.unknown, vec![("X-FOO".into(), "bar".into())]);
         assert_eq!(Rrule::parse(&r.to_value()).unwrap(), r);
         let u = Rrule::parse("FREQ=DAILY;UNTIL=20261231T235959Z").unwrap();
@@ -423,9 +467,15 @@ mod tests {
         let mut r = Rrule::new(Freq::Weekly);
         r.byday = vec![(None, Weekday::Sun), (None, Weekday::Mon)];
         let s = Date::ymd(2026, 12, 9); // Wednesday
-        assert_eq!(r.period_dates(s, 0), vec![Date::ymd(2026, 12, 7), Date::ymd(2026, 12, 13)]);
+        assert_eq!(
+            r.period_dates(s, 0),
+            vec![Date::ymd(2026, 12, 7), Date::ymd(2026, 12, 13)]
+        );
         r.wkst = Weekday::Sun;
-        assert_eq!(r.period_dates(s, 0), vec![Date::ymd(2026, 12, 6), Date::ymd(2026, 12, 7)]);
+        assert_eq!(
+            r.period_dates(s, 0),
+            vec![Date::ymd(2026, 12, 6), Date::ymd(2026, 12, 7)]
+        );
     }
 
     #[test]

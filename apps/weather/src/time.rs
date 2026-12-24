@@ -89,7 +89,13 @@ pub fn parse_datetime(s: &str) -> Option<LocalDateTime> {
     if hour > 23 || minute > 59 {
         return None;
     }
-    Some(LocalDateTime { year: date.year, month: date.month, day: date.day, hour, minute })
+    Some(LocalDateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour,
+        minute,
+    })
 }
 
 /// Days since the epoch of a date.
@@ -100,7 +106,11 @@ fn epoch_days(d: LocalDate) -> i64 {
 /// A date from days since the epoch.
 fn date_from_epoch_days(z: i64) -> LocalDate {
     let (y, m, d) = civil_from_days(z);
-    LocalDate { year: y as i32, month: m as u8, day: d as u8 }
+    LocalDate {
+        year: y as i32,
+        month: m as u8,
+        day: d as u8,
+    }
 }
 
 /// Weekday of a date, 0 = Monday .. 6 = Sunday.
@@ -115,8 +125,14 @@ pub fn weekday_short(index: u8) -> &'static str {
 
 /// "Jan".."Dec" for a month 1..=12 ("?" otherwise).
 pub fn month_short(month: u8) -> &'static str {
-    const N: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    month.checked_sub(1).and_then(|i| N.get(usize::from(i))).copied().unwrap_or("?")
+    const N: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    month
+        .checked_sub(1)
+        .and_then(|i| N.get(usize::from(i)))
+        .copied()
+        .unwrap_or("?")
 }
 
 /// The date `n` days after `d` (negative goes back).
@@ -126,7 +142,11 @@ pub fn add_days(d: LocalDate, n: i64) -> LocalDate {
 
 /// The calendar date of a date-time.
 pub fn date_of(t: LocalDateTime) -> LocalDate {
-    LocalDate { year: t.year, month: t.month, day: t.day }
+    LocalDate {
+        year: t.year,
+        month: t.month,
+        day: t.day,
+    }
 }
 
 /// The place's wall clock right now, from the device's unix time and the place's UTC offset.
@@ -134,7 +154,13 @@ pub fn place_now(device_unix: i64, utc_offset_s: i32) -> LocalDateTime {
     let local = device_unix + i64::from(utc_offset_s);
     let date = date_from_epoch_days(local.div_euclid(86_400));
     let secs = local.rem_euclid(86_400);
-    LocalDateTime { year: date.year, month: date.month, day: date.day, hour: (secs / 3600) as u8, minute: (secs % 3600 / 60) as u8 }
+    LocalDateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: (secs / 3600) as u8,
+        minute: (secs % 3600 / 60) as u8,
+    }
 }
 
 /// Hour on a 12-hour clock (1..=12) and its "AM"/"PM".
@@ -170,7 +196,12 @@ pub fn fmt_hour_short(t: LocalDateTime, h24: bool) -> String {
 
 /// "Thu 10 Dec" for a date.
 pub fn fmt_date(d: LocalDate) -> String {
-    format!("{} {} {}", weekday_short(weekday(d)), d.day, month_short(d.month))
+    format!(
+        "{} {} {}",
+        weekday_short(weekday(d)),
+        d.day,
+        month_short(d.month)
+    )
 }
 
 /// How long ago something was: "just now", "5 min ago", "3 h ago", "2 days ago".

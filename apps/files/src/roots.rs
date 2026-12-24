@@ -33,7 +33,10 @@ impl Roots {
                 .into_iter()
                 .map(|(l, p)| {
                     let p: PathBuf = p.into();
-                    Root { label: l.into(), path: std::fs::canonicalize(&p).unwrap_or(p) }
+                    Root {
+                        label: l.into(),
+                        path: std::fs::canonicalize(&p).unwrap_or(p),
+                    }
                 })
                 .collect(),
         }
@@ -52,7 +55,10 @@ impl Roots {
     /// The root containing `path` (after resolving `..` and symlinks of its parent).
     pub fn root_of(&self, path: &Path) -> Option<&Root> {
         let p = resolve_leaf(path).ok()?;
-        self.roots.iter().filter(|r| p.starts_with(&r.path)).max_by_key(|r| r.path.as_os_str().len())
+        self.roots
+            .iter()
+            .filter(|r| p.starts_with(&r.path))
+            .max_by_key(|r| r.path.as_os_str().len())
     }
 
     /// Resolve `path` for use: absolute, `..` removed, symlinks in the parent chain resolved
@@ -90,7 +96,10 @@ impl Roots {
 /// Fully resolve all but the last component.
 fn resolve_leaf(path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path must be absolute"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path must be absolute",
+        ));
     }
     let name = match path.components().next_back() {
         Some(Component::Normal(n)) => Some(n.to_os_string()),

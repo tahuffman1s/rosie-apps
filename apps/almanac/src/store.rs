@@ -16,7 +16,10 @@ pub struct Save {
 impl Save {
     /// A missing or broken file is a fresh start.
     pub fn load(path: &Path) -> Save {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     /// Through a temporary file, so that a power cut leaves the old file whole. Errors are
@@ -26,7 +29,9 @@ impl Save {
             let _ = std::fs::create_dir_all(dir);
         }
         let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(self).unwrap_or_default()).is_ok() && std::fs::rename(&tmp, path).is_err() {
+        if std::fs::write(&tmp, serde_json::to_vec(self).unwrap_or_default()).is_ok()
+            && std::fs::rename(&tmp, path).is_err()
+        {
             let _ = std::fs::remove_file(&tmp);
         }
     }
@@ -45,12 +50,20 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("sub/state.json");
         assert_eq!(Save::load(&p), Save::default());
-        let s = Save { place: Some("Oslo".into()) };
+        let s = Save {
+            place: Some("Oslo".into()),
+        };
         s.save(&p);
         assert_eq!(Save::load(&p), s);
         assert_eq!(s.place().map(|p| p.name), Some("Oslo"));
         std::fs::write(&p, b"{broken").unwrap();
         assert_eq!(Save::load(&p), Save::default());
-        assert_eq!(Save { place: Some("Atlantis".into()) }.place(), None);
+        assert_eq!(
+            Save {
+                place: Some("Atlantis".into())
+            }
+            .place(),
+            None
+        );
     }
 }

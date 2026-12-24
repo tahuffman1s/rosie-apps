@@ -12,7 +12,10 @@ pub struct Rng(u64);
 impl Rng {
     pub fn seeded(seed: u64) -> Rng {
         // Spread small seeds (day numbers) over all bits.
-        Rng(seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15).max(1))
+        Rng(seed
+            .wrapping_add(1)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .max(1))
     }
 
     fn next(&mut self) -> u64 {
@@ -33,9 +36,17 @@ impl Rng {
 /// A seed no one has seen.
 pub fn fresh_seed() -> u64 {
     let mut b = [0u8; 8];
-    let os = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok();
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
-    if os { u64::from_le_bytes(b) } else { t }
+    let os = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut b))
+        .is_ok();
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64);
+    if os {
+        u64::from_le_bytes(b)
+    } else {
+        t
+    }
 }
 
 /// The seed of the blot of the day (days since 1970-01-01).
@@ -68,14 +79,21 @@ fn spill(rng: &mut Rng) -> Picture {
     }
     let at = |x: isize, y: isize| -> bool {
         // Across the fold is the square itself mirrored.
-        let x = if x >= HALF as isize { 2 * HALF as isize - 1 - x } else { x };
+        let x = if x >= HALF as isize {
+            2 * HALF as isize - 1 - x
+        } else {
+            x
+        };
         x >= 0 && (0..N as isize).contains(&y) && wet[y as usize][x as usize]
     };
     let mut black = vec![false; N * N];
     for y in 0..N {
         for x in 0..HALF {
             let (xi, yi) = (x as isize, y as isize);
-            let around = [(0, -1), (0, 1), (-1, 0), (1, 0)].iter().filter(|(dx, dy)| at(xi + dx, yi + dy)).count();
+            let around = [(0, -1), (0, 1), (-1, 0), (1, 0)]
+                .iter()
+                .filter(|(dx, dy)| at(xi + dx, yi + dy))
+                .count();
             let on = if at(xi, yi) { around >= 1 } else { around >= 4 };
             black[y * N + x] = on;
             black[y * N + N - 1 - x] = on;
@@ -91,15 +109,40 @@ fn good(p: &Picture) -> bool {
 }
 
 const WHO: [&str; 16] = [
-    "Two herons", "A pair of bears", "Twin librarians", "Two moths", "A committee of owls", "Two old generals",
-    "A pair of teapots", "Two beetles", "Identical uncles", "Two foxes", "A brace of dragons", "Two snails",
-    "Mirrored giraffes", "Two sleepy cats", "A pair of ghosts", "Two chefs",
+    "Two herons",
+    "A pair of bears",
+    "Twin librarians",
+    "Two moths",
+    "A committee of owls",
+    "Two old generals",
+    "A pair of teapots",
+    "Two beetles",
+    "Identical uncles",
+    "Two foxes",
+    "A brace of dragons",
+    "Two snails",
+    "Mirrored giraffes",
+    "Two sleepy cats",
+    "A pair of ghosts",
+    "Two chefs",
 ];
 const WHAT: [&str; 16] = [
-    "sharing one umbrella", "arguing over a map", "dancing, badly", "guarding a sandwich", "reading the same page",
-    "waiting for the kettle", "bowing to each other", "pretending not to know each other", "holding up the moon",
-    "playing chess without a board", "carrying a very long sofa", "telling the same joke", "lost in the fog",
-    "admiring a hat", "about to sneeze", "keeping a secret",
+    "sharing one umbrella",
+    "arguing over a map",
+    "dancing, badly",
+    "guarding a sandwich",
+    "reading the same page",
+    "waiting for the kettle",
+    "bowing to each other",
+    "pretending not to know each other",
+    "holding up the moon",
+    "playing chess without a board",
+    "carrying a very long sofa",
+    "telling the same joke",
+    "lost in the fog",
+    "admiring a hat",
+    "about to sneeze",
+    "keeping a secret",
 ];
 
 /// What the app sees in the blot of `seed`: "Two herons sharing one umbrella".
@@ -107,7 +150,11 @@ pub fn reading(seed: u64) -> String {
     let mut rng = Rng::seeded(seed ^ 0x5EE5);
     // The first numbers of close seeds are close too.
     rng.next();
-    format!("{} {}", WHO[rng.below(WHO.len())], WHAT[rng.below(WHAT.len())])
+    format!(
+        "{} {}",
+        WHO[rng.below(WHO.len())],
+        WHAT[rng.below(WHAT.len())]
+    )
 }
 
 #[cfg(test)]
@@ -133,7 +180,11 @@ mod tests {
     #[test]
     fn the_blot_of_a_day_is_the_same_everywhere() {
         let p = blot(day_seed(20_799));
-        let rows: Vec<String> = p.black.chunks(p.size).map(|r| r.iter().map(|b| if *b { '#' } else { '.' }).collect()).collect();
+        let rows: Vec<String> = p
+            .black
+            .chunks(p.size)
+            .map(|r| r.iter().map(|b| if *b { '#' } else { '.' }).collect())
+            .collect();
         assert_eq!(rows.join("/"), "#........#/####..####/##########/###....###/##########/.###..###./...####.../...####.../.########./..######..");
     }
 }

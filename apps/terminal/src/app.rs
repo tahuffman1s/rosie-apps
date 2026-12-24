@@ -76,7 +76,20 @@ pub struct TerminalApp {
 impl TerminalApp {
     /// `argv` None: /bin/sh. `size` is the screen size in px.
     pub fn new(size: (u32, u32), argv: Option<Vec<String>>) -> TerminalApp {
-        let mut app = TerminalApp { session: None, kb: KeyboardState::default(), show_kb: true, hw: false, ctrl: false, font: DEFAULT_FONT, offset: 0, size, text: Text::new(), cells: [(0, 0); 6], redraws: 0, idle_ok: false };
+        let mut app = TerminalApp {
+            session: None,
+            kb: KeyboardState::default(),
+            show_kb: true,
+            hw: false,
+            ctrl: false,
+            font: DEFAULT_FONT,
+            offset: 0,
+            size,
+            text: Text::new(),
+            cells: [(0, 0); 6],
+            redraws: 0,
+            idle_ok: false,
+        };
         for (i, c) in app.cells.iter_mut().enumerate() {
             *c = cell_size(&mut app.text, FONT_PT[i]);
         }
@@ -96,7 +109,10 @@ impl TerminalApp {
         let (cw, ch) = self.cells[self.font];
         let kb = if self.kb_visible() { KB_H } else { 0 };
         let bars = if self.hw { 1 } else { 2 };
-        let h = self.size.1.saturating_sub(FRAME_H + bars * (CTRL_H + S as u32) + kb + 2 * TERM_PAD as u32);
+        let h = self
+            .size
+            .1
+            .saturating_sub(FRAME_H + bars * (CTRL_H + S as u32) + kb + 2 * TERM_PAD as u32);
         let w = self.size.0.saturating_sub(2 * TERM_PAD as u32);
         grid_size(w, h, cw, ch)
     }
@@ -115,7 +131,9 @@ impl TerminalApp {
     }
 
     fn pump(&mut self, wait_ms: i32) -> bool {
-        let Some(s) = self.session.as_mut() else { return false };
+        let Some(s) = self.session.as_mut() else {
+            return false;
+        };
         if wait_ms > 0 {
             s.pty.wait_readable(wait_ms);
         }
@@ -125,7 +143,11 @@ impl TerminalApp {
     }
 
     fn send(&mut self, key: Key) {
-        let mods = if std::mem::take(&mut self.ctrl) { Mods::CTRL } else { Mods::NONE };
+        let mods = if std::mem::take(&mut self.ctrl) {
+            Mods::CTRL
+        } else {
+            Mods::NONE
+        };
         self.send_mods(key, mods);
     }
 
@@ -138,7 +160,9 @@ impl TerminalApp {
 
     /// Redraw decision after the model changed.
     fn after(&mut self, cx: &mut Ctx, change: Change) -> Flow {
-        let Some(s) = self.session.as_mut() else { return Flow::Redraw(change) };
+        let Some(s) = self.session.as_mut() else {
+            return Flow::Redraw(change);
+        };
         let d = s.term.screen.take_damage();
         self.redraws += 1;
         if d.full || self.redraws.is_multiple_of(FULL_EVERY) {
@@ -152,14 +176,22 @@ impl TerminalApp {
     }
 
     fn scroll(&mut self, older: bool) {
-        let Some(s) = self.session.as_ref() else { return };
+        let Some(s) = self.session.as_ref() else {
+            return;
+        };
         let page = (s.term.screen.rows() as usize).saturating_sub(1).max(1);
         let max = s.term.screen.scrollback_len();
-        self.offset = if older { (self.offset + page).min(max) } else { self.offset.saturating_sub(page) };
+        self.offset = if older {
+            (self.offset + page).min(max)
+        } else {
+            self.offset.saturating_sub(page)
+        };
     }
 
     fn snapshot(&self) -> (Vec<Vec<Cell>>, Option<(u16, u16)>) {
-        let Some(s) = self.session.as_ref() else { return (vec![], None) };
+        let Some(s) = self.session.as_ref() else {
+            return (vec![], None);
+        };
         let scr = &s.term.screen;
         let (rows, cols) = (scr.rows() as usize, scr.cols() as usize);
         let sb = scr.scrollback_len();
@@ -186,16 +218,28 @@ impl RosieApp for TerminalApp {
     fn view(&mut self, cx: &Ctx) -> El<Msg> {
         let (rows, cursor) = self.snapshot();
         let pt = FONT_PT[self.font];
-        let term = TermView { rows, cursor, pt, cell: self.cells[self.font], r: Rect::new(0, 0, 0, 0) };
-        let b = |label: &str, m: Msg, on: bool| -> El<Msg> {
-            if on { primary(label, m).el() } else { secondary(label, m).el() }
+        let term = TermView {
+            rows,
+            cursor,
+            pt,
+            cell: self.cells[self.font],
+            r: Rect::new(0, 0, 0, 0),
         };
-        let controls = row(vec![]).gap(S)
+        let b = |label: &str, m: Msg, on: bool| -> El<Msg> {
+            if on {
+                primary(label, m).el()
+            } else {
+                secondary(label, m).el()
+            }
+        };
+        let controls = row(vec![])
+            .gap(S)
             .flex(1, b("A-", Msg::FontSmaller, false))
             .flex(1, b("A+", Msg::FontBigger, false))
             .flex(2, b("Refresh", Msg::FullRefresh, false))
             .flex(2, b("Keyboard", Msg::ToggleKeyboard, self.kb_visible()));
-        let keys = row(vec![]).gap(S)
+        let keys = row(vec![])
+            .gap(S)
             .flex(1, b("Esc", Msg::Send(Key::Esc), false))
             .flex(1, b("Tab", Msg::Send(Key::Tab), false))
             .flex(1, b("Ctrl", Msg::Ctrl, self.ctrl))
@@ -203,7 +247,8 @@ impl RosieApp for TerminalApp {
             .flex(1, b("^", Msg::Send(Key::Up), false))
             .flex(1, b("v", Msg::Send(Key::Down), false))
             .flex(1, b(">", Msg::Send(Key::Right), false));
-        let mut body = column(vec![]).gap(S)
+        let mut body = column(vec![])
+            .gap(S)
             .padding(Insets::new(TERM_PAD, TERM_PAD, 0, TERM_PAD))
             .flex(1, term.el())
             .fixed(CTRL_H, controls.el());
@@ -215,7 +260,11 @@ impl RosieApp for TerminalApp {
         if self.kb_visible() {
             body = body.fixed(KB_H, keyboard(self.kb, Msg::Kb).cursor_keys(true).el());
         }
-        let title = if self.offset > 0 { format!("Terminal  [-{}]", self.offset) } else { "Terminal".to_string() };
+        let title = if self.offset > 0 {
+            format!("Terminal  [-{}]", self.offset)
+        } else {
+            "Terminal".to_string()
+        };
         app_frame(cx, &title, Msg::Close, body.el())
     }
 
@@ -239,7 +288,11 @@ impl RosieApp for TerminalApp {
                 let mut scratch = String::new();
                 match k {
                     KeyPress::Char(c) => {
-                        let c = if self.kb.shift || self.kb.caps { c.to_ascii_uppercase() } else { c };
+                        let c = if self.kb.shift || self.kb.caps {
+                            c.to_ascii_uppercase()
+                        } else {
+                            c
+                        };
                         self.kb.apply(KeyPress::Char(c), &mut scratch);
                         self.send(Key::Char(c));
                     }
@@ -277,7 +330,11 @@ impl RosieApp for TerminalApp {
                 return Flow::Redraw(Change::Content);
             }
             Msg::FontSmaller | Msg::FontBigger => {
-                let f = if msg == Msg::FontBigger { (self.font + 1).min(FONT_PT.len() - 1) } else { self.font.saturating_sub(1) };
+                let f = if msg == Msg::FontBigger {
+                    (self.font + 1).min(FONT_PT.len() - 1)
+                } else {
+                    self.font.saturating_sub(1)
+                };
                 if f != self.font {
                     self.font = f;
                     self.resize();
@@ -303,7 +360,11 @@ impl RosieApp for TerminalApp {
             Msg::ScrollOlder | Msg::ScrollNewer => {
                 let before = self.offset;
                 self.scroll(msg == Msg::ScrollOlder);
-                return if before == self.offset { Flow::Stay } else { Flow::Redraw(Change::Content) };
+                return if before == self.offset {
+                    Flow::Stay
+                } else {
+                    Flow::Redraw(Change::Content)
+                };
             }
         }
         // Keys: wait briefly for the echo so it lands in the same refresh.
@@ -369,8 +430,17 @@ impl<M> widget::Widget<M> for TermView {
         let (gw, gh) = (cols * cw, self.rows.len() as u32 * ch);
         let ox = self.r.x + (self.r.w.saturating_sub(gw) / 2) as i32;
         let oy = self.r.y;
-        c.stroke_rounded(Rect::new(self.r.x, self.r.y, self.r.w, (gh + 4).min(self.r.h)), 2.0, 1.0, LINE);
-        let style = |a: Attr, grey: u8| { let mut m = mono(self.pt).color(grey); m.weight = if a.bold { 700 } else { 400 }; m };
+        c.stroke_rounded(
+            Rect::new(self.r.x, self.r.y, self.r.w, (gh + 4).min(self.r.h)),
+            2.0,
+            1.0,
+            LINE,
+        );
+        let style = |a: Attr, grey: u8| {
+            let mut m = mono(self.pt).color(grey);
+            m.weight = if a.bold { 700 } else { 400 };
+            m
+        };
         for (ri, line) in self.rows.iter().enumerate() {
             let y = oy + 2 + (ri as u32 * ch) as i32;
             for (ci, cell) in line.iter().enumerate() {
@@ -385,10 +455,20 @@ impl<M> widget::Widget<M> for TermView {
                     let grey = if inv { PAPER } else { INK };
                     let mut buf = [0u8; 4];
                     let s = cell.ch.encode_utf8(&mut buf);
-                    cx.text.draw(c, s, &style(cell.attr, grey), Rect::new(x, y, cw + 2, ch), TextAlign::Left, Some(1));
+                    cx.text.draw(
+                        c,
+                        s,
+                        &style(cell.attr, grey),
+                        Rect::new(x, y, cw + 2, ch),
+                        TextAlign::Left,
+                        Some(1),
+                    );
                 }
                 if cell.attr.underline {
-                    c.fill_rect(Rect::new(x, y + ch as i32 - 2, cw, 1), if inv { PAPER } else { INK });
+                    c.fill_rect(
+                        Rect::new(x, y + ch as i32 - 2, cw, 1),
+                        if inv { PAPER } else { INK },
+                    );
                 }
             }
         }
@@ -401,6 +481,8 @@ impl<M> widget::Widget<M> for TermView {
 
 /// Entry point used by the `terminal` binary.
 pub fn main() {
-    let argv = std::env::var("EROS_TERM_CMD").ok().map(|c| vec!["/bin/sh".to_string(), "-c".into(), c]);
+    let argv = std::env::var("EROS_TERM_CMD")
+        .ok()
+        .map(|c| vec!["/bin/sh".to_string(), "-c".into(), c]);
     rosie_app::run(TerminalApp::new((825, 1200), argv))
 }

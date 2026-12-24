@@ -37,12 +37,24 @@ fn sized_px(px: f32, weight: u16) -> TextStyle {
 fn text_mid(cx: &mut Ctx, c: &mut Canvas, s: &str, st: &TextStyle, r: Rect) {
     let (_, h) = cx.text.measure(s, st, None, Some(1));
     let y = r.y + (r.h as i32 - h as i32) / 2;
-    cx.text.draw(c, s, st, Rect::new(r.x, y, r.w, h + h / 4), TextAlign::Center, Some(1));
+    cx.text.draw(
+        c,
+        s,
+        st,
+        Rect::new(r.x, y, r.w, h + h / 4),
+        TextAlign::Center,
+        Some(1),
+    );
 }
 
 fn draw_tile(cx: &mut Ctx, c: &mut Canvas, r: Rect, letter: Option<char>, tile: Tile) {
     let rad = (r.w.min(r.h) as f32 / 8.0).min(RADIUS);
-    let inner = Rect::new(r.x + 1, r.y + 1, r.w.saturating_sub(2), r.h.saturating_sub(2));
+    let inner = Rect::new(
+        r.x + 1,
+        r.y + 1,
+        r.w.saturating_sub(2),
+        r.h.saturating_sub(2),
+    );
     let ink = match tile {
         Tile::Empty => {
             c.stroke_rounded(inner, rad, 2.0, LINE);
@@ -87,22 +99,49 @@ pub fn board(game: &Game, entry: &str) -> Board {
     let len = game.len();
     let mut rows: Vec<Vec<(Option<char>, Tile)>> = Vec::new();
     for (i, g) in game.guesses.iter().enumerate() {
-        rows.push(g.chars().zip(game.marks(i)).map(|(c, m)| (Some(c), Tile::Marked(m))).collect());
+        rows.push(
+            g.chars()
+                .zip(game.marks(i))
+                .map(|(c, m)| (Some(c), Tile::Marked(m)))
+                .collect(),
+        );
     }
     if rows.len() < MAX_GUESSES {
-        let mut typed: Vec<(Option<char>, Tile)> = entry.chars().take(len).map(|c| (Some(c), Tile::Typed)).collect();
+        let mut typed: Vec<(Option<char>, Tile)> = entry
+            .chars()
+            .take(len)
+            .map(|c| (Some(c), Tile::Typed))
+            .collect();
         typed.resize(len, (None, Tile::Empty));
         rows.push(typed);
     }
     rows.resize(MAX_GUESSES, vec![(None, Tile::Empty); len]);
-    Board { rows, len, tile: TILE, r: ZERO }
+    Board {
+        rows,
+        len,
+        tile: TILE,
+        r: ZERO,
+    }
 }
 
 /// Rows of marked words (the examples of "How to play").
 pub fn tiles(words: &[(&str, &[Mark])]) -> Board {
-    let rows: Vec<Vec<(Option<char>, Tile)>> = words.iter().map(|(w, marks)| w.chars().zip(marks.iter()).map(|(c, m)| (Some(c), Tile::Marked(*m))).collect()).collect();
+    let rows: Vec<Vec<(Option<char>, Tile)>> = words
+        .iter()
+        .map(|(w, marks)| {
+            w.chars()
+                .zip(marks.iter())
+                .map(|(c, m)| (Some(c), Tile::Marked(*m)))
+                .collect()
+        })
+        .collect();
     let len = rows.iter().map(Vec::len).max().unwrap_or(1);
-    Board { rows, len, tile: 60, r: ZERO }
+    Board {
+        rows,
+        len,
+        tile: 60,
+        r: ZERO,
+    }
 }
 
 impl Board {
@@ -129,7 +168,12 @@ impl<M> Widget<M> for Board {
         let x0 = self.r.x + (self.r.w as i32 - w as i32) / 2;
         for (j, row) in self.rows.iter().enumerate() {
             for (i, (letter, tile)) in row.iter().enumerate() {
-                let r = Rect::new(x0 + (i as u32 * (t + GAP)) as i32, self.r.y + (j as u32 * (t + GAP)) as i32, t, t);
+                let r = Rect::new(
+                    x0 + (i as u32 * (t + GAP)) as i32,
+                    self.r.y + (j as u32 * (t + GAP)) as i32,
+                    t,
+                    t,
+                );
                 draw_tile(cx, c, r, *letter, *tile);
             }
         }
@@ -154,7 +198,10 @@ pub struct Strip {
 }
 
 pub fn strip(game: &Game) -> Strip {
-    Strip { marks: game.letters(), r: ZERO }
+    Strip {
+        marks: game.letters(),
+        r: ZERO,
+    }
 }
 
 impl<M> Widget<M> for Strip {
@@ -171,8 +218,18 @@ impl<M> Widget<M> for Strip {
             let row_w = n * w + (n - 1) * KEY_GAP;
             let x0 = self.r.x + (self.r.w as i32 - row_w as i32) / 2;
             for (i, ch) in keys.chars().enumerate() {
-                let r = Rect::new(x0 + (i as u32 * (w + KEY_GAP)) as i32, self.r.y + (j as u32 * (KEY_H + KEY_GAP)) as i32, w, KEY_H);
-                let inner = Rect::new(r.x + 1, r.y + 1, r.w.saturating_sub(2), r.h.saturating_sub(2));
+                let r = Rect::new(
+                    x0 + (i as u32 * (w + KEY_GAP)) as i32,
+                    self.r.y + (j as u32 * (KEY_H + KEY_GAP)) as i32,
+                    w,
+                    KEY_H,
+                );
+                let inner = Rect::new(
+                    r.x + 1,
+                    r.y + 1,
+                    r.w.saturating_sub(2),
+                    r.h.saturating_sub(2),
+                );
                 let (ink, weight) = match self.marks[(ch as u8 - b'a') as usize] {
                     None => {
                         c.stroke_rounded(inner, 6.0, 1.5, INK_2);
@@ -190,7 +247,13 @@ impl<M> Widget<M> for Strip {
                     // Ruled out: no box, a pale letter.
                     Some(Mark::Miss) => (LINE, 400),
                 };
-                text_mid(cx, c, &ch.to_ascii_uppercase().to_string(), &sized_px(KEY_H as f32 * 0.58, weight).color(ink), r);
+                text_mid(
+                    cx,
+                    c,
+                    &ch.to_ascii_uppercase().to_string(),
+                    &sized_px(KEY_H as f32 * 0.58, weight).color(ink),
+                    r,
+                );
             }
         }
     }
@@ -216,7 +279,10 @@ pub fn bars(counts: [u32; MAX_GUESSES]) -> Bars {
 
 impl<M> Widget<M> for Bars {
     fn measure(&mut self, _: &mut Ctx, max_w: u32, _: u32) -> (u32, u32) {
-        (max_w, MAX_GUESSES as u32 * BAR_H + (MAX_GUESSES as u32 - 1) * BAR_GAP)
+        (
+            max_w,
+            MAX_GUESSES as u32 * BAR_H + (MAX_GUESSES as u32 - 1) * BAR_GAP,
+        )
     }
     fn layout(&mut self, _: &mut Ctx, r: Rect) {
         self.r = r;
@@ -227,7 +293,13 @@ impl<M> Widget<M> for Bars {
         let room = self.r.w.saturating_sub(label_w);
         for (i, n) in self.counts.iter().enumerate() {
             let y = self.r.y + (i as u32 * (BAR_H + BAR_GAP)) as i32;
-            text_mid(cx, c, &(i + 1).to_string(), &TITLE, Rect::new(self.r.x, y, label_w - 12, BAR_H));
+            text_mid(
+                cx,
+                c,
+                &(i + 1).to_string(),
+                &TITLE,
+                Rect::new(self.r.x, y, label_w - 12, BAR_H),
+            );
             let w = min_w + (room.saturating_sub(min_w) as u64 * *n as u64 / most as u64) as u32;
             let bar = Rect::new(self.r.x + label_w as i32, y, w, BAR_H);
             let count = Rect::new(bar.x + w as i32 - min_w as i32, y, min_w, BAR_H);
@@ -236,7 +308,13 @@ impl<M> Widget<M> for Bars {
                 text_mid(cx, c, "0", &LABEL.color(INK_2), count);
             } else {
                 c.fill_rounded(bar, 6.0, INK);
-                text_mid(cx, c, &n.to_string(), &LABEL.weight(700).color(PAPER), count);
+                text_mid(
+                    cx,
+                    c,
+                    &n.to_string(),
+                    &LABEL.weight(700).color(PAPER),
+                    count,
+                );
             }
         }
     }

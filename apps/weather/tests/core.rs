@@ -18,24 +18,49 @@ use rosie_weather::wmo;
 const FETCHED: i64 = 1_796_931_360;
 
 fn fixture(name: &str) -> Vec<u8> {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
     std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
 fn place(name: &str, lat: f64, lon: f64) -> Place {
-    Place { id: 1, name: name.into(), region: String::new(), country_code: String::new(), lat, lon, timezone: String::new() }
+    Place {
+        id: 1,
+        name: name.into(),
+        region: String::new(),
+        country_code: String::new(),
+        lat,
+        lon,
+        timezone: String::new(),
+    }
 }
 
 fn forecast(name: &str) -> Forecast {
-    parse_forecast(&fixture(&format!("forecast-{name}.json")), &place(name, 1.0, 2.0), FETCHED).unwrap_or_else(|e| panic!("{name}: {e:?}"))
+    parse_forecast(
+        &fixture(&format!("forecast-{name}.json")),
+        &place(name, 1.0, 2.0),
+        FETCHED,
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e:?}"))
 }
 
 fn dt(y: i32, mo: u8, d: u8, h: u8, mi: u8) -> LocalDateTime {
-    LocalDateTime { year: y, month: mo, day: d, hour: h, minute: mi }
+    LocalDateTime {
+        year: y,
+        month: mo,
+        day: d,
+        hour: h,
+        minute: mi,
+    }
 }
 
 fn date(y: i32, m: u8, d: u8) -> LocalDate {
-    LocalDate { year: y, month: m, day: d }
+    LocalDate {
+        year: y,
+        month: m,
+        day: d,
+    }
 }
 
 // ---- forecast parsing ----
@@ -55,9 +80,16 @@ fn forecast_fixtures_parse() {
         assert!(!f.tz_abbr.is_empty(), "{name}");
         assert_eq!(f.version, CACHE_VERSION);
         assert_eq!(f.fetched_unix, FETCHED);
-        assert!(f.hourly.len() >= 24 && f.hourly.len() <= 48, "{name}: {}", f.hourly.len());
+        assert!(
+            f.hourly.len() >= 24 && f.hourly.len() <= 48,
+            "{name}: {}",
+            f.hourly.len()
+        );
         assert_eq!(f.daily.len(), 10, "{name}");
-        assert!(f.daily[0].sunrise.is_some() && f.daily[0].sunset.is_some(), "{name}");
+        assert!(
+            f.daily[0].sunrise.is_some() && f.daily[0].sunset.is_some(),
+            "{name}"
+        );
         // Hourly starts at the current hour.
         let h0 = f.hourly[0].time;
         assert_eq!((h0.minute, h0 <= f.current.time), (0, true), "{name}");
@@ -120,10 +152,22 @@ fn error_body_is_recognised() {
 fn garbage_and_truncated_json_fail() {
     let p = place("x", 0.0, 0.0);
     let good = fixture("forecast-bergen.json");
-    assert!(matches!(parse_forecast(&good[..good.len() / 2], &p, 0), Err(ApiError::Parse(_))));
-    assert!(matches!(parse_forecast(b"not json", &p, 0), Err(ApiError::Parse(_))));
-    assert!(matches!(parse_forecast(b"", &p, 0), Err(ApiError::Parse(_))));
-    assert!(matches!(parse_forecast(b"{}", &p, 0), Err(ApiError::Parse(_))));
+    assert!(matches!(
+        parse_forecast(&good[..good.len() / 2], &p, 0),
+        Err(ApiError::Parse(_))
+    ));
+    assert!(matches!(
+        parse_forecast(b"not json", &p, 0),
+        Err(ApiError::Parse(_))
+    ));
+    assert!(matches!(
+        parse_forecast(b"", &p, 0),
+        Err(ApiError::Parse(_))
+    ));
+    assert!(matches!(
+        parse_forecast(b"{}", &p, 0),
+        Err(ApiError::Parse(_))
+    ));
     assert!(parse_geocode(b"[1,2").is_err());
     let big = vec![b' '; MAX_BODY + 1];
     assert_eq!(parse_forecast(&big, &p, 0), Err(ApiError::TooLarge));
@@ -141,11 +185,17 @@ fn mismatched_array_lengths_fail() {
     let b = mutate("forecast-bergen.json", |v| {
         v["hourly"]["temperature_2m"].as_array_mut().unwrap().pop();
     });
-    assert!(matches!(parse_forecast(&b, &p, 0), Err(ApiError::Malformed(_))));
+    assert!(matches!(
+        parse_forecast(&b, &p, 0),
+        Err(ApiError::Malformed(_))
+    ));
     let b = mutate("forecast-bergen.json", |v| {
         v["daily"]["sunset"].as_array_mut().unwrap().pop();
     });
-    assert!(matches!(parse_forecast(&b, &p, 0), Err(ApiError::Malformed(_))));
+    assert!(matches!(
+        parse_forecast(&b, &p, 0),
+        Err(ApiError::Malformed(_))
+    ));
 }
 
 #[test]
@@ -163,19 +213,32 @@ fn nulls_are_handled() {
     assert_eq!(f.hourly[0].precip_prob, None);
     assert_eq!(f.daily.len(), 9);
     assert_eq!(f.daily[0].sunrise, None);
-    let b = mutate("forecast-bergen.json", |v| v["current"]["temperature_2m"] = serde_json::Value::Null);
-    assert!(matches!(parse_forecast(&b, &p, 0), Err(ApiError::Malformed(_))));
     let b = mutate("forecast-bergen.json", |v| {
-        v["daily"]["temperature_2m_min"].as_array_mut().unwrap().fill(serde_json::Value::Null);
+        v["current"]["temperature_2m"] = serde_json::Value::Null
     });
-    assert!(matches!(parse_forecast(&b, &p, 0), Err(ApiError::Malformed(_))));
+    assert!(matches!(
+        parse_forecast(&b, &p, 0),
+        Err(ApiError::Malformed(_))
+    ));
+    let b = mutate("forecast-bergen.json", |v| {
+        v["daily"]["temperature_2m_min"]
+            .as_array_mut()
+            .unwrap()
+            .fill(serde_json::Value::Null);
+    });
+    assert!(matches!(
+        parse_forecast(&b, &p, 0),
+        Err(ApiError::Malformed(_))
+    ));
 }
 
 #[test]
 fn hourly_starts_at_current_hour_and_is_capped() {
     let p = place("x", 0.0, 0.0);
     // Move "now" three hours ahead: the first three hours drop off.
-    let b = mutate("forecast-bergen.json", |v| v["current"]["time"] = "2026-12-10T23:10".into());
+    let b = mutate("forecast-bergen.json", |v| {
+        v["current"]["time"] = "2026-12-10T23:10".into()
+    });
     let f = parse_forecast(&b, &p, 0).unwrap();
     assert_eq!(f.hourly[0].time, dt(2026, 12, 10, 23, 0));
     // Many hours: capped at 48.
@@ -232,7 +295,9 @@ fn geocode_region_skips_duplicates_and_empties() {
 #[test]
 fn forecast_url_has_every_parameter() {
     let u = forecast_url(&place("Bergen", 60.39299, 5.32415));
-    assert!(u.starts_with("https://api.open-meteo.com/v1/forecast?latitude=60.3930&longitude=5.3242&"));
+    assert!(
+        u.starts_with("https://api.open-meteo.com/v1/forecast?latitude=60.3930&longitude=5.3242&")
+    );
     for part in [
         "current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
         "hourly=temperature_2m,precipitation_probability,precipitation,weather_code,is_day",
@@ -243,7 +308,8 @@ fn forecast_url_has_every_parameter() {
     ] {
         assert!(u.contains(part), "missing {part}");
     }
-    assert!(forecast_url(&place("x", -33.8688, 151.2093)).contains("latitude=-33.8688&longitude=151.2093"));
+    assert!(forecast_url(&place("x", -33.8688, 151.2093))
+        .contains("latitude=-33.8688&longitude=151.2093"));
 }
 
 #[test]
@@ -259,7 +325,10 @@ fn geocode_url_encodes() {
 
 #[test]
 fn wmo_table() {
-    let known = [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99];
+    let known = [
+        0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85,
+        86, 95, 96, 99,
+    ];
     let mut texts = std::collections::HashSet::new();
     for c in known {
         let d = wmo::describe(c);
@@ -339,7 +408,20 @@ fn compass_points() {
 
 #[test]
 fn unit_enums_cycle_and_default() {
-    assert_eq!((TempUnit::default(), WindUnit::default(), PrecipUnit::default(), ClockPref::default()), (TempUnit::C, WindUnit::Kmh, PrecipUnit::Mm, ClockPref::System));
+    assert_eq!(
+        (
+            TempUnit::default(),
+            WindUnit::default(),
+            PrecipUnit::default(),
+            ClockPref::default()
+        ),
+        (
+            TempUnit::C,
+            WindUnit::Kmh,
+            PrecipUnit::Mm,
+            ClockPref::System
+        )
+    );
     let mut w = WindUnit::Kmh;
     for _ in 0..4 {
         w = w.next();
@@ -357,9 +439,23 @@ fn unit_enums_cycle_and_default() {
 
 #[test]
 fn time_parsing() {
-    assert_eq!(parse_datetime("2026-12-10T20:30"), Some(dt(2026, 12, 10, 20, 30)));
+    assert_eq!(
+        parse_datetime("2026-12-10T20:30"),
+        Some(dt(2026, 12, 10, 20, 30))
+    );
     assert_eq!(parse_date("2026-12-10"), Some(date(2026, 12, 10)));
-    for bad in ["", "2026-12-10T25:00", "2026-13-10", "2026-02-30", "2026-12-10 20:30", "2026-12-10T20:3", "abcd-ef-gh", "2026-12-1", "2026-12-10T20:30:00", "２０２６-12-10"] {
+    for bad in [
+        "",
+        "2026-12-10T25:00",
+        "2026-13-10",
+        "2026-02-30",
+        "2026-12-10 20:30",
+        "2026-12-10T20:3",
+        "abcd-ef-gh",
+        "2026-12-1",
+        "2026-12-10T20:30:00",
+        "２０２６-12-10",
+    ] {
         assert_eq!(parse_datetime(bad), None, "{bad:?}");
     }
     assert_eq!(parse_date("2026-12-10T20:30"), None);
@@ -452,8 +548,13 @@ fn cache_round_trip_and_age() {
     assert_eq!(cache::load(&dir, &f.place), None);
     cache::save(&dir, &f).unwrap();
     assert_eq!(cache::load(&dir, &f.place), Some(f.clone()));
-    assert_eq!(cache::file_name(&place("x", 60.39, 5.3242)), "60.3900_5.3242.json");
-    assert!(!dir.join(format!("{}.tmp", cache::file_name(&f.place))).exists());
+    assert_eq!(
+        cache::file_name(&place("x", 60.39, 5.3242)),
+        "60.3900_5.3242.json"
+    );
+    assert!(!dir
+        .join(format!("{}.tmp", cache::file_name(&f.place)))
+        .exists());
     assert_eq!(cache::age_secs(&f, FETCHED + 100), 100);
     assert_eq!(cache::age_secs(&f, FETCHED - 100), 0);
     assert!(!cache::is_stale(&f, FETCHED + 3600, 3600));
@@ -504,13 +605,27 @@ fn settings_defaults_and_round_trip() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(Settings::load(d.path()), Settings::default());
     let s = Settings::default();
-    assert_eq!((s.temp, s.wind, s.precip, s.clock, s.refresh), (TempUnit::C, WindUnit::Kmh, PrecipUnit::Mm, ClockPref::System, RefreshEvery::H1));
+    assert_eq!(
+        (s.temp, s.wind, s.precip, s.clock, s.refresh),
+        (
+            TempUnit::C,
+            WindUnit::Kmh,
+            PrecipUnit::Mm,
+            ClockPref::System,
+            RefreshEvery::H1
+        )
+    );
     assert_eq!(s.refresh.secs(), 3600);
     assert_eq!(RefreshEvery::Off.secs(), 0);
     assert_eq!(RefreshEvery::Min30.secs(), 1800);
     assert_eq!(RefreshEvery::H3.secs(), 10_800);
     assert_eq!(RefreshEvery::H3.next().next(), RefreshEvery::Min30);
-    let mut s = Settings { temp: TempUnit::F, wind: WindUnit::Kn, refresh: RefreshEvery::Off, ..Settings::default() };
+    let mut s = Settings {
+        temp: TempUnit::F,
+        wind: WindUnit::Kn,
+        refresh: RefreshEvery::Off,
+        ..Settings::default()
+    };
     s.add_place(place("A", 1.0, 1.0));
     s.add_place(place("B", 2.0, 2.0));
     s.current = 1;
@@ -527,7 +642,11 @@ fn settings_tolerate_junk() {
     assert_eq!(Settings::load(d.path()), Settings::default());
     std::fs::write(d.path().join("settings.json"), b"{}").unwrap();
     assert_eq!(Settings::load(d.path()), Settings::default());
-    std::fs::write(d.path().join("settings.json"), br#"{"temp":"F","current":9}"#).unwrap();
+    std::fs::write(
+        d.path().join("settings.json"),
+        br#"{"temp":"F","current":9}"#,
+    )
+    .unwrap();
     let s = Settings::load(d.path());
     assert_eq!((s.temp, s.current, s.wind), (TempUnit::F, 0, WindUnit::Kmh));
     assert!(s.current_place().is_none());
@@ -584,7 +703,12 @@ fn settings_move_keeps_current() {
             s.current = cur;
             let who = s.current_place().unwrap().name.clone();
             assert!(s.move_place(from, to));
-            assert_eq!(s.current_place().unwrap().name, who, "cur {cur} {from}->{to} {}", names(&s));
+            assert_eq!(
+                s.current_place().unwrap().name,
+                who,
+                "cur {cur} {from}->{to} {}",
+                names(&s)
+            );
         }
     }
     let mut s = mk();
@@ -605,7 +729,10 @@ struct Fake {
 
 impl Fake {
     fn new(f: impl Fn(&str) -> Result<Vec<u8>, NetError> + Send + Sync + 'static) -> Arc<Fake> {
-        Arc::new(Fake { calls: AtomicUsize::new(0), respond: Box::new(f) })
+        Arc::new(Fake {
+            calls: AtomicUsize::new(0),
+            respond: Box::new(f),
+        })
     }
 }
 
@@ -664,7 +791,13 @@ fn worker_forecast_ok() {
 #[test]
 fn worker_errors() {
     let cases: Vec<(NetError, &str)> = vec![
-        (NetError::Http { status: 429, reason: None }, "error 429: too many requests"),
+        (
+            NetError::Http {
+                status: 429,
+                reason: None,
+            },
+            "error 429: too many requests",
+        ),
         (NetError::Offline, "No connection. Check Wi-Fi."),
         (NetError::TooLarge, "more data than expected"),
         (NetError::Timeout, "did not answer in time"),
@@ -677,7 +810,11 @@ fn worker_errors() {
         match &done[0] {
             Done::Forecast(_, Err(FetchError::Net(e))) => {
                 assert_eq!(e, &err);
-                assert!(FetchError::Net(e.clone()).message().contains(text), "{}", e.message());
+                assert!(
+                    FetchError::Net(e.clone()).message().contains(text),
+                    "{}",
+                    e.message()
+                );
             }
             other => panic!("{other:?}"),
         }
@@ -686,16 +823,26 @@ fn worker_errors() {
 
 #[test]
 fn worker_parse_failure_is_api_error() {
-    let w = worker(Fake::new(|_| Ok(b"<html>captive portal</html>".to_vec())), FETCHED);
+    let w = worker(
+        Fake::new(|_| Ok(b"<html>captive portal</html>".to_vec())),
+        FETCHED,
+    );
     w.request(Job::Forecast(bergen()));
     match &drain(&w)[0] {
-        Done::Forecast(_, Err(e @ FetchError::Api(ApiError::Parse(_)))) => assert!(!e.message().is_empty()),
+        Done::Forecast(_, Err(e @ FetchError::Api(ApiError::Parse(_)))) => {
+            assert!(!e.message().is_empty())
+        }
         other => panic!("{other:?}"),
     }
-    let w = worker(Fake::new(|_| Ok(fixture("forecast-error-400.json"))), FETCHED);
+    let w = worker(
+        Fake::new(|_| Ok(fixture("forecast-error-400.json"))),
+        FETCHED,
+    );
     w.request(Job::Forecast(bergen()));
     match &drain(&w)[0] {
-        Done::Forecast(_, Err(FetchError::Api(ApiError::Server(r)))) => assert!(r.contains("Latitude")),
+        Done::Forecast(_, Err(FetchError::Api(ApiError::Server(r)))) => {
+            assert!(r.contains("Latitude"))
+        }
         other => panic!("{other:?}"),
     }
 }

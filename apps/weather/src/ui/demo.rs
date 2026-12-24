@@ -36,7 +36,11 @@ pub struct FixtureTransport {
 
 impl FixtureTransport {
     pub fn new(dir: PathBuf) -> FixtureTransport {
-        FixtureTransport { dir, fail: None, calls: Arc::new(Mutex::new(Vec::new())) }
+        FixtureTransport {
+            dir,
+            fail: None,
+            calls: Arc::new(Mutex::new(Vec::new())),
+        }
     }
     /// Every request fails with `e`.
     pub fn failing(mut self, e: NetError) -> FixtureTransport {
@@ -59,7 +63,9 @@ const FORECASTS: [(&str, f64, f64); 5] = [
 
 fn query_value(url: &str, key: &str) -> Option<String> {
     let q = url.split('?').nth(1)?;
-    q.split('&').find_map(|kv| kv.strip_prefix(key)?.strip_prefix('=')).map(str::to_string)
+    q.split('&')
+        .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
+        .map(str::to_string)
 }
 
 fn percent_decode(s: &str) -> String {
@@ -82,7 +88,10 @@ fn percent_decode(s: &str) -> String {
 
 impl Transport for FixtureTransport {
     fn get(&self, url: &str, _max: usize) -> Result<Vec<u8>, NetError> {
-        self.calls.lock().unwrap_or_else(|e| e.into_inner()).push(url.to_string());
+        self.calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(url.to_string());
         if let Some(e) = &self.fail {
             return Err(e.clone());
         }
@@ -99,9 +108,16 @@ impl Transport for FixtureTransport {
             };
             f.to_string()
         } else {
-            let lat: f64 = query_value(url, "latitude").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            let lon: f64 = query_value(url, "longitude").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            let name = FORECASTS.iter().find(|(_, la, lo)| (la - lat).abs() < 0.05 && (lo - lon).abs() < 0.05).map_or("bergen", |t| t.0);
+            let lat: f64 = query_value(url, "latitude")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
+            let lon: f64 = query_value(url, "longitude")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
+            let name = FORECASTS
+                .iter()
+                .find(|(_, la, lo)| (la - lat).abs() < 0.05 && (lo - lon).abs() < 0.05)
+                .map_or("bergen", |t| t.0);
             format!("forecast-{name}.json")
         };
         std::fs::read(self.dir.join(&file)).map_err(|e| NetError::Other(format!("{file}: {e}")))
@@ -112,18 +128,41 @@ fn place(name: &str) -> Place {
     let (id, region, cc, tz) = match name {
         "phoenix" => (5308655, "Arizona, United States", "US", "America/Phoenix"),
         "bergen" => (3161732, "Vestland, Norway", "NO", "Europe/Oslo"),
-        "yellowknife" => (6185377, "Northwest Territories, Canada", "CA", "America/Edmonton"),
+        "yellowknife" => (
+            6185377,
+            "Northwest Territories, Canada",
+            "CA",
+            "America/Edmonton",
+        ),
         "helsinki" => (658225, "Uusimaa, Finland", "FI", "Europe/Helsinki"),
         _ => (1850144, "Tokyo, Japan", "JP", "Asia/Tokyo"),
     };
-    let (_, lat, lon) = FORECASTS.iter().find(|t| t.0 == name).copied().unwrap_or(("tokyo", 35.6895, 139.69171));
-    let title: String = name.chars().next().map(|c| c.to_uppercase().collect::<String>() + &name[1..]).unwrap_or_default();
-    Place { id, name: title, region: region.into(), country_code: cc.into(), lat, lon, timezone: tz.into() }
+    let (_, lat, lon) = FORECASTS
+        .iter()
+        .find(|t| t.0 == name)
+        .copied()
+        .unwrap_or(("tokyo", 35.6895, 139.69171));
+    let title: String = name
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>() + &name[1..])
+        .unwrap_or_default();
+    Place {
+        id,
+        name: title,
+        region: region.into(),
+        country_code: cc.into(),
+        lat,
+        lon,
+        timezone: tz.into(),
+    }
 }
 
 /// Write the cache file of a place from its fixture, fetched at `fetched`.
 fn seed_cache(data: &std::path::Path, name: &str, fetched: i64) {
-    let Ok(bytes) = std::fs::read(fixture_dir().join(format!("forecast-{name}.json"))) else { return };
+    let Ok(bytes) = std::fs::read(fixture_dir().join(format!("forecast-{name}.json"))) else {
+        return;
+    };
     if let Ok(f) = parse_forecast(&bytes, &place(name), fetched) {
         let _ = cache::save(&data.join("cache"), &f);
     }
@@ -135,7 +174,8 @@ pub fn scene(env: &AppEnv, scene: &str) -> WeatherApp {
     let mut fetched = FIXTURES_FETCHED;
     let mut s = Settings::default();
     let mut caches: Vec<&str> = Vec::new();
-    let (mut wifi_off, mut fail, mut tab, mut search, mut screen, mut kb) = (false, None, Tab::Now, None, None, false);
+    let (mut wifi_off, mut fail, mut tab, mut search, mut screen, mut kb) =
+        (false, None, Tab::Now, None, None, false);
     let one = |s: &mut Settings, c: &mut Vec<&'static str>, n: &'static str| {
         s.places = vec![place(n)];
         c.push(n);
@@ -150,7 +190,10 @@ pub fn scene(env: &AppEnv, scene: &str) -> WeatherApp {
             tab = Tab::Days;
         }
         "places" => {
-            s.places = ["phoenix", "bergen", "yellowknife", "helsinki", "tokyo"].iter().map(|n| place(n)).collect();
+            s.places = ["phoenix", "bergen", "yellowknife", "helsinki", "tokyo"]
+                .iter()
+                .map(|n| place(n))
+                .collect();
             s.current = 1;
             caches = vec!["phoenix", "bergen", "yellowknife", "helsinki", "tokyo"];
             screen = Some(Screen::Places);
@@ -193,7 +236,10 @@ pub fn scene(env: &AppEnv, scene: &str) -> WeatherApp {
         "error" => {
             one(&mut s, &mut caches, "bergen");
             fetched = now - 2 * 3600;
-            fail = Some(NetError::Http { status: 429, reason: None });
+            fail = Some(NetError::Http {
+                status: 429,
+                reason: None,
+            });
         }
         "empty" => {}
         "h12" => {

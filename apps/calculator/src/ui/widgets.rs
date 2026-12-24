@@ -19,7 +19,8 @@ pub fn sized_px(px: f32, weight: u16) -> TextStyle {
 fn text_mid(cx: &mut Ctx, c: &mut Canvas, s: &str, st: &TextStyle, r: Rect, align: TextAlign) {
     let (_, h) = cx.text.measure(s, st, None, Some(1));
     let y = r.y + (r.h as i32 - h as i32) / 2;
-    cx.text.draw(c, s, st, Rect::new(r.x, y, r.w, h + h / 4), align, Some(1));
+    cx.text
+        .draw(c, s, st, Rect::new(r.x, y, r.w, h + h / 4), align, Some(1));
 }
 
 // ---------------------------------------------------------------- keypad
@@ -48,7 +49,13 @@ pub struct PadKey<M> {
 }
 
 pub fn key<M>(label: &'static str, kind: Kind, tap: M) -> PadKey<M> {
-    PadKey { label, icon: None, kind, tap, long: None }
+    PadKey {
+        label,
+        icon: None,
+        kind,
+        tap,
+        long: None,
+    }
 }
 
 impl<M> PadKey<M> {
@@ -72,7 +79,13 @@ pub struct Keypad<M> {
 }
 
 pub fn keypad<M>(cols: usize, keys: Vec<PadKey<M>>) -> Keypad<M> {
-    Keypad { cols: cols.max(1), gap: 10, keys, rects: vec![], r: ZERO }
+    Keypad {
+        cols: cols.max(1),
+        gap: 10,
+        keys,
+        rects: vec![],
+        r: ZERO,
+    }
 }
 
 impl<M> Keypad<M> {
@@ -105,13 +118,23 @@ impl<M: Clone> Widget<M> for Keypad<M> {
         self.rects = (0..self.keys.len() as u32)
             .map(|i| {
                 let (col, row) = (i % cols, i / cols);
-                Rect::new(x0 + (col * (kw + gap)) as i32, r.y + (row * (kh + gap)) as i32, kw, kh)
+                Rect::new(
+                    x0 + (col * (kw + gap)) as i32,
+                    r.y + (row * (kh + gap)) as i32,
+                    kw,
+                    kh,
+                )
             })
             .collect();
     }
     fn draw(&self, cx: &mut Ctx, c: &mut Canvas) {
         for (k, &r) in self.keys.iter().zip(&self.rects) {
-            let inner = Rect::new(r.x + 1, r.y + 1, r.w.saturating_sub(2), r.h.saturating_sub(2));
+            let inner = Rect::new(
+                r.x + 1,
+                r.y + 1,
+                r.w.saturating_sub(2),
+                r.h.saturating_sub(2),
+            );
             let (ink, weight) = match k.kind {
                 Kind::Digit => {
                     c.stroke_rounded(inner, RADIUS, 2.0, LINE);
@@ -138,10 +161,22 @@ impl<M: Clone> Widget<M> for Keypad<M> {
             match k.icon {
                 Some(i) => {
                     let s = (px * 1.1) as u32;
-                    let ir = Rect::new(r.x + (r.w as i32 - s as i32) / 2, r.y + (r.h as i32 - s as i32) / 2, s, s);
+                    let ir = Rect::new(
+                        r.x + (r.w as i32 - s as i32) / 2,
+                        r.y + (r.h as i32 - s as i32) / 2,
+                        s,
+                        s,
+                    );
                     icons::draw(c, i, ir, ink);
                 }
-                None => text_mid(cx, c, k.label, &sized_px(px, weight).color(ink), r, TextAlign::Center),
+                None => text_mid(
+                    cx,
+                    c,
+                    k.label,
+                    &sized_px(px, weight).color(ink),
+                    r,
+                    TextAlign::Center,
+                ),
             }
         }
     }
@@ -149,10 +184,18 @@ impl<M: Clone> Widget<M> for Keypad<M> {
         self.r
     }
     fn tap(&self, x: i32, y: i32) -> Option<(M, Rect)> {
-        self.keys.iter().zip(&self.rects).find(|(_, r)| r.contains(x, y)).map(|(k, r)| (k.tap.clone(), *r))
+        self.keys
+            .iter()
+            .zip(&self.rects)
+            .find(|(_, r)| r.contains(x, y))
+            .map(|(k, r)| (k.tap.clone(), *r))
     }
     fn long_press(&self, x: i32, y: i32) -> Option<M> {
-        self.keys.iter().zip(&self.rects).find(|(_, r)| r.contains(x, y)).and_then(|(k, _)| k.long.clone())
+        self.keys
+            .iter()
+            .zip(&self.rects)
+            .find(|(_, r)| r.contains(x, y))
+            .and_then(|(k, _)| k.long.clone())
     }
 }
 
@@ -168,7 +211,13 @@ pub struct Line {
 }
 
 pub fn line(text: impl Into<String>, px: f32, min_px: f32, weight: u16, grey: u8) -> Line {
-    Line { text: text.into(), px, min_px, weight, grey }
+    Line {
+        text: text.into(),
+        px,
+        min_px,
+        weight,
+        grey,
+    }
 }
 
 /// Two lines set to the right, as on a desk calculator: the upper one in the top part, the
@@ -181,7 +230,11 @@ pub struct Display {
 }
 
 pub fn display(upper: Line, lower: Line) -> Display {
-    Display { upper, lower, r: ZERO }
+    Display {
+        upper,
+        lower,
+        r: ZERO,
+    }
 }
 
 /// The size `l` is drawn at within `w`, and its text (cut at the start when it must be).
@@ -196,7 +249,9 @@ fn fit(cx: &mut Ctx, l: &Line, w: u32) -> (TextStyle, String) {
         if px <= l.min_px {
             let chars: Vec<char> = l.text.chars().collect();
             for skip in 1..chars.len() {
-                let s: String = std::iter::once('…').chain(chars[skip..].iter().copied()).collect();
+                let s: String = std::iter::once('…')
+                    .chain(chars[skip..].iter().copied())
+                    .collect();
                 if cx.text.width(&s, &st) <= w {
                     return (st, s);
                 }
@@ -230,7 +285,15 @@ impl<M> Widget<M> for Display {
             text_mid(cx, c, &text, &st, lr, TextAlign::Right);
         }
         // The line between the display and the keys.
-        c.fill_rect(Rect::new(r.x + MARGIN, r.bottom() - 2, r.w.saturating_sub(2 * MARGIN as u32), 2), LINE);
+        c.fill_rect(
+            Rect::new(
+                r.x + MARGIN,
+                r.bottom() - 2,
+                r.w.saturating_sub(2 * MARGIN as u32),
+                2,
+            ),
+            LINE,
+        );
     }
     fn rect(&self) -> Rect {
         self.r

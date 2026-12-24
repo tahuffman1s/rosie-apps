@@ -50,25 +50,35 @@ pub fn local_ip() -> Option<IpAddr> {
 /// A secret for the page's address: random where the system has it.
 fn secret() -> String {
     let mut b = [0u8; 9];
-    let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok();
+    let ok = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut b))
+        .is_ok();
     if !ok {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        b = crate::retro::md5(format!("{t:?}{:?}", std::thread::current().id()).as_bytes())[..9].try_into().unwrap();
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        b = crate::retro::md5(format!("{t:?}{:?}", std::thread::current().id()).as_bytes())[..9]
+            .try_into()
+            .unwrap();
     }
     const ABC: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
-    b.iter().map(|v| ABC[*v as usize % ABC.len()] as char).collect()
+    b.iter()
+        .map(|v| ABC[*v as usize % ABC.len()] as char)
+        .collect()
 }
 
 /// Serve the login page at `ip`, logging in with `log_in`.
 pub fn start(ip: IpAddr, log_in: LogIn) -> std::io::Result<Server> {
     let mut last = None;
-    let listener = PORTS.iter().find_map(|p| match TcpListener::bind((ip, *p)) {
-        Ok(l) => Some(l),
-        Err(e) => {
-            last = Some(e);
-            None
-        }
-    });
+    let listener = PORTS
+        .iter()
+        .find_map(|p| match TcpListener::bind((ip, *p)) {
+            Ok(l) => Some(l),
+            Err(e) => {
+                last = Some(e);
+                None
+            }
+        });
     let listener = listener.ok_or_else(|| last.unwrap())?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
@@ -77,20 +87,22 @@ pub fn start(ip: IpAddr, log_in: LogIn) -> std::io::Result<Server> {
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel();
     let flag = stop.clone();
-    std::thread::Builder::new().name("inkboy-phone".into()).spawn(move || {
-        while !flag.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    if let Some(login) = serve(stream, &token, &log_in) {
-                        if tx.send(login).is_err() {
-                            return;
+    std::thread::Builder::new()
+        .name("inkboy-phone".into())
+        .spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        if let Some(login) = serve(stream, &token, &log_in) {
+                            if tx.send(login).is_err() {
+                                return;
+                            }
                         }
                     }
+                    Err(_) => std::thread::sleep(Duration::from_millis(100)),
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
-        }
-    })?;
+        })?;
     Ok(Server { url, stop, rx })
 }
 
@@ -120,18 +132,28 @@ fn decode(s: &str) -> String {
 
 fn field(form: &str, name: &str) -> String {
     form.split('&')
-        .find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| decode(v)))
+        .find_map(|kv| {
+            kv.split_once('=')
+                .filter(|(k, _)| *k == name)
+                .map(|(_, v)| decode(v))
+        })
         .unwrap_or_default()
 }
 
 fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// The page: a form, a note over it, or the end.
 fn page(note: Option<&str>, done: bool) -> String {
     let body = if done {
-        format!("<p class=ok>{}</p><p>You can close this page.</p>", html_escape(note.unwrap_or("")))
+        format!(
+            "<p class=ok>{}</p><p>You can close this page.</p>",
+            html_escape(note.unwrap_or(""))
+        )
     } else {
         format!(
             "{}<form method=post><label>Name<input name=u autocapitalize=off autocorrect=off autocomplete=username required></label>\
@@ -196,7 +218,10 @@ fn serve(mut s: TcpStream, token: &str, log_in: &LogIn) -> Option<Login> {
         "POST" => {
             let len = head
                 .lines()
-                .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-length")))
+                .find_map(|l| {
+                    l.split_once(':')
+                        .filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                })
                 .and_then(|(_, v)| v.trim().parse::<usize>().ok())
                 .unwrap_or(0)
                 .min(MAX_BODY);
@@ -211,12 +236,20 @@ fn serve(mut s: TcpStream, token: &str, log_in: &LogIn) -> Option<Login> {
             let form = String::from_utf8_lossy(&body).into_owned();
             let (user, pass) = (field(&form, "u"), field(&form, "p"));
             if user.trim().is_empty() || pass.is_empty() {
-                reply(s, "200 OK", &page(Some("Type your name and password."), false));
+                reply(
+                    s,
+                    "200 OK",
+                    &page(Some("Type your name and password."), false),
+                );
                 return None;
             }
             match log_in(user.trim(), &pass) {
                 Ok(l) => {
-                    reply(s, "200 OK", &page(Some(&format!("Logged in as {}.", l.user)), true));
+                    reply(
+                        s,
+                        "200 OK",
+                        &page(Some(&format!("Logged in as {}.", l.user)), true),
+                    );
                     Some(l)
                 }
                 Err(why) => {
@@ -236,7 +269,13 @@ fn serve(mut s: TcpStream, token: &str, log_in: &LogIn) -> Option<Login> {
 pub fn qr(text: &str) -> Option<(Vec<bool>, usize)> {
     let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::M).ok()?;
     let w = code.width();
-    Some((code.to_colors().iter().map(|c| *c == qrcode::Color::Dark).collect(), w))
+    Some((
+        code.to_colors()
+            .iter()
+            .map(|c| *c == qrcode::Color::Dark)
+            .collect(),
+        w,
+    ))
 }
 
 #[cfg(test)]
@@ -255,7 +294,10 @@ mod tests {
     fn a_phone_logs_in_through_the_page() {
         let log_in: LogIn = Box::new(|u, p| {
             if p == "right pass" {
-                Ok(Login { user: u.to_string(), token: "tok".into() })
+                Ok(Login {
+                    user: u.to_string(),
+                    token: "tok".into(),
+                })
             } else {
                 Err("Invalid user/password combination.".into())
             }

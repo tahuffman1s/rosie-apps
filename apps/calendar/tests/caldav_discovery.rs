@@ -55,7 +55,8 @@ fn by_email_domain_with_hook() {
     let f = Fake::start();
     let (s, _) = session();
     let mut o = opts();
-    o.domain_overrides.insert("example.test".into(), f.url("/.well-known/caldav"));
+    o.domain_overrides
+        .insert("example.test".into(), f.url("/.well-known/caldav"));
     let (acc, cals) = discover(&s, "alice@Example.test", &o).unwrap();
     assert_eq!(cals.len(), 2);
     assert_eq!(acc.label, "alice@Example.test");
@@ -79,8 +80,14 @@ fn google_is_refused_without_network() {
     let (s, _) = session();
     let e = discover(&s, "someone@gmail.com", &opts()).unwrap_err();
     assert_eq!(e, NetError::GoogleUnsupported);
-    assert_eq!(e.message(), "Google Calendar needs OAuth sign-in, which this app does not support.");
-    assert_eq!(discover(&s, "https://www.google.com/calendar/dav/x/", &opts()).unwrap_err(), NetError::GoogleUnsupported);
+    assert_eq!(
+        e.message(),
+        "Google Calendar needs OAuth sign-in, which this app does not support."
+    );
+    assert_eq!(
+        discover(&s, "https://www.google.com/calendar/dav/x/", &opts()).unwrap_err(),
+        NetError::GoogleUnsupported
+    );
     assert!(f.log().is_empty());
 }
 
@@ -88,7 +95,10 @@ fn google_is_refused_without_network() {
 fn wrong_password_is_auth() {
     let f = Fake::start();
     let (s, _) = session_as("alice", "wrong", true);
-    assert_eq!(discover(&s, &f.url("/"), &opts()).unwrap_err(), NetError::Auth);
+    assert_eq!(
+        discover(&s, &f.url("/"), &opts()).unwrap_err(),
+        NetError::Auth
+    );
     assert_eq!(NetError::Auth.message(), "Wrong user name or password.");
 }
 
@@ -97,7 +107,10 @@ fn wrong_path_without_well_known_is_not_found() {
     let f = Fake::start();
     f.set_wellknown(false);
     let (s, _) = session();
-    assert_eq!(discover(&s, &f.url("/nope/"), &opts()).unwrap_err(), NetError::NotFound);
+    assert_eq!(
+        discover(&s, &f.url("/nope/"), &opts()).unwrap_err(),
+        NetError::NotFound
+    );
 }
 
 #[test]
@@ -105,14 +118,20 @@ fn plain_web_server_is_not_caldav() {
     let f = Fake::start();
     f.set_plain_web(true);
     let (s, _) = session();
-    assert_eq!(discover(&s, &f.url("/"), &opts()).unwrap_err(), NetError::NotCalDav);
+    assert_eq!(
+        discover(&s, &f.url("/"), &opts()).unwrap_err(),
+        NetError::NotCalDav
+    );
 }
 
 #[test]
 fn http_is_refused_unless_allowed() {
     let f = Fake::start();
     let (s, _) = session_as(USER, PASS, false);
-    assert_eq!(discover(&s, &f.url("/"), &opts()).unwrap_err(), NetError::InsecureNotAllowed);
+    assert_eq!(
+        discover(&s, &f.url("/"), &opts()).unwrap_err(),
+        NetError::InsecureNotAllowed
+    );
     assert!(f.log().is_empty(), "nothing may be sent over plain http");
     // a bare host name defaults to https, which the fake does not speak: still no http request
     let (s, _) = session();
@@ -143,5 +162,8 @@ fn auth_is_not_forwarded_to_another_origin() {
     let e = discover(&s, &a.url("/.well-known/caldav"), &opts()).unwrap_err();
     assert_eq!(e, NetError::Auth);
     assert!(!b.log().is_empty());
-    assert!(b.log().iter().all(|l| !l.has_auth), "credentials leaked to another origin");
+    assert!(
+        b.log().iter().all(|l| !l.has_auth),
+        "credentials leaked to another origin"
+    );
 }

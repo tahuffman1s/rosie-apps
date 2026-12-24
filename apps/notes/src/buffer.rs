@@ -124,7 +124,8 @@ impl Buffer {
         }
     }
     pub fn selected_text(&self) -> Option<String> {
-        self.selection().map(|(a, b)| self.text[a..b].iter().collect())
+        self.selection()
+            .map(|(a, b)| self.text[a..b].iter().collect())
     }
     pub fn clear_selection(&mut self) {
         self.anchor = None;
@@ -252,7 +253,14 @@ impl Buffer {
 
     // ---- editing ----
 
-    fn apply(&mut self, pos: usize, remove: usize, insert: &[char], kind: Kind, cursor_after: usize) {
+    fn apply(
+        &mut self,
+        pos: usize,
+        remove: usize,
+        insert: &[char],
+        kind: Kind,
+        cursor_after: usize,
+    ) {
         let removed: Vec<char> = self.text[pos..pos + remove].to_vec();
         let cursor_before = self.cursor;
         self.text.splice(pos..pos + remove, insert.iter().copied());
@@ -276,7 +284,13 @@ impl Buffer {
                 }
             }
         }
-        self.undo.push(Edit { pos, removed, inserted: insert.to_vec(), cursor_before, cursor_after });
+        self.undo.push(Edit {
+            pos,
+            removed,
+            inserted: insert.to_vec(),
+            cursor_before,
+            cursor_after,
+        });
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
             self.saved_depth = match self.saved_depth {
@@ -297,7 +311,11 @@ impl Buffer {
             Some((a, b)) => (a, b - a),
             None => (self.cursor, 0),
         };
-        let kind = if rem == 0 && ins.len() == 1 && is_word(ins[0]) { Kind::Type } else { Kind::Other };
+        let kind = if rem == 0 && ins.len() == 1 && is_word(ins[0]) {
+            Kind::Type
+        } else {
+            Kind::Other
+        };
         if kind == Kind::Other {
             self.last_kind = None;
         }
@@ -351,16 +369,22 @@ impl Buffer {
         !self.redo.is_empty()
     }
     pub fn undo(&mut self) -> bool {
-        let Some(e) = self.undo.pop() else { return false };
-        self.text.splice(e.pos..e.pos + e.inserted.len(), e.removed.iter().copied());
+        let Some(e) = self.undo.pop() else {
+            return false;
+        };
+        self.text
+            .splice(e.pos..e.pos + e.inserted.len(), e.removed.iter().copied());
         self.cursor = e.cursor_before;
         self.after_history();
         self.redo.push(e);
         true
     }
     pub fn redo(&mut self) -> bool {
-        let Some(e) = self.redo.pop() else { return false };
-        self.text.splice(e.pos..e.pos + e.removed.len(), e.inserted.iter().copied());
+        let Some(e) = self.redo.pop() else {
+            return false;
+        };
+        self.text
+            .splice(e.pos..e.pos + e.removed.len(), e.inserted.iter().copied());
         self.cursor = e.cursor_after;
         self.after_history();
         self.undo.push(e);

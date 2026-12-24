@@ -24,8 +24,12 @@ impl RefreshError {
         match self {
             RefreshError::Net(e) => e.message(),
             RefreshError::NotPublished => "No newer dictionary list has been published yet.".into(),
-            RefreshError::BadSignature => "The dictionary list could not be verified and was ignored.".into(),
-            RefreshError::TooLarge => "The dictionary list is unexpectedly large and was ignored.".into(),
+            RefreshError::BadSignature => {
+                "The dictionary list could not be verified and was ignored.".into()
+            }
+            RefreshError::TooLarge => {
+                "The dictionary list is unexpectedly large and was ignored.".into()
+            }
         }
     }
 }
@@ -71,7 +75,8 @@ fn get_bounded(t: &dyn Transport, url: &str, max: u64, to: &Path) -> Result<(), 
         return Err(RefreshError::TooLarge);
     }
     let mut f = File::create(to).map_err(|e| RefreshError::Net(NetError::Other(e.to_string())))?;
-    f.write_all(&data).map_err(|e| RefreshError::Net(NetError::Other(e.to_string())))?;
+    f.write_all(&data)
+        .map_err(|e| RefreshError::Net(NetError::Other(e.to_string())))?;
     Ok(())
 }
 
@@ -127,12 +132,22 @@ mod tests {
         let t = FakeTransport::new()
             .with_file(&format!("{BASE}/{CAT_NAME}"), &body)
             .with_file(&format!("{BASE}/{CAT_NAME}.minisig"), &sig);
-        Fx { pubkey: fs::read_to_string(pk).unwrap(), seckey: sk, body, sig, t, dir }
+        Fx {
+            pubkey: fs::read_to_string(pk).unwrap(),
+            seckey: sk,
+            body,
+            sig,
+            t,
+            dir,
+        }
     }
 
     fn run(f: &Fx, max: u64) -> (Result<Vec<u8>, RefreshError>, PathBuf) {
         let scratch = f.dir.path().join("scratch");
-        (fetch_signed(&f.t, BASE, CAT_NAME, &f.pubkey, max, &scratch), scratch)
+        (
+            fetch_signed(&f.t, BASE, CAT_NAME, &f.pubkey, max, &scratch),
+            scratch,
+        )
     }
 
     #[test]
@@ -148,7 +163,14 @@ mod tests {
     fn trailing_slash_in_base() {
         let f = fx();
         let scratch = f.dir.path().join("s");
-        let r = fetch_signed(&f.t, &format!("{BASE}/"), CAT_NAME, &f.pubkey, 1 << 20, &scratch);
+        let r = fetch_signed(
+            &f.t,
+            &format!("{BASE}/"),
+            CAT_NAME,
+            &f.pubkey,
+            1 << 20,
+            &scratch,
+        );
         assert_eq!(r.unwrap(), f.body);
     }
 
@@ -211,7 +233,10 @@ mod tests {
         assert!(r.message().starts_with("No internet"));
         f.t.fail_with(None);
         f.t.set_status(&format!("{BASE}/{CAT_NAME}"), 500);
-        assert_eq!(run(&f, 1 << 20).0, Err(RefreshError::Net(NetError::Http(500))));
+        assert_eq!(
+            run(&f, 1 << 20).0,
+            Err(RefreshError::Net(NetError::Http(500)))
+        );
         let _ = &f.sig;
     }
 }

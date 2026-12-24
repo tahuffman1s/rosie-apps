@@ -1,8 +1,8 @@
 //! Core of the Fonts app: catalogue, signed refresh, verified downloads, atomic installs.
 //! No UI here; `app.rs` / `main.rs` build on this API.
 
-pub mod catalog;
 pub mod app;
+pub mod catalog;
 pub mod download;
 pub mod fontcheck;
 pub mod install;

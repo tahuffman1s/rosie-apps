@@ -379,8 +379,8 @@ impl Asm {
         self.put(0xE247_7000 | self.most); // sub r7, r7, #most
         self.put(LOAD_KEPT);
         self.put(0xE590_C000 | CTX << 16 | off_cpsr()); // ldr r12, [ctx, #cpsr]
-        // ENTRY: another block goes on into this one here, the game's flags in r12.
-        // (The clocks of the blocks run before this one: a wait asks, see `Jit::run`.)
+                                                        // ENTRY: another block goes on into this one here, the game's flags in r12.
+                                                        // (The clocks of the blocks run before this one: a wait asks, see `Jit::run`.)
         self.put(0xE580_0000 | CHAIN << 12 | CTX << 16 | off_before()); // str r6, [bus, #before]
         self.put(0xE128_F00C); // msr cpsr_f, r12
     }
@@ -560,7 +560,13 @@ fn at_site<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnce(&mut B
     v
 }
 
-fn at_site_untimed<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnce(&mut Bus) -> R, part: u32) -> R {
+fn at_site_untimed<R>(
+    bus: &mut Bus,
+    site: *const Site,
+    addr: u32,
+    f: impl FnOnce(&mut Bus) -> R,
+    part: u32,
+) -> R {
     // (Its block's own, there as long as the block is.)
     let site = unsafe { &*site };
     bus.tally[2] = bus.tally[2].wrapping_add(1);
@@ -626,19 +632,27 @@ fn at_site_untimed<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnc
 }
 
 extern "C" fn ld32(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
-    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.read32(addr).rotate_right((addr & 3) * 8))
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
+        bus.read32(addr).rotate_right((addr & 3) * 8)
+    })
 }
 
 extern "C" fn ld16(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
-    at_site(unsafe { &mut *bus }, site, addr, |bus| (bus.read16(addr) as u32).rotate_right((addr & 1) * 8))
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
+        (bus.read16(addr) as u32).rotate_right((addr & 1) * 8)
+    })
 }
 
 extern "C" fn ld8(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
-    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.read8(addr) as u32)
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
+        bus.read8(addr) as u32
+    })
 }
 
 extern "C" fn lds8(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
-    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.read8(addr) as i8 as u32)
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
+        bus.read8(addr) as i8 as u32
+    })
 }
 
 extern "C" fn lds16(bus: *mut Bus, addr: u32, _: u32, site: *const Site) -> u32 {
@@ -656,11 +670,15 @@ extern "C" fn st32(bus: *mut Bus, addr: u32, v: u32, site: *const Site) {
 }
 
 extern "C" fn st16(bus: *mut Bus, addr: u32, v: u32, site: *const Site) {
-    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.write16(addr, v as u16));
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
+        bus.write16(addr, v as u16)
+    });
 }
 
 extern "C" fn st8(bus: *mut Bus, addr: u32, v: u32, site: *const Site) {
-    at_site(unsafe { &mut *bus }, site, addr, |bus| bus.write8(addr, v as u8));
+    at_site(unsafe { &mut *bus }, site, addr, |bus| {
+        bus.write8(addr, v as u8)
+    });
 }
 
 /// One instruction by the interpreter: `at` its address, with bit 0 set in Thumb state.
@@ -889,8 +907,8 @@ impl Block<'_> {
         a.put(0xE080_0000 | CHAIN); // add r0, r0, r6
         a.put(0xE040_3003); // sub r3, r0, r3
         a.put(0xE050_0001); // subs r0, r0, r1: past it, and out below
-        // Goes to the target's block once it is made: after a jump, with nothing in the
-        // prefetch buffer (the ways out below leave with none whatever r7 holds).
+                            // Goes to the target's block once it is made: after a jump, with nothing in the
+                            // prefetch buffer (the ways out below leave with none whatever r7 holds).
         let most = self.bus.buffer_most(target);
         if jump && most != 0 {
             a.put(0xE3E0_7000 | (most - 1)); // mvn r7, #(most - 1)
@@ -902,7 +920,10 @@ impl Block<'_> {
         let near = a.branch_hole(0xC); // bgt
         let site = a.branch_hole(AL);
         // (A short block runs on into short ones: up to the event, and no further.)
-        self.links.push((site, target | self.thumb as u32 | if self.short { SHORT } else { 0 }));
+        self.links.push((
+            site,
+            target | self.thumb as u32 | if self.short { SHORT } else { 0 },
+        ));
         let a = &mut self.a;
         a.land(near);
         a.land(site);
@@ -930,15 +951,17 @@ impl Block<'_> {
         self.a.mov_imm(12, self.cycles);
         self.a.put(0xE08C_C000 | CHAIN); // add r12, r12, r6
         self.a.put(0xE580_C000 | CTX << 16 | off_pending()); // str r12, [bus, #pending]
-        // The clocks the rest of the block may take after it (put in once the block is
-        // made): it may take long enough for that to matter.
+                                                             // The clocks the rest of the block may take after it (put in once the block is
+                                                             // made): it may take long enough for that to matter.
         self.rests.push((self.a.here(), self.cycles, self.tight));
-        self.a.put(0xE300_C000 | NO_REST >> 12 << 16 | NO_REST & 0xFFF); // movw r12, #rest
+        self.a
+            .put(0xE300_C000 | NO_REST >> 12 << 16 | NO_REST & 0xFFF); // movw r12, #rest
         self.a.put(0xE580_C000 | CTX << 16 | off_rest()); // str r12, [bus, #rest]
-        // It works on the processor's registers: the four kept here go there, and come back.
+                                                          // It works on the processor's registers: the four kept here go there, and come back.
         self.a.put(STORE_KEPT);
         self.a.mov(0, CTX);
-        self.a.put(0xE280_1000 | CTX << 16 | imm12(bus_at()).unwrap()); // add r1, ctx, #bus
+        self.a
+            .put(0xE280_1000 | CTX << 16 | imm12(bus_at()).unwrap()); // add r1, ctx, #bus
         self.a.mov_imm(2, op);
         self.a.mov_imm(3, at | self.thumb as u32);
         self.a.call(interp as *const () as usize);
@@ -1040,7 +1063,11 @@ impl Block<'_> {
         // r15 reads one instruction further on when shifting by a register.
         let read_pc = if by_reg { pc.wrapping_add(4) } else { pc };
         // Each register read where it is kept, or else brought into one for working.
-        let hn = if matches!(code, 0xD | 0xF) { 0 } else { self.read(rn, 0, read_pc) };
+        let hn = if matches!(code, 0xD | 0xF) {
+            0
+        } else {
+            self.read(rn, 0, read_pc)
+        };
         let mut host = op & 0xFFF0_0000 | hn << 16;
         if !imm {
             let hm = self.read(op & 15, 1, read_pc);
@@ -1124,7 +1151,8 @@ impl Block<'_> {
         self.a.load_reg(2, rs, pc);
         self.a.load_reg(1, rm, pc);
         self.mul_clocks(true, (op >> 21) & 1, cond == AL);
-        self.a.put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 2 << 8 | 1);
+        self.a
+            .put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 2 << 8 | 1);
         self.a.store_reg(AL, 3, rd);
         // (After the multiplier, the next fetch is not sequential.)
         self.after_data(self.next_of(pc));
@@ -1152,7 +1180,11 @@ impl Block<'_> {
                 self.a.mov_imm(3, 0);
             }
             let signed = op & (1 << 22) != 0;
-            self.mul_carry(if signed { carry_signed as *const () as usize } else { carry_unsigned as *const () as usize });
+            self.mul_carry(if signed {
+                carry_signed as *const () as usize
+            } else {
+                carry_unsigned as *const () as usize
+            });
         }
         self.a.load_reg(3, hi, 0);
         self.a.load_reg(2, rs, 0);
@@ -1160,7 +1192,8 @@ impl Block<'_> {
         self.mul_clocks(op & (1 << 22) != 0, 1 + ((op >> 21) & 1), cond == AL);
         // (The low half in lr: nothing is called before it is stored.)
         self.a.load_reg(14, lo, 0);
-        self.a.put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 14 << 12 | 2 << 8 | 1);
+        self.a
+            .put((op & 0x0FF0_00F0) | AL << 28 | 3 << 16 | 14 << 12 | 2 << 8 | 1);
         self.a.store_reg(AL, 14, lo);
         self.a.store_reg(AL, 3, hi);
         self.after_data(self.next_of(pc));
@@ -1188,7 +1221,12 @@ impl Block<'_> {
     fn carry_read(&self, mut at: u32) -> bool {
         for _ in 0..self.left {
             let op = if self.thumb {
-                match thumb_as_arm(self.bus.peek16(at), self.bus.peek16(at.wrapping_add(2)), at, self.bus) {
+                match thumb_as_arm(
+                    self.bus.peek16(at),
+                    self.bus.peek16(at.wrapping_add(2)),
+                    at,
+                    self.bus,
+                ) {
                     Thumb::Arm(op, _) => op,
                     Thumb::Const(..) => {
                         at = at.wrapping_add(2);
@@ -1232,8 +1270,13 @@ impl Block<'_> {
 
     /// A load or store of a word or byte.
     fn single(&mut self, op: u32, pc: u32, fallback: (u32, u32)) {
-        let (pre, up, byte, wb, load) =
-            (op & (1 << 24) != 0, op & (1 << 23) != 0, op & (1 << 22) != 0, op & (1 << 21) != 0, op & (1 << 20) != 0);
+        let (pre, up, byte, wb, load) = (
+            op & (1 << 24) != 0,
+            op & (1 << 23) != 0,
+            op & (1 << 22) != 0,
+            op & (1 << 21) != 0,
+            op & (1 << 20) != 0,
+        );
         let (rn, rd) = ((op >> 16) & 15, (op >> 12) & 15);
         if (!pre && wb) || ((!pre || wb) && rn == 15) {
             return self.interp(fallback.0, fallback.1);
@@ -1249,11 +1292,29 @@ impl Block<'_> {
             (false, false) => ST32,
             (false, true) => ST8,
         };
-        self.access(op >> 28, Access { pre, up, wb: wb || !pre, load, rn, rd, offset, f }, pc);
+        self.access(
+            op >> 28,
+            Access {
+                pre,
+                up,
+                wb: wb || !pre,
+                load,
+                rn,
+                rd,
+                offset,
+                f,
+            },
+            pc,
+        );
     }
 
     fn halfword(&mut self, op: u32, pc: u32, fallback: (u32, u32)) {
-        let (pre, up, wb, load) = (op & (1 << 24) != 0, op & (1 << 23) != 0, op & (1 << 21) != 0, op & (1 << 20) != 0);
+        let (pre, up, wb, load) = (
+            op & (1 << 24) != 0,
+            op & (1 << 23) != 0,
+            op & (1 << 21) != 0,
+            op & (1 << 20) != 0,
+        );
         let (rn, rd) = ((op >> 16) & 15, (op >> 12) & 15);
         let kind = (op >> 5) & 3;
         if (!load && kind != 1) || ((!pre || wb) && rn == 15) {
@@ -1270,7 +1331,20 @@ impl Block<'_> {
             (true, 2) => LDS8,
             _ => LDS16,
         };
-        self.access(op >> 28, Access { pre, up, wb: wb || !pre, load, rn, rd, offset, f }, pc);
+        self.access(
+            op >> 28,
+            Access {
+                pre,
+                up,
+                wb: wb || !pre,
+                load,
+                rn,
+                rd,
+                offset,
+                f,
+            },
+            pc,
+        );
     }
 
     /// Call the stub for a `kind` of access at the address in r0 (see [`Stubs`]).
@@ -1283,15 +1357,28 @@ impl Block<'_> {
         self.a.mov_imm(12, self.table + kind as u32 * 1024);
         self.a.put(0xE79C_C103); // ldr r12, [r12, r3, lsl #2]
         self.a.put(0xE12F_FF3C); // blx r12
-        // A word from the slowest cartridge, and the fetch after it.
+                                 // A word from the slowest cartridge, and the fetch after it.
         self.more += 24;
         // Or a word of the work memories (the slowest a quick access is), the clock the
         // processor works inside for after a load, and the fetch after it.
-        let quick = self.bus.read_cost32(0x0200_0000).max(6) + 1 + self.bus.nonseq_cost(self.next_of(pc), self.thumb);
+        let quick = self.bus.read_cost32(0x0200_0000).max(6)
+            + 1
+            + self.bus.nonseq_cost(self.next_of(pc), self.thumb);
         self.tight += quick.min(24);
-        let tight = if over == Over::Ends { NO_REST } else { self.tight };
+        let tight = if over == Over::Ends {
+            NO_REST
+        } else {
+            self.tight
+        };
         // Where it comes back to: a slow access looks itself up by it.
-        self.sites.push(MadeSite { ptr, r15: pc, cycles: self.cycles, how, tight, cold: 0 });
+        self.sites.push(MadeSite {
+            ptr,
+            r15: pc,
+            cycles: self.cycles,
+            how,
+            tight,
+            cold: 0,
+        });
         self.sites.len() - 1
     }
 
@@ -1307,7 +1394,8 @@ impl Block<'_> {
             self.a.store_reg(AL, 0, c.rd);
         }
         if c.after > 0 {
-            self.a.put(0xE280_0000 | CHAIN << 16 | CHAIN << 12 | c.after); // add r6, r6, #after
+            self.a
+                .put(0xE280_0000 | CHAIN << 16 | CHAIN << 12 | c.after); // add r6, r6, #after
         }
         self.a.exit_to(c.next, c.cycles, Credit::Keep);
     }
@@ -1315,11 +1403,21 @@ impl Block<'_> {
     /// A block transfer (LDM, STM; Thumb's PUSH and POP), when it is a plain one.
     fn multiple(&mut self, op: u32, pc: u32, fallback: (u32, u32)) {
         let cond = op >> 28;
-        let (pre, up, user, wb, load) =
-            (op & (1 << 24) != 0, op & (1 << 23) != 0, op & (1 << 22) != 0, op & (1 << 21) != 0, op & (1 << 20) != 0);
+        let (pre, up, user, wb, load) = (
+            op & (1 << 24) != 0,
+            op & (1 << 23) != 0,
+            op & (1 << 22) != 0,
+            op & (1 << 21) != 0,
+            op & (1 << 20) != 0,
+        );
         let rn = (op >> 16) & 15;
         let list = op & 0xFFFF;
-        if user || list == 0 || rn == 15 || list & (1 << rn) != 0 || (!load && list & (1 << 15) != 0) {
+        if user
+            || list == 0
+            || rn == 15
+            || list & (1 << rn) != 0
+            || (!load && list & (1 << 15) != 0)
+        {
             return self.interp(fallback.0, fallback.1);
         }
         let n = list.count_ones();
@@ -1364,7 +1462,7 @@ impl Block<'_> {
             match by {
                 0 => {}
                 1.. => self.a.put(0xE280_0000 | imm12(by as u32).unwrap()), // add r0, r0, #by
-                _ => self.a.put(0xE240_0000 | imm12(-by as u32).unwrap()), // sub r0, r0, #-by
+                _ => self.a.put(0xE240_0000 | imm12(-by as u32).unwrap()),  // sub r0, r0, #-by
             }
             self.a.put(0xE3C0_0003); // bic r0, r0, #3
             if load {
@@ -1397,7 +1495,14 @@ impl Block<'_> {
             }
             if let Some((site, rd)) = last_site {
                 let after = self.bus.nonseq_cost(next, self.thumb);
-                self.cold.push(Cold { site, rd, counted: cond == AL, after, next, cycles: self.cycles });
+                self.cold.push(Cold {
+                    site,
+                    rd,
+                    counted: cond == AL,
+                    after,
+                    next,
+                    cycles: self.cycles,
+                });
             }
         }
         if let Some(s) = skip {
@@ -1466,7 +1571,14 @@ impl Block<'_> {
                 let next = self.next_of(pc);
                 self.after_data(next);
                 let after = self.bus.nonseq_cost(next, self.thumb);
-                self.cold.push(Cold { site, rd: m.rd, counted: cond == AL, after, next, cycles: self.cycles });
+                self.cold.push(Cold {
+                    site,
+                    rd: m.rd,
+                    counted: cond == AL,
+                    after,
+                    next,
+                    cycles: self.cycles,
+                });
             }
         } else {
             self.after_data(self.next_of(pc));
@@ -1649,32 +1761,46 @@ impl Stubs {
                 0xE92D_4010, // push {r4, lr}
                 0xE10F_4000, // mrs r4, cpsr
                 // The clocks of the blocks run so far, and where this access returns to.
-                0xE1A0_C000 | CHAIN, // mov r12, r6
+                0xE1A0_C000 | CHAIN,                     // mov r12, r6
                 0xE580_C000 | CTX << 16 | off_pending(), // str r12, [bus, #pending]
                 // The prefetch buffer's head start, which the access changes.
                 0xE580_7000 | CTX << 16 | off_credit_x(), // str r7, [bus, #credit_x]
-                0xE1A0_3002, // mov r3, r2: its `Site`
-                0xE1A0_2001, // mov r2, r1
-                0xE1A0_1000, // mov r1, r0
+                0xE1A0_3002,                              // mov r3, r2: its `Site`
+                0xE1A0_2001,                              // mov r2, r1
+                0xE1A0_1000,                              // mov r1, r0
                 0xE280_0000 | CTX << 16 | imm12(bus_at()).unwrap(), // add r0, ctx, #bus
-                0xE59F_C020, // ldr r12, [pc, #32]
-                0xE12F_FF3C, // blx r12
+                0xE59F_C020,                              // ldr r12, [pc, #32]
+                0xE12F_FF3C,                              // blx r12
                 0xE590_7000 | CTX << 16 | off_credit_x(), // ldr r7, [bus, #credit_x]
                 // A load that ran over goes back to its way out of the block instead.
                 0xE590_C000 | CTX << 16 | off_alt(), // ldr r12, [bus, #alt]
-                0xE35C_0000, // cmp r12, #0
-                0x158D_C004, // strne r12, [sp, #4]
-                0x13A0_C000, // movne r12, #0
+                0xE35C_0000,                         // cmp r12, #0
+                0x158D_C004,                         // strne r12, [sp, #4]
+                0x13A0_C000,                         // movne r12, #0
                 0x1580_C000 | CTX << 16 | off_alt(), // strne r12, [bus, #alt]
-                0xE128_F004, // msr cpsr_f, r4
-                0xE8BD_8010, // pop {r4, pc}
+                0xE128_F004,                         // msr cpsr_f, r4
+                0xE8BD_8010,                         // pop {r4, pc}
                 helper(k) as u32,
             ]);
         }
         // The quick ways, for each work memory: (shift keeping the offset, base, first page,
         // clocks of a halfword, clocks of a word).
-        let mems = [(14, ewram, 0, bus.read_cost16(0x0200_0000), bus.read_cost32(0x0200_0000)),
-            (17, iwram, 1024, bus.read_cost16(0x0300_0000), bus.read_cost32(0x0300_0000))];
+        let mems = [
+            (
+                14,
+                ewram,
+                0,
+                bus.read_cost16(0x0200_0000),
+                bus.read_cost32(0x0200_0000),
+            ),
+            (
+                17,
+                iwram,
+                1024,
+                bus.read_cost16(0x0300_0000),
+                bus.read_cost32(0x0300_0000),
+            ),
+        ];
         let mut quick = [[0usize; KINDS]; 2];
         for (m, &(sh, base, first, c16, c32)) in mems.iter().enumerate() {
             for (k, q) in quick[m].iter_mut().enumerate() {
@@ -1696,7 +1822,8 @@ impl Stubs {
                 let o = if matches!(k, ST32 | ST16 | ST8) { 3 } else { 2 };
                 if word || align == 0 {
                     w.push(0xE1A0_0000 | o << 12 | sh << 7); // mov o, r0, lsl #sh
-                    w.push(0xE1A0_0020 | o << 12 | o | (sh + 2 * word as u32) << 7); // mov o, o, lsr #sh (+ 2)
+                    w.push(0xE1A0_0020 | o << 12 | o | (sh + 2 * word as u32) << 7);
+                // mov o, o, lsr #sh (+ 2)
                 } else {
                     w.push(0xE3C0_0000 | o << 12 | align); // bic o, r0, #align
                     w.push(0xE1A0_0000 | o << 12 | o | sh << 7); // mov o, o, lsl #sh
@@ -1716,8 +1843,8 @@ impl Stubs {
                         match k {
                             LD32 => {
                                 w.push(0xE79C_1102); // ldr r1, [r12, r2, lsl #2]
-                                // Turned by the address's bottom two bits, in bytes (a
-                                // turn by a register goes by its bottom five bits).
+                                                     // Turned by the address's bottom two bits, in bytes (a
+                                                     // turn by a register goes by its bottom five bits).
                                 w.push(0xE1A0_3180); // mov r3, r0, lsl #3
                                 w.push(0xE1A0_0371); // mov r0, r1, ror r3
                             }
@@ -1727,8 +1854,8 @@ impl Stubs {
                                 w.push(0xE1A0_3183); // mov r3, r3, lsl #3
                                 w.push(0xE1A0_0371); // mov r0, r1, ror r3
                             }
-                            LD8 => w.push(0xE7DC_0002),  // ldrb r0, [r12, r2]
-                            _ => w.push(0xE19C_00D2),    // ldrsb r0, [r12, r2]
+                            LD8 => w.push(0xE7DC_0002), // ldrb r0, [r12, r2]
+                            _ => w.push(0xE19C_00D2),   // ldrsb r0, [r12, r2]
                         }
                         w.push(0xE286_6000 | clocks); // add r6, r6, #clocks
                         w.push(0xE287_7000 | clocks); // add r7, r7, #clocks: the buffer reads on
@@ -1741,7 +1868,7 @@ impl Stubs {
                         // nothing or one): on to the store, or back a word to the slow way.
                         let lit = w.len() + 9;
                         w.push(0xE59F_C000 | lit_at(&w, lit)); // ldr r12, [pc, #pages]
-                        // ldrb r12, [r12, r3, lsr #8] (a word's number: lsr #6)
+                                                               // ldrb r12, [r12, r3, lsr #8] (a word's number: lsr #6)
                         w.push(if word { 0xE7DC_C323 } else { 0xE7DC_C423 });
                         w.push(0xE04F_F10C); // sub pc, pc, r12, lsl #2
                         let to_slow = w.len();
@@ -1842,7 +1969,7 @@ impl Stubs {
                         // Past what the block's bound allows for: the slow way sees to it.
                         0xE592_3000 | off_site!(rest), // ldr r3, [r2, #rest]
                         0xE300_1000 | (NO_REST >> 12) << 16 | (NO_REST & 0xFFF), // movw r1, #NO_REST
-                        0xE153_0001,                   // cmp r3, r1
+                        0xE153_0001,                                             // cmp r3, r1
                     ]);
                     let no_check = w.len();
                     w.push(0x0A00_0000); // beq on
@@ -1861,16 +1988,16 @@ impl Stubs {
                     w[no_check] |= (on - no_check - 2) as u32;
                 }
                 w.extend([
-                    0xE086_600E,                       // add r6, r6, lr: its clocks
-                    0xE592_7000 | off_site!(r7_after), // ldr r7, [r2, #r7_after]
-                    0xE3A0_3000,                       // mov r3, #0
-                    0xE5CA_3000 | off_bus!(cut),       // strb r3, [bus, #cut]
-                    0xE3A0_3001,                       // mov r3, #1
-                    0xE5CA_3000 | off_bus!(nonseq),    // strb r3, [bus, #nonseq]
-                    0xE58A_3000 | off_bus!(run),       // str r3, [bus, #run]
-                    0xE592_3000 | off_site!(r15),      // ldr r3, [r2, #r15]
-                    0xE58A_3000 | off_bus!(prefetch),  // str r3, [bus, #prefetch]
-                    0xE5D2_3000 | off_site!(thumb),    // ldrb r3, [r2, #thumb]
+                    0xE086_600E,                            // add r6, r6, lr: its clocks
+                    0xE592_7000 | off_site!(r7_after),      // ldr r7, [r2, #r7_after]
+                    0xE3A0_3000,                            // mov r3, #0
+                    0xE5CA_3000 | off_bus!(cut),            // strb r3, [bus, #cut]
+                    0xE3A0_3001,                            // mov r3, #1
+                    0xE5CA_3000 | off_bus!(nonseq),         // strb r3, [bus, #nonseq]
+                    0xE58A_3000 | off_bus!(run),            // str r3, [bus, #run]
+                    0xE592_3000 | off_site!(r15),           // ldr r3, [r2, #r15]
+                    0xE58A_3000 | off_bus!(prefetch),       // str r3, [bus, #prefetch]
+                    0xE5D2_3000 | off_site!(thumb),         // ldrb r3, [r2, #thumb]
                     0xE5CA_3000 | off_bus!(prefetch_thumb), // strb r3, [bus, #prefetch_thumb]
                 ]);
                 let lit_rom = w.len();
@@ -1889,8 +2016,8 @@ impl Stubs {
                         0xE1A0_3183, // mov r3, r3, lsl #3
                         0xE1A0_0371, // mov r0, r1, ror r3
                     ]),
-                    LD8 => w.push(0xE7D1_000C),  // ldrb r0, [r1, r12]
-                    _ => w.push(0xE191_00DC),    // ldrsb r0, [r1, r12]
+                    LD8 => w.push(0xE7D1_000C), // ldrb r0, [r1, r12]
+                    _ => w.push(0xE191_00DC),   // ldrsb r0, [r1, r12]
                 }
                 w.extend([
                     0xE128_F004, // msr cpsr_f, r4
@@ -1931,7 +2058,12 @@ impl Stubs {
                 self.table[k * 256 + top] = start + at as u32;
             }
         }
-        self.made_for = Some((ewram as usize, iwram as usize, pages as usize, bus.rom.as_ptr() as usize));
+        self.made_for = Some((
+            ewram as usize,
+            iwram as usize,
+            pages as usize,
+            bus.rom.as_ptr() as usize,
+        ));
     }
 }
 
@@ -2022,11 +2154,19 @@ fn thumb_as_arm(op: u16, next: u16, at: u32, bus: &Bus) -> Thumb {
         }
         16 | 17 => {
             let off = ((op >> 6) & 31) * 2;
-            let base = if op & (1 << 11) != 0 { 0xE1D0_00B0 } else { 0xE1C0_00B0 };
+            let base = if op & (1 << 11) != 0 {
+                0xE1D0_00B0
+            } else {
+                0xE1C0_00B0
+            };
             arm(base | r3 << 16 | r0 << 12 | (off >> 4) << 8 | (off & 15))
         }
         18 | 19 => {
-            let base = if op & (1 << 11) != 0 { 0xE59D_0000 } else { 0xE58D_0000 };
+            let base = if op & (1 << 11) != 0 {
+                0xE59D_0000
+            } else {
+                0xE58D_0000
+            };
             arm(base | r8 << 12 | ((op & 0xFF) * 4))
         }
         20 => Thumb::Const(r8, (pc & !3).wrapping_add((op & 0xFF) * 4), 0),
@@ -2042,19 +2182,33 @@ fn thumb_as_arm(op: u16, next: u16, at: u32, bus: &Bus) -> Thumb {
         24 => arm(0xE8A0_0000 | r8 << 16 | (op & 0xFF)),
         25 => arm(0xE8B0_0000 | r8 << 16 | (op & 0xFF)),
         22 | 23 if op & 0x0F00 == 0 => {
-            let base = if op & 0x80 != 0 { 0xE24D_DF00 } else { 0xE28D_DF00 };
+            let base = if op & 0x80 != 0 {
+                0xE24D_DF00
+            } else {
+                0xE28D_DF00
+            };
             arm(base | (op & 0x7F))
         }
         26 | 27 => match (op >> 8) & 15 {
             14 | 15 => Thumb::Interp,
             cond => Thumb::Branch(cond, pc.wrapping_add(((op & 0xFF) as i8 as i32 * 2) as u32)),
         },
-        28 => Thumb::Branch(AL, pc.wrapping_add((((op & 0x7FF) << 21) as i32 >> 20) as u32)),
+        28 => Thumb::Branch(
+            AL,
+            pc.wrapping_add((((op & 0x7FF) << 21) as i32 >> 20) as u32),
+        ),
         30 if next >> 11 == 31 => {
             let lr = pc.wrapping_add((((op & 0x7FF) << 21) as i32 >> 9) as u32);
-            Thumb::Call(lr.wrapping_add(((next & 0x7FF) as u32) << 1), at.wrapping_add(4) | 1)
+            Thumb::Call(
+                lr.wrapping_add(((next & 0x7FF) as u32) << 1),
+                at.wrapping_add(4) | 1,
+            )
         }
-        30 => Thumb::Const(14, pc.wrapping_add((((op & 0x7FF) << 21) as i32 >> 9) as u32), 0),
+        30 => Thumb::Const(
+            14,
+            pc.wrapping_add((((op & 0x7FF) << 21) as i32 >> 9) as u32),
+            0,
+        ),
         _ => Thumb::Interp,
     }
 }
@@ -2115,7 +2269,11 @@ impl Wait {
                     self.write(rd);
                 }
                 if s {
-                    self.flags = if matches!(code, 2..=4 | 10 | 11) { 2 } else { 1 };
+                    self.flags = if matches!(code, 2..=4 | 10 | 11) {
+                        2
+                    } else {
+                        1
+                    };
                 }
             }
             0 => {
@@ -2198,8 +2356,17 @@ fn carry_use(op: u32) -> Option<bool> {
     let sets = op & (1 << 20) != 0;
     if !imm && op & 0x90 == 0x90 {
         // A multiply that sets the flags sets this one too.
-        let mul = op & 0x0F00_0060 == 0 && (op >> 22) & 3 != 1 && (op >> 12) & 15 != 15 && (op >> 16) & 15 != 15;
-        return if !mul { Some(true) } else if sets { Some(false) } else { None };
+        let mul = op & 0x0F00_0060 == 0
+            && (op >> 22) & 3 != 1
+            && (op >> 12) & 15 != 15
+            && (op >> 16) & 15 != 15;
+        return if !mul {
+            Some(true)
+        } else if sets {
+            Some(false)
+        } else {
+            None
+        };
     }
     let code = (op >> 21) & 15;
     let compare = (8..=11).contains(&code);
@@ -2217,8 +2384,16 @@ fn carry_use(op: u32) -> Option<bool> {
         return Some(false);
     }
     // The others take the carry of the shift, where there is one.
-    let shifted = if imm { op & 0xF00 != 0 } else { op & 0x10 == 0 && op & 0xFE0 != 0 };
-    if shifted { Some(false) } else { None }
+    let shifted = if imm {
+        op & 0xF00 != 0
+    } else {
+        op & 0x10 == 0 && op & 0xFE0 != 0
+    };
+    if shifted {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 extern "C" fn carry_short(rm: u32, rs: u32, acc: u32, _: u32) -> u32 {
@@ -2226,22 +2401,59 @@ extern "C" fn carry_short(rm: u32, rs: u32, acc: u32, _: u32) -> u32 {
 }
 
 extern "C" fn carry_signed(rm: u32, rs: u32, lo: u32, hi: u32) -> u32 {
-    crate::cpu::mul_carry(crate::cpu::MulKind::Signed, rm, rs, (hi as u64) << 32 | lo as u64) as u32
+    crate::cpu::mul_carry(
+        crate::cpu::MulKind::Signed,
+        rm,
+        rs,
+        (hi as u64) << 32 | lo as u64,
+    ) as u32
 }
 
 extern "C" fn carry_unsigned(rm: u32, rs: u32, lo: u32, hi: u32) -> u32 {
-    crate::cpu::mul_carry(crate::cpu::MulKind::Unsigned, rm, rs, (hi as u64) << 32 | lo as u64) as u32
+    crate::cpu::mul_carry(
+        crate::cpu::MulKind::Unsigned,
+        rm,
+        rs,
+        (hi as u64) << 32 | lo as u64,
+    ) as u32
 }
 
 /// Make the block of guest code at `pc` (in Thumb state if `thumb`).
 pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made {
-    let a = Asm { w: Vec::new(), most: bus.buffer_most(pc), ..Default::default() };
-    let mut b = Block { a, bus, table, thumb, cycles: 0, fetches: 0, more: 0, done: false, left: 0, start: pc, wait: false, short, links: Vec::new(), sites: Vec::new(), tight: 0, cold: Vec::new(), rests: Vec::new() };
+    let a = Asm {
+        w: Vec::new(),
+        most: bus.buffer_most(pc),
+        ..Default::default()
+    };
+    let mut b = Block {
+        a,
+        bus,
+        table,
+        thumb,
+        cycles: 0,
+        fetches: 0,
+        more: 0,
+        done: false,
+        left: 0,
+        start: pc,
+        wait: false,
+        short,
+        links: Vec::new(),
+        sites: Vec::new(),
+        tight: 0,
+        cold: Vec::new(),
+        rests: Vec::new(),
+    };
     let most = if short { SHORT_MOST } else { MOST };
     // A block is counted to the clock: it ends at the event at the latest, and every
     // instruction but its last before it, which is all the game can tell.
     let least = 0;
-    let mut w = Wait { ok: !short, written: 0, read_first: 0, flags: 0 };
+    let mut w = Wait {
+        ok: !short,
+        written: 0,
+        read_first: 0,
+        flags: 0,
+    };
     b.a.prologue();
     let mut at = pc;
     let mut n = 0;
@@ -2284,7 +2496,9 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
                 b.settle();
             }
             if op >> 25 & 7 == 5 && op & (1 << 24) == 0 && op >> 28 != 0xF {
-                let target = at.wrapping_add(8).wrapping_add(((op << 8) as i32 >> 6) as u32);
+                let target = at
+                    .wrapping_add(8)
+                    .wrapping_add(((op << 8) as i32 >> 6) as u32);
                 b.wait = w.ends(op >> 28, target, pc) || (idle && target == pc);
                 waits |= b.wait;
                 w.ok = false;
@@ -2309,9 +2523,17 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
     }
     // (With the refill of the pipeline where it jumps to.) A wait keeps to the most any
     // access can take, and none of its accesses leaves it.
-    let bound = if waits { (b.cycles + b.more + LEAST) | WAIT } else { b.cycles + b.tight + least };
+    let bound = if waits {
+        (b.cycles + b.more + LEAST) | WAIT
+    } else {
+        b.cycles + b.tight + least
+    };
     let rest = |cycles: u32, tight: u32| {
-        if waits || tight == NO_REST { NO_REST } else { (b.cycles - cycles + b.tight - tight + least).min(NO_REST - 1) }
+        if waits || tight == NO_REST {
+            NO_REST
+        } else {
+            (b.cycles - cycles + b.tight - tight + least).min(NO_REST - 1)
+        }
     };
     for &(word, cycles, tight) in &b.rests {
         let r = rest(cycles, tight);
@@ -2320,7 +2542,13 @@ pub fn compile(bus: &Bus, pc: u32, thumb: bool, table: u32, short: bool) -> Made
     for i in 0..b.sites.len() {
         b.sites[i].tight = rest(b.sites[i].cycles, b.sites[i].tight);
     }
-    Made { asm: b.a, end: at, bound, links: b.links, sites: b.sites }
+    Made {
+        asm: b.a,
+        end: at,
+        bound,
+        links: b.links,
+        sites: b.sites,
+    }
 }
 
 /// `cmnle r3, #bound`, with `bound` (the most clocks a block takes) made the next number up
@@ -2454,7 +2682,10 @@ type Entry = extern "C" fn(*mut Cpu, *mut Bus) -> u32;
 impl Jit {
     pub fn new() -> Option<Jit> {
         let exec = exec::Memory::new(ROOM)?;
-        let stubs = Stubs { table: Box::new([0; KINDS * 256]), made_for: None };
+        let stubs = Stubs {
+            table: Box::new([0; KINDS * 256]),
+            made_for: None,
+        };
         Some(Jit {
             exec,
             stubs,
@@ -2518,7 +2749,9 @@ impl Jit {
             let p = p as usize;
             let mut kept = Vec::new();
             for key in std::mem::take(&mut self.pages[p]) {
-                let Some(code) = self.sources.get(&key) else { continue };
+                let Some(code) = self.sources.get(&key) else {
+                    continue;
+                };
                 let start = key & !(1 | SHORT);
                 // Data written next to code is common: the code itself stays.
                 if *code == source(bus, start, start + code.len() as u32 * 2) {
@@ -2533,7 +2766,13 @@ impl Jit {
                         let len = self.lens.remove(&key).unwrap_or(0);
                         let kept = self.stash.entry(key).or_default();
                         let gone = (kept.len() >= STASHED).then(|| kept.remove(0));
-                        kept.push(Stashed { at, len, bound, source, outgoing });
+                        kept.push(Stashed {
+                            at,
+                            len,
+                            bound,
+                            source,
+                            outgoing,
+                        });
                         if let Some(gone) = gone {
                             // Its branches to others are no more: nothing is to be put
                             // in where they were, which a new block may be made over.
@@ -2620,7 +2859,11 @@ impl Jit {
         }
         let near = match self.bounds.get(&(cpu.next | cpu.thumb() as u32)) {
             Some(&bound) if bound & WAIT != 0 => {
-                return if bus.cycles + (bound & !WAIT) as u64 > bus.wake_at() { Near::Yes } else { Near::No };
+                return if bus.cycles + (bound & !WAIT) as u64 > bus.wake_at() {
+                    Near::Yes
+                } else {
+                    Near::No
+                };
             }
             Some(&bound) => bus.cycles + bound as u64 > bus.exact_at,
             // In the middle of a block already: no new one from here.
@@ -2657,7 +2900,11 @@ impl Jit {
             return false;
         }
         let key = pc | cpu.thumb() as u32;
-        let inside = self.spans.range(..pc).next_back().is_some_and(|(_, end)| pc < *end);
+        let inside = self
+            .spans
+            .range(..pc)
+            .next_back()
+            .is_some_and(|(_, end)| pc < *end);
         if !inside {
             return false;
         }
@@ -2697,7 +2944,9 @@ impl Jit {
             return;
         }
         self.trusted.insert(key);
-        let Some(&at) = self.blocks.get(&key) else { return };
+        let Some(&at) = self.blocks.get(&key) else {
+            return;
+        };
         for &(site, target) in self.outgoing.get(&key).into_iter().flatten() {
             if self.trusted.contains(&target) {
                 if let Some(&to) = self.blocks.get(&target) {
@@ -2732,7 +2981,10 @@ impl Jit {
             cpu.fill(bus);
         }
         // (Blocks reach the bus from the processor's registers.)
-        assert_eq!(bus as *const Bus as usize - cpu as *const Cpu as usize, bus_at() as usize);
+        assert_eq!(
+            bus as *const Bus as usize - cpu as *const Cpu as usize,
+            bus_at() as usize
+        );
         let pc = cpu.next;
         bus.settle_fetch(pc, cpu.thumb());
         let key = pc | cpu.thumb() as u32 | if short { SHORT } else { 0 };
@@ -2740,7 +2992,12 @@ impl Jit {
             Some(at) => *at,
             None => self.make(bus, pc, cpu.thumb(), key),
         };
-        let now = (bus.ewram_ptr() as usize, bus.iwram_ptr() as usize, bus.code_pages.as_ptr() as usize, bus.rom.as_ptr() as usize);
+        let now = (
+            bus.ewram_ptr() as usize,
+            bus.iwram_ptr() as usize,
+            bus.code_pages.as_ptr() as usize,
+            bus.rom.as_ptr() as usize,
+        );
         if self.stubs.made_for != Some(now) {
             self.stubs.make(&mut self.exec, bus);
         }
@@ -2780,8 +3037,19 @@ impl Jit {
     /// place: where its code is.
     fn revive(&mut self, bus: &mut Bus, pc: u32, key: u32) -> Option<usize> {
         let kept = self.stash.get_mut(&key)?;
-        let i = kept.iter().position(|k| k.source.iter().zip((pc..).step_by(2)).all(|(h, a)| *h == bus.peek16(a)))?;
-        let Stashed { at, len, bound, source, outgoing } = kept.remove(i);
+        let i = kept.iter().position(|k| {
+            k.source
+                .iter()
+                .zip((pc..).step_by(2))
+                .all(|(h, a)| *h == bus.peek16(a))
+        })?;
+        let Stashed {
+            at,
+            len,
+            bound,
+            source,
+            outgoing,
+        } = kept.remove(i);
         self.lens.insert(key, len);
         let end = pc + source.len() as u32 * 2;
         self.blocks.insert(key, at);
@@ -2810,7 +3078,13 @@ impl Jit {
         if let Some(at) = self.revive(bus, pc, key) {
             return at;
         }
-        let mut made = compile(bus, pc, thumb, self.stubs.table.as_ptr() as u32, key & SHORT != 0);
+        let mut made = compile(
+            bus,
+            pc,
+            thumb,
+            self.stubs.table.as_ptr() as u32,
+            key & SHORT != 0,
+        );
         bus.tally[4] = bus.tally[4].wrapping_add(1);
         let bytes = (made.asm.w.len() * 4).next_multiple_of(16);
         // Where a block thrown away was, if one had the room; else after the last.
@@ -2835,24 +3109,57 @@ impl Jit {
         };
         self.lens.insert(key, len);
         if key & SHORT == 0 && pc >= 0x0800_0000 {
-            if self.spans.range(..pc).next_back().is_some_and(|(_, end)| pc < *end) {
+            if self
+                .spans
+                .range(..pc)
+                .next_back()
+                .is_some_and(|(_, end)| pc < *end)
+            {
                 bus.tally[9] = bus.tally[9].wrapping_add(1);
             }
             self.spans.insert(pc, made.end);
         }
         let thumb_bit = thumb;
-        for &MadeSite { ptr, r15, cycles, how, tight: rest, cold } in &made.sites {
+        for &MadeSite {
+            ptr,
+            r15,
+            cycles,
+            how,
+            tight: rest,
+            cold,
+        } in &made.sites
+        {
             let fetch = bus.code_cost(r15, thumb_bit);
-            let alt = if cold == 0 { 0 } else { self.exec.at(at + cold * 4) as u32 };
+            let alt = if cold == 0 {
+                0
+            } else {
+                self.exec.at(at + cold * 4) as u32
+            };
             let most = made.asm.most;
             // The cartridge read as data, the plain way: from code through the prefetch
             // buffer, the access its instruction's last, with the fetch after it next.
             let plain = most != 0 && how & (LAST | SEQ) == LAST | SEQ;
             let s = bus.seq16(r15) as usize;
-            let last_clock = if plain && s < LAST_CLOCK.len() { LAST_CLOCK[s].as_ptr() as u32 } else { 0 };
+            let last_clock = if plain && s < LAST_CLOCK.len() {
+                LAST_CLOCK[s].as_ptr() as u32
+            } else {
+                0
+            };
             let more = bus.nonseq_more(r15, thumb_bit);
             let r7_after = (-(most as i32) - (how >> 8) as i32) as u32;
-            let site = self.sites.put(Site { r15, cycles, thumb: thumb_bit, most, fetch, how, rest, alt, last_clock, more, r7_after }) as u32;
+            let site = self.sites.put(Site {
+                r15,
+                cycles,
+                thumb: thumb_bit,
+                most,
+                fetch,
+                how,
+                rest,
+                alt,
+                last_clock,
+                more,
+                r7_after,
+            }) as u32;
             made.asm.w[ptr] |= (site >> 12 & 0xF) << 16 | (site & 0xFFF);
             made.asm.w[ptr + 1] |= (site >> 28) << 16 | (site >> 16 & 0xFFF);
         }
@@ -2904,7 +3211,9 @@ mod exec {
                     0,
                 )
             };
-            (base != libc::MAP_FAILED).then_some(Memory { base: base as *mut u8 })
+            (base != libc::MAP_FAILED).then_some(Memory {
+                base: base as *mut u8,
+            })
         }
 
         pub fn write(&mut self, at: usize, words: &[u32]) {
@@ -2965,13 +3274,28 @@ mod tests {
         // kept for the game's), neither asking the condition again. (The game's r0 is in
         // r4 and its r1 in r5.)
         for (skip, op, store) in [
-            (0x1A00_0000, 0xE0B4_3004, Some(0xE580_3000 | CTX << 16 | 5 * 4)),
+            (
+                0x1A00_0000,
+                0xE0B4_3004,
+                Some(0xE580_3000 | CTX << 16 | 5 * 4),
+            ),
             (0x0A00_0000, 0xE254_5064, None),
         ] {
-            let at = w.iter().position(|x| *x == op).expect("the instruction, always run");
-            assert_eq!(w[at - 1] & 0xFF00_0000, skip, "jumped over on the opposite condition");
+            let at = w
+                .iter()
+                .position(|x| *x == op)
+                .expect("the instruction, always run");
+            assert_eq!(
+                w[at - 1] & 0xFF00_0000,
+                skip,
+                "jumped over on the opposite condition"
+            );
             if let Some(store) = store {
-                assert_eq!(w[at + 1], store, "its result stored whatever the flags are now");
+                assert_eq!(
+                    w[at + 1],
+                    store,
+                    "its result stored whatever the flags are now"
+                );
             }
             // The jump lands right after the instruction and its store.
             assert_eq!(w[at - 1] & 0x00FF_FFFF, store.is_some() as u32);

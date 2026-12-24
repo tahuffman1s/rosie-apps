@@ -145,7 +145,8 @@ impl InkApp {
             None => {
                 let clock = &cx.platform_mut().clock;
                 let unix = clock.unix();
-                (unix >= CLOCK_SET).then(|| (unix + i64::from(clock.utc_offset())).div_euclid(86_400))
+                (unix >= CLOCK_SET)
+                    .then(|| (unix + i64::from(clock.utc_offset())).div_euclid(86_400))
             }
         };
         let changed = !self.clock_read || day != self.today;
@@ -160,7 +161,10 @@ impl InkApp {
 
     /// Today's blot, if it was started.
     pub fn todays(&self) -> Option<&BlotRound> {
-        self.save.daily.as_ref().filter(|r| r.day.is_some() && r.day == self.today)
+        self.save
+            .daily
+            .as_ref()
+            .filter(|r| r.day.is_some() && r.day == self.today)
     }
 
     /// The blot "Ink blots" goes on with.
@@ -181,17 +185,35 @@ impl InkApp {
     pub fn open(&mut self, which: Which) -> Flow {
         let (picture, marks) = match which {
             Which::Picture(i) => {
-                let Some((name, p)) = puzzles::all().get(i) else { return Flow::Stay };
-                (p.clone(), self.save.pictures.get(*name).map(|r| r.marks.clone()))
+                let Some((name, p)) = puzzles::all().get(i) else {
+                    return Flow::Stay;
+                };
+                (
+                    p.clone(),
+                    self.save.pictures.get(*name).map(|r| r.marks.clone()),
+                )
             }
             Which::Daily | Which::Blot => {
-                let r = if which == Which::Daily { &self.save.daily } else { &self.save.blot };
+                let r = if which == Which::Daily {
+                    &self.save.daily
+                } else {
+                    &self.save.blot
+                };
                 let Some(r) = r else { return Flow::Stay };
                 (blot::blot(r.seed), Some(r.marks.clone()))
             }
         };
-        let board = marks.and_then(|m| Board::from_text(&m, picture.size)).unwrap_or_else(|| Board::new(picture.size));
-        self.round = Some(Round { which, over: board.solves(&picture), picture, board, hint: None, undo: Vec::new() });
+        let board = marks
+            .and_then(|m| Board::from_text(&m, picture.size))
+            .unwrap_or_else(|| Board::new(picture.size));
+        self.round = Some(Round {
+            which,
+            over: board.solves(&picture),
+            picture,
+            board,
+            hint: None,
+            undo: Vec::new(),
+        });
         self.crossing = false;
         self.screen = Screen::Play;
         Flow::Redraw(Change::Screen)
@@ -203,7 +225,11 @@ impl InkApp {
         let (marks, over) = (r.board.to_text(), r.over);
         match r.which {
             Which::Picture(i) => {
-                let e = self.save.pictures.entry(puzzles::all()[i].0.to_string()).or_default();
+                let e = self
+                    .save
+                    .pictures
+                    .entry(puzzles::all()[i].0.to_string())
+                    .or_default();
                 e.marks = marks;
                 e.solved |= over;
             }
@@ -226,12 +252,18 @@ impl InkApp {
 
     /// Change the board with `f`; the step can be undone.
     fn step(&mut self, f: impl FnOnce(&mut Board)) -> Flow {
-        let Some(r) = self.round.as_mut().filter(|r| !r.over) else { return Flow::Stay };
+        let Some(r) = self.round.as_mut().filter(|r| !r.over) else {
+            return Flow::Stay;
+        };
         let before = r.board.clone();
         f(&mut r.board);
         let hinted = r.hint.take().is_some();
         if r.board == before {
-            return if hinted { Flow::Redraw(Change::Content) } else { Flow::Stay };
+            return if hinted {
+                Flow::Redraw(Change::Content)
+            } else {
+                Flow::Stay
+            };
         }
         if r.undo.len() == UNDO {
             r.undo.remove(0);
@@ -240,11 +272,19 @@ impl InkApp {
         r.over = r.board.solves(&r.picture);
         let over = r.over;
         self.keep();
-        Flow::Redraw(if over { Change::Screen } else { Change::Content })
+        Flow::Redraw(if over {
+            Change::Screen
+        } else {
+            Change::Content
+        })
     }
 
     fn mark(&mut self, i: usize, long: bool) -> Flow {
-        let mark = if self.crossing != long { Mark::Cross } else { Mark::Black };
+        let mark = if self.crossing != long {
+            Mark::Cross
+        } else {
+            Mark::Black
+        };
         self.step(|b| {
             if let Some(m) = b.marks.get_mut(i) {
                 *m = match *m {
@@ -260,17 +300,41 @@ impl InkApp {
     fn find_hint(r: &Round) -> Option<Hint> {
         let n = r.picture.size;
         let wrong = |l: Line| {
-            (0..n).filter(|i| {
-                let at = l.at(*i, n);
-                r.board.marks[at] == if r.picture.black[at] { Mark::Cross } else { Mark::Black }
-            }).fold(0, |b, i| b | 1 << i)
+            (0..n)
+                .filter(|i| {
+                    let at = l.at(*i, n);
+                    r.board.marks[at]
+                        == if r.picture.black[at] {
+                            Mark::Cross
+                        } else {
+                            Mark::Black
+                        }
+                })
+                .fold(0, |b, i| b | 1 << i)
         };
-        (0..n).map(Line::Row).find(|l| wrong(*l) != 0).map(|line| Hint { line, wrong: wrong(line), black: 0, white: 0 })
-            .or_else(|| solve::next_step(&r.picture, &r.board).map(|(line, black, white)| Hint { line, wrong: 0, black, white }))
+        (0..n)
+            .map(Line::Row)
+            .find(|l| wrong(*l) != 0)
+            .map(|line| Hint {
+                line,
+                wrong: wrong(line),
+                black: 0,
+                white: 0,
+            })
+            .or_else(|| {
+                solve::next_step(&r.picture, &r.board).map(|(line, black, white)| Hint {
+                    line,
+                    wrong: 0,
+                    black,
+                    white,
+                })
+            })
     }
 
     fn hint(&mut self) -> Flow {
-        let Some(r) = self.round.as_mut().filter(|r| !r.over) else { return Flow::Stay };
+        let Some(r) = self.round.as_mut().filter(|r| !r.over) else {
+            return Flow::Stay;
+        };
         match r.hint {
             None => {
                 r.hint = Self::find_hint(r);
@@ -285,13 +349,22 @@ impl InkApp {
     }
 
     pub fn can_undo(&self) -> bool {
-        self.round.as_ref().is_some_and(|r| !r.over && !r.undo.is_empty())
+        self.round
+            .as_ref()
+            .is_some_and(|r| !r.over && !r.undo.is_empty())
     }
 
     fn back(&mut self) -> Flow {
         self.screen = match self.screen {
             Screen::Home => return Flow::Exit(0),
-            Screen::Play if matches!(self.round.as_ref().map(|r| r.which), Some(Which::Picture(_))) => Screen::Gallery,
+            Screen::Play
+                if matches!(
+                    self.round.as_ref().map(|r| r.which),
+                    Some(Which::Picture(_))
+                ) =>
+            {
+                Screen::Gallery
+            }
             _ => Screen::Home,
         };
         Flow::Redraw(Change::Screen)
@@ -326,7 +399,9 @@ impl RosieApp for InkApp {
             }
             Msg::Open(i) => self.open(Which::Picture(i)),
             Msg::Daily => {
-                let Some(day) = self.today else { return Flow::Stay };
+                let Some(day) = self.today else {
+                    return Flow::Stay;
+                };
                 if self.todays().is_none() {
                     self.save.daily = Some(BlotRound::new(blot::day_seed(day), Some(day)));
                     self.persist();
@@ -342,7 +417,9 @@ impl RosieApp for InkApp {
             Msg::Tap(i) => self.mark(i, false),
             Msg::Long(i) => self.mark(i, true),
             Msg::CrossLine(l) => {
-                let Some(r) = &self.round else { return Flow::Stay };
+                let Some(r) = &self.round else {
+                    return Flow::Stay;
+                };
                 if !r.board.meets(l, &r.picture.clue(l)) {
                     return Flow::Stay;
                 }
@@ -350,8 +427,12 @@ impl RosieApp for InkApp {
                 self.step(|b| b.put(l, blank, Mark::Cross))
             }
             Msg::Undo => {
-                let Some(r) = self.round.as_mut().filter(|r| !r.over) else { return Flow::Stay };
-                let Some(b) = r.undo.pop() else { return Flow::Stay };
+                let Some(r) = self.round.as_mut().filter(|r| !r.over) else {
+                    return Flow::Stay;
+                };
+                let Some(b) = r.undo.pop() else {
+                    return Flow::Stay;
+                };
                 r.board = b;
                 r.hint = None;
                 self.keep();
@@ -359,7 +440,9 @@ impl RosieApp for InkApp {
             }
             Msg::Hint => self.hint(),
             Msg::Again => {
-                let Some(r) = &mut self.round else { return Flow::Stay };
+                let Some(r) = &mut self.round else {
+                    return Flow::Stay;
+                };
                 r.board = Board::new(r.picture.size);
                 r.over = false;
                 r.undo.clear();
@@ -375,7 +458,9 @@ impl RosieApp for InkApp {
             Key::Back => Some(Msg::Back),
             Key::Home => Some(Msg::Quit),
             // The page keys sit under the thumb: they change the tool.
-            Key::PageForward | Key::PageBack if self.screen == Screen::Play && self.round.as_ref().is_some_and(|r| !r.over) => {
+            Key::PageForward | Key::PageBack
+                if self.screen == Screen::Play && self.round.as_ref().is_some_and(|r| !r.over) =>
+            {
                 Some(Msg::Tool(usize::from(!self.crossing)))
             }
             _ => None,

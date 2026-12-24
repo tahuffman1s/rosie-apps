@@ -22,9 +22,18 @@ impl Url {
         }
         let rest = rest.split('#').next().unwrap_or("");
         let end = rest.find(['/', '?']).unwrap_or(rest.len());
-        let authority = rest[..end].rsplit('@').next().unwrap_or("").to_ascii_lowercase();
+        let authority = rest[..end]
+            .rsplit('@')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let host = authority.split(':').next().unwrap_or("");
-        if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'[' | b']')) && !authority.starts_with('[') {
+        if host.is_empty()
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'[' | b']'))
+                && !authority.starts_with('[')
+        {
             return None;
         }
         let tail = &rest[end..];
@@ -32,14 +41,27 @@ impl Url {
             Some((p, q)) => (p, Some(q.to_string())),
             None => (tail, None),
         };
-        let path = if path.is_empty() { "/".to_string() } else { clean(path) };
-        Some(Url { scheme, authority, path, query })
+        let path = if path.is_empty() {
+            "/".to_string()
+        } else {
+            clean(path)
+        };
+        Some(Url {
+            scheme,
+            authority,
+            path,
+            query,
+        })
     }
 
     /// The host without a port.
     pub fn host(&self) -> &str {
         if self.authority.starts_with('[') {
-            return self.authority.split(']').next().map_or(&self.authority, |h| &self.authority[..h.len() + 1]);
+            return self
+                .authority
+                .split(']')
+                .next()
+                .map_or(&self.authority, |h| &self.authority[..h.len() + 1]);
         }
         self.authority.split(':').next().unwrap_or(&self.authority)
     }
@@ -62,7 +84,12 @@ impl Url {
         // Another scheme (`mailto:`, `javascript:`): not ours. A colon after a slash is a path.
         if let Some(colon) = r.find(':') {
             let before = &r[..colon];
-            if !before.is_empty() && before.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) && before.as_bytes()[0].is_ascii_alphabetic() {
+            if !before.is_empty()
+                && before
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+                && before.as_bytes()[0].is_ascii_alphabetic()
+            {
                 return Url::parse(r);
             }
         }
@@ -71,7 +98,10 @@ impl Url {
             None => (r, None),
         };
         if path_part.is_empty() {
-            return Some(Url { query, ..self.clone() });
+            return Some(Url {
+                query,
+                ..self.clone()
+            });
         }
         let path = if path_part.starts_with('/') {
             clean(path_part)
@@ -79,7 +109,12 @@ impl Url {
             let dir = &self.path[..self.path.rfind('/').map_or(0, |i| i + 1)];
             clean(&format!("{dir}{path_part}"))
         };
-        Some(Url { scheme: self.scheme.clone(), authority: self.authority.clone(), path, query })
+        Some(Url {
+            scheme: self.scheme.clone(),
+            authority: self.authority.clone(),
+            path,
+            query,
+        })
     }
 }
 
@@ -125,11 +160,20 @@ pub fn from_input(input: &str) -> Option<Url> {
     if s.is_empty() || s.chars().any(char::is_whitespace) {
         return None;
     }
-    let s = s.strip_prefix("feed://").or_else(|| s.strip_prefix("feed:")).unwrap_or(s);
-    let with_scheme = if s.contains("://") { s.to_string() } else { format!("https://{s}") };
+    let s = s
+        .strip_prefix("feed://")
+        .or_else(|| s.strip_prefix("feed:"))
+        .unwrap_or(s);
+    let with_scheme = if s.contains("://") {
+        s.to_string()
+    } else {
+        format!("https://{s}")
+    };
     let u = Url::parse(&with_scheme)?;
     let host = u.host();
-    let ok = host == "localhost" || host.starts_with('[') || (host.contains('.') && !host.starts_with('.') && !host.ends_with('.'));
+    let ok = host == "localhost"
+        || host.starts_with('[')
+        || (host.contains('.') && !host.starts_with('.') && !host.ends_with('.'));
     ok.then_some(u)
 }
 
@@ -143,7 +187,11 @@ pub fn display(url: &str) -> String {
 /// The host of a URL without `www.`; the input itself when it is not a URL.
 pub fn host_of(url: &str) -> String {
     match Url::parse(url) {
-        Some(u) => u.host().strip_prefix("www.").unwrap_or(u.host()).to_string(),
+        Some(u) => u
+            .host()
+            .strip_prefix("www.")
+            .unwrap_or(u.host())
+            .to_string(),
         None => url.to_string(),
     }
 }
@@ -155,13 +203,36 @@ mod tests {
     #[test]
     fn parses_and_prints() {
         let u = Url::parse("HTTPS://User@Example.COM:8443/a/b?x=1#frag").unwrap();
-        assert_eq!((u.scheme.as_str(), u.authority.as_str(), u.path.as_str(), u.query.as_deref()), ("https", "example.com:8443", "/a/b", Some("x=1")));
+        assert_eq!(
+            (
+                u.scheme.as_str(),
+                u.authority.as_str(),
+                u.path.as_str(),
+                u.query.as_deref()
+            ),
+            ("https", "example.com:8443", "/a/b", Some("x=1"))
+        );
         assert_eq!(u.host(), "example.com");
         assert_eq!(u.origin(), "https://example.com:8443");
         assert_eq!(u.to_string(), "https://example.com:8443/a/b?x=1");
-        assert_eq!(Url::parse("http://example.com").unwrap().to_string(), "http://example.com/");
-        assert_eq!(Url::parse("http://example.com?q=1").unwrap().to_string(), "http://example.com/?q=1");
-        for bad in ["", "example.com", "ftp://example.com/", "file:///etc/passwd", "https://", "https:///x", "javascript:alert(1)", "https://exa mple.com/"] {
+        assert_eq!(
+            Url::parse("http://example.com").unwrap().to_string(),
+            "http://example.com/"
+        );
+        assert_eq!(
+            Url::parse("http://example.com?q=1").unwrap().to_string(),
+            "http://example.com/?q=1"
+        );
+        for bad in [
+            "",
+            "example.com",
+            "ftp://example.com/",
+            "file:///etc/passwd",
+            "https://",
+            "https:///x",
+            "javascript:alert(1)",
+            "https://exa mple.com/",
+        ] {
             assert!(Url::parse(bad).is_none(), "{bad}");
         }
     }
@@ -188,18 +259,51 @@ mod tests {
         }
         assert_eq!(join(b, "mailto:x@example.com"), None);
         assert_eq!(join(b, "javascript:void(0)"), None);
-        assert_eq!(join("https://example.com", "feed"), Some("https://example.com/feed".into()));
+        assert_eq!(
+            join("https://example.com", "feed"),
+            Some("https://example.com/feed".into())
+        );
     }
 
     #[test]
     fn typed_addresses() {
-        assert_eq!(from_input(" example.com ").unwrap().to_string(), "https://example.com/");
-        assert_eq!(from_input("example.com/blog").unwrap().to_string(), "https://example.com/blog");
-        assert_eq!(from_input("http://example.com/feed.xml").unwrap().to_string(), "http://example.com/feed.xml");
-        assert_eq!(from_input("feed://example.com/rss").unwrap().to_string(), "https://example.com/rss");
-        assert_eq!(from_input("feed:https://example.com/rss").unwrap().to_string(), "https://example.com/rss");
-        assert_eq!(from_input("localhost:8080/x").unwrap().to_string(), "https://localhost:8080/x");
-        for bad in ["", "   ", "tech news", "example", ".com", "example.", "ftp://example.com"] {
+        assert_eq!(
+            from_input(" example.com ").unwrap().to_string(),
+            "https://example.com/"
+        );
+        assert_eq!(
+            from_input("example.com/blog").unwrap().to_string(),
+            "https://example.com/blog"
+        );
+        assert_eq!(
+            from_input("http://example.com/feed.xml")
+                .unwrap()
+                .to_string(),
+            "http://example.com/feed.xml"
+        );
+        assert_eq!(
+            from_input("feed://example.com/rss").unwrap().to_string(),
+            "https://example.com/rss"
+        );
+        assert_eq!(
+            from_input("feed:https://example.com/rss")
+                .unwrap()
+                .to_string(),
+            "https://example.com/rss"
+        );
+        assert_eq!(
+            from_input("localhost:8080/x").unwrap().to_string(),
+            "https://localhost:8080/x"
+        );
+        for bad in [
+            "",
+            "   ",
+            "tech news",
+            "example",
+            ".com",
+            "example.",
+            "ftp://example.com",
+        ] {
             assert!(from_input(bad).is_none(), "{bad}");
         }
     }
@@ -207,7 +311,10 @@ mod tests {
     #[test]
     fn short_forms() {
         assert_eq!(display("https://www.example.com/blog/"), "example.com/blog");
-        assert_eq!(display("https://example.com/feed.xml?x=1"), "example.com/feed.xml?x=1");
+        assert_eq!(
+            display("https://example.com/feed.xml?x=1"),
+            "example.com/feed.xml?x=1"
+        );
         assert_eq!(host_of("https://www.example.com/a"), "example.com");
         assert_eq!(host_of("nonsense"), "nonsense");
     }

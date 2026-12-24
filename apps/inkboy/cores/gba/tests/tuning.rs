@@ -37,7 +37,10 @@ fn rounds(no_waits: bool) -> u32 {
 #[test]
 fn with_no_wait_states_a_busy_game_does_more() {
     let (normal, quick) = (rounds(false), rounds(true));
-    assert!(quick > normal, "{quick} rounds with none, {normal} with them");
+    assert!(
+        quick > normal,
+        "{quick} rounds with none, {normal} with them"
+    );
 }
 
 #[test]

@@ -39,7 +39,16 @@ pub fn shown(v: f64) -> String {
     let p = plain(v);
     if let Some((m, e)) = p.split_once('E') {
         const SUP: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
-        let exp: String = e.chars().map(|c| if c == '−' { '⁻' } else { SUP[c as usize - '0' as usize] }).collect();
+        let exp: String = e
+            .chars()
+            .map(|c| {
+                if c == '−' {
+                    '⁻'
+                } else {
+                    SUP[c as usize - '0' as usize]
+                }
+            })
+            .collect();
         return format!("{m} × 10{exp}");
     }
     let (sign, digits) = match p.strip_prefix('−') {
@@ -92,7 +101,11 @@ mod tests {
         use crate::eval::{eval, Angle};
         for v in [1.0 / 3.0, -2.5e-9, 1.5e20, 12345.678, -0.001] {
             let back = eval(&plain(v), 0.0, Angle::Deg).unwrap();
-            assert!((back - v).abs() <= 1e-11 * v.abs(), "{v} -> {} -> {back}", plain(v));
+            assert!(
+                (back - v).abs() <= 1e-11 * v.abs(),
+                "{v} -> {} -> {back}",
+                plain(v)
+            );
         }
     }
 

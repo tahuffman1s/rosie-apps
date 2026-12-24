@@ -191,7 +191,10 @@ pub fn fmt_precip(mm: f32, unit: PrecipUnit) -> String {
 
 /// The 16-point compass name of a direction in degrees ("NNW"). The wind comes FROM it.
 pub fn compass(deg: u16) -> &'static str {
-    const P: [&str; 16] = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+    const P: [&str; 16] = [
+        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW",
+        "NW", "NNW",
+    ];
     let d = f32::from(deg % 360);
     P[((d / 22.5 + 0.5) as usize) % 16]
 }

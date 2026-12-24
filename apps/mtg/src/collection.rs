@@ -33,7 +33,11 @@ impl Entry {
 
     /// "Modern Horizons 2 · #12 · Rare · Foil".
     pub fn details(&self) -> String {
-        let mut v = vec![if self.set_name.is_empty() { self.set.to_uppercase() } else { self.set_name.clone() }];
+        let mut v = vec![if self.set_name.is_empty() {
+            self.set.to_uppercase()
+        } else {
+            self.set_name.clone()
+        }];
         if !self.number.is_empty() {
             v.push(format!("#{}", self.number));
         }
@@ -100,7 +104,13 @@ fn columns(header: &[String]) -> Option<impl Fn(&[String], &str) -> String> {
     if !(has("name") && has("quantity")) {
         return None;
     }
-    Some(move |row: &[String], col: &str| names.iter().position(|h| h == col).and_then(|i| row.get(i)).map_or(String::new(), |s| s.trim().to_string()))
+    Some(move |row: &[String], col: &str| {
+        names
+            .iter()
+            .position(|h| h == col)
+            .and_then(|i| row.get(i))
+            .map_or(String::new(), |s| s.trim().to_string())
+    })
 }
 
 impl Collection {
@@ -109,9 +119,13 @@ impl Collection {
     pub fn from_manabox(bytes: &[u8], source: &str) -> Result<Collection, String> {
         let text = String::from_utf8_lossy(bytes);
         let rows = parse_csv(&text);
-        let Some((header, rows)) = rows.split_first() else { return Err("The file is empty.".into()) };
+        let Some((header, rows)) = rows.split_first() else {
+            return Err("The file is empty.".into());
+        };
         let Some(get) = columns(header) else {
-            return Err("This is not a ManaBox export: it has no Name and Quantity columns.".into());
+            return Err(
+                "This is not a ManaBox export: it has no Name and Quantity columns.".into(),
+            );
         };
         let mut entries: Vec<Entry> = Vec::new();
         for r in rows {
@@ -135,15 +149,32 @@ impl Collection {
         if entries.is_empty() {
             return Err("The file lists no cards.".into());
         }
-        entries.sort_by_cached_key(|e| (e.name.to_lowercase(), e.set.to_lowercase(), e.number.clone(), e.foil.clone(), e.scryfall_id.clone()));
+        entries.sort_by_cached_key(|e| {
+            (
+                e.name.to_lowercase(),
+                e.set.to_lowercase(),
+                e.number.clone(),
+                e.foil.clone(),
+                e.scryfall_id.clone(),
+            )
+        });
         let mut merged: Vec<Entry> = Vec::with_capacity(entries.len());
         for e in entries {
-            match merged.last_mut().filter(|m| m.name == e.name && m.set == e.set && m.number == e.number && m.foil == e.foil && m.scryfall_id == e.scryfall_id) {
+            match merged.last_mut().filter(|m| {
+                m.name == e.name
+                    && m.set == e.set
+                    && m.number == e.number
+                    && m.foil == e.foil
+                    && m.scryfall_id == e.scryfall_id
+            }) {
                 Some(m) => m.qty = m.qty.saturating_add(e.qty),
                 None => merged.push(e),
             }
         }
-        Ok(Collection { entries: merged, source: source.to_string() })
+        Ok(Collection {
+            entries: merged,
+            source: source.to_string(),
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -173,7 +204,13 @@ impl Collection {
     pub fn owned(&self, name: &str) -> (u32, u32) {
         let front = name.split(" // ").next().unwrap_or(name);
         let mut out = (0, 0);
-        for e in self.entries.iter().filter(|e| e.name.eq_ignore_ascii_case(name) || e.name.split(" // ").next().is_some_and(|f| f.eq_ignore_ascii_case(front))) {
+        for e in self.entries.iter().filter(|e| {
+            e.name.eq_ignore_ascii_case(name)
+                || e.name
+                    .split(" // ")
+                    .next()
+                    .is_some_and(|f| f.eq_ignore_ascii_case(front))
+        }) {
             out.0 += e.qty;
             if e.is_foil() {
                 out.1 += e.qty;
@@ -195,7 +232,10 @@ impl Collection {
     }
 
     pub fn load(path: &Path) -> Collection {
-        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) {
@@ -213,7 +253,9 @@ pub struct Export {
 /// ManaBox exports under `root` (three folders deep, hidden folders left out), newest first.
 pub fn find_exports(root: &Path) -> Vec<Export> {
     fn walk(dir: &Path, depth: u8, seen: &mut u32, out: &mut Vec<(std::time::SystemTime, Export)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             *seen += 1;
             if *seen > 20_000 {
@@ -228,8 +270,17 @@ pub fn find_exports(root: &Path) -> Vec<Export> {
                 if depth > 0 {
                     walk(&path, depth - 1, seen, out);
                 }
-            } else if name.to_lowercase().ends_with(".csv") && meta.len() <= MAX_CSV && looks_like_manabox(&path) {
-                out.push((meta.modified().unwrap_or(std::time::UNIX_EPOCH), Export { path, size: meta.len() }));
+            } else if name.to_lowercase().ends_with(".csv")
+                && meta.len() <= MAX_CSV
+                && looks_like_manabox(&path)
+            {
+                out.push((
+                    meta.modified().unwrap_or(std::time::UNIX_EPOCH),
+                    Export {
+                        path,
+                        size: meta.len(),
+                    },
+                ));
             }
         }
     }
@@ -242,10 +293,14 @@ pub fn find_exports(root: &Path) -> Vec<Export> {
 fn looks_like_manabox(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 600];
-    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .unwrap_or(0);
     let text = String::from_utf8_lossy(&head[..n]);
     let first = text.lines().next().unwrap_or("");
-    parse_csv(first).first().is_some_and(|h| columns(h).is_some())
+    parse_csv(first)
+        .first()
+        .is_some_and(|h| columns(h).is_some())
 }
 
 /// 12345 as "12,345".
@@ -275,13 +330,27 @@ mod tests {
     #[test]
     fn manabox_export_is_read_and_added_up() {
         let c = Collection::from_manabox(CSV.as_bytes(), "ManaBox_Collection.csv").unwrap();
-        let rows: Vec<(&str, &str, u32, bool)> = c.entries.iter().map(|e| (e.name.as_str(), e.set.as_str(), e.qty, e.is_foil())).collect();
-        assert_eq!(rows, [("Jace, the Mind Sculptor", "WWK", 1, true), ("Lightning Bolt", "2XM", 2, true), ("Lightning Bolt", "M11", 4, false)]);
+        let rows: Vec<(&str, &str, u32, bool)> = c
+            .entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.set.as_str(), e.qty, e.is_foil()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Jace, the Mind Sculptor", "WWK", 1, true),
+                ("Lightning Bolt", "2XM", 2, true),
+                ("Lightning Bolt", "M11", 4, false)
+            ]
+        );
         assert_eq!((c.total(), c.different()), (7, 2));
         assert_eq!(c.owned("lightning bolt"), (6, 2));
         assert_eq!(c.owned("Jace, the Mind Sculptor // Nothing"), (1, 1));
         assert_eq!(c.owned("Black Lotus"), (0, 0));
-        assert_eq!(c.entries[0].details(), "Worldwake  \u{b7}  #31  \u{b7}  Mythic  \u{b7}  Foil");
+        assert_eq!(
+            c.entries[0].details(),
+            "Worldwake  \u{b7}  #31  \u{b7}  Mythic  \u{b7}  Foil"
+        );
         assert_eq!(c.filter("bolt double"), [1]);
         assert_eq!(c.filter("").len(), 3);
     }
@@ -290,19 +359,33 @@ mod tests {
     fn columns_in_any_order_and_binder_exports() {
         let csv = "Binder Name,Binder Type,Quantity,Name,Set code\nTrades,binder,2,Sol Ring,C21\n";
         let c = Collection::from_manabox(csv.as_bytes(), "b.csv").unwrap();
-        assert_eq!((c.entries[0].name.as_str(), c.entries[0].qty, c.entries[0].binder.as_str()), ("Sol Ring", 2, "Trades"));
+        assert_eq!(
+            (
+                c.entries[0].name.as_str(),
+                c.entries[0].qty,
+                c.entries[0].binder.as_str()
+            ),
+            ("Sol Ring", 2, "Trades")
+        );
     }
 
     #[test]
     fn other_files_are_refused() {
-        assert!(Collection::from_manabox(b"a,b,c\n1,2,3\n", "x.csv").unwrap_err().contains("not a ManaBox export"));
+        assert!(Collection::from_manabox(b"a,b,c\n1,2,3\n", "x.csv")
+            .unwrap_err()
+            .contains("not a ManaBox export"));
         assert!(Collection::from_manabox(b"", "x.csv").is_err());
-        assert!(Collection::from_manabox(b"Name,Quantity\n", "x.csv").unwrap_err().contains("no cards"));
+        assert!(Collection::from_manabox(b"Name,Quantity\n", "x.csv")
+            .unwrap_err()
+            .contains("no cards"));
     }
 
     #[test]
     fn csv_quotes_and_line_breaks() {
-        assert_eq!(parse_csv("a,\"b,c\",\"d\ne\"\n\n1,,\"x\"\"y\""), [vec!["a", "b,c", "d\ne"], vec!["1", "", "x\"y"]]);
+        assert_eq!(
+            parse_csv("a,\"b,c\",\"d\ne\"\n\n1,,\"x\"\"y\""),
+            [vec!["a", "b,c", "d\ne"], vec!["1", "", "x\"y"]]
+        );
     }
 
     #[test]
@@ -316,7 +399,9 @@ mod tests {
         std::fs::write(d.path().join("notes.txt"), CSV).unwrap();
         let found = find_exports(d.path());
         assert_eq!(found.len(), 1);
-        assert!(found[0].path.ends_with("Downloads/sub/ManaBox_Collection.csv"));
+        assert!(found[0]
+            .path
+            .ends_with("Downloads/sub/ManaBox_Collection.csv"));
         let c = Collection::from_manabox(&std::fs::read(&found[0].path).unwrap(), "f").unwrap();
         c.save(&d.path().join("c.json"));
         assert_eq!(Collection::load(&d.path().join("c.json")), c);
@@ -325,6 +410,13 @@ mod tests {
 
     #[test]
     fn thousands() {
-        assert_eq!((grouped(7).as_str(), grouped(1234).as_str(), grouped(1234567).as_str()), ("7", "1,234", "1,234,567"));
+        assert_eq!(
+            (
+                grouped(7).as_str(),
+                grouped(1234).as_str(),
+                grouped(1234567).as_str()
+            ),
+            ("7", "1,234", "1,234,567")
+        );
     }
 }

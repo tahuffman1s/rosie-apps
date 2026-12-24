@@ -31,9 +31,21 @@ pub struct Mods {
 }
 
 impl Mods {
-    pub const NONE: Mods = Mods { ctrl: false, alt: false, shift: false };
-    pub const CTRL: Mods = Mods { ctrl: true, alt: false, shift: false };
-    pub const ALT: Mods = Mods { ctrl: false, alt: true, shift: false };
+    pub const NONE: Mods = Mods {
+        ctrl: false,
+        alt: false,
+        shift: false,
+    };
+    pub const CTRL: Mods = Mods {
+        ctrl: true,
+        alt: false,
+        shift: false,
+    };
+    pub const ALT: Mods = Mods {
+        ctrl: false,
+        alt: true,
+        shift: false,
+    };
 
     /// xterm modifier parameter (1 = none).
     fn param(self) -> u8 {
@@ -151,7 +163,13 @@ fn base_char(code: u16, shift: bool) -> Option<char> {
         30..=38 => HOME_ROW.as_bytes()[(code - 30) as usize] as char,
         44..=50 => BOTTOM.as_bytes()[(code - 44) as usize] as char,
         2..=10 => {
-            return Some(if shift { b")!@#$%^&*(".get((code - 1) as usize).map_or('?', |b| *b as char) } else { (b'1' + (code - 2) as u8) as char })
+            return Some(if shift {
+                b")!@#$%^&*("
+                    .get((code - 1) as usize)
+                    .map_or('?', |b| *b as char)
+            } else {
+                (b'1' + (code - 2) as u8) as char
+            })
         }
         11 => return Some(if shift { ')' } else { '0' }),
         12 => return Some(if shift { '_' } else { '-' }),
@@ -171,7 +189,11 @@ pub fn from_typed(t: &TypedKey) -> Option<(Key, Mods)> {
     if !t.down {
         return None;
     }
-    let mods = Mods { ctrl: t.mods.ctrl, alt: t.mods.alt, shift: t.mods.shift };
+    let mods = Mods {
+        ctrl: t.mods.ctrl,
+        alt: t.mods.alt,
+        shift: t.mods.shift,
+    };
     let key = match t.code {
         28 | 96 => Key::Enter,
         14 => Key::Backspace,
@@ -192,9 +214,21 @@ pub fn from_typed(t: &TypedKey) -> Option<(Key, Mods)> {
         88 => Key::F(12),
         _ => {
             // Printable. With Ctrl or Alt held the platform gives no letter: look it up.
-            let c = t.ch.or_else(|| if mods.ctrl || mods.alt { base_char(t.code, mods.shift) } else { None })?;
+            let c = t.ch.or_else(|| {
+                if mods.ctrl || mods.alt {
+                    base_char(t.code, mods.shift)
+                } else {
+                    None
+                }
+            })?;
             // Shift is already in the character.
-            return Some((Key::Char(c), Mods { shift: false, ..mods }));
+            return Some((
+                Key::Char(c),
+                Mods {
+                    shift: false,
+                    ..mods
+                },
+            ));
         }
     };
     Some((key, mods))
@@ -230,7 +264,10 @@ mod tests {
         assert_eq!(encode_key(Key::Char('c'), Mods::CTRL, false), vec![3]);
         assert_eq!(encode_key(Key::Char('['), Mods::CTRL, false), vec![0x1b]);
         assert_eq!(encode_key(Key::Char('x'), Mods::ALT, false), b"\x1bx");
-        assert_eq!(encode_key(Key::Char('é'), Mods::NONE, false), "é".as_bytes());
+        assert_eq!(
+            encode_key(Key::Char('é'), Mods::NONE, false),
+            "é".as_bytes()
+        );
     }
 
     #[test]
@@ -256,7 +293,14 @@ mod tests {
     fn tk(code: u16, ch: Option<char>, f: impl FnOnce(&mut rosie_app::Mods)) -> TypedKey {
         let mut mods = rosie_app::Mods::default();
         f(&mut mods);
-        TypedKey { code, down: true, repeat: false, mods, ch, time_ms: 0 }
+        TypedKey {
+            code,
+            down: true,
+            repeat: false,
+            mods,
+            ch,
+            time_ms: 0,
+        }
     }
 
     fn bytes(code: u16, ch: Option<char>, f: impl FnOnce(&mut rosie_app::Mods)) -> Vec<u8> {
@@ -284,7 +328,10 @@ mod tests {
         assert_eq!(bytes(108, None, |_| {}), b"\x1b[B");
         assert_eq!(bytes(106, None, |_| {}), b"\x1b[C");
         assert_eq!(bytes(105, None, |_| {}), b"\x1b[D");
-        assert_eq!(typed_bytes(&tk(103, None, |_| {}), true).unwrap(), b"\x1bOA");
+        assert_eq!(
+            typed_bytes(&tk(103, None, |_| {}), true).unwrap(),
+            b"\x1bOA"
+        );
         assert_eq!(bytes(102, None, |_| {}), b"\x1b[H");
         assert_eq!(bytes(107, None, |_| {}), b"\x1b[F");
         assert_eq!(bytes(104, None, |_| {}), b"\x1b[5~");
@@ -310,16 +357,40 @@ mod tests {
         assert_eq!(bytes(46, None, |m| m.ctrl = true), vec![3]); // Ctrl+C
         assert_eq!(bytes(32, None, |m| m.ctrl = true), vec![4]); // Ctrl+D
         assert_eq!(bytes(44, None, |m| m.ctrl = true), vec![0x1a]); // Ctrl+Z
-        assert_eq!(bytes(30, None, |m| { m.ctrl = true; m.shift = true }), vec![1]);
+        assert_eq!(
+            bytes(30, None, |m| {
+                m.ctrl = true;
+                m.shift = true
+            }),
+            vec![1]
+        );
         assert_eq!(bytes(57, None, |m| m.ctrl = true), vec![0]);
         assert_eq!(bytes(3, Some('2'), |m| m.ctrl = true), vec![0]);
         assert_eq!(bytes(26, None, |m| m.ctrl = true), vec![0x1b]);
         assert_eq!(bytes(43, None, |m| m.ctrl = true), vec![0x1c]);
         assert_eq!(bytes(27, None, |m| m.ctrl = true), vec![0x1d]);
-        assert_eq!(bytes(7, None, |m| { m.ctrl = true; m.shift = true }), vec![0x1e]);
-        assert_eq!(bytes(12, None, |m| { m.ctrl = true; m.shift = true }), vec![0x1f]);
+        assert_eq!(
+            bytes(7, None, |m| {
+                m.ctrl = true;
+                m.shift = true
+            }),
+            vec![0x1e]
+        );
+        assert_eq!(
+            bytes(12, None, |m| {
+                m.ctrl = true;
+                m.shift = true
+            }),
+            vec![0x1f]
+        );
         assert_eq!(bytes(45, None, |m| m.alt = true), b"\x1bx");
-        assert_eq!(bytes(45, None, |m| { m.alt = true; m.ctrl = true }), b"\x1b\x18");
+        assert_eq!(
+            bytes(45, None, |m| {
+                m.alt = true;
+                m.ctrl = true
+            }),
+            b"\x1b\x18"
+        );
         assert_eq!(bytes(14, None, |m| m.alt = true), b"\x1b\x7f");
     }
 
@@ -331,7 +402,7 @@ mod tests {
         assert_eq!(typed_bytes(&tk(42, None, |m| m.shift = true), false), None); // Shift
         assert_eq!(typed_bytes(&tk(29, None, |m| m.ctrl = true), false), None); // Ctrl
         assert_eq!(typed_bytes(&tk(58, None, |_| {}), false), None); // Caps Lock
-        // Repeat is just another down.
+                                                                     // Repeat is just another down.
         let mut r = tk(30, Some('a'), |_| {});
         r.repeat = true;
         assert_eq!(typed_bytes(&r, false).unwrap(), b"a");

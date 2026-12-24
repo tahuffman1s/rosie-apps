@@ -53,7 +53,10 @@ fn handle(mut s: TcpStream, data: Vec<u8>, mode: Mode, ranges: Arc<Mutex<Vec<Opt
     }
     ranges.lock().unwrap().push(from);
     if let Mode::Status(c) = mode {
-        let _ = write!(s, "HTTP/1.1 {c} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = write!(
+            s,
+            "HTTP/1.1 {c} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
         return;
     }
     let mut body = data.clone();
@@ -71,19 +74,32 @@ fn handle(mut s: TcpStream, data: Vec<u8>, mode: Mode, ranges: Arc<Mutex<Vec<Opt
             part.len()
         );
     } else {
-        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", part.len());
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            part.len()
+        );
     }
-    let send = if let Mode::CutAt(n) = mode { &part[..n.min(part.len())] } else { part };
+    let send = if let Mode::CutAt(n) = mode {
+        &part[..n.min(part.len())]
+    } else {
+        part
+    };
     let _ = s.write_all(send);
     let _ = s.flush();
 }
 
 fn data() -> Vec<u8> {
-    (0..300_000u32).map(|i| (i.wrapping_mul(2654435761) >> 11) as u8).collect()
+    (0..300_000u32)
+        .map(|i| (i.wrapping_mul(2654435761) >> 11) as u8)
+        .collect()
 }
 
 fn sha(d: &[u8]) -> String {
-    Sha256::digest(d).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(d)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[test]
@@ -93,12 +109,18 @@ fn get_and_range() {
     let t = UreqTransport::new();
     let url = format!("http://127.0.0.1:{}/f", sv.port);
     let mut r = t.get(&url, 0).unwrap();
-    assert_eq!((r.status, r.len, r.range_start), (200, Some(d.len() as u64), None));
+    assert_eq!(
+        (r.status, r.len, r.range_start),
+        (200, Some(d.len() as u64), None)
+    );
     let mut v = vec![];
     r.body.read_to_end(&mut v).unwrap();
     assert_eq!(v, d);
     let mut r = t.get(&url, 1000).unwrap();
-    assert_eq!((r.status, r.range_start, r.len), (206, Some(1000), Some(d.len() as u64 - 1000)));
+    assert_eq!(
+        (r.status, r.range_start, r.len),
+        (206, Some(1000), Some(d.len() as u64 - 1000))
+    );
     let mut v = vec![];
     r.body.read_to_end(&mut v).unwrap();
     assert_eq!(v, d[1000..]);
@@ -122,7 +144,10 @@ fn refused_connection_is_offline() {
         l.local_addr().unwrap().port()
     };
     let t = UreqTransport::new();
-    assert_eq!(t.get(&format!("http://127.0.0.1:{port}/"), 0).err(), Some(NetError::Offline));
+    assert_eq!(
+        t.get(&format!("http://127.0.0.1:{port}/"), 0).err(),
+        Some(NetError::Offline)
+    );
 }
 
 #[test]
@@ -135,11 +160,28 @@ fn cut_then_resume_over_real_http() {
     let part = dir.path().join("f.part");
     let cancel = AtomicBool::new(false);
     *sv.mode.lock().unwrap() = Mode::CutAt(100_000);
-    let r = fetch_verified(&t, &url, d.len() as u64, &sha(&d), &part, &mut |_| {}, &cancel);
+    let r = fetch_verified(
+        &t,
+        &url,
+        d.len() as u64,
+        &sha(&d),
+        &part,
+        &mut |_| {},
+        &cancel,
+    );
     assert!(matches!(r, Err(InstallError::Net(_))), "{r:?}");
     assert_eq!(std::fs::metadata(&part).unwrap().len(), 100_000);
     *sv.mode.lock().unwrap() = Mode::Ok;
-    fetch_verified(&t, &url, d.len() as u64, &sha(&d), &part, &mut |_| {}, &cancel).unwrap();
+    fetch_verified(
+        &t,
+        &url,
+        d.len() as u64,
+        &sha(&d),
+        &part,
+        &mut |_| {},
+        &cancel,
+    )
+    .unwrap();
     assert_eq!(std::fs::read(&part).unwrap(), d);
     assert_eq!(*sv.ranges.lock().unwrap(), vec![None, Some(100_000)]);
 }
@@ -152,7 +194,15 @@ fn wrong_bytes_fail_checksum() {
     let t = UreqTransport::new();
     let dir = tempfile::tempdir().unwrap();
     let part = dir.path().join("f.part");
-    let r = fetch_verified(&t, &format!("http://127.0.0.1:{}/f", sv.port), d.len() as u64, &sha(&d), &part, &mut |_| {}, &AtomicBool::new(false));
+    let r = fetch_verified(
+        &t,
+        &format!("http://127.0.0.1:{}/f", sv.port),
+        d.len() as u64,
+        &sha(&d),
+        &part,
+        &mut |_| {},
+        &AtomicBool::new(false),
+    );
     assert_eq!(r, Err(InstallError::Checksum { file: "f".into() }));
     assert!(!part.exists());
 }

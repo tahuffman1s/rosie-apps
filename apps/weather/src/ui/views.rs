@@ -7,11 +7,11 @@ use rosie_app::{app_frame, Ctx};
 
 use super::widgets::*;
 use super::{Msg, Net, Phase, Tab, WeatherApp};
-use crate::settings::MAX_PLACES;
 use crate::icons::Glyph;
 use crate::model::{Day, Forecast, Hour, LocalDateTime, Place};
 use crate::net::FetchError;
 use crate::net::NetError;
+use crate::settings::MAX_PLACES;
 use crate::time::{self, date_of, fmt_time, place_now, weekday, weekday_short};
 use crate::units::*;
 use crate::wmo;
@@ -24,7 +24,9 @@ Place names from GeoNames (CC BY 4.0). Values converted to your units by this ap
 const PRIVACY: &str = "Only the name you type is sent to Open-Meteo\u{2019}s place search.";
 
 fn minutes(t: LocalDateTime) -> i64 {
-    time::days_from_civil(i64::from(t.year), i64::from(t.month), i64::from(t.day)) * 1440 + i64::from(t.hour) * 60 + i64::from(t.minute)
+    time::days_from_civil(i64::from(t.year), i64::from(t.month), i64::from(t.day)) * 1440
+        + i64::from(t.hour) * 60
+        + i64::from(t.minute)
 }
 
 fn dash_or(t: Option<LocalDateTime>, h24: bool) -> String {
@@ -37,24 +39,39 @@ impl WeatherApp {
     }
 
     fn pad_col() -> Flex<Msg> {
-        column(vec![]).padding(Insets::new(S, MARGIN, M, MARGIN)).gap(S)
+        column(vec![])
+            .padding(Insets::new(S, MARGIN, M, MARGIN))
+            .gap(S)
     }
 
     // ---------------------------------------------------------------- forecast
 
     pub(super) fn forecast_view(&mut self, cx: &Ctx) -> El<Msg> {
-        let Some(place) = self.settings.current_place().cloned() else { return self.empty_view(cx) };
+        let Some(place) = self.settings.current_place().cloned() else {
+            return self.empty_view(cx);
+        };
         self.ensure_loaded(&place);
         let (status, wifi_button) = self.status_line();
         let n = self.settings.places.len();
         let region = if n > 1 {
             let at = format!("{} of {n}", self.settings.current + 1);
-            if place.region.is_empty() { at } else { format!("{} \u{b7} {at}", place.region) }
+            if place.region.is_empty() {
+                at
+            } else {
+                format!("{} \u{b7} {at}", place.region)
+            }
         } else {
             place.region.clone()
         };
         let mut col = Self::pad_col().gap(S);
-        col = col.push(segmented(vec!["Now".into(), "10 days".into()], usize::from(self.tab == Tab::Days), Msg::Tab).el());
+        col = col.push(
+            segmented(
+                vec!["Now".into(), "10 days".into()],
+                usize::from(self.tab == Tab::Days),
+                Msg::Tab,
+            )
+            .el(),
+        );
         let names = column(vec![])
             .push(label(place.name.clone(), TITLE).lines(1).center().el())
             .push(label(region, CAPTION).lines(1).center().el());
@@ -62,24 +79,55 @@ impl WeatherApp {
             row(vec![])
                 .gap(S)
                 .cross(Cross::Center)
-                .item(Size::Auto, icon_button(Icon::Back, Msg::PrevPlace).enabled(n > 1).grey(if n > 1 { INK } else { INK_3 }).el())
+                .item(
+                    Size::Auto,
+                    icon_button(Icon::Back, Msg::PrevPlace)
+                        .enabled(n > 1)
+                        .grey(if n > 1 { INK } else { INK_3 })
+                        .el(),
+                )
                 .flex(1, names.el())
-                .item(Size::Auto, icon_button(Icon::Forward, Msg::NextPlace).enabled(n > 1).grey(if n > 1 { INK } else { INK_3 }).el())
+                .item(
+                    Size::Auto,
+                    icon_button(Icon::Forward, Msg::NextPlace)
+                        .enabled(n > 1)
+                        .grey(if n > 1 { INK } else { INK_3 })
+                        .el(),
+                )
                 .el(),
         );
         col = col.push(
             row(vec![])
                 .gap(S)
-                .flex(1, secondary("Places", Msg::OpenPlaces).icon(Icon::Hero("map-pin")).el())
-                .flex(1, secondary("Refresh", Msg::Refresh).icon(Icon::Hero("arrow-path")).el())
-                .flex(1, secondary("Settings", Msg::OpenSettings).icon(Icon::Hero("cog-6-tooth")).el())
+                .flex(
+                    1,
+                    secondary("Places", Msg::OpenPlaces)
+                        .icon(Icon::Hero("map-pin"))
+                        .el(),
+                )
+                .flex(
+                    1,
+                    secondary("Refresh", Msg::Refresh)
+                        .icon(Icon::Hero("arrow-path"))
+                        .el(),
+                )
+                .flex(
+                    1,
+                    secondary("Settings", Msg::OpenSettings)
+                        .icon(Icon::Hero("cog-6-tooth"))
+                        .el(),
+                )
                 .el(),
         );
         if !status.is_empty() {
             col = col.push(label(status, BODY.weight(500)).center().lines(2).el());
         }
         if wifi_button {
-            col = col.push(primary("Turn on Wi-Fi", Msg::WifiOn).icon(Icon::Hero("wifi")).el());
+            col = col.push(
+                primary("Turn on Wi-Fi", Msg::WifiOn)
+                    .icon(Icon::Hero("wifi"))
+                    .el(),
+            );
         }
         let content = match self.forecast_of(&place).cloned() {
             None => self.no_forecast_el(&place),
@@ -97,12 +145,18 @@ impl WeatherApp {
 
     /// What to say when there is no forecast for the place: text lines and the button that
     /// goes with them (label, message, whether it is the Wi-Fi button).
-    pub(super) fn no_forecast_parts(&self, place: &Place) -> (String, Option<(&'static str, Msg, bool)>) {
+    pub(super) fn no_forecast_parts(
+        &self,
+        place: &Place,
+    ) -> (String, Option<(&'static str, Msg, bool)>) {
         let key = super::key_of(place);
         let err = self.errors.get(&key);
         let retry = |l: &'static str| Some((l, Msg::Refresh, false));
         if self.in_flight.contains(&key) {
-            return (format!("Getting the forecast for {}\u{2026}", place.name), None);
+            return (
+                format!("Getting the forecast for {}\u{2026}", place.name),
+                None,
+            );
         }
         if let Some(FetchError::Net(NetError::ClockNotSet)) = err {
             return (
@@ -134,7 +188,11 @@ impl WeatherApp {
             col = col.push(label(line.to_string(), BODY).center().el());
         }
         if let Some((l, m, wifi)) = button {
-            let b = if wifi { primary(l, m).icon(Icon::Hero("wifi")) } else { primary(l, m) };
+            let b = if wifi {
+                primary(l, m).icon(Icon::Hero("wifi"))
+            } else {
+                primary(l, m)
+            };
             col = col.push(b.el());
         }
         col.el()
@@ -145,7 +203,11 @@ impl WeatherApp {
             .gap(L)
             .padding(Insets::xy(0, XL))
             .push(label("This forecast is out of date.", TITLE).center().el())
-            .push(label("Connect to Wi-Fi and tap Refresh to get a new one.", BODY).center().el())
+            .push(
+                label("Connect to Wi-Fi and tap Refresh to get a new one.", BODY)
+                    .center()
+                    .el(),
+            )
             .el()
     }
 
@@ -154,7 +216,13 @@ impl WeatherApp {
         let now = self.now();
         let pn = place_now(now, f.utc_offset_s);
         let start = LocalDateTime { minute: 0, ..pn };
-        let hours: Vec<Hour> = f.hourly.iter().filter(|h| h.time >= start).take(CHART_HOURS).cloned().collect();
+        let hours: Vec<Hour> = f
+            .hourly
+            .iter()
+            .filter(|h| h.time >= start)
+            .take(CHART_HOURS)
+            .cloned()
+            .collect();
         if hours.is_empty() {
             return self.out_of_date_el();
         }
@@ -165,47 +233,144 @@ impl WeatherApp {
         let mut text = column(vec![])
             .push(label(fmt_temp(cur.temp_c, s.temp), BIG).lines(1).el())
             .push(label(wmo::text(cur.code), COND).lines(1).el())
-            .push(label(format!("Feels like {}", fmt_temp(cur.feels_c, s.temp)), BODY).lines(1).el());
+            .push(
+                label(
+                    format!("Feels like {}", fmt_temp(cur.feels_c, s.temp)),
+                    BODY,
+                )
+                .lines(1)
+                .el(),
+            );
         if let Some(d) = today {
-            text = text.push(label(format!("High {}   Low {}", fmt_temp(d.tmax_c, s.temp), fmt_temp(d.tmin_c, s.temp)), BODY).lines(1).el());
+            text = text.push(
+                label(
+                    format!(
+                        "High {}   Low {}",
+                        fmt_temp(d.tmax_c, s.temp),
+                        fmt_temp(d.tmin_c, s.temp)
+                    ),
+                    BODY,
+                )
+                .lines(1)
+                .el(),
+            );
         }
         if minutes(pn) - minutes(cur.time) > 90 {
-            text = text.push(label(format!("As of {}", fmt_time(cur.time, h24)), CAPTION).lines(1).el());
+            text = text.push(
+                label(format!("As of {}", fmt_time(cur.time, h24)), CAPTION)
+                    .lines(1)
+                    .el(),
+            );
         }
         let hero = row(vec![])
             .gap(L)
             .cross(Cross::Center)
-            .fixed(160, glyph_view(&self.glyphs, wmo::glyph(cur.code, cur.is_day), 160).el())
+            .fixed(
+                160,
+                glyph_view(&self.glyphs, wmo::glyph(cur.code, cur.is_day), 160).el(),
+            )
             .flex(1, text.el());
 
         let tile = |g: Glyph, value: String, caption: String| -> El<Msg> {
-            MetricTile { glyphs: self.glyphs.clone(), glyph: g, value, caption, r: Default::default() }.el()
+            MetricTile {
+                glyphs: self.glyphs.clone(),
+                glyph: g,
+                value,
+                caption,
+                r: Default::default(),
+            }
+            .el()
         };
-        let prob = today.and_then(|d| d.precip_prob).map(|p| format!("{p}% chance today")).unwrap_or_else(|| "Expected today".into());
+        let prob = today
+            .and_then(|d| d.precip_prob)
+            .map(|p| format!("{p}% chance today"))
+            .unwrap_or_else(|| "Expected today".into());
         let tiles = vec![
-            tile(Glyph::Wind, format!("{} {}", fmt_wind(cur.wind_kmh, s.wind), compass(cur.wind_dir_deg)), format!("Gusts {}", fmt_wind(cur.gust_kmh, s.wind))),
-            tile(Glyph::Humidity, format!("{}%", cur.humidity), "Humidity".into()),
-            tile(Glyph::Rain, fmt_precip(cur.precip_mm, s.precip), "Precipitation now".into()),
-            tile(Glyph::Umbrella, today.map_or("\u{2014}".into(), |d| fmt_precip(d.precip_mm, s.precip)), prob),
-            tile(Glyph::Sunrise, dash_or(today.and_then(|d| d.sunrise), h24), "Sunrise".into()),
-            tile(Glyph::Sunset, dash_or(today.and_then(|d| d.sunset), h24), "Sunset".into()),
+            tile(
+                Glyph::Wind,
+                format!(
+                    "{} {}",
+                    fmt_wind(cur.wind_kmh, s.wind),
+                    compass(cur.wind_dir_deg)
+                ),
+                format!("Gusts {}", fmt_wind(cur.gust_kmh, s.wind)),
+            ),
+            tile(
+                Glyph::Humidity,
+                format!("{}%", cur.humidity),
+                "Humidity".into(),
+            ),
+            tile(
+                Glyph::Rain,
+                fmt_precip(cur.precip_mm, s.precip),
+                "Precipitation now".into(),
+            ),
+            tile(
+                Glyph::Umbrella,
+                today.map_or("\u{2014}".into(), |d| fmt_precip(d.precip_mm, s.precip)),
+                prob,
+            ),
+            tile(
+                Glyph::Sunrise,
+                dash_or(today.and_then(|d| d.sunrise), h24),
+                "Sunrise".into(),
+            ),
+            tile(
+                Glyph::Sunset,
+                dash_or(today.and_then(|d| d.sunset), h24),
+                "Sunset".into(),
+            ),
         ];
 
         // Chart: probability bars where the model has them, amounts otherwise.
         let have_prob = hours.iter().any(|h| h.precip_prob.is_some());
-        let unit_txt = if s.precip == PrecipUnit::Mm { "mm" } else { "in" };
-        let (bars, labels, caption) = if have_prob {
-            (Bars::Chance, ["100%".to_string(), "50%".into(), "0%".into()], "Chance of precipitation".to_string())
+        let unit_txt = if s.precip == PrecipUnit::Mm {
+            "mm"
         } else {
-            let max = hours.iter().map(|h| h.precip_mm).fold(1.0f32, f32::max).ceil();
+            "in"
+        };
+        let (bars, labels, caption) = if have_prob {
+            (
+                Bars::Chance,
+                ["100%".to_string(), "50%".into(), "0%".into()],
+                "Chance of precipitation".to_string(),
+            )
+        } else {
+            let max = hours
+                .iter()
+                .map(|h| h.precip_mm)
+                .fold(1.0f32, f32::max)
+                .ceil();
             let num = |mm: f32| {
                 let v = precip_value(mm, s.precip);
-                if s.precip == PrecipUnit::Mm { format!("{v:.1}") } else { format!("{v:.2}") }
+                if s.precip == PrecipUnit::Mm {
+                    format!("{v:.1}")
+                } else {
+                    format!("{v:.2}")
+                }
             };
-            (Bars::Amount { max_mm: max }, [num(max), num(max / 2.0), "0".into()], format!("Precipitation per hour ({unit_txt})"))
+            (
+                Bars::Amount { max_mm: max },
+                [num(max), num(max / 2.0), "0".into()],
+                format!("Precipitation per hour ({unit_txt})"),
+            )
         };
-        let old = (hours.len() < CHART_HOURS).then(|| format!("Only {} more hours in this forecast: it is old. Refresh for more.", hours.len()));
-        let chart = HourChart { glyphs: self.glyphs.clone(), hours, unit: s.temp, h24, bars, scale_labels: labels, caption, r: Default::default() };
+        let old = (hours.len() < CHART_HOURS).then(|| {
+            format!(
+                "Only {} more hours in this forecast: it is old. Refresh for more.",
+                hours.len()
+            )
+        });
+        let chart = HourChart {
+            glyphs: self.glyphs.clone(),
+            hours,
+            unit: s.temp,
+            h24,
+            bars,
+            scale_labels: labels,
+            caption,
+            r: Default::default(),
+        };
 
         let col = column(vec![])
             .gap(M)
@@ -223,7 +388,12 @@ impl WeatherApp {
         let _ = cx;
         let pn = place_now(self.now(), f.utc_offset_s);
         let today = date_of(pn);
-        let days: Vec<&Day> = f.daily.iter().filter(|d| d.date >= today).take(10).collect();
+        let days: Vec<&Day> = f
+            .daily
+            .iter()
+            .filter(|d| d.date >= today)
+            .take(10)
+            .collect();
         if days.is_empty() {
             return self.out_of_date_el();
         }
@@ -237,7 +407,11 @@ impl WeatherApp {
                 1,
                 DayRow {
                     glyphs: self.glyphs.clone(),
-                    weekday: if is_today { "Today".into() } else { weekday_short(weekday(d.date)).into() },
+                    weekday: if is_today {
+                        "Today".into()
+                    } else {
+                        weekday_short(weekday(d.date)).into()
+                    },
                     date: format!("{} {}", d.date.day, time::month_short(d.date.month)),
                     today: is_today,
                     glyph: wmo::glyph(d.code, true),
@@ -282,16 +456,29 @@ impl WeatherApp {
         for (i, p) in places.iter().enumerate() {
             let fc = self.forecast_of(p);
             let lead: El<Msg> = match fc {
-                Some(f) => glyph_view(&self.glyphs, wmo::glyph(f.current.code, f.current.is_day), 40).el(),
+                Some(f) => glyph_view(
+                    &self.glyphs,
+                    wmo::glyph(f.current.code, f.current.is_day),
+                    40,
+                )
+                .el(),
                 None => glyph_view(&self.glyphs, Glyph::Unknown, 40).el(),
             };
-            let temp = fc.map_or(String::new(), |f| fmt_temp(f.current.temp_c, self.settings.temp));
+            let temp = fc.map_or(String::new(), |f| {
+                fmt_temp(f.current.temp_c, self.settings.temp)
+            });
             let up = Icon::Hero("chevron-up");
             let trailing = row(vec![])
                 .gap(XS)
                 .cross(Cross::Center)
                 .push(label(temp, TITLE).right().lines(1).el())
-                .item(Size::Auto, icon_button(up, Msg::MoveUp(i)).enabled(i > 0).grey(if i > 0 { INK } else { LINE }).el())
+                .item(
+                    Size::Auto,
+                    icon_button(up, Msg::MoveUp(i))
+                        .enabled(i > 0)
+                        .grey(if i > 0 { INK } else { LINE })
+                        .el(),
+                )
                 .item(Size::Auto, icon_button(Icon::Trash, Msg::AskRemove(i)).el());
             let is_cur = i == self.settings.current;
             let mut r = list_row(p.name.clone())
@@ -305,10 +492,23 @@ impl WeatherApp {
             }
             list = list.item(r.el());
         }
-        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, M, 0)).flex(1, list.el());
+        let mut col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, 0, M, 0))
+            .flex(1, list.el());
         let mut foot = column(vec![]).gap(S).padding(Insets::xy(MARGIN, 0));
         if n >= MAX_PLACES {
-            foot = foot.push(label(format!("{n} places are saved, the most there can be. Remove one to add another."), CAPTION).center().lines(2).el());
+            foot = foot.push(
+                label(
+                    format!(
+                        "{n} places are saved, the most there can be. Remove one to add another."
+                    ),
+                    CAPTION,
+                )
+                .center()
+                .lines(2)
+                .el(),
+            );
         } else {
             foot = foot.push(primary("Add place", Msg::AddPlace).icon(Icon::Plus).el());
         }
@@ -317,12 +517,29 @@ impl WeatherApp {
     }
 
     pub(super) fn confirm_view(&self, cx: &Ctx, i: usize) -> El<Msg> {
-        let name = self.settings.places.get(i).map(|p| p.name.clone()).unwrap_or_default();
+        let name = self
+            .settings
+            .places
+            .get(i)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
         let col = column(vec![])
             .gap(XL)
             .padding(Insets::xy(MARGIN, XXL))
-            .push(label(format!("Remove {name}?"), TITLE).center().lines(2).el())
-            .push(label("Its saved forecast is deleted too. You can add the place again later.", BODY).center().el())
+            .push(
+                label(format!("Remove {name}?"), TITLE)
+                    .center()
+                    .lines(2)
+                    .el(),
+            )
+            .push(
+                label(
+                    "Its saved forecast is deleted too. You can add the place again later.",
+                    BODY,
+                )
+                .center()
+                .el(),
+            )
             .push(primary("Remove", Msg::ConfirmRemove(i)).el())
             .push(secondary("Keep", Msg::Back).el())
             .spacer();
@@ -333,22 +550,38 @@ impl WeatherApp {
 
     pub(super) fn search_view(&mut self, cx: &Ctx) -> El<Msg> {
         let sr = &self.search;
-        let mut field = text_field(&sr.query, "Place name").focused(sr.kb_open).on_tap_at(Msg::FocusField);
+        let mut field = text_field(&sr.query, "Place name")
+            .focused(sr.kb_open)
+            .on_tap_at(Msg::FocusField);
         if sr.kb_open {
             field = field.cursor(sr.cursor);
         }
         let pad = |el: El<Msg>| -> El<Msg> { padding(Insets::xy(MARGIN, 0), el).el() };
-        let mut col = column(vec![]).gap(S).padding(Insets::new(S, 0, M, 0)).fixed(FIELD_H, pad(field.el()));
+        let mut col = column(vec![])
+            .gap(S)
+            .padding(Insets::new(S, 0, M, 0))
+            .fixed(FIELD_H, pad(field.el()));
         let privacy = pad(label(PRIVACY, CAPTION).center().lines(2).el());
         if sr.kb_open {
             col = col.push(privacy).spacer();
             if !cx.has_keyboard() {
                 // Edge to edge, as in every app: the keyboard has its own margin.
-                col = col.push(keyboard(sr.kb, Msg::Key).cursor_keys(true).enter_label("Search").el());
+                col = col.push(
+                    keyboard(sr.kb, Msg::Key)
+                        .cursor_keys(true)
+                        .enter_label("Search")
+                        .el(),
+                );
             }
             return app_frame(cx, "Add place", Msg::Back, col.el());
         }
-        let msg = |s: String| -> El<Msg> { column(vec![]).padding(Insets::xy(MARGIN, L)).gap(L).push(label(s, BODY).center().el()).el() };
+        let msg = |s: String| -> El<Msg> {
+            column(vec![])
+                .padding(Insets::xy(MARGIN, L))
+                .gap(L)
+                .push(label(s, BODY).center().el())
+                .el()
+        };
         let body: El<Msg> = match &sr.phase {
             Phase::Idle => column(vec![])
                 .gap(L)
@@ -408,19 +641,40 @@ impl WeatherApp {
 
     pub(super) fn settings_view(&mut self, cx: &Ctx) -> El<Msg> {
         let s = &self.settings;
-        let sys = if WeatherApp::system_h24(cx) { "System (24 h)" } else { "System (12 h)" };
+        let sys = if WeatherApp::system_h24(cx) {
+            "System (24 h)"
+        } else {
+            "System (12 h)"
+        };
         let clock = match s.clock {
             ClockPref::System => sys,
             ClockPref::H12 => "12 h",
             ClockPref::H24 => "24 h",
         };
-        let temp = if s.temp == TempUnit::C { "\u{b0}C" } else { "\u{b0}F" };
+        let temp = if s.temp == TempUnit::C {
+            "\u{b0}C"
+        } else {
+            "\u{b0}F"
+        };
         let rows: Vec<(&str, String, Msg)> = vec![
             ("Temperature", temp.into(), Msg::CycleTemp),
             ("Wind", s.wind.label().into(), Msg::CycleWind),
-            ("Precipitation", (if s.precip == PrecipUnit::Mm { "mm" } else { "in" }).into(), Msg::CyclePrecip),
+            (
+                "Precipitation",
+                (if s.precip == PrecipUnit::Mm {
+                    "mm"
+                } else {
+                    "in"
+                })
+                .into(),
+                Msg::CyclePrecip,
+            ),
             ("Clock", clock.into(), Msg::CycleClock),
-            ("Refresh automatically", s.refresh.label().to_string(), Msg::CycleRefresh),
+            (
+                "Refresh automatically",
+                s.refresh.label().to_string(),
+                Msg::CycleRefresh,
+            ),
         ];
         let mut col = column(vec![]).padding(Insets::new(0, 0, M, 0));
         for (title, value, m) in rows {

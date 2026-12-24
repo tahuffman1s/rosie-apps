@@ -288,14 +288,16 @@ impl Keymap {
 
     /// Action for a press; unbound means `Action::None`.
     pub fn action(&self, ctx: Context, key: LogicalKey, kind: PressKind) -> Action {
-        self.bindings(ctx).get(&(key, kind)).copied().unwrap_or(Action::None)
+        self.bindings(ctx)
+            .get(&(key, kind))
+            .copied()
+            .unwrap_or(Action::None)
     }
 
     /// Whether a double press is bound for the key in this context (short presses
     /// must then wait out the double-press window).
     pub fn double_bound(&self, ctx: Context, key: LogicalKey) -> bool {
-        self.double_press_ms > 0
-            && self.action(ctx, key, PressKind::Double) != Action::None
+        self.double_press_ms > 0 && self.action(ctx, key, PressKind::Double) != Action::None
     }
 
     pub fn set(&mut self, ctx: Context, key: LogicalKey, kind: PressKind, action: Action) {
@@ -344,7 +346,9 @@ pub fn check_long_press(ms: u32) -> Result<(), RangeError> {
     if (200..=3000).contains(&ms) {
         Ok(())
     } else {
-        Err(RangeError(format!("long_press_ms must be 200..3000, got {ms}")))
+        Err(RangeError(format!(
+            "long_press_ms must be 200..3000, got {ms}"
+        )))
     }
 }
 
@@ -352,7 +356,9 @@ pub fn check_double_press(ms: u32) -> Result<(), RangeError> {
     if ms == 0 || (100..=1000).contains(&ms) {
         Ok(())
     } else {
-        Err(RangeError(format!("double_press_ms must be 0 (off) or 100..1000, got {ms}")))
+        Err(RangeError(format!(
+            "double_press_ms must be 0 (off) or 100..1000, got {ms}"
+        )))
     }
 }
 

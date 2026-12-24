@@ -134,7 +134,12 @@ impl Card {
         if !self.front.mana_cost.is_empty() || self.card_faces.is_empty() {
             return self.front.mana_cost.clone();
         }
-        let v: Vec<&str> = self.card_faces.iter().map(|f| f.mana_cost.as_str()).filter(|c| !c.is_empty()).collect();
+        let v: Vec<&str> = self
+            .card_faces
+            .iter()
+            .map(|f| f.mana_cost.as_str())
+            .filter(|c| !c.is_empty())
+            .collect();
         v.join(" // ")
     }
 
@@ -142,12 +147,21 @@ impl Card {
         if !self.front.type_line.is_empty() {
             return self.front.type_line.clone();
         }
-        self.card_faces.iter().map(|f| f.type_line.as_str()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" // ")
+        self.card_faces
+            .iter()
+            .map(|f| f.type_line.as_str())
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" // ")
     }
 
     /// Image addresses, one per side that has its own picture (two for a double-faced card).
     pub fn images(&self) -> Vec<&Images> {
-        let own: Vec<&Images> = self.card_faces.iter().filter_map(|f| f.image_uris.as_ref()).collect();
+        let own: Vec<&Images> = self
+            .card_faces
+            .iter()
+            .filter_map(|f| f.image_uris.as_ref())
+            .collect();
         if own.is_empty() {
             self.front.image_uris.iter().collect()
         } else {
@@ -179,7 +193,9 @@ pub fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -188,13 +204,20 @@ pub fn encode(s: &str) -> String {
 
 /// Cards whose name (or, with Scryfall's syntax like `t:dragon c:r`, anything) matches.
 pub fn search_url(query: &str) -> String {
-    format!("{API}/cards/search?q={}&unique=cards&order=name", encode(query.trim()))
+    format!(
+        "{API}/cards/search?q={}&unique=cards&order=name",
+        encode(query.trim())
+    )
 }
 
 /// Where Scryfall serves the picture of a symbol such as "W", "2/W" or "T"; None for what
 /// cannot be one.
 pub fn symbol_url(sym: &str) -> Option<String> {
-    let code: String = sym.chars().filter(|c| *c != '/').collect::<String>().to_uppercase();
+    let code: String = sym
+        .chars()
+        .filter(|c| *c != '/')
+        .collect::<String>()
+        .to_uppercase();
     let ok = !code.is_empty() && code.len() <= 8 && code.bytes().all(|b| b.is_ascii_alphanumeric());
     ok.then(|| format!("https://svgs.scryfall.io/card-symbols/{code}.svg"))
 }
@@ -210,7 +233,9 @@ pub fn card_url(id: &str) -> Option<String> {
 
 /// One card object.
 pub fn parse_card(body: &[u8]) -> Option<Card> {
-    serde_json::from_slice::<Card>(body).ok().filter(|c| !c.name().is_empty())
+    serde_json::from_slice::<Card>(body)
+        .ok()
+        .filter(|c| !c.name().is_empty())
 }
 
 /// None unless `id` looks like a Scryfall id (it goes into the path).
@@ -230,7 +255,12 @@ struct List {
 /// exact name comes first, then names starting with it.
 pub fn parse_search(body: &[u8], query: &str) -> Option<Found> {
     let list: List = serde_json::from_slice(body).ok()?;
-    let mut cards: Vec<Card> = list.data.into_iter().filter_map(|v| serde_json::from_value::<Card>(v).ok()).filter(|c| !c.name().is_empty()).collect();
+    let mut cards: Vec<Card> = list
+        .data
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<Card>(v).ok())
+        .filter(|c| !c.name().is_empty())
+        .collect();
     let q = query.trim().to_lowercase();
     cards.sort_by_cached_key(|c| {
         let n = c.name().to_lowercase();
@@ -250,7 +280,13 @@ pub fn parse_search(body: &[u8], query: &str) -> Option<Found> {
 
 pub fn parse_rulings(body: &[u8]) -> Option<Vec<Ruling>> {
     let list: List = serde_json::from_slice(body).ok()?;
-    Some(list.data.into_iter().filter_map(|v| serde_json::from_value::<Ruling>(v).ok()).filter(|r| !r.comment.is_empty()).collect())
+    Some(
+        list.data
+            .into_iter()
+            .filter_map(|v| serde_json::from_value::<Ruling>(v).ok())
+            .filter(|r| !r.comment.is_empty())
+            .collect(),
+    )
 }
 
 /// `details` of Scryfall's error object, if the body is one.
@@ -287,7 +323,10 @@ pub fn legality_text(v: &str) -> &'static str {
 
 /// "{2}{W/U}{T}" as its symbols: "2", "W/U", "T".
 pub fn symbols(cost: &str) -> Vec<&str> {
-    cost.split('{').filter_map(|p| p.split_once('}').map(|(s, _)| s)).filter(|s| !s.is_empty()).collect()
+    cost.split('{')
+        .filter_map(|p| p.split_once('}').map(|(s, _)| s))
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// "2026-12-12" stays as it is; anything else too. "wotc" is Wizards of the Coast.
@@ -301,5 +340,6 @@ pub fn ruling_source(s: &str) -> &str {
 
 pub fn capitalised(s: &str) -> String {
     let mut c = s.chars();
-    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+    c.next()
+        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }

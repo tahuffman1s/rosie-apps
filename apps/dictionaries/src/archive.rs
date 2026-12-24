@@ -22,7 +22,11 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { max_entries: 10_000, max_total: 4 << 30, max_file: 3 << 30 }
+        Limits {
+            max_entries: 10_000,
+            max_total: 4 << 30,
+            max_file: 3 << 30,
+        }
     }
 }
 
@@ -41,9 +45,9 @@ impl From<io::Error> for ArchiveError {
     /// Decoder and truncation errors mean a damaged archive; anything else is the disk.
     fn from(e: io::Error) -> ArchiveError {
         match e.kind() {
-            io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => {
-                ArchiveError::Corrupt(e.to_string())
-            }
+            io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::InvalidData
+            | io::ErrorKind::InvalidInput => ArchiveError::Corrupt(e.to_string()),
             _ => ArchiveError::Io(e),
         }
     }
@@ -94,7 +98,9 @@ impl ChanWriter {
             return Ok(());
         }
         let b = std::mem::replace(&mut self.buf, Vec::with_capacity(CHUNK));
-        self.tx.send(Ok(b)).map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "reader dropped"))
+        self.tx
+            .send(Ok(b))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "reader dropped"))
     }
 }
 
@@ -142,7 +148,10 @@ impl Read for XzReader {
                     self.rx = None;
                     if let Some(h) = self.handle.take() {
                         if h.join().is_err() {
-                            return Err(io::Error::new(io::ErrorKind::InvalidData, "xz decoder failed"));
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "xz decoder failed",
+                            ));
                         }
                     }
                     return Ok(0);
@@ -164,7 +173,10 @@ pub fn xz_reader<R: Read + Send + 'static>(r: R) -> impl Read + Send {
     let (tx, rx) = sync_channel::<io::Result<Vec<u8>>>(4);
     let handle = std::thread::spawn(move || {
         let mut input = BufReader::with_capacity(CHUNK, r);
-        let mut w = ChanWriter { tx: tx.clone(), buf: Vec::with_capacity(CHUNK) };
+        let mut w = ChanWriter {
+            tx: tx.clone(),
+            buf: Vec::with_capacity(CHUNK),
+        };
         let res = lzma_rs::xz_decompress(&mut input, &mut w);
         match res {
             Ok(()) => {
@@ -182,7 +194,12 @@ pub fn xz_reader<R: Read + Send + 'static>(r: R) -> impl Read + Send {
             }
         }
     });
-    XzReader { rx: Some(rx), cur: Vec::new(), pos: 0, handle: Some(handle) }
+    XzReader {
+        rx: Some(rx),
+        cur: Vec::new(),
+        pos: 0,
+        handle: Some(handle),
+    }
 }
 
 /// Decodes gzip (all members) as it is read.
@@ -216,7 +233,12 @@ pub fn each_tar_file<R: Read>(
             return Err(ArchiveError::TooLarge);
         }
         let path = entry.path().map_err(tar_err)?.into_owned();
-        if path.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
+        if path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
             return Err(ArchiveError::Unsafe(path.to_string_lossy().into_owned()));
         }
         let ty = entry.header().entry_type();
@@ -234,7 +256,14 @@ pub fn each_tar_file<R: Read>(
         if total > limits.max_total {
             return Err(ArchiveError::TooLarge);
         }
-        visit(&rel, size, &mut Exact { inner: &mut entry, left: size })?;
+        visit(
+            &rel,
+            size,
+            &mut Exact {
+                inner: &mut entry,
+                left: size,
+            },
+        )?;
     }
     Ok(())
 }
@@ -243,7 +272,10 @@ pub fn each_tar_file<R: Read>(
 fn tar_err(e: io::Error) -> ArchiveError {
     if e.raw_os_error().is_some() {
         ArchiveError::Io(e)
-    } else if matches!(e.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData) {
+    } else if matches!(
+        e.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
+    ) {
         ArchiveError::from(e)
     } else {
         ArchiveError::Corrupt(e.to_string())
@@ -265,7 +297,10 @@ impl Read for Exact<'_> {
         let max = buf.len().min(self.left.min(usize::MAX as u64) as usize);
         let n = self.inner.read(&mut buf[..max])?;
         if n == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated archive member"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "truncated archive member",
+            ));
         }
         self.left -= n as u64;
         Ok(n)
@@ -294,7 +329,10 @@ pub fn deb_data<R: Read + Send + 'static>(r: R) -> Result<Box<dyn Read + Send>, 
         if n < 60 || &h[58..60] != b"`\n" {
             return Err(ar_err("bad package header"));
         }
-        let name = String::from_utf8_lossy(&h[..16]).trim_end().trim_end_matches('/').to_string();
+        let name = String::from_utf8_lossy(&h[..16])
+            .trim_end()
+            .trim_end_matches('/')
+            .to_string();
         let size: u64 = std::str::from_utf8(&h[48..58])
             .ok()
             .and_then(|s| s.trim().parse().ok())
@@ -351,7 +389,13 @@ pub(crate) mod tests {
     }
 
     /// A file member with an arbitrary (even hostile) name.
-    pub fn raw_entry(b: &mut tar::Builder<Vec<u8>>, name: &str, ty: tar::EntryType, link: Option<&str>, data: &[u8]) {
+    pub fn raw_entry(
+        b: &mut tar::Builder<Vec<u8>>,
+        name: &str,
+        ty: tar::EntryType,
+        link: Option<&str>,
+        data: &[u8],
+    ) {
         let mut h = tar::Header::new_gnu();
         {
             let g = h.as_gnu_mut().unwrap();
@@ -379,7 +423,18 @@ pub(crate) mod tests {
     pub fn ar_of(members: &[(&str, &[u8])]) -> Vec<u8> {
         let mut o = b"!<arch>\n".to_vec();
         for (n, d) in members {
-            o.extend_from_slice(format!("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", n, 0, 0, 0, "100644", d.len()).as_bytes());
+            o.extend_from_slice(
+                format!(
+                    "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+                    n,
+                    0,
+                    0,
+                    0,
+                    "100644",
+                    d.len()
+                )
+                .as_bytes(),
+            );
             o.extend_from_slice(d);
             if d.len() % 2 == 1 {
                 o.push(b'\n');
@@ -415,7 +470,10 @@ pub(crate) mod tests {
 
     #[test]
     fn safe_rel_cases() {
-        assert_eq!(safe_rel(Path::new("a/b.txt")), Some(PathBuf::from("a/b.txt")));
+        assert_eq!(
+            safe_rel(Path::new("a/b.txt")),
+            Some(PathBuf::from("a/b.txt"))
+        );
         assert_eq!(safe_rel(Path::new("./a/./b")), Some(PathBuf::from("a/b")));
         assert_eq!(safe_rel(Path::new("/etc/passwd")), None);
         assert_eq!(safe_rel(Path::new("../x")), None);
@@ -441,18 +499,34 @@ pub(crate) mod tests {
         let data = rng(7, 400_000);
         let good = xz(&data);
         let mut out = Vec::new();
-        let e = xz_reader(std::io::Cursor::new(good[..good.len() / 2].to_vec())).read_to_end(&mut out).unwrap_err();
-        assert!(matches!(e.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData), "{e:?}");
+        let e = xz_reader(std::io::Cursor::new(good[..good.len() / 2].to_vec()))
+            .read_to_end(&mut out)
+            .unwrap_err();
+        assert!(
+            matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
+            ),
+            "{e:?}"
+        );
         let mut bad = good.clone();
         for b in &mut bad[..8] {
             *b ^= 0x5a;
         }
         let mut out = Vec::new();
-        assert!(xz_reader(std::io::Cursor::new(bad)).read_to_end(&mut out).is_err());
+        assert!(xz_reader(std::io::Cursor::new(bad))
+            .read_to_end(&mut out)
+            .is_err());
         let mut out = Vec::new();
-        assert!(xz_reader(std::io::Cursor::new(b"not xz at all, really".to_vec())).read_to_end(&mut out).is_err());
+        assert!(
+            xz_reader(std::io::Cursor::new(b"not xz at all, really".to_vec()))
+                .read_to_end(&mut out)
+                .is_err()
+        );
         // The error converts to Corrupt.
-        let e = xz_reader(std::io::Cursor::new(good[..good.len() / 2].to_vec())).read_to_end(&mut Vec::new()).unwrap_err();
+        let e = xz_reader(std::io::Cursor::new(good[..good.len() / 2].to_vec()))
+            .read_to_end(&mut Vec::new())
+            .unwrap_err();
         assert!(matches!(ArchiveError::from(e), ArchiveError::Corrupt(_)));
     }
 
@@ -480,7 +554,13 @@ pub(crate) mod tests {
         raw_entry(&mut b, "./", tar::EntryType::Directory, None, b"");
         raw_entry(&mut b, "./d/", tar::EntryType::Directory, None, b"");
         raw_entry(&mut b, "./d/a.txt", tar::EntryType::Regular, None, b"AAA");
-        raw_entry(&mut b, "d/link", tar::EntryType::Symlink, Some("/etc/passwd"), b"");
+        raw_entry(
+            &mut b,
+            "d/link",
+            tar::EntryType::Symlink,
+            Some("/etc/passwd"),
+            b"",
+        );
         raw_entry(&mut b, "d/hard", tar::EntryType::Link, Some("d/a.txt"), b"");
         raw_entry(&mut b, "d/dev", tar::EntryType::Char, None, b"");
         raw_entry(&mut b, "d/fifo", tar::EntryType::Fifo, None, b"");
@@ -510,25 +590,47 @@ pub(crate) mod tests {
         let mut b = tar::Builder::new(Vec::new());
         raw_entry(&mut b, "../l", tar::EntryType::Symlink, Some("x"), b"");
         let t = b.into_inner().unwrap();
-        assert!(matches!(visit_all(&t, &Limits::default()), Err(ArchiveError::Unsafe(_))));
+        assert!(matches!(
+            visit_all(&t, &Limits::default()),
+            Err(ArchiveError::Unsafe(_))
+        ));
     }
 
     #[test]
     fn limits_are_enforced() {
         let t = tar_of(&[("a", &[1u8; 100]), ("b", &[2u8; 100])]);
-        let lim = Limits { max_entries: 10, max_total: 1000, max_file: 50 };
+        let lim = Limits {
+            max_entries: 10,
+            max_total: 1000,
+            max_file: 50,
+        };
         assert!(matches!(visit_all(&t, &lim), Err(ArchiveError::TooLarge)));
-        let lim = Limits { max_entries: 10, max_total: 150, max_file: 1000 };
+        let lim = Limits {
+            max_entries: 10,
+            max_total: 150,
+            max_file: 1000,
+        };
         assert!(matches!(visit_all(&t, &lim), Err(ArchiveError::TooLarge)));
-        let lim = Limits { max_entries: 1, max_total: 1000, max_file: 1000 };
+        let lim = Limits {
+            max_entries: 1,
+            max_total: 1000,
+            max_file: 1000,
+        };
         assert!(matches!(visit_all(&t, &lim), Err(ArchiveError::TooLarge)));
-        let lim = Limits { max_entries: 2, max_total: 200, max_file: 100 };
+        let lim = Limits {
+            max_entries: 2,
+            max_total: 200,
+            max_file: 100,
+        };
         assert_eq!(visit_all(&t, &lim).unwrap().len(), 2);
         // Many tiny members.
         let many: Vec<(String, &[u8])> = (0..50).map(|i| (format!("f{i}"), &b""[..])).collect();
         let refs: Vec<(&str, &[u8])> = many.iter().map(|(n, d)| (n.as_str(), *d)).collect();
         let t = tar_of(&refs);
-        let lim = Limits { max_entries: 20, ..Limits::default() };
+        let lim = Limits {
+            max_entries: 20,
+            ..Limits::default()
+        };
         assert!(matches!(visit_all(&t, &lim), Err(ArchiveError::TooLarge)));
     }
 
@@ -546,7 +648,9 @@ pub(crate) mod tests {
     fn visitor_errors_and_cancel_propagate() {
         let t = tar_of(&[("a", b"1"), ("b", b"2")]);
         let cancel = AtomicBool::new(false);
-        let r = each_tar_file(&t[..], &Limits::default(), &cancel, &mut |_, _, _| Err(ArchiveError::TooLarge));
+        let r = each_tar_file(&t[..], &Limits::default(), &cancel, &mut |_, _, _| {
+            Err(ArchiveError::TooLarge)
+        });
         assert!(matches!(r, Err(ArchiveError::TooLarge)));
         let cancel = AtomicBool::new(true);
         let r = each_tar_file(&t[..], &Limits::default(), &cancel, &mut |_, _, _| Ok(()));
@@ -570,10 +674,23 @@ pub(crate) mod tests {
     fn deb_data_formats() {
         let t = tar_of(&[("./usr/share/x", b"odd")]);
         let ctl = xz(&tar_of(&[("./control", b"Package: x\n")]));
-        for (name, body) in [("data.tar.xz", xz(&t)), ("data.tar.xz/", xz(&t)), ("data.tar.gz", gz(&t)), ("data.tar", t.clone())] {
-            let deb = ar_of(&[("debian-binary", b"2.0\n"), ("control.tar.xz", &ctl), (name, &body)]);
+        for (name, body) in [
+            ("data.tar.xz", xz(&t)),
+            ("data.tar.xz/", xz(&t)),
+            ("data.tar.gz", gz(&t)),
+            ("data.tar", t.clone()),
+        ] {
+            let deb = ar_of(&[
+                ("debian-binary", b"2.0\n"),
+                ("control.tar.xz", &ctl),
+                (name, &body),
+            ]);
             let got = deb_files(deb).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert_eq!(got, vec![("usr/share/x".to_string(), b"odd".to_vec())], "{name}");
+            assert_eq!(
+                got,
+                vec![("usr/share/x".to_string(), b"odd".to_vec())],
+                "{name}"
+            );
         }
     }
 
@@ -586,9 +703,18 @@ pub(crate) mod tests {
             other => panic!("{:?}", other.map(|_| ())),
         }
         let deb = ar_of(&[("debian-binary", b"2.0\n"), ("control.tar.gz", &gz(&t))]);
-        assert!(matches!(deb_data(std::io::Cursor::new(deb)), Err(ArchiveError::Corrupt(_))));
-        assert!(matches!(deb_data(std::io::Cursor::new(b"garbage garbage garbage".to_vec())), Err(ArchiveError::Corrupt(_))));
-        let good = ar_of(&[("debian-binary", b"2.0\n"), ("data.tar.xz", &xz(&rng(1, 100_000)))]);
+        assert!(matches!(
+            deb_data(std::io::Cursor::new(deb)),
+            Err(ArchiveError::Corrupt(_))
+        ));
+        assert!(matches!(
+            deb_data(std::io::Cursor::new(b"garbage garbage garbage".to_vec())),
+            Err(ArchiveError::Corrupt(_))
+        ));
+        let good = ar_of(&[
+            ("debian-binary", b"2.0\n"),
+            ("data.tar.xz", &xz(&rng(1, 100_000))),
+        ]);
         // Cut in a member header, in a skipped member, and inside the data member.
         for cut in [8 + 30, 8 + 60 + 2, good.len() - 30_000] {
             let r = deb_data(std::io::Cursor::new(good[..cut].to_vec()));

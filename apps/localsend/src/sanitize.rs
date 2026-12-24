@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 /// Extensions that go to the books library.
 pub const BOOK_EXTENSIONS: &[&str] = &[
-    "epub", "pdf", "mobi", "azw", "azw3", "kfx", "fb2", "djvu", "djv", "cbz", "cbr", "txt", "rtf", "lit", "prc",
+    "epub", "pdf", "mobi", "azw", "azw3", "kfx", "fb2", "djvu", "djv", "cbz", "cbr", "txt", "rtf",
+    "lit", "prc",
 ];
 
 /// Reduce a peer-supplied file name to a safe single path component.
@@ -15,11 +16,21 @@ pub fn sanitize_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let mut s: String = base
         .chars()
-        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     s = s.trim_matches(|c| c == '.' || c == ' ').to_string();
     if s.len() > 200 {
-        let ext = s.rfind('.').map(|i| s[i..].to_string()).filter(|e| e.len() <= 16).unwrap_or_default();
+        let ext = s
+            .rfind('.')
+            .map(|i| s[i..].to_string())
+            .filter(|e| e.len() <= 16)
+            .unwrap_or_default();
         let mut cut = 200 - ext.len();
         while !s.is_char_boundary(cut) {
             cut -= 1;

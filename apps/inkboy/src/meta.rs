@@ -47,9 +47,12 @@ pub struct Details {
 impl Details {
     /// The places it was sold in, from the brackets of its name ("USA, Europe").
     pub fn region(&self) -> String {
-        let Some(open) = self.name.find('(') else { return String::new() };
+        let Some(open) = self.name.find('(') else {
+            return String::new();
+        };
         let rest = &self.name[open + 1..];
-        rest.find(')').map_or(String::new(), |e| rest[..e].to_string())
+        rest.find(')')
+            .map_or(String::new(), |e| rest[..e].to_string())
     }
 }
 
@@ -93,7 +96,11 @@ pub fn crc32(bytes: &[u8]) -> u32 {
 /// The facts in a game's file.
 pub fn file_facts(path: &Path) -> Option<FileFacts> {
     let mut bytes = Vec::new();
-    std::fs::File::open(path).ok()?.take(MAX_GAME).read_to_end(&mut bytes).ok()?;
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_GAME)
+        .read_to_end(&mut bytes)
+        .ok()?;
     let ascii = |r: std::ops::Range<usize>| -> String {
         bytes
             .get(r)
@@ -141,7 +148,11 @@ pub fn entry(list: &str, crc: u32, word: &str) -> Option<(String, String)> {
         let at = from + at;
         from = at + mark.len();
         // Only a whole checksum ("crc 1F1C08FB )", not the start of a longer word).
-        if list[from..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+        if list[from..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        {
             continue;
         }
         let start = list[..at].rfind("game (").unwrap_or(0);
@@ -153,7 +164,12 @@ pub fn entry(list: &str, crc: u32, word: &str) -> Option<(String, String)> {
             })
         };
         if let Some(v) = value(word) {
-            return Some((value("comment").or_else(|| value("name")).unwrap_or_default(), v));
+            return Some((
+                value("comment")
+                    .or_else(|| value("name"))
+                    .unwrap_or_default(),
+                v,
+            ));
         }
     }
     None
@@ -260,9 +276,15 @@ mod tests {
     fn a_game_is_found_by_its_checksum() {
         assert_eq!(
             entry(DEV, 0x1F1C08FB, "developer"),
-            Some(("Pokemon - Emerald Version (USA, Europe)".into(), "Game Freak".into()))
+            Some((
+                "Pokemon - Emerald Version (USA, Europe)".into(),
+                "Game Freak".into()
+            ))
         );
-        assert_eq!(entry(USERS, 0x1F1C08FB, "users").map(|e| e.1), Some("5".into()));
+        assert_eq!(
+            entry(USERS, 0x1F1C08FB, "users").map(|e| e.1),
+            Some("5".into())
+        );
         assert_eq!(entry(DEV, 0x12345678, "developer"), None);
     }
 
@@ -280,11 +302,22 @@ mod tests {
         let asked = std::cell::Cell::new(0);
         let get = |url: &str, _: usize| -> Result<Vec<u8>, NetError> {
             asked.set(asked.get() + 1);
-            assert!(url.contains("Nintendo%20-%20Game%20Boy%20Advance.dat"), "{url}");
-            Ok(if url.contains("/maxusers/") { USERS } else { DEV }.as_bytes().to_vec())
+            assert!(
+                url.contains("Nintendo%20-%20Game%20Boy%20Advance.dat"),
+                "{url}"
+            );
+            Ok(if url.contains("/maxusers/") {
+                USERS
+            } else {
+                DEV
+            }
+            .as_bytes()
+            .to_vec())
         };
         let found = look_up(&dir, &game, 0x1F1C08FB, art::CLOCK_SET_AFTER + 10, &get);
-        let Lookup::Found(d) = found else { panic!("{found:?}") };
+        let Lookup::Found(d) = found else {
+            panic!("{found:?}")
+        };
         assert_eq!(d.developer, "Game Freak");
         assert_eq!(d.players, "5");
         assert_eq!(d.year, "");
@@ -292,8 +325,14 @@ mod tests {
         assert_eq!(asked.get(), 5);
         // Kept: not fetched again.
         let none = |_: &str, _: usize| -> Result<Vec<u8>, NetError> { Err(NetError::Offline) };
-        assert!(matches!(look_up(&dir, &game, 0x1F1C08FB, art::now_s(), &none), Lookup::Found(_)));
-        assert_eq!(look_up(&dir, &game, 0x0BAD0BAD, art::now_s(), &none), Lookup::NotFound);
+        assert!(matches!(
+            look_up(&dir, &game, 0x1F1C08FB, art::now_s(), &none),
+            Lookup::Found(_)
+        ));
+        assert_eq!(
+            look_up(&dir, &game, 0x0BAD0BAD, art::now_s(), &none),
+            Lookup::NotFound
+        );
         let _ = std::fs::remove_dir_all(&dir);
         let gone = look_up(&dir, &game, 0x1F1C08FB, art::now_s(), &none);
         assert_eq!(gone, Lookup::Offline);

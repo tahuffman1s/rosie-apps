@@ -22,7 +22,10 @@ pub enum NetError {
     ClockNotSet,
     Timeout,
     /// The server answered with an error status (`reason` from Open-Meteo's error body).
-    Http { status: u16, reason: Option<String> },
+    Http {
+        status: u16,
+        reason: Option<String>,
+    },
     TooLarge,
     Tls(String),
     Other(String),
@@ -56,7 +59,9 @@ pub trait Transport: Send + Sync {
 
 /// The device's unix time now (0 if the system clock is before 1970).
 pub fn system_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// The real transport: ureq with rustls.
@@ -74,7 +79,11 @@ impl UreqTransport {
     /// An agent with 10 s connect, 20 s read and 30 s overall timeouts.
     pub fn new() -> UreqTransport {
         let agent = ureq::AgentBuilder::new()
-            .user_agent(concat!("rosie-weather/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)"))
+            .user_agent(concat!(
+                "rosie-weather/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/tahuffman1s/rosie-apps)"
+            ))
             .timeout_connect(Duration::from_secs(10))
             .timeout_read(Duration::from_secs(20))
             .timeout(Duration::from_secs(30))
@@ -86,18 +95,31 @@ impl UreqTransport {
 /// Read at most `max` bytes; None when there is more.
 fn read_bounded(r: impl Read, max: usize) -> Result<Option<Vec<u8>>, NetError> {
     let mut v = Vec::new();
-    r.take(max as u64 + 1).read_to_end(&mut v).map_err(|e| classify_text(&e.to_string(), system_unix()))?;
+    r.take(max as u64 + 1)
+        .read_to_end(&mut v)
+        .map_err(|e| classify_text(&e.to_string(), system_unix()))?;
     Ok((v.len() <= max).then_some(v))
 }
 
 /// Whether error text looks like a TLS / certificate problem.
 fn is_tls_text(lower: &str) -> bool {
-    ["certificate", "tls", "handshake", "notvalidyet", "expired", "not valid"].iter().any(|k| lower.contains(k))
+    [
+        "certificate",
+        "tls",
+        "handshake",
+        "notvalidyet",
+        "expired",
+        "not valid",
+    ]
+    .iter()
+    .any(|k| lower.contains(k))
 }
 
 /// Whether error text looks like a certificate-date problem (what a wrong clock causes).
 fn is_cert_date_text(lower: &str) -> bool {
-    ["notvalidyet", "expired", "not valid"].iter().any(|k| lower.contains(k))
+    ["notvalidyet", "expired", "not valid"]
+        .iter()
+        .any(|k| lower.contains(k))
 }
 
 /// Classify an error from its text alone (timeouts, TLS, anything else).
@@ -118,7 +140,14 @@ fn classify_text(text: &str, unix: i64) -> NetError {
 /// Map a ureq transport failure (kind and message) to a [`NetError`].
 fn classify_transport(kind: ureq::ErrorKind, text: &str, unix: i64) -> NetError {
     match classify_text(text, unix) {
-        NetError::Other(_) if matches!(kind, ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed) => NetError::Offline,
+        NetError::Other(_)
+            if matches!(
+                kind,
+                ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed
+            ) =>
+        {
+            NetError::Offline
+        }
         e => e,
     }
 }
@@ -127,8 +156,13 @@ fn classify_transport(kind: ureq::ErrorKind, text: &str, unix: i64) -> NetError 
 fn map_ureq(e: ureq::Error) -> NetError {
     match e {
         ureq::Error::Status(status, resp) => {
-            let body = read_bounded(resp.into_reader(), MAX_ERROR_BODY).ok().flatten();
-            NetError::Http { status, reason: body.and_then(|b| api::parse_api_error(&b)) }
+            let body = read_bounded(resp.into_reader(), MAX_ERROR_BODY)
+                .ok()
+                .flatten();
+            NetError::Http {
+                status,
+                reason: body.and_then(|b| api::parse_api_error(&b)),
+            }
         }
         ureq::Error::Transport(t) => classify_transport(t.kind(), &t.to_string(), system_unix()),
     }
@@ -206,22 +240,34 @@ fn same_place(a: &Place, b: &Place) -> bool {
     crate::cache::file_name(a) == crate::cache::file_name(b)
 }
 
-fn fetch_forecast(t: &dyn Transport, now: &dyn Fn() -> i64, place: &Place) -> Result<Forecast, FetchError> {
+fn fetch_forecast(
+    t: &dyn Transport,
+    now: &dyn Fn() -> i64,
+    place: &Place,
+) -> Result<Forecast, FetchError> {
     if !clock_is_set(now()) {
         return Err(FetchError::Net(NetError::ClockNotSet));
     }
-    let bytes = t.get(&api::forecast_url(place), MAX_BODY).map_err(FetchError::Net)?;
+    let bytes = t
+        .get(&api::forecast_url(place), MAX_BODY)
+        .map_err(FetchError::Net)?;
     api::parse_forecast(&bytes, place, now()).map_err(FetchError::Api)
 }
 
-fn fetch_search(t: &dyn Transport, now: &dyn Fn() -> i64, query: &str) -> Result<Vec<Place>, FetchError> {
+fn fetch_search(
+    t: &dyn Transport,
+    now: &dyn Fn() -> i64,
+    query: &str,
+) -> Result<Vec<Place>, FetchError> {
     if query.trim().is_empty() {
         return Ok(Vec::new());
     }
     if !clock_is_set(now()) {
         return Err(FetchError::Net(NetError::ClockNotSet));
     }
-    let bytes = t.get(&api::geocode_url(query), MAX_GEO_BODY).map_err(FetchError::Net)?;
+    let bytes = t
+        .get(&api::geocode_url(query), MAX_GEO_BODY)
+        .map_err(FetchError::Net)?;
     api::parse_geocode(&bytes).map_err(FetchError::Api)
 }
 
@@ -229,7 +275,13 @@ impl Worker {
     /// A worker using `transport`, with `now` giving the device's unix time.
     pub fn new(transport: Arc<dyn Transport>, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> Worker {
         let (tx, rx) = channel();
-        Worker { transport, now, tx, rx: Mutex::new(rx), state: Mutex::new(State::default()) }
+        Worker {
+            transport,
+            now,
+            tx,
+            rx: Mutex::new(rx),
+            state: Mutex::new(State::default()),
+        }
     }
 
     /// A worker with the real transport and system clock.
@@ -260,10 +312,20 @@ impl Worker {
         }
         let (t, now, tx) = (self.transport.clone(), self.now.clone(), self.tx.clone());
         let p = place.clone();
-        self.spawn(move || {
-            let r = fetch_forecast(t.as_ref(), now.as_ref(), &p);
-            let _ = tx.send(Msg::Forecast(p, r));
-        }, || Msg::Forecast(place, Err(FetchError::Net(NetError::Other("could not start a thread".into())))));
+        self.spawn(
+            move || {
+                let r = fetch_forecast(t.as_ref(), now.as_ref(), &p);
+                let _ = tx.send(Msg::Forecast(p, r));
+            },
+            || {
+                Msg::Forecast(
+                    place,
+                    Err(FetchError::Net(NetError::Other(
+                        "could not start a thread".into(),
+                    ))),
+                )
+            },
+        );
         true
     }
 
@@ -276,16 +338,31 @@ impl Worker {
         };
         let (t, now, tx) = (self.transport.clone(), self.now.clone(), self.tx.clone());
         let q = query.clone();
-        self.spawn(move || {
-            let r = fetch_search(t.as_ref(), now.as_ref(), &q);
-            let _ = tx.send(Msg::Search(seq, q, r));
-        }, || Msg::Search(seq, query, Err(FetchError::Net(NetError::Other("could not start a thread".into())))));
+        self.spawn(
+            move || {
+                let r = fetch_search(t.as_ref(), now.as_ref(), &q);
+                let _ = tx.send(Msg::Search(seq, q, r));
+            },
+            || {
+                Msg::Search(
+                    seq,
+                    query,
+                    Err(FetchError::Net(NetError::Other(
+                        "could not start a thread".into(),
+                    ))),
+                )
+            },
+        );
         true
     }
 
     /// Run `work` on a new thread; if no thread can be made, report `failed()` instead.
     fn spawn(&self, work: impl FnOnce() + Send + 'static, failed: impl FnOnce() -> Msg) {
-        if std::thread::Builder::new().name("weather-net".into()).spawn(work).is_err() {
+        if std::thread::Builder::new()
+            .name("weather-net".into())
+            .spawn(work)
+            .is_err()
+        {
             let _ = self.tx.send(failed());
         }
     }
@@ -321,7 +398,6 @@ impl Worker {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,16 +408,34 @@ mod tests {
         let kind = ureq::ErrorKind::Io;
         let msg = "invalid peer certificate: NotValidYet";
         assert_eq!(classify_transport(kind, msg, 0), NetError::ClockNotSet);
-        assert!(matches!(classify_transport(kind, msg, SANE_UNIX + 1), NetError::Tls(_)));
-        assert!(matches!(classify_transport(kind, "invalid peer certificate: UnknownIssuer", 0), NetError::Tls(_)));
+        assert!(matches!(
+            classify_transport(kind, msg, SANE_UNIX + 1),
+            NetError::Tls(_)
+        ));
+        assert!(matches!(
+            classify_transport(kind, "invalid peer certificate: UnknownIssuer", 0),
+            NetError::Tls(_)
+        ));
     }
 
     #[test]
     fn classify_offline_and_timeout() {
-        assert_eq!(classify_transport(ureq::ErrorKind::Dns, "dns failed", SANE_UNIX), NetError::Offline);
-        assert_eq!(classify_transport(ureq::ErrorKind::ConnectionFailed, "refused", SANE_UNIX), NetError::Offline);
-        assert_eq!(classify_transport(ureq::ErrorKind::Io, "timed out reading response", SANE_UNIX), NetError::Timeout);
-        assert!(matches!(classify_transport(ureq::ErrorKind::BadStatus, "weird", SANE_UNIX), NetError::Other(_)));
+        assert_eq!(
+            classify_transport(ureq::ErrorKind::Dns, "dns failed", SANE_UNIX),
+            NetError::Offline
+        );
+        assert_eq!(
+            classify_transport(ureq::ErrorKind::ConnectionFailed, "refused", SANE_UNIX),
+            NetError::Offline
+        );
+        assert_eq!(
+            classify_transport(ureq::ErrorKind::Io, "timed out reading response", SANE_UNIX),
+            NetError::Timeout
+        );
+        assert!(matches!(
+            classify_transport(ureq::ErrorKind::BadStatus, "weird", SANE_UNIX),
+            NetError::Other(_)
+        ));
     }
 
     #[test]

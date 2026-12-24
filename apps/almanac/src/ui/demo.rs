@@ -7,7 +7,9 @@ use rosie_app::AppEnv;
 use super::{AlmanacApp, Screen};
 use crate::day::unix;
 
-pub const SCENES: [&str; 8] = ["day", "summer", "south", "polar", "noplace", "noclock", "month", "places"];
+pub const SCENES: [&str; 8] = [
+    "day", "summer", "south", "polar", "noplace", "noclock", "month", "places",
+];
 
 pub fn scene(env: &AppEnv, name: &str) -> AlmanacApp {
     let mut app = AlmanacApp::from_env(env);

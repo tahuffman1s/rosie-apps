@@ -13,7 +13,12 @@ pub struct RawKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
-    Press { key: LogicalKey, kind: PressKind, action: Action, time_ms: u64 },
+    Press {
+        key: LogicalKey,
+        kind: PressKind,
+        action: Action,
+        time_ms: u64,
+    },
     /// A code that maps to no logical key.
     Unknown { code: u16, time_ms: u64 },
 }
@@ -26,8 +31,19 @@ struct KeyState {
     pending_short: Option<u64>,
 }
 
-fn make_press(map: &Keymap, ctx: Context, key: LogicalKey, kind: PressKind, time_ms: u64) -> Output {
-    Output::Press { key, kind, action: map.action(ctx, key, kind), time_ms }
+fn make_press(
+    map: &Keymap,
+    ctx: Context,
+    key: LogicalKey,
+    kind: PressKind,
+    time_ms: u64,
+) -> Output {
+    Output::Press {
+        key,
+        kind,
+        action: map.action(ctx, key, kind),
+        time_ms,
+    }
 }
 
 /// Feed events with `feed`, and call `tick` with the current time while waiting (the
@@ -41,7 +57,11 @@ pub struct Resolver {
 
 impl Resolver {
     pub fn new(map: Keymap, ctx: Context) -> Self {
-        Resolver { map, ctx, state: HashMap::new() }
+        Resolver {
+            map,
+            ctx,
+            state: HashMap::new(),
+        }
     }
 
     pub fn keymap(&self) -> &Keymap {
@@ -62,7 +82,14 @@ impl Resolver {
 
     pub fn feed(&mut self, ev: RawKey) -> Vec<Output> {
         let Some(key) = LogicalKey::from_code(ev.code) else {
-            return if ev.down { vec![Output::Unknown { code: ev.code, time_ms: ev.time_ms }] } else { vec![] };
+            return if ev.down {
+                vec![Output::Unknown {
+                    code: ev.code,
+                    time_ms: ev.time_ms,
+                }]
+            } else {
+                vec![]
+            };
         };
         let mut out = self.tick(ev.time_ms);
         let dbl = self.map.double_bound(self.ctx, key);
@@ -77,7 +104,9 @@ impl Resolver {
             st.down_at = Some(ev.time_ms);
             st.long_fired = false;
             st.second = dbl
-                && st.pending_short.is_some_and(|t| ev.time_ms.saturating_sub(t) <= window);
+                && st
+                    .pending_short
+                    .is_some_and(|t| ev.time_ms.saturating_sub(t) <= window);
             if st.second {
                 st.pending_short = None;
             }
@@ -120,7 +149,9 @@ impl Resolver {
             }
         }
         due.sort_by_key(|d| (d.0, d.1));
-        due.into_iter().map(|(t, k, kind)| self.press(k, kind, t)).collect()
+        due.into_iter()
+            .map(|(t, k, kind)| self.press(k, kind, t))
+            .collect()
     }
 
     /// Earliest time at which `tick` will produce something, if any.
@@ -130,8 +161,14 @@ impl Resolver {
         self.state
             .values()
             .flat_map(|st| {
-                let a = st.down_at.filter(|_| !st.long_fired && !st.second).map(|t| t + long_ms);
-                let b = st.pending_short.filter(|_| st.down_at.is_none()).map(|t| t + window + 1);
+                let a = st
+                    .down_at
+                    .filter(|_| !st.long_fired && !st.second)
+                    .map(|t| t + long_ms);
+                let b = st
+                    .pending_short
+                    .filter(|_| st.down_at.is_none())
+                    .map(|t| t + window + 1);
                 [a, b]
             })
             .flatten()
@@ -159,7 +196,13 @@ const HISTORY: usize = 8;
 
 impl TestView {
     pub fn new(map: Keymap, ctx: Context) -> Self {
-        TestView { res: Resolver::new(map, ctx), last: None, history: Vec::new(), raw: None, count: 0 }
+        TestView {
+            res: Resolver::new(map, ctx),
+            last: None,
+            history: Vec::new(),
+            raw: None,
+            count: 0,
+        }
     }
 
     pub fn resolver_mut(&mut self) -> &mut Resolver {
@@ -212,7 +255,9 @@ impl TestView {
 
     pub fn describe(o: &Output) -> TestLine {
         match *o {
-            Output::Press { key, kind, action, .. } => TestLine {
+            Output::Press {
+                key, kind, action, ..
+            } => TestLine {
                 title: format!("{} ({} press)", key.name(), kind.name()),
                 detail: if action == Action::None {
                     "does nothing".to_string()
@@ -230,7 +275,10 @@ impl TestView {
     pub fn headline(&self) -> TestLine {
         match &self.last {
             Some(o) => Self::describe(o),
-            None => TestLine { title: "Press a key".into(), detail: String::new() },
+            None => TestLine {
+                title: "Press a key".into(),
+                detail: String::new(),
+            },
         }
     }
 }

@@ -80,7 +80,10 @@ pub struct Hit {
 /// Where the titles in order are.
 enum Titles {
     /// `count` u32 entry indexes at `pos` in the file.
-    File { pos: u64, count: u32 },
+    File {
+        pos: u64,
+        count: u32,
+    },
     Mem(Vec<u8>),
     None,
 }
@@ -138,7 +141,8 @@ impl Zim {
         let file = File::open(path)?;
         let len = file.metadata()?.len();
         let mut h = [0u8; 80];
-        file.read_exact_at(&mut h, 0).map_err(|_| ZimError::Format("too short to be a ZIM file"))?;
+        file.read_exact_at(&mut h, 0)
+            .map_err(|_| ZimError::Format("too short to be a ZIM file"))?;
         if u32le(&h) != MAGIC {
             return Err(ZimError::Format("not a ZIM file"));
         }
@@ -147,10 +151,20 @@ impl Zim {
             return Err(ZimError::Format("a ZIM version this app does not read"));
         }
         let (entries, clusters) = (u32le(&h[24..]), u32le(&h[28..]));
-        let (path_ptr, title_ptr, cluster_ptr, mime_pos) = (u64le(&h[32..]), u64le(&h[40..]), u64le(&h[48..]), u64le(&h[56..]));
+        let (path_ptr, title_ptr, cluster_ptr, mime_pos) = (
+            u64le(&h[32..]),
+            u64le(&h[40..]),
+            u64le(&h[48..]),
+            u64le(&h[56..]),
+        );
         let main = u32le(&h[64..]);
-        if path_ptr.saturating_add(entries as u64 * 8) > len || cluster_ptr.saturating_add(clusters as u64 * 8) > len || mime_pos >= len {
-            return Err(ZimError::Format("the file is cut short (an unfinished download?)"));
+        if path_ptr.saturating_add(entries as u64 * 8) > len
+            || cluster_ptr.saturating_add(clusters as u64 * 8) > len
+            || mime_pos >= len
+        {
+            return Err(ZimError::Format(
+                "the file is cut short (an unfinished download?)",
+            ));
         }
         // The MIME list: zero-terminated names up to an empty one. It ends where the first
         // directory entry or list begins, which is never far.
@@ -192,17 +206,29 @@ impl Zim {
                 return t;
             }
         }
-        if title_ptr != 0 && title_ptr != u64::MAX && title_ptr.saturating_add(self.entries as u64 * 4) <= self.len {
-            return Titles::File { pos: title_ptr, count: self.entries };
+        if title_ptr != 0
+            && title_ptr != u64::MAX
+            && title_ptr.saturating_add(self.entries as u64 * 4) <= self.len
+        {
+            return Titles::File {
+                pos: title_ptr,
+                count: self.entries,
+            };
         }
-        self.listing("listing/titleOrdered/v0").unwrap_or(Titles::None)
+        self.listing("listing/titleOrdered/v0")
+            .unwrap_or(Titles::None)
     }
 
     fn listing(&self, path: &str) -> Option<Titles> {
         let e = self.find(b'X', path)?;
-        let Kind::Content { cluster, blob } = e.kind else { return None };
+        let Kind::Content { cluster, blob } = e.kind else {
+            return None;
+        };
         match self.stored_blob(cluster, blob).ok()? {
-            Some((pos, len)) => Some(Titles::File { pos, count: (len / 4) as u32 }),
+            Some((pos, len)) => Some(Titles::File {
+                pos,
+                count: (len / 4) as u32,
+            }),
             None => self.read(&e).ok().map(Titles::Mem),
         }
     }
@@ -226,7 +252,9 @@ impl Zim {
 
     fn bytes(&self, pos: u64, n: usize) -> Res<Vec<u8>> {
         if pos.saturating_add(n as u64) > self.len {
-            return Err(ZimError::Format("the file is cut short (an unfinished download?)"));
+            return Err(ZimError::Format(
+                "the file is cut short (an unfinished download?)",
+            ));
         }
         let mut b = vec![0u8; n];
         self.file.read_exact_at(&mut b, pos)?;
@@ -252,15 +280,32 @@ impl Zim {
             let (kind, at) = match mime {
                 MIME_REDIRECT => (Kind::Redirect(u32le(&b[8..])), 12),
                 0xfffd | 0xfffe => (Kind::Other, 8),
-                _ if b.len() >= 16 => (Kind::Content { cluster: u32le(&b[8..]), blob: u32le(&b[12..]) }, 16),
+                _ if b.len() >= 16 => (
+                    Kind::Content {
+                        cluster: u32le(&b[8..]),
+                        blob: u32le(&b[12..]),
+                    },
+                    16,
+                ),
                 _ => return Err(ZimError::Format("a broken directory entry")),
             };
             let rest = &b[at.min(b.len())..];
             let mut parts = rest.splitn(3, |c| *c == 0);
             if let (Some(p), Some(t), Some(_)) = (parts.next(), parts.next(), parts.next()) {
                 let path = String::from_utf8_lossy(p).into_owned();
-                let title = if t.is_empty() { path.clone() } else { String::from_utf8_lossy(t).into_owned() };
-                return Ok(Entry { index, ns, path, title, mime, kind });
+                let title = if t.is_empty() {
+                    path.clone()
+                } else {
+                    String::from_utf8_lossy(t).into_owned()
+                };
+                return Ok(Entry {
+                    index,
+                    ns,
+                    path,
+                    title,
+                    mime,
+                    kind,
+                });
             }
             if take < want || want >= 64 << 10 {
                 return Err(ZimError::Format("a broken directory entry"));
@@ -322,8 +367,13 @@ impl Zim {
 
     /// The page the file opens with.
     pub fn main_page(&self) -> Option<Entry> {
-        let e = if self.main != NONE { self.entry(self.main).ok() } else { None };
-        e.or_else(|| self.find(b'W', "mainPage")).and_then(|e| self.resolve(e))
+        let e = if self.main != NONE {
+            self.entry(self.main).ok()
+        } else {
+            None
+        };
+        e.or_else(|| self.find(b'W', "mainPage"))
+            .and_then(|e| self.resolve(e))
     }
 
     /// A metadata value (`Title`, `Description`, `Language`, `Date`, `Name`, `Flavour`, ...).
@@ -336,7 +386,8 @@ impl Zim {
     /// The number of articles, as the file's own counter has it.
     pub fn article_count(&self) -> Option<u64> {
         let c = self.metadata("Counter")?;
-        c.split(';').find_map(|kv| kv.trim().strip_prefix("text/html=")?.trim().parse().ok())
+        c.split(';')
+            .find_map(|kv| kv.trim().strip_prefix("text/html=")?.trim().parse().ok())
     }
 
     // ---------------------------------------------------------------- clusters
@@ -347,7 +398,9 @@ impl Zim {
         }
         let pos = u64le(&self.bytes(self.cluster_ptr + cluster as u64 * 8, 8)?);
         if pos >= self.len {
-            return Err(ZimError::Format("the file is cut short (an unfinished download?)"));
+            return Err(ZimError::Format(
+                "the file is cut short (an unfinished download?)",
+            ));
         }
         Ok(pos)
     }
@@ -384,9 +437,16 @@ impl Zim {
         }
         let pos = self.cluster_pos(cluster)?;
         let info = self.bytes(pos, 1)?[0];
-        let from = BufReader::with_capacity(64 << 10, At { file: &self.file, pos: pos + 1 });
+        let from = BufReader::with_capacity(
+            64 << 10,
+            At {
+                file: &self.file,
+                pos: pos + 1,
+            },
+        );
         let mut data = Vec::new();
-        const BROKEN: ZimError = ZimError::Format("a cluster could not be unpacked (a damaged file?)");
+        const BROKEN: ZimError =
+            ZimError::Format("a cluster could not be unpacked (a damaged file?)");
         match info & 0x0f {
             4 => {
                 // An xz stream does not say where it ends to this decoder: give it the
@@ -395,17 +455,37 @@ impl Zim {
                 if cluster + 1 < self.clusters {
                     ends.push(self.cluster_pos(cluster + 1)?);
                 }
-                let end = ends.into_iter().filter(|e| *e > pos).min().unwrap_or(self.len);
+                let end = ends
+                    .into_iter()
+                    .filter(|e| *e > pos)
+                    .min()
+                    .unwrap_or(self.len);
                 let mut from = from.take(end - pos - 1);
-                lzma_rs::xz_decompress(&mut from, &mut Limited { out: &mut data, room: MAX_CLUSTER }).map_err(|_| BROKEN)?;
+                lzma_rs::xz_decompress(
+                    &mut from,
+                    &mut Limited {
+                        out: &mut data,
+                        room: MAX_CLUSTER,
+                    },
+                )
+                .map_err(|_| BROKEN)?;
             }
             5 => {
                 let d = ruzstd::decoding::StreamingDecoder::new(from).map_err(|_| BROKEN)?;
-                d.take(MAX_CLUSTER).read_to_end(&mut data).map_err(|_| BROKEN)?;
+                d.take(MAX_CLUSTER)
+                    .read_to_end(&mut data)
+                    .map_err(|_| BROKEN)?;
             }
-            _ => return Err(ZimError::Format("a kind of compression this app does not read")),
+            _ => {
+                return Err(ZimError::Format(
+                    "a kind of compression this app does not read",
+                ))
+            }
         }
-        let c = Rc::new(Cluster { data, wide: info & 0x10 != 0 });
+        let c = Rc::new(Cluster {
+            data,
+            wide: info & 0x10 != 0,
+        });
         let mut kept = self.kept.borrow_mut();
         if kept.len() >= KEPT {
             kept.remove(0);
@@ -416,7 +496,9 @@ impl Zim {
 
     /// The content of an entry (which must not be a redirect: [`Zim::resolve`] first).
     pub fn read(&self, e: &Entry) -> Res<Vec<u8>> {
-        let Kind::Content { cluster, blob } = e.kind else { return Err(ZimError::Format("an entry without content")) };
+        let Kind::Content { cluster, blob } = e.kind else {
+            return Err(ZimError::Format("an entry without content"));
+        };
         if let Some((pos, len)) = self.stored_blob(cluster, blob)? {
             if len > MAX_CLUSTER {
                 return Err(ZimError::Format("too large to show"));
@@ -427,7 +509,11 @@ impl Zim {
         let size = if c.wide { 8usize } else { 4 };
         let off = |i: usize| -> Option<usize> {
             let b = c.data.get(i * size..(i + 1) * size)?;
-            Some(if c.wide { u64le(b) as usize } else { u32le(b) as usize })
+            Some(if c.wide {
+                u64le(b) as usize
+            } else {
+                u32le(b) as usize
+            })
         };
         match (off(blob as usize), off(blob as usize + 1)) {
             (Some(a), Some(b)) if a <= b && b <= c.data.len() => Ok(c.data[a..b].to_vec()),
@@ -455,7 +541,11 @@ impl Zim {
     }
 
     fn article_ns(&self) -> u8 {
-        if self.new_ns { b'C' } else { b'A' }
+        if self.new_ns {
+            b'C'
+        } else {
+            b'A'
+        }
     }
 
     /// First place in the title order whose (namespace, title) is not below the given one.
@@ -463,7 +553,10 @@ impl Zim {
         let (mut lo, mut hi) = (0u32, self.title_count());
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let below = self.title_at(mid).and_then(|i| self.entry(i).ok()).is_some_and(|e| (e.ns, e.title.as_bytes()) < (ns, title));
+            let below = self
+                .title_at(mid)
+                .and_then(|i| self.entry(i).ok())
+                .is_some_and(|e| (e.ns, e.title.as_bytes()) < (ns, title));
             if below {
                 lo = mid + 1;
             } else {
@@ -483,11 +576,19 @@ impl Zim {
         }
         let cap = |s: &str| {
             let mut c = s.chars();
-            c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+            c.next()
+                .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
         };
         let words = p.split(' ').map(cap).collect::<Vec<_>>().join(" ");
         let mut tried: Vec<String> = Vec::new();
-        for v in [p.to_string(), cap(p), cap(&p.to_lowercase()), words, p.to_lowercase(), p.to_uppercase()] {
+        for v in [
+            p.to_string(),
+            cap(p),
+            cap(&p.to_lowercase()),
+            words,
+            p.to_lowercase(),
+            p.to_uppercase(),
+        ] {
             if !tried.contains(&v) {
                 tried.push(v);
             }
@@ -497,13 +598,19 @@ impl Zim {
         for v in &tried {
             let mut i = self.title_bound(ns, v.as_bytes());
             while out.len() < max && i < self.title_count() {
-                let Some(e) = self.title_at(i).and_then(|n| self.entry(n).ok()) else { break };
+                let Some(e) = self.title_at(i).and_then(|n| self.entry(n).ok()) else {
+                    break;
+                };
                 if e.ns != ns || !e.title.starts_with(v.as_str()) {
                     break;
                 }
-                let article = self.front_only || matches!(e.kind, Kind::Redirect(_)) || self.is_article(&e);
+                let article =
+                    self.front_only || matches!(e.kind, Kind::Redirect(_)) || self.is_article(&e);
                 if article && !out.iter().any(|h| h.index == e.index) {
-                    out.push(Hit { index: e.index, title: e.title });
+                    out.push(Hit {
+                        index: e.index,
+                        title: e.title,
+                    });
                 }
                 i += 1;
             }
@@ -517,7 +624,11 @@ impl Zim {
     /// An article picked by `seed`: any of the front articles when the file lists them.
     pub fn random(&self, seed: u64) -> Option<Entry> {
         let ns = self.article_ns();
-        let (lo, hi) = if self.front_only { (0, self.title_count()) } else { (self.title_bound(ns, b""), self.title_bound(ns + 1, b"")) };
+        let (lo, hi) = if self.front_only {
+            (0, self.title_count())
+        } else {
+            (self.title_bound(ns, b""), self.title_bound(ns + 1, b""))
+        };
         if hi <= lo {
             return None;
         }
@@ -528,7 +639,9 @@ impl Zim {
             s ^= s >> 7;
             s ^= s << 17;
             let i = lo + (s % (hi - lo) as u64) as u32;
-            let Some(e) = self.title_at(i).and_then(|n| self.entry(n).ok()) else { continue };
+            let Some(e) = self.title_at(i).and_then(|n| self.entry(n).ok()) else {
+                continue;
+            };
             if matches!(e.kind, Kind::Content { .. }) && self.is_article(&e) {
                 return Some(e);
             }

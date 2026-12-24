@@ -26,7 +26,6 @@ pub const COLS: usize = W / TILE;
 pub const ROWS: usize = H / TILE;
 pub const N: usize = COLS * ROWS;
 
-
 /// Whose dots: nothing (the ink around the islands), the floor, a mark on the floor.
 const VOID: u8 = 0;
 const FLOOR: u8 = 1;
@@ -258,7 +257,11 @@ impl Raster {
     /// Greys as blue noise (no grid of rows and columns), or as the ordered pattern.
     /// What is drawn next is in the new dots.
     pub fn set_blue(&mut self, blue: bool) {
-        let pattern = if blue { tusche::Pattern::blue(32, 1).clamped(8, 248) } else { tusche::Pattern::bayer4() };
+        let pattern = if blue {
+            tusche::Pattern::blue(32, 1).clamped(8, 248)
+        } else {
+            tusche::Pattern::bayer4()
+        };
         (self.steps, self.side) = (steps_of(&pattern), pattern.width());
     }
 
@@ -706,7 +709,10 @@ impl Raster {
         self.plate(x, y, w, h, plate, id);
         let mut gx = x + 3 * scale;
         for ch in s.chars() {
-            for (row, bits) in tusche::font::GLYPHS[crate::text::index(ch)].iter().enumerate() {
+            for (row, bits) in tusche::font::GLYPHS[crate::text::index(ch)]
+                .iter()
+                .enumerate()
+            {
                 for col in 0..6 {
                     let bold = (*bits as u16) << 1 | *bits as u16;
                     if bold & (0x20 >> col) != 0 {

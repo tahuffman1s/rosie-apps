@@ -24,7 +24,9 @@ pub fn width(s: &str, scale: i32) -> i32 {
 /// One line with its top left corner at (x, y); every dot of the letters `scale` panel
 /// dots square, doubled sideways (bold). Drawn by Tusche's canvas, on this one's dots.
 pub fn line(c: &mut Canvas, s: &str, x: i32, y: i32, scale: i32, grey: u8) {
-    tusche_rosie::on(c, |t| t.text(&FONT, s, x, y, Style::bold(scale), Ink::Grey(grey)));
+    tusche_rosie::on(c, |t| {
+        t.text(&FONT, s, x, y, Style::bold(scale), Ink::Grey(grey))
+    });
 }
 
 /// A line in the middle of `r`.

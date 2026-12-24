@@ -97,18 +97,30 @@ const FILE_2: &str = "tap 400 510\n";
 #[test]
 fn the_practice_room_is_played_left_and_gone_on_with() {
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}{RIGHT}key home\n")).0, 0);
+    assert_eq!(
+        run(d.path(), &format!("{BOOT}{OPEN}{RIGHT}key home\n")).0,
+        0
+    );
     let first = left_at(d.path(), PRACTICE_KEY);
     let (start, moved) = (figure(&untouched()), figure(&first));
     // Held for 0.6 s: about 36 pictures, a dot each.
     assert_eq!(moved.1, start.1);
-    assert!((34..=40).contains(&(moved.0 - start.0)), "{start:?} -> {moved:?}");
-    assert_eq!(Settings::load(&d.path().join("data")).last.as_deref(), Some(PRACTICE_KEY));
+    assert!(
+        (34..=40).contains(&(moved.0 - start.0)),
+        "{start:?} -> {moved:?}"
+    );
+    assert_eq!(
+        Settings::load(&d.path().join("data")).last.as_deref(),
+        Some(PRACTICE_KEY)
+    );
     let meta = saves(d.path(), PRACTICE_KEY).meta();
     assert!(meta.last_played > 0 && meta.slots == [None; 3]);
 
     // Switched on again, the shelf is at that game, and it goes on where it was.
-    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}wait 500\nkey home\n")).0, 0);
+    assert_eq!(
+        run(d.path(), &format!("{BOOT}{OPEN}wait 500\nkey home\n")).0,
+        0
+    );
     assert_eq!(left_at(d.path(), PRACTICE_KEY), first);
     assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}{UP}key home\n")).0, 0);
     let further = figure(&left_at(d.path(), PRACTICE_KEY));
@@ -142,13 +154,21 @@ fn a_moment_is_saved_in_a_file_and_come_back_to() {
 fn the_rewind_goes_back_and_the_game_plays_on_from_there() {
     let d = tempfile::tempdir().unwrap();
     // Stand still for a while (moments are kept), walk right, then rewind all the way.
-    let script = format!("{BOOT}{OPEN}wait 1500\n{RIGHT}{PAUSE}{REWIND}{}{A}wait 300\nkey home\n", LEFT_TAP.repeat(12));
+    let script = format!(
+        "{BOOT}{OPEN}wait 1500\n{RIGHT}{PAUSE}{REWIND}{}{A}wait 300\nkey home\n",
+        LEFT_TAP.repeat(12)
+    );
     assert_eq!(run(d.path(), &script).0, 0);
-    let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
+    let (start, now) = (
+        figure(&untouched()),
+        figure(&left_at(d.path(), PRACTICE_KEY)),
+    );
     assert_eq!(now, start, "back where it stood before the walk");
     // Without the rewind, it is where the walk took it.
     let d = tempfile::tempdir().unwrap();
-    let script = format!("{BOOT}{OPEN}wait 1500\n{RIGHT}{PAUSE}{REWIND}key back\nkey back\nwait 300\nkey home\n");
+    let script = format!(
+        "{BOOT}{OPEN}wait 1500\n{RIGHT}{PAUSE}{REWIND}key back\nkey back\nwait 300\nkey home\n"
+    );
     assert_eq!(run(d.path(), &script).0, 0);
     assert!(figure(&left_at(d.path(), PRACTICE_KEY)).0 > start.0 + 30);
 }
@@ -159,7 +179,11 @@ fn the_rewind_key_held_goes_back_and_let_go_plays_on() {
     let walk = |held: &str| {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("data")).unwrap();
-        std::fs::write(d.path().join("data/settings.json"), r#"{"rewind_hold":true}"#).unwrap();
+        std::fs::write(
+            d.path().join("data/settings.json"),
+            r#"{"rewind_hold":true}"#,
+        )
+        .unwrap();
         let script = format!("{BOOT}{OPEN}wait 1500\n{RIGHT}{held}wait 100\nkey home\n");
         assert_eq!(run(d.path(), &script).0, 0);
         figure(&left_at(d.path(), PRACTICE_KEY))
@@ -172,7 +196,11 @@ fn the_rewind_key_held_goes_back_and_let_go_plays_on() {
 fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
     let d = tempfile::tempdir().unwrap();
     demo::plant_games(&d.path().join("books"));
-    std::fs::write(d.path().join("books/Games/Aaa broken.gb"), b"this is not a game").unwrap();
+    std::fs::write(
+        d.path().join("books/Games/Aaa broken.gb"),
+        b"this is not a game",
+    )
+    .unwrap();
     let app = InkApp::from_env(&env_for(d.path()));
     let names: Vec<_> = app.con.games.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(
@@ -189,10 +217,20 @@ fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
     );
 
     // The first box is the broken file: it does not start, and nothing is kept for it.
-    assert_eq!(run(d.path(), &format!("{BOOT}{OPEN}wait 200\nkey home\n")).0, 0);
+    assert_eq!(
+        run(d.path(), &format!("{BOOT}{OPEN}wait 200\nkey home\n")).0,
+        0
+    );
     assert!(!d.path().join("data/saves").exists());
     // The next is a colour game: it starts, and the shelf is at it afterwards.
-    assert_eq!(run(d.path(), &format!("{BOOT}{RIGHT_TAP}{OPEN}{RIGHT}key home\n")).0, 0);
+    assert_eq!(
+        run(
+            d.path(),
+            &format!("{BOOT}{RIGHT_TAP}{OPEN}{RIGHT}key home\n")
+        )
+        .0,
+        0
+    );
     assert!(saves(d.path(), "Clockwork Pond.gbc").auto().exists());
     assert_eq!(
         Settings::load(&d.path().join("data")).last.as_deref(),
@@ -205,7 +243,14 @@ fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
 fn a_game_starts_after_its_intro_and_a_button_skips_it() {
     let d = tempfile::tempdir().unwrap();
     // A starts the practice room's intro; A again skips it, and the figure walks right.
-    assert_eq!(run(d.path(), &format!("{BOOT}{A}wait 300\n{A}{RIGHT}key home\n")).0, 0);
+    assert_eq!(
+        run(
+            d.path(),
+            &format!("{BOOT}{A}wait 300\n{A}{RIGHT}key home\n")
+        )
+        .0,
+        0
+    );
     assert!(figure(&left_at(d.path(), PRACTICE_KEY)).0 > figure(&untouched()).0 + 5);
 }
 
@@ -230,7 +275,10 @@ fn the_album_and_the_records_are_looked_at_and_left() {
         let mut enc = png::Encoder::new(&mut file, 6, 4);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
-        enc.write_header().unwrap().write_image_data(&[90; 6 * 4 * 3]).unwrap();
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&[90; 6 * 4 * 3])
+            .unwrap();
     }
     std::fs::write(shots.join("Practice 001.png"), file).unwrap();
     // (A keyboard's keys: X is A, Z is B, the arrows.)
@@ -261,7 +309,10 @@ fn keys_and_a_keyboard_play_too() {
         "typed 103 -\n".repeat(5)
     );
     assert_eq!(run(d.path(), &script).0, 0);
-    let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
+    let (start, now) = (
+        figure(&untouched()),
+        figure(&left_at(d.path(), PRACTICE_KEY)),
+    );
     // Each press is held for 50 ms: three pictures, a dot each.
     assert!(
         (13..=18).contains(&(now.0 - start.0)) && (13..=18).contains(&(start.1 - now.1)),
@@ -272,10 +323,16 @@ fn keys_and_a_keyboard_play_too() {
 #[test]
 fn the_power_key_sleeps_and_the_game_goes_on() {
     let d = tempfile::tempdir().unwrap();
-    let (code, power) = run(d.path(), &format!("{BOOT}{OPEN}{RIGHT}key power\n{UP}key home\n"));
+    let (code, power) = run(
+        d.path(),
+        &format!("{BOOT}{OPEN}{RIGHT}key power\n{UP}key home\n"),
+    );
     assert_eq!(code, 0);
     assert!(power.iter().any(|p| p.contains("suspend")), "{power:?}");
-    let (start, now) = (figure(&untouched()), figure(&left_at(d.path(), PRACTICE_KEY)));
+    let (start, now) = (
+        figure(&untouched()),
+        figure(&left_at(d.path(), PRACTICE_KEY)),
+    );
     assert!(now.0 > start.0 + 30 && now.1 + 30 < start.1);
 }
 
@@ -293,7 +350,12 @@ fn every_scene_and_its_script_runs() {
         let env = env_for(d.path());
         let (p, h) = headless_in(d.path());
         h.borrow_mut().script = parse_script(&text).unwrap();
-        assert_eq!(run_with(demo::scene(&env, scene), p, env).unwrap(), 0, "{}", path.display());
+        assert_eq!(
+            run_with(demo::scene(&env, scene), p, env).unwrap(),
+            0,
+            "{}",
+            path.display()
+        );
     }
 }
 
@@ -321,18 +383,32 @@ fn the_screen_moves_in_tiles_and_never_turns_to_greys() {
         (r.x - pic.x) % 40 == 0 && (r.y - pic.y) % 40 == 0 && r.w % 40 == 0 && r.h % 40 == 0
     };
     let is_quick = |w: Waveform| matches!(w, Waveform::Fast | Waveform::A2 | Waveform::Du);
-    let quick: Vec<_> = s.refreshes.iter().filter(|r| is_quick(r.waveform) && inside(&r.rect)).collect();
+    let quick: Vec<_> = s
+        .refreshes
+        .iter()
+        .filter(|r| is_quick(r.waveform) && inside(&r.rect))
+        .collect();
     assert!(!quick.is_empty(), "what moves goes out in the quick mode");
     assert!(quick.iter().all(|r| tiled(&r.rect) && !r.full));
     // The figure is small: its steps are sent as small parts of the picture.
-    assert!(quick.iter().any(|r| r.rect.w * r.rect.h < pic.w * pic.h / 4));
+    assert!(quick
+        .iter()
+        .any(|r| r.rect.w * r.rect.h < pic.w * pic.h / 4));
     // After the first picture, the screen is never sent in a grey mode, though it stood
     // still for a second and a half three times, and paused and went on.
-    let first_quick = s.refreshes.iter().position(|r| is_quick(r.waveform) && inside(&r.rect)).unwrap();
-    assert!(s.refreshes[first_quick..]
+    let first_quick = s
+        .refreshes
         .iter()
-        .filter(|r| r.rect.intersect(&pic).w > 0)
-        .all(|r| is_quick(r.waveform)), "{:?}", s.refreshes);
+        .position(|r| is_quick(r.waveform) && inside(&r.rect))
+        .unwrap();
+    assert!(
+        s.refreshes[first_quick..]
+            .iter()
+            .filter(|r| r.rect.intersect(&pic).w > 0)
+            .all(|r| is_quick(r.waveform)),
+        "{:?}",
+        s.refreshes
+    );
 }
 
 /// A button held is drawn going down, and coming up when let go: only that button's part
@@ -342,7 +418,10 @@ fn buttons_go_down_and_come_up() {
     use rosie_app::rosie_platform::Waveform;
     let d = tempfile::tempdir().unwrap();
     let (p, h) = headless_in(d.path());
-    h.borrow_mut().script = parse_script(&format!("{BOOT}{OPEN}{RIGHT}wait 300\n{A}wait 300\nkey home\n")).unwrap();
+    h.borrow_mut().script = parse_script(&format!(
+        "{BOOT}{OPEN}{RIGHT}wait 300\n{A}wait 300\nkey home\n"
+    ))
+    .unwrap();
     let env = env_for(d.path());
     assert_eq!(run_with(InkApp::from_env(&env), p, env).unwrap(), 0);
     let s = h.borrow();
@@ -356,7 +435,9 @@ fn buttons_go_down_and_come_up() {
     // The pad (down, up) and A (down, up; the A that started the game is let go of).
     assert!(over(190, 1003) >= 2, "{pressed:?}");
     assert!(over(712, 948) >= 2, "{pressed:?}");
-    assert!(pressed.iter().all(|r| !r.full && r.rect.intersect(&pic).is_empty()));
+    assert!(pressed
+        .iter()
+        .all(|r| !r.full && r.rect.intersect(&pic).is_empty()));
     // Not the whole row of buttons each time: B was not touched.
     assert_eq!(over(566, 1048), 0);
 }
@@ -401,7 +482,11 @@ fn an_achievement_comes_true_when_its_memory_says_so() {
     let data = d.path().join("data");
     let mut s = Session::open(&Game::practice(), &data, 0).unwrap();
     s.gb().m.mem_write(0xDFF0, 1, 0x42);
-    assert_eq!(s.set_cheevos(vec![(7, "0xHdff0=66".into()), (8, "ff0000=1".into())]), 1, "floats are left out");
+    assert_eq!(
+        s.set_cheevos(vec![(7, "0xHdff0=66".into()), (8, "ff0000=1".into())]),
+        1,
+        "floats are left out"
+    );
     s.step(0, false);
     assert!(s.take_earned().is_empty(), "true from the start: it waits");
     s.gb().m.mem_write(0xDFF0, 1, 0);
@@ -419,14 +504,22 @@ fn an_achievement_comes_true_when_its_memory_says_so() {
 #[test]
 fn the_camera_saves_the_picture() {
     let d = tempfile::tempdir().unwrap();
-    let script = format!("{BOOT}{OPEN}{RIGHT}tap 445 916\nwait 300\ntap 445 916\nwait 300\nkey home\n");
+    let script =
+        format!("{BOOT}{OPEN}{RIGHT}tap 445 916\nwait 300\ntap 445 916\nwait 300\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     let dir = d.path().join("books/Screenshots");
-    let mut names: Vec<String> =
-        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
     names.sort();
     assert_eq!(names, ["Practice 001.png", "Practice 002.png"]);
     let bytes = std::fs::read(dir.join(&names[0])).unwrap();
-    let png = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
-    assert_eq!((png.info().width, png.info().height), (W as u32 * 3, H as u32 * 3));
+    let png = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    assert_eq!(
+        (png.info().width, png.info().height),
+        (W as u32 * 3, H as u32 * 3)
+    );
 }

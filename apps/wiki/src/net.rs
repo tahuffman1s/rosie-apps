@@ -72,7 +72,9 @@ pub trait Transport: Send + Sync {
 }
 
 fn system_unix() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// The real transport: ureq with rustls.
@@ -82,22 +84,41 @@ pub struct UreqTransport {
     slow: ureq::Agent,
 }
 
-const UA: &str = concat!("rosie-wiki/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)");
+const UA: &str = concat!(
+    "rosie-wiki/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/tahuffman1s/rosie-apps)"
+);
 
 impl Default for UreqTransport {
     fn default() -> Self {
-        let base = || ureq::AgentBuilder::new().user_agent(UA).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(45)).redirects(8);
-        UreqTransport { agent: base().timeout(Duration::from_secs(90)).build(), slow: base().build() }
+        let base = || {
+            ureq::AgentBuilder::new()
+                .user_agent(UA)
+                .timeout_connect(Duration::from_secs(15))
+                .timeout_read(Duration::from_secs(45))
+                .redirects(8)
+        };
+        UreqTransport {
+            agent: base().timeout(Duration::from_secs(90)).build(),
+            slow: base().build(),
+        }
     }
 }
 
 pub fn classify_text(text: &str) -> NetError {
     let l = text.to_ascii_lowercase();
-    if ["certificate", "tls", "handshake", "notvalidyet", "expired"].iter().any(|k| l.contains(k)) {
+    if ["certificate", "tls", "handshake", "notvalidyet", "expired"]
+        .iter()
+        .any(|k| l.contains(k))
+    {
         NetError::Tls(text.to_string())
     } else if l.contains("timed out") || l.contains("timeout") || l.contains("would block") {
         NetError::Timeout
-    } else if ["dns", "resolve", "unreachable", "refused", "no route"].iter().any(|k| l.contains(k)) {
+    } else if ["dns", "resolve", "unreachable", "refused", "no route"]
+        .iter()
+        .any(|k| l.contains(k))
+    {
         NetError::Offline
     } else {
         NetError::Other(text.to_string())
@@ -134,7 +155,10 @@ impl Transport for UreqTransport {
         Self::check_clock(url)?;
         let resp = self.agent.get(url).call().map_err(map)?;
         let mut body = Vec::new();
-        resp.into_reader().take(max as u64 + 1).read_to_end(&mut body).map_err(|e| classify_text(&e.to_string()))?;
+        resp.into_reader()
+            .take(max as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| classify_text(&e.to_string()))?;
         if body.len() > max {
             return Err(NetError::TooLarge);
         }
@@ -151,13 +175,27 @@ impl Transport for UreqTransport {
         let resp = match req.call() {
             Ok(r) => r,
             // "Range not satisfiable" is an answer the caller deals with.
-            Err(ureq::Error::Status(416, _)) => return Ok(Response { status: 416, len: None, range_start: None, body: Box::new(std::io::empty()) }),
+            Err(ureq::Error::Status(416, _)) => {
+                return Ok(Response {
+                    status: 416,
+                    len: None,
+                    range_start: None,
+                    body: Box::new(std::io::empty()),
+                })
+            }
             Err(e) => return Err(map(e)),
         };
         let status = resp.status();
-        let len = resp.header("Content-Length").and_then(|v| v.trim().parse().ok());
+        let len = resp
+            .header("Content-Length")
+            .and_then(|v| v.trim().parse().ok());
         let range_start = resp.header("Content-Range").and_then(content_range_start);
-        Ok(Response { status, len, range_start, body: Box::new(resp.into_reader()) })
+        Ok(Response {
+            status,
+            len,
+            range_start,
+            body: Box::new(resp.into_reader()),
+        })
     }
 }
 
@@ -173,12 +211,33 @@ mod tests {
 
     #[test]
     fn errors_are_told_apart_and_have_messages() {
-        assert_eq!(classify_text("invalid peer certificate: Expired"), NetError::Tls("invalid peer certificate: Expired".into()));
+        assert_eq!(
+            classify_text("invalid peer certificate: Expired"),
+            NetError::Tls("invalid peer certificate: Expired".into())
+        );
         assert_eq!(classify_text("read timed out"), NetError::Timeout);
         assert_eq!(classify_text("Network is unreachable"), NetError::Offline);
-        for e in [NetError::Offline, NetError::ClockNotSet, NetError::Timeout, NetError::Http(404), NetError::Http(503), NetError::Http(403), NetError::TooLarge, NetError::Tls("x".into()), NetError::NotCatalog, NetError::Damaged, NetError::NoSpace(5 << 20, 1 << 20), NetError::Cancelled, NetError::Disk("x".into()), NetError::Other("x".into())] {
+        for e in [
+            NetError::Offline,
+            NetError::ClockNotSet,
+            NetError::Timeout,
+            NetError::Http(404),
+            NetError::Http(503),
+            NetError::Http(403),
+            NetError::TooLarge,
+            NetError::Tls("x".into()),
+            NetError::NotCatalog,
+            NetError::Damaged,
+            NetError::NoSpace(5 << 20, 1 << 20),
+            NetError::Cancelled,
+            NetError::Disk("x".into()),
+            NetError::Other("x".into()),
+        ] {
             assert!(e.message().ends_with('.'), "{e:?}");
         }
-        assert_eq!(NetError::NoSpace(5 << 20, 1 << 20).message(), "Not enough room: 5.0 MB more are needed, 1.0 MB are free.");
+        assert_eq!(
+            NetError::NoSpace(5 << 20, 1 << 20).message(),
+            "Not enough room: 5.0 MB more are needed, 1.0 MB are free."
+        );
     }
 }

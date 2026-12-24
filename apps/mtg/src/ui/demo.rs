@@ -28,11 +28,17 @@ impl Transport for FixtureTransport {
             return Err(NetError::Offline);
         }
         if url.contains("svgs.scryfall.io") {
-            return Err(NetError::Http { status: 404, details: None });
+            return Err(NetError::Http {
+                status: 404,
+                details: None,
+            });
         }
         let file = if url.contains("/cards/search") {
             if !(url.contains("bolt") || url.contains("delver") || url.contains("light")) {
-                return Err(NetError::Http { status: 404, details: None });
+                return Err(NetError::Http {
+                    status: 404,
+                    details: None,
+                });
             }
             "search.json"
         } else if url.contains("/rulings") {
@@ -40,9 +46,17 @@ impl Transport for FixtureTransport {
         } else if let Some(id) = url.strip_prefix("https://api.scryfall.com/cards/") {
             // One card by id: taken from the search fixture.
             let body = std::fs::read(fixture_dir().join("search.json")).unwrap_or_default();
-            let list: serde_json::Value = serde_json::from_slice(&body).map_err(|_| NetError::Bad)?;
-            let card = list["data"].as_array().and_then(|a| a.iter().find(|c| c["id"] == id));
-            return card.map(|c| c.to_string().into_bytes()).ok_or(NetError::Http { status: 404, details: None });
+            let list: serde_json::Value =
+                serde_json::from_slice(&body).map_err(|_| NetError::Bad)?;
+            let card = list["data"]
+                .as_array()
+                .and_then(|a| a.iter().find(|c| c["id"] == id));
+            return card
+                .map(|c| c.to_string().into_bytes())
+                .ok_or(NetError::Http {
+                    status: 404,
+                    details: None,
+                });
         } else {
             "card.jpg"
         };
@@ -58,19 +72,45 @@ pub struct CurlTransport;
 
 impl Transport for CurlTransport {
     fn get(&self, url: &str, max: usize) -> Result<Vec<u8>, NetError> {
-        let ua = concat!("rosie-mtg/", env!("CARGO_PKG_VERSION"), " (+https://github.com/tahuffman1s/rosie-apps)");
+        let ua = concat!(
+            "rosie-mtg/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/tahuffman1s/rosie-apps)"
+        );
         let out = std::process::Command::new("curl")
-            .args(["-sS", "--max-time", "45", "-A", ua, "-H", "Accept: application/json;q=0.9,*/*;q=0.8", "-w", "\n%{http_code}", "--", url])
+            .args([
+                "-sS",
+                "--max-time",
+                "45",
+                "-A",
+                ua,
+                "-H",
+                "Accept: application/json;q=0.9,*/*;q=0.8",
+                "-w",
+                "\n%{http_code}",
+                "--",
+                url,
+            ])
             .output()
             .map_err(|e| NetError::Other(e.to_string()))?;
         if !out.status.success() {
             return Err(NetError::Offline);
         }
-        let at = out.stdout.iter().rposition(|b| *b == b'\n').ok_or(NetError::Bad)?;
-        let status: u16 = String::from_utf8_lossy(&out.stdout[at + 1..]).trim().parse().map_err(|_| NetError::Bad)?;
+        let at = out
+            .stdout
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .ok_or(NetError::Bad)?;
+        let status: u16 = String::from_utf8_lossy(&out.stdout[at + 1..])
+            .trim()
+            .parse()
+            .map_err(|_| NetError::Bad)?;
         let body = &out.stdout[..at];
         if status != 200 {
-            return Err(NetError::Http { status, details: scryfall::parse_error(body) });
+            return Err(NetError::Http {
+                status,
+                details: scryfall::parse_error(body),
+            });
         }
         if body.len() > max {
             return Err(NetError::TooLarge);
@@ -81,7 +121,9 @@ impl Transport for CurlTransport {
 
 pub fn fixture_cards() -> Vec<Card> {
     let body = std::fs::read(fixture_dir().join("search.json")).unwrap_or_default();
-    scryfall::parse_search(&body, "").map(|f| f.cards).unwrap_or_default()
+    scryfall::parse_search(&body, "")
+        .map(|f| f.cards)
+        .unwrap_or_default()
 }
 
 /// A commander game some turns in.
@@ -106,12 +148,22 @@ pub fn mid_game(players: usize) -> Game {
 pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
     let offline = name == "offline";
     let live = name.strip_prefix("live:");
-    let transport: Arc<dyn Transport> = if live.is_some() { Arc::new(CurlTransport) } else { Arc::new(FixtureTransport { offline }) };
+    let transport: Arc<dyn Transport> = if live.is_some() {
+        Arc::new(CurlTransport)
+    } else {
+        Arc::new(FixtureTransport { offline })
+    };
     let mut app = MtgApp::new(env, Worker::new(transport));
     app.sim = true;
     app.seed_dice(7);
     let cards = fixture_cards();
-    let find = |n: &str| cards.iter().find(|c| c.name().starts_with(n)).cloned().unwrap_or_default();
+    let find = |n: &str| {
+        cards
+            .iter()
+            .find(|c| c.name().starts_with(n))
+            .cloned()
+            .unwrap_or_default()
+    };
     match name {
         "life" => {
             app.game = mid_game(4);
@@ -132,7 +184,10 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
             // The export lies in the books folder, as if sent with LocalSend.
             let dir = env.books.join("Downloads");
             let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::copy(fixture_dir().join("manabox.csv"), dir.join("ManaBox_Collection.csv"));
+            let _ = std::fs::copy(
+                fixture_dir().join("manabox.csv"),
+                dir.join("ManaBox_Collection.csv"),
+            );
             app.books = env.books.clone();
             app.exports = crate::collection::find_exports(&app.books);
             match name {
@@ -177,7 +232,10 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
         }
         "d6" | "2d6" | "d20" | "coin" | "first" | "4d8" | "10d6" | "3d12" | "2d10" | "3d4" => {
             app.tab = Tab::Dice;
-            let d = |sides: u8, v: &[u8]| Roll::Dice { sides, values: v.to_vec() };
+            let d = |sides: u8, v: &[u8]| Roll::Dice {
+                sides,
+                values: v.to_vec(),
+            };
             app.history = vec![d(20, &[17]), Roll::Coin(false), d(6, &[2])];
             app.rolls = 4;
             app.roll = Some(match name {
@@ -212,7 +270,11 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
         }
         "results" | "offline" | "nomatch" => {
             app.tab = Tab::Cards;
-            app.query = if name == "nomatch" { "zzzzyx".into() } else { "lightning".into() };
+            app.query = if name == "nomatch" {
+                "zzzzyx".into()
+            } else {
+                "lightning".into()
+            };
             let _ = app.run_search();
         }
         "card" | "image" | "rulings" | "info" | "faces" | "walker" | "symbols" => {
@@ -224,7 +286,10 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
                 _ => "Lightning Bolt",
             });
             let _ = app.open_card(card);
-            let seg = ["card", "image", "rulings", "info"].iter().position(|s| *s == name).unwrap_or(0);
+            let seg = ["card", "image", "rulings", "info"]
+                .iter()
+                .position(|s| *s == name)
+                .unwrap_or(0);
             if let Some(o) = app.open.as_mut() {
                 o.seg = seg;
             }
@@ -234,4 +299,3 @@ pub fn scene(env: &AppEnv, name: &str) -> MtgApp {
     }
     app
 }
-

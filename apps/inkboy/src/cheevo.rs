@@ -50,7 +50,13 @@ enum Kind {
 #[derive(Clone, Debug, PartialEq)]
 enum Operand {
     Const(i64),
-    Mem { size: Size, kind: Kind, addr: u32, last: Option<i64>, prior: i64 },
+    Mem {
+        size: Size,
+        kind: Kind,
+        addr: u32,
+        last: Option<i64>,
+        prior: i64,
+    },
     Recall,
 }
 
@@ -94,12 +100,18 @@ enum Flag {
 impl Flag {
     /// Changes what the next test reads, rather than testing.
     fn modifies(self) -> bool {
-        matches!(self, Flag::AddSource | Flag::SubSource | Flag::AddAddress | Flag::Remember)
+        matches!(
+            self,
+            Flag::AddSource | Flag::SubSource | Flag::AddAddress | Flag::Remember
+        )
     }
     /// Leads into the next test.
     fn chains(self) -> bool {
         self.modifies()
-            || matches!(self, Flag::AddHits | Flag::SubHits | Flag::AndNext | Flag::OrNext | Flag::ResetNextIf)
+            || matches!(
+                self,
+                Flag::AddHits | Flag::SubHits | Flag::AndNext | Flag::OrNext | Flag::ResetNextIf
+            )
     }
 }
 
@@ -157,7 +169,11 @@ fn parse_operand(s: &mut &str) -> Option<Operand> {
             return Some(Operand::Const(v.min(0xFFFF_FFFF)));
         }
         'v' | 'V' | '+' | '-' => {
-            let mut r = if matches!(first, 'v' | 'V') { &t[1..] } else { t };
+            let mut r = if matches!(first, 'v' | 'V') {
+                &t[1..]
+            } else {
+                t
+            };
             let neg = r.starts_with('-');
             r = r.trim_start_matches(['+', '-']);
             let (v, n) = digits(r, 10)?;
@@ -186,7 +202,9 @@ fn parse_operand(s: &mut &str) -> Option<Operand> {
         '~' => (Kind::Invert, &t[1..]),
         _ => (Kind::Value, t),
     };
-    let rest = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X"))?;
+    let rest = rest
+        .strip_prefix("0x")
+        .or_else(|| rest.strip_prefix("0X"))?;
     let c = rest.chars().next()?;
     let (size, rest) = match c.to_ascii_lowercase() {
         'h' => (Size::Le(1), &rest[1..]),
@@ -205,7 +223,13 @@ fn parse_operand(s: &mut &str) -> Option<Operand> {
     };
     let (addr, n) = digits(rest, 16)?;
     *s = &rest[n..];
-    Some(Operand::Mem { size, kind, addr: addr as u32, last: None, prior: 0 })
+    Some(Operand::Mem {
+        size,
+        kind,
+        addr: addr as u32,
+        last: None,
+        prior: 0,
+    })
 }
 
 fn parse_op(s: &mut &str) -> Op {
@@ -289,7 +313,16 @@ fn parse_cond(text: &str) -> Option<Cond> {
     if op == Op::None {
         need = 0;
     }
-    Some(Cond { flag, left, op, right, need, hits: 0, pause: false, now: false })
+    Some(Cond {
+        flag,
+        left,
+        op,
+        right,
+        need,
+        hits: 0,
+        pause: false,
+        now: false,
+    })
 }
 
 impl Trigger {
@@ -316,7 +349,11 @@ impl Trigger {
             }
             groups.push(g);
         }
-        Some(Trigger { groups, state: State::Waiting, recall: 0 })
+        Some(Trigger {
+            groups,
+            state: State::Waiting,
+            recall: 0,
+        })
     }
 
     /// After a picture: whether it has just come true (once).
@@ -409,7 +446,13 @@ fn value(o: &mut Operand, m: &dyn Memory, offset: u32, recall: i64) -> i64 {
     match o {
         Operand::Const(v) => *v,
         Operand::Recall => recall,
-        Operand::Mem { size, kind, addr, last, prior } => {
+        Operand::Mem {
+            size,
+            kind,
+            addr,
+            last,
+            prior,
+        } => {
             let now = mem_value(m, *size, addr.wrapping_add(offset));
             // A picture ago, before the first: 0, as rcheevos.
             let was = last.unwrap_or(0);
@@ -718,13 +761,23 @@ mod tests {
     /// JSON>): memory set, tested, hits looked at.
     #[test]
     fn rcheevos_tests_agree() {
-        let Ok(path) = std::env::var("INKBOY_RC_TESTS") else { return };
-        let tests: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let Ok(path) = std::env::var("INKBOY_RC_TESTS") else {
+            return;
+        };
+        let tests: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         let (mut pass, mut fail, mut cannot) = (0, 0, 0);
         for t in tests.as_array().unwrap() {
             let name = t["name"].as_str().unwrap();
             let condset = t["kind"] == "condset";
-            let m = Ram(RefCell::new(t["ram"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u8).collect()));
+            let m = Ram(RefCell::new(
+                t["ram"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as u8)
+                    .collect(),
+            ));
             let mut trig: Option<Trigger> = None;
             let mut bad = None;
             'steps: for (i, step) in t["steps"].as_array().unwrap().iter().enumerate() {
@@ -769,7 +822,10 @@ mod tests {
                             _ => !fired,
                         };
                         if !ok {
-                            bad = Some(format!("step {i}: want {want}, fired {fired}, state {:?}", t.state));
+                            bad = Some(format!(
+                                "step {i}: want {want}, fired {fired}, state {:?}",
+                                t.state
+                            ));
                             break 'steps;
                         }
                     }
@@ -796,7 +852,11 @@ mod tests {
                     }
                     "hits" => {
                         let t = trig.as_ref().unwrap();
-                        let (g, c, n) = (s[1].as_u64().unwrap() as usize, s[2].as_u64().unwrap() as usize, s[3].as_u64().unwrap() as u32);
+                        let (g, c, n) = (
+                            s[1].as_u64().unwrap() as usize,
+                            s[2].as_u64().unwrap() as usize,
+                            s[3].as_u64().unwrap() as u32,
+                        );
                         let got = t.groups.get(g).and_then(|g| g.conds.get(c)).map(|c| c.hits);
                         if got != Some(n) {
                             bad = Some(format!("step {i}: hits[{g}][{c}] {got:?}, want {n}"));

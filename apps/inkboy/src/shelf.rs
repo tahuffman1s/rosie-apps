@@ -305,7 +305,10 @@ impl Saves {
             .unwrap_or_default()
     }
     pub fn set_meta(&self, m: &Meta) {
-        write_atomic(&self.meta_file(), &serde_json::to_vec(m).unwrap_or_default());
+        write_atomic(
+            &self.meta_file(),
+            &serde_json::to_vec(m).unwrap_or_default(),
+        );
     }
     pub fn meta_file(&self) -> PathBuf {
         self.dir.join("meta.json")
@@ -351,7 +354,12 @@ impl Sort {
 }
 
 /// Games in the order asked for, favourites first; `meta` gives each one's play.
-pub fn order(games: &mut [Game], sort: Sort, favourites: &std::collections::BTreeSet<String>, meta: impl Fn(&Game) -> Meta) {
+pub fn order(
+    games: &mut [Game],
+    sort: Sort,
+    favourites: &std::collections::BTreeSet<String>,
+    meta: impl Fn(&Game) -> Meta,
+) {
     let console = |g: &Game| match g.look() {
         Look::GameBoy => 0,
         Look::Color => 1,
@@ -359,14 +367,18 @@ pub fn order(games: &mut [Game], sort: Sort, favourites: &std::collections::BTre
     };
     let mut keyed: Vec<(Game, Meta)> = games.iter().map(|g| (g.clone(), meta(g))).collect();
     keyed.sort_by(|(a, ma), (b, mb)| {
-        let fav = favourites.contains(&b.key).cmp(&favourites.contains(&a.key));
+        let fav = favourites
+            .contains(&b.key)
+            .cmp(&favourites.contains(&a.key));
         let by = match sort {
             Sort::Name => std::cmp::Ordering::Equal,
             Sort::Recent => mb.last_played.cmp(&ma.last_played),
             Sort::Played => mb.seconds.cmp(&ma.seconds),
             Sort::Console => console(a).cmp(&console(b)),
         };
-        fav.then(by).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.key.cmp(&b.key))
+        fav.then(by)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.key.cmp(&b.key))
     });
     for (slot, (g, _)) in games.iter_mut().zip(keyed) {
         *slot = g;
@@ -374,7 +386,9 @@ pub fn order(games: &mut [Game], sort: Sort, favourites: &std::collections::BTre
 }
 
 pub fn read_shot(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path).ok().filter(|b| crate::pad::View::known(b.len()))
+    std::fs::read(path)
+        .ok()
+        .filter(|b| crate::pad::View::known(b.len()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -484,7 +498,20 @@ impl Default for Own {
 impl Own {
     /// These options as `s` has them.
     pub fn of(s: &Settings) -> Own {
-        Own { recompile: s.recompile, recompile_check: s.recompile_check, fast: s.fast, half_lines: s.half_lines, no_waits: s.no_waits, shade: s.shade, turbo_a: s.turbo_a, turbo_b: s.turbo_b, greys: s.greys, sharp: s.sharp, contrast: s.contrast, swap_ab: s.swap_ab }
+        Own {
+            recompile: s.recompile,
+            recompile_check: s.recompile_check,
+            fast: s.fast,
+            half_lines: s.half_lines,
+            no_waits: s.no_waits,
+            shade: s.shade,
+            turbo_a: s.turbo_a,
+            turbo_b: s.turbo_b,
+            greys: s.greys,
+            sharp: s.sharp,
+            contrast: s.contrast,
+            swap_ab: s.swap_ab,
+        }
     }
 
     /// Put them into `s`.
@@ -584,7 +611,9 @@ impl Settings {
     /// other game's (as they were when it opened), and `game` is its key. A game whose
     /// options are the same as the others' keeps none, and follows them.
     pub fn save_for(&mut self, data: &Path, game: Option<(&str, Own)>) {
-        let Some((key, shelf)) = game else { return self.save(data) };
+        let Some((key, shelf)) = game else {
+            return self.save(data);
+        };
         let own = Own::of(self);
         if own == shelf {
             self.games.remove(key);
@@ -631,7 +660,14 @@ mod tests {
         s.save_for(&dir, Some(("moss", shelf)));
         let kept = Settings::load(&dir);
         assert!(kept.recompile && kept.shade == crate::machine::DEFAULT_SHADE);
-        assert_eq!(kept.games.get("moss"), Some(&Own { recompile: false, shade: 6, ..shelf }));
+        assert_eq!(
+            kept.games.get("moss"),
+            Some(&Own {
+                recompile: false,
+                shade: 6,
+                ..shelf
+            })
+        );
         // Put back as the others': it keeps none, and follows them.
         shelf.put(&mut s);
         s.save_for(&dir, Some(("moss", shelf)));
@@ -692,10 +728,22 @@ mod tests {
             color,
             advance,
         };
-        let mut games = vec![g("Cove", true, false), g("Ant", false, true), g("Moss", false, false)];
+        let mut games = vec![
+            g("Cove", true, false),
+            g("Ant", false, true),
+            g("Moss", false, false),
+        ];
         let meta = |g: &Game| Meta {
-            last_played: match g.name.as_str() { "Moss" => 30, "Cove" => 20, _ => 0 },
-            seconds: match g.name.as_str() { "Ant" => 900, "Cove" => 10, _ => 5 },
+            last_played: match g.name.as_str() {
+                "Moss" => 30,
+                "Cove" => 20,
+                _ => 0,
+            },
+            seconds: match g.name.as_str() {
+                "Ant" => 900,
+                "Cove" => 10,
+                _ => 5,
+            },
             ..Meta::default()
         };
         let names = |gs: &[Game]| gs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();

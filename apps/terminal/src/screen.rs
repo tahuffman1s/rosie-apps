@@ -18,7 +18,10 @@ pub struct Cell {
 
 impl Default for Cell {
     fn default() -> Self {
-        Cell { ch: ' ', attr: Attr::default() }
+        Cell {
+            ch: ' ',
+            attr: Attr::default(),
+        }
     }
 }
 
@@ -162,7 +165,11 @@ impl Screen {
         self.rows as u16
     }
     pub fn cell(&self, row: u16, col: u16) -> Cell {
-        self.lines.get(row as usize).and_then(|l| l.get(col as usize)).copied().unwrap_or_default()
+        self.lines
+            .get(row as usize)
+            .and_then(|l| l.get(col as usize))
+            .copied()
+            .unwrap_or_default()
     }
     pub fn row_cells(&self, row: u16) -> &[Cell] {
         &self.lines[row as usize]
@@ -238,7 +245,12 @@ impl Screen {
         let full = std::mem::take(&mut self.full);
         let mut rects = Vec::new();
         if full {
-            rects.push(Rect { row: 0, col: 0, rows: self.rows as u16, cols: self.cols as u16 });
+            rects.push(Rect {
+                row: 0,
+                col: 0,
+                rows: self.rows as u16,
+                cols: self.cols as u16,
+            });
             self.dirty.iter_mut().for_each(|d| *d = None);
             return Damage { full, rects };
         }
@@ -388,7 +400,11 @@ impl Screen {
     }
 
     fn goto(&mut self, row: usize, col: usize) {
-        let (lo, hi) = if self.origin { (self.top, self.bottom) } else { (0, self.rows - 1) };
+        let (lo, hi) = if self.origin {
+            (self.top, self.bottom)
+        } else {
+            (0, self.rows - 1)
+        };
         let row = if self.origin { self.top + row } else { row };
         self.row = row.clamp(lo, hi);
         self.col = col.min(self.cols - 1);
@@ -420,7 +436,10 @@ impl Screen {
             l.insert(self.col, Cell::default());
             self.mark(self.row, self.col, self.cols);
         }
-        self.lines[self.row][self.col] = Cell { ch: c, attr: self.attr };
+        self.lines[self.row][self.col] = Cell {
+            ch: c,
+            attr: self.attr,
+        };
         self.mark(self.row, self.col, self.col + 1);
         if self.col + 1 < self.cols {
             self.col += 1;
@@ -697,7 +716,12 @@ impl Perform for Screen {
             (Some(b'#'), b'8') => {
                 // DECALN
                 for r in 0..self.rows {
-                    self.lines[r].iter_mut().for_each(|c| *c = Cell { ch: 'E', attr: Attr::default() });
+                    self.lines[r].iter_mut().for_each(|c| {
+                        *c = Cell {
+                            ch: 'E',
+                            attr: Attr::default(),
+                        }
+                    });
                 }
                 self.mark_all();
             }
@@ -738,14 +762,22 @@ impl Perform for Screen {
                 self.pending_wrap = false;
             }
             (None, 'B') | (None, 'e') => {
-                let hi = if self.row <= self.bottom { self.bottom } else { self.rows - 1 };
+                let hi = if self.row <= self.bottom {
+                    self.bottom
+                } else {
+                    self.rows - 1
+                };
                 self.row = (self.row + p(0, 1)).min(hi);
                 self.pending_wrap = false;
             }
             (None, 'C') | (None, 'a') => self.set_col(self.col + p(0, 1)),
             (None, 'D') => self.set_col(self.col.saturating_sub(p(0, 1))),
             (None, 'E') => {
-                let hi = if self.row <= self.bottom { self.bottom } else { self.rows - 1 };
+                let hi = if self.row <= self.bottom {
+                    self.bottom
+                } else {
+                    self.rows - 1
+                };
                 self.row = (self.row + p(0, 1)).min(hi);
                 self.set_col(0);
             }
@@ -855,8 +887,13 @@ impl Perform for Screen {
             (None, 'n') => match raw(0) {
                 5 => self.responses.extend_from_slice(b"\x1b[0n"),
                 6 => {
-                    let r = if self.origin { self.row - self.top } else { self.row } + 1;
-                    self.responses.extend_from_slice(format!("\x1b[{};{}R", r, self.col + 1).as_bytes());
+                    let r = if self.origin {
+                        self.row - self.top
+                    } else {
+                        self.row
+                    } + 1;
+                    self.responses
+                        .extend_from_slice(format!("\x1b[{};{}R", r, self.col + 1).as_bytes());
                 }
                 _ => {}
             },
@@ -877,7 +914,9 @@ mod tests {
         rows.iter().map(|s| s.to_string()).collect()
     }
     fn screen_text(tm: &Terminal) -> Vec<String> {
-        (0..tm.screen.rows()).map(|r| tm.screen.row_text(r)).collect()
+        (0..tm.screen.rows())
+            .map(|r| tm.screen.row_text(r))
+            .collect()
     }
 
     #[test]
@@ -1016,7 +1055,11 @@ mod tests {
         assert!(tm.screen.in_alt_screen());
         assert_eq!(screen_text(&tm), t(&["", "", ""]));
         tm.feed(b"\x1b[Halt\r\n\r\n\r\n\r\nx");
-        assert_eq!(tm.screen.scrollback_len(), 0, "alt screen does not feed scrollback");
+        assert_eq!(
+            tm.screen.scrollback_len(),
+            0,
+            "alt screen does not feed scrollback"
+        );
         tm.screen.take_damage();
         tm.feed(b"\x1b[?1049l");
         assert!(!tm.screen.in_alt_screen());
@@ -1047,9 +1090,13 @@ mod tests {
     fn modes_and_queries() {
         let mut tm = term(10, 3);
         tm.feed(b"\x1b[?1h\x1b[?25l\x1b[?2004h");
-        assert!(tm.screen.app_cursor() && !tm.screen.cursor_visible() && tm.screen.bracketed_paste());
+        assert!(
+            tm.screen.app_cursor() && !tm.screen.cursor_visible() && tm.screen.bracketed_paste()
+        );
         tm.feed(b"\x1b[?1l\x1b[?25h\x1b[?2004l");
-        assert!(!tm.screen.app_cursor() && tm.screen.cursor_visible() && !tm.screen.bracketed_paste());
+        assert!(
+            !tm.screen.app_cursor() && tm.screen.cursor_visible() && !tm.screen.bracketed_paste()
+        );
         tm.feed(b"\x1b[2;5H\x1b[6n\x1b[c\x1b[5n");
         assert_eq!(tm.screen.take_responses(), b"\x1b[2;5R\x1b[?1;2c\x1b[0n");
     }
@@ -1116,14 +1163,36 @@ mod tests {
         let d = tm.screen.take_damage();
         assert!(!d.full);
         // Old cursor cell (row 0) and the new text (row 1) form one run of rows.
-        assert_eq!(d.rects, vec![super::Rect { row: 0, col: 0, rows: 2, cols: 5 }]);
+        assert_eq!(
+            d.rects,
+            vec![super::Rect {
+                row: 0,
+                col: 0,
+                rows: 2,
+                cols: 5
+            }]
+        );
         tm.feed(b"\x1b[5;1Hx\x1b[6;1Hy");
         let d = tm.screen.take_damage();
-        assert!(d.rects.iter().any(|r| r.row == 4 && r.rows == 2 && r.col == 0 && r.cols >= 1), "{d:?}");
+        assert!(
+            d.rects
+                .iter()
+                .any(|r| r.row == 4 && r.rows == 2 && r.col == 0 && r.cols >= 1),
+            "{d:?}"
+        );
         tm.screen.request_full_refresh();
         let d = tm.screen.take_damage();
         assert!(d.full && d.rects.len() == 1 && d.rects[0].rows == 6);
-        assert_eq!(super::Rect { row: 1, col: 2, rows: 3, cols: 4 }.to_pixels(10, 20), (20, 20, 40, 60));
+        assert_eq!(
+            super::Rect {
+                row: 1,
+                col: 2,
+                rows: 3,
+                cols: 4
+            }
+            .to_pixels(10, 20),
+            (20, 20, 40, 60)
+        );
     }
 
     #[test]

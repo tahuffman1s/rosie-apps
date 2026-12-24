@@ -107,12 +107,32 @@ impl Frame {
     fn inst(&self, w: Ndt, tz: &Tz) -> Inst {
         let date = w.date();
         match self {
-            Frame::Date => Inst { local: date.midnight(), utc: None, date, abs: false },
-            Frame::Wall => Inst { local: w, utc: Some(tz.local_to_utc(w)), date, abs: false },
-            Frame::Utc => Inst { local: tz.utc_to_local(w), utc: Some(w), date, abs: true },
+            Frame::Date => Inst {
+                local: date.midnight(),
+                utc: None,
+                date,
+                abs: false,
+            },
+            Frame::Wall => Inst {
+                local: w,
+                utc: Some(tz.local_to_utc(w)),
+                date,
+                abs: false,
+            },
+            Frame::Utc => Inst {
+                local: tz.utc_to_local(w),
+                utc: Some(w),
+                date,
+                abs: true,
+            },
             Frame::Zone(z) => {
                 let u = z.wall_to_utc(w);
-                Inst { local: tz.utc_to_local(u), utc: Some(u), date, abs: true }
+                Inst {
+                    local: tz.utc_to_local(u),
+                    utc: Some(u),
+                    date,
+                    abs: true,
+                }
             }
         }
     }
@@ -180,13 +200,28 @@ fn make_occ(ev: &Event, local: Ndt, end: Ndt, recurring: bool, rec_start: Ndt) -
 
 /// Expand one master event over the local range [rs, re). Overrides are
 /// RECURRENCE-ID instances belonging to the same UID.
-pub fn expand_event(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<Occurrence> {
-    expand_with_source(master, overrides, rs, re, tz).into_iter().map(|(o, _)| o).collect()
+pub fn expand_event(
+    master: &Event,
+    overrides: &[&Event],
+    rs: Ndt,
+    re: Ndt,
+    tz: &Tz,
+) -> Vec<Occurrence> {
+    expand_with_source(master, overrides, rs, re, tz)
+        .into_iter()
+        .map(|(o, _)| o)
+        .collect()
 }
 
 /// Like `expand_event`, with the index of the event that supplied each
 /// occurrence: 0 = master, i+1 = overrides[i].
-pub fn expand_with_source(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<(Occurrence, usize)> {
+pub fn expand_with_source(
+    master: &Event,
+    overrides: &[&Event],
+    rs: Ndt,
+    re: Ndt,
+    tz: &Tz,
+) -> Vec<(Occurrence, usize)> {
     let mut out = Vec::new();
     if !master.is_cancelled() {
         expand_master(master, overrides, rs, re, tz, &mut out);
@@ -197,7 +232,11 @@ pub fn expand_with_source(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt
         }
         let inst = inst_of(&ov.start, tz);
         let end = end_of(&inst, ov.span_secs(tz), tz);
-        let rec_start = ov.recurrence_id.as_ref().map(|r| r.to_local(tz)).unwrap_or(inst.local);
+        let rec_start = ov
+            .recurrence_id
+            .as_ref()
+            .map(|r| r.to_local(tz))
+            .unwrap_or(inst.local);
         let o = make_occ(ov, inst.local, end, true, rec_start);
         if o.overlaps(rs, re) {
             out.push((o, i + 1));
@@ -207,7 +246,14 @@ pub fn expand_with_source(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt
     out
 }
 
-fn expand_master(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz, out: &mut Vec<(Occurrence, usize)>) {
+fn expand_master(
+    master: &Event,
+    overrides: &[&Event],
+    rs: Ndt,
+    re: Ndt,
+    tz: &Tz,
+    out: &mut Vec<(Occurrence, usize)>,
+) {
     let frame = Frame::of(&master.start, tz);
     let span = master.span_secs(tz);
     let rule = master.rrule.as_ref().filter(|r| r.supported());
@@ -227,7 +273,10 @@ fn expand_master(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz
             }
         }
         if !rep.contains(&first) {
-            out.push((make_occ(master, first.local, end, recurring, first.local), 0));
+            out.push((
+                make_occ(master, first.local, end, recurring, first.local),
+                0,
+            ));
         }
         return;
     }
@@ -245,7 +294,10 @@ fn expand_master(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz
     let mut emitted = 0usize;
     let mut emit = |inst: Inst, out: &mut Vec<(Occurrence, usize)>| -> bool {
         if !master.rdates.is_empty() {
-            let key = inst.utc.map(|u| (true, u.0)).unwrap_or((false, inst.date.days()));
+            let key = inst
+                .utc
+                .map(|u| (true, u.0))
+                .unwrap_or((false, inst.date.days()));
             if !seen.insert(key) {
                 return true;
             }
@@ -263,7 +315,9 @@ fn expand_master(master: &Event, overrides: &[&Event], rs: Ndt, re: Ndt, tz: &Tz
 
     match rule {
         Some(rule) => {
-            if !walk_rule(master, rule, &frame, span, rs, re, tz, &mut |inst| emit(inst, out)) {
+            if !walk_rule(master, rule, &frame, span, rs, re, tz, &mut |inst| {
+                emit(inst, out)
+            }) {
                 return;
             }
         }
@@ -296,7 +350,16 @@ fn within_until(until: &When, inst: &Inst, w: Ndt, tz: &Tz) -> bool {
 /// UNTIL applied; EXDATE not) until past `re`. `emit` returns false to stop; the
 /// result is false if it did.
 #[allow(clippy::too_many_arguments)]
-fn walk_rule(master: &Event, rule: &Rrule, frame: &Frame, span: i64, rs: Ndt, re: Ndt, tz: &Tz, emit: &mut dyn FnMut(Inst) -> bool) -> bool {
+fn walk_rule(
+    master: &Event,
+    rule: &Rrule,
+    frame: &Frame,
+    span: i64,
+    rs: Ndt,
+    re: Ndt,
+    tz: &Tz,
+    emit: &mut dyn FnMut(Inst) -> bool,
+) -> bool {
     let sw = Frame::start_wall(&master.start);
     let start_date = sw.date();
     let tod = sw.secs_of_day();
@@ -304,7 +367,10 @@ fn walk_rule(master: &Event, rule: &Rrule, frame: &Frame, span: i64, rs: Ndt, re
     let mut k = 0i64;
     if rule.count.is_none() {
         let span_days = span / 86400 + 1;
-        k = rule.period_floor(start_date, rs.add_secs(-FRAME_SLACK).date().add_days(-span_days - 1));
+        k = rule.period_floor(
+            start_date,
+            rs.add_secs(-FRAME_SLACK).date().add_days(-span_days - 1),
+        );
     }
     let mut n = 0u32;
     let end_k = k + MAX_PERIODS;
@@ -339,11 +405,19 @@ fn walk_rule(master: &Event, rule: &Rrule, frame: &Frame, span: i64, rs: Ndt, re
 /// Expand every event over the local range [rs, re), grouping RECURRENCE-ID
 /// overrides with their master by UID. Sorted by start.
 pub fn expand_all(events: &[Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<Occurrence> {
-    expand_all_with_events(events, rs, re, tz).into_iter().map(|(o, _)| o).collect()
+    expand_all_with_events(events, rs, re, tz)
+        .into_iter()
+        .map(|(o, _)| o)
+        .collect()
 }
 
 /// Same, but also yields the event each occurrence came from.
-pub fn expand_all_with_events<'a>(events: &'a [Event], rs: Ndt, re: Ndt, tz: &Tz) -> Vec<(Occurrence, &'a Event)> {
+pub fn expand_all_with_events<'a>(
+    events: &'a [Event],
+    rs: Ndt,
+    re: Ndt,
+    tz: &Tz,
+) -> Vec<(Occurrence, &'a Event)> {
     let mut groups: BTreeMap<(u32, &str), (Option<&Event>, Vec<&Event>)> = BTreeMap::new();
     let mut orphans: Vec<&Event> = Vec::new();
     for e in events {
@@ -399,9 +473,16 @@ mod tests {
 
     #[test]
     fn single_event_range() {
-        let e = ev("a", When::Floating(dt(2026, 12, 9, 10, 0)), Some(When::Floating(dt(2026, 12, 9, 11, 0))));
+        let e = ev(
+            "a",
+            When::Floating(dt(2026, 12, 9, 10, 0)),
+            Some(When::Floating(dt(2026, 12, 9, 11, 0))),
+        );
         let (rs, re) = range(Date::ymd(2026, 12, 9), Date::ymd(2026, 12, 10));
-        assert_eq!(expand_all(std::slice::from_ref(&e), rs, re, &Tz::fixed(0)).len(), 1);
+        assert_eq!(
+            expand_all(std::slice::from_ref(&e), rs, re, &Tz::fixed(0)).len(),
+            1
+        );
         let (rs, re) = range(Date::ymd(2026, 12, 10), Date::ymd(2026, 12, 11));
         assert!(expand_all(&[e], rs, re, &Tz::fixed(0)).is_empty());
     }
@@ -415,7 +496,15 @@ mod tests {
         e.rrule = Some(r);
         let (rs, re) = range(Date::ymd(2026, 1, 1), Date::ymd(2026, 2, 1));
         let o = expand_all(&[e], rs, re, &Tz::fixed(0));
-        assert_eq!(starts(&o), vec![Date::ymd(2026, 1, 1), Date::ymd(2026, 1, 3), Date::ymd(2026, 1, 5), Date::ymd(2026, 1, 7)]);
+        assert_eq!(
+            starts(&o),
+            vec![
+                Date::ymd(2026, 1, 1),
+                Date::ymd(2026, 1, 3),
+                Date::ymd(2026, 1, 5),
+                Date::ymd(2026, 1, 7)
+            ]
+        );
     }
 
     #[test]
@@ -428,7 +517,14 @@ mod tests {
         e.exdates = vec![When::Floating(dt(2026, 12, 9, 9, 0))];
         let (rs, re) = range(Date::ymd(2026, 12, 1), Date::ymd(2027, 1, 31));
         let o = expand_all(&[e], rs, re, &Tz::fixed(0));
-        assert_eq!(starts(&o), vec![Date::ymd(2026, 12, 7), Date::ymd(2026, 12, 14), Date::ymd(2026, 12, 16)]);
+        assert_eq!(
+            starts(&o),
+            vec![
+                Date::ymd(2026, 12, 7),
+                Date::ymd(2026, 12, 14),
+                Date::ymd(2026, 12, 16)
+            ]
+        );
     }
 
     #[test]
@@ -465,9 +561,17 @@ mod tests {
 
     #[test]
     fn override_replaces_instance() {
-        let mut m = ev("m", When::Floating(dt(2026, 1, 1, 9, 0)), Some(When::Floating(dt(2026, 1, 1, 10, 0))));
+        let mut m = ev(
+            "m",
+            When::Floating(dt(2026, 1, 1, 9, 0)),
+            Some(When::Floating(dt(2026, 1, 1, 10, 0))),
+        );
         m.rrule = Some(Rrule::new(Freq::Daily));
-        let mut o = ev("m", When::Floating(dt(2026, 1, 2, 15, 0)), Some(When::Floating(dt(2026, 1, 2, 16, 0))));
+        let mut o = ev(
+            "m",
+            When::Floating(dt(2026, 1, 2, 15, 0)),
+            Some(When::Floating(dt(2026, 1, 2, 16, 0))),
+        );
         o.recurrence_id = Some(When::Floating(dt(2026, 1, 2, 9, 0)));
         o.summary = "moved".into();
         let (rs, re) = range(Date::ymd(2026, 1, 1), Date::ymd(2026, 1, 4));
@@ -480,7 +584,11 @@ mod tests {
 
     #[test]
     fn multi_day_all_day_and_utc_shift() {
-        let e = ev("t", When::Date(Date::ymd(2026, 12, 24)), Some(When::Date(Date::ymd(2026, 12, 27))));
+        let e = ev(
+            "t",
+            When::Date(Date::ymd(2026, 12, 24)),
+            Some(When::Date(Date::ymd(2026, 12, 27))),
+        );
         let (rs, re) = range(Date::ymd(2026, 12, 26), Date::ymd(2026, 12, 28));
         let o = expand_all(&[e], rs, re, &Tz::fixed(0));
         assert_eq!(o.len(), 1);

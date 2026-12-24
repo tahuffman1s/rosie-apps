@@ -161,7 +161,15 @@ fn sqrt(x: u32) -> (u32, u64) {
 /// How long a multiply whose result is `r` takes, by how wide `r` is.
 fn mul_wait(r: i32) -> u64 {
     let top = |m: u32| (r as u32 & m) == m || r as u32 & m == 0;
-    if top(0xFFFF_FF00) { 1 } else if top(0xFFFF_0000) { 2 } else if top(0xFF00_0000) { 3 } else { 4 }
+    if top(0xFFFF_FF00) {
+        1
+    } else if top(0xFFFF_0000) {
+        2
+    } else if top(0xFF00_0000) {
+        3
+    } else {
+        4
+    }
 }
 
 /// The BIOS's arctangent of `x` (1.14 fixed point), and what it leaves in r1 and r3: the
@@ -339,7 +347,11 @@ fn copy(bus: &mut Bus, mut src: u32, mut dst: u32, ctrl: u32, per: u64) {
     } else {
         let half = |bus: &mut Bus, at: u32| {
             let v = bus.read16(at);
-            if at & 1 != 0 { v >> 8 } else { v }
+            if at & 1 != 0 {
+                v >> 8
+            } else {
+                v
+            }
         };
         let v = half(bus, src);
         for _ in 0..count {
@@ -396,7 +408,12 @@ fn obj_affine(bus: &mut Bus, mut src: u32, mut dst: u32, n: u32, step: u32) {
         let sx = bus.load16(src) as i16 as i32;
         let sy = bus.load16(src + 2) as i16 as i32;
         let (sin, cos) = sin_cos(bus.load16(src + 4) as u32);
-        let m = [(sx * cos) >> 14, -((sx * sin) >> 14), (sy * sin) >> 14, (sy * cos) >> 14];
+        let m = [
+            (sx * cos) >> 14,
+            -((sx * sin) >> 14),
+            (sy * sin) >> 14,
+            (sy * cos) >> 14,
+        ];
         for v in m {
             bus.store16(dst, v as u16);
             dst = dst.wrapping_add(step);
@@ -475,7 +492,11 @@ fn lz77(bus: &mut Bus, mut src: u32, dst: u32, vram: bool) -> (u32, u32) {
                 let len = (a >> 4) + 3;
                 let disp = ((a & 15) << 8 | b) + 1;
                 for _ in 0..len {
-                    let v = if disp <= out.len() { out[out.len() - disp] } else { 0 };
+                    let v = if disp <= out.len() {
+                        out[out.len() - disp]
+                    } else {
+                        0
+                    };
                     out.push(v);
                 }
             }
@@ -618,7 +639,12 @@ mod tests {
         }
         let (src, dst) = lz77(&mut bus, 0x0200_0000, 0x0300_0000, false);
         assert_eq!((src, dst), (0x0200_000A, 0x0300_0005));
-        assert_eq!((0..5).map(|i| bus.load8(0x0300_0000 + i)).collect::<Vec<_>>(), b"ABCDE");
+        assert_eq!(
+            (0..5)
+                .map(|i| bus.load8(0x0300_0000 + i))
+                .collect::<Vec<_>>(),
+            b"ABCDE"
+        );
     }
 
     #[test]

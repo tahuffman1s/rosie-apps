@@ -73,7 +73,17 @@ pub struct AlmanacApp {
 impl AlmanacApp {
     pub fn from_env(env: &AppEnv) -> AlmanacApp {
         let data = env.data.clone();
-        AlmanacApp { save: Save::load(&data.join("state.json")), data, screen: Screen::Day, now: None, clock_read: false, fixed: None, ahead: 0, month: 0, page: 0 }
+        AlmanacApp {
+            save: Save::load(&data.join("state.json")),
+            data,
+            screen: Screen::Day,
+            now: None,
+            clock_read: false,
+            fixed: None,
+            ahead: 0,
+            month: 0,
+            page: 0,
+        }
     }
 
     /// It is `now` (`None`: the clock is not set), whatever the clock says.
@@ -123,7 +133,9 @@ impl AlmanacApp {
                 self.ahead = to;
             }
             Screen::Month => {
-                let (Some(today), Some(day)) = (self.today(), self.day()) else { return Flow::Stay };
+                let (Some(today), Some(day)) = (self.today(), self.day()) else {
+                    return Flow::Stay;
+                };
                 if (month_of(day, self.month + by).0 - today).abs() > FAR {
                     return Flow::Stay;
                 }
@@ -162,7 +174,9 @@ impl RosieApp for AlmanacApp {
                 Flow::Redraw(Change::Screen)
             }
             Msg::Show(day) => {
-                let Some(today) = self.today() else { return Flow::Stay };
+                let Some(today) = self.today() else {
+                    return Flow::Stay;
+                };
                 self.ahead = (day - today).clamp(-FAR, FAR);
                 self.go(Screen::Day)
             }
@@ -172,12 +186,18 @@ impl RosieApp for AlmanacApp {
             }
             Msg::Places => {
                 // Open where the place chosen is.
-                let at = self.save.place().and_then(|p| PLACES.iter().position(|q| q == p)).unwrap_or(0);
+                let at = self
+                    .save
+                    .place()
+                    .and_then(|p| PLACES.iter().position(|q| q == p))
+                    .unwrap_or(0);
                 self.page = at / PER_PAGE;
                 self.go(Screen::Places)
             }
             Msg::Pick(i) => {
-                let Some(p) = PLACES.get(i) else { return Flow::Stay };
+                let Some(p) = PLACES.get(i) else {
+                    return Flow::Stay;
+                };
                 self.save.place = Some(p.name.into());
                 self.save.save(&self.data.join("state.json"));
                 self.go(Screen::Day)
@@ -212,7 +232,8 @@ impl RosieApp for AlmanacApp {
         let day = self.today();
         let changed = self.read_clock(cx);
         // Only today's page shows the time; the others change with the date.
-        let shows = self.screen == Screen::Day && self.ahead == 0 || self.screen != Screen::Places && self.today() != day;
+        let shows = self.screen == Screen::Day && self.ahead == 0
+            || self.screen != Screen::Places && self.today() != day;
         (changed && shows).then_some(Msg::Changed)
     }
 

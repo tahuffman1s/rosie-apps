@@ -87,11 +87,25 @@ impl Gba {
         }
         let kind = save::detect(&rom);
         let save = save::Save::new(kind, sav);
-        let jit = if std::env::var_os("INKBOY_GBA_INTERPRET").is_some() { None } else { jit::Jit::new() };
+        let jit = if std::env::var_os("INKBOY_GBA_INTERPRET").is_some() {
+            None
+        } else {
+            jit::Jit::new()
+        };
         let mut bus = Bus::new(rom, save);
         // Until the front end says the time of day: the world's (UTC).
-        bus.rtc.now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        let mut gba = Gba { cpu: Cpu::new(), bus, jit, jit_ran: false, checked: (0, 0), check_all: false, clock_slip: 0 };
+        bus.rtc.now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let mut gba = Gba {
+            cpu: Cpu::new(),
+            bus,
+            jit,
+            jit_ran: false,
+            checked: (0, 0),
+            check_all: false,
+            clock_slip: 0,
+        };
         // (For the tests: Fast mode from the start.)
         if std::env::var_os("INKBOY_GBA_FAST").is_some() {
             gba.set_fast(true);
@@ -132,7 +146,11 @@ impl Gba {
     /// known wait for the next interrupt (see `idle`) is skipped. The interpreter is the
     /// same either way.
     pub fn set_fast(&mut self, on: bool) {
-        let idle = if on { idle::loop_of(self.bus.rom.get(0xAC..0xB0).unwrap_or(&[])).unwrap_or(0) } else { 0 };
+        let idle = if on {
+            idle::loop_of(self.bus.rom.get(0xAC..0xB0).unwrap_or(&[])).unwrap_or(0)
+        } else {
+            0
+        };
         if self.bus.fast != on || self.bus.idle_loop != idle {
             self.bus.fast = on;
             self.bus.idle_loop = idle;
@@ -240,8 +258,8 @@ impl Gba {
                 // is asked for) comes between two instructions: one at a time till it does,
                 // as a block cannot be broken into.
                 // The same for a DMA a write started, which takes the bus two clocks on.
-                let irq_coming =
-                    bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at || bus.dma_coming();
+                let irq_coming = bus.irq_line && cpu.cpsr & cpu::I == 0 && bus.cycles < bus.irq_at
+                    || bus.dma_coming();
                 let jit_ran = &mut self.jit_ran;
                 let recompiles = self.jit.is_some();
                 let check_all = self.check_all;
@@ -269,7 +287,11 @@ impl Gba {
                 let near = match &mut self.jit {
                     Some(jit) if near == jit::Near::Short => {
                         jit.forget(bus);
-                        if jit.short(bus, cpu) { near } else { jit::Near::Yes }
+                        if jit.short(bus, cpu) {
+                            near
+                        } else {
+                            jit::Near::Yes
+                        }
                     }
                     _ => near,
                 };
@@ -401,31 +423,53 @@ impl Gba {
         if self.clock_slip != 0 {
             self.checked.1 += 1;
             if std::env::var_os("INKBOY_SLIPS").is_some() && self.checked.1 <= 40 {
-                eprintln!("slip {} at {:08X} thumb {} (now {}, recompiled {})", self.clock_slip, key & !1, key & 1, self.bus.cycles, jit_end);
+                eprintln!(
+                    "slip {} at {:08X} thumb {} (now {}, recompiled {})",
+                    self.clock_slip,
+                    key & !1,
+                    key & 1,
+                    self.bus.cycles,
+                    jit_end
+                );
             }
         }
         // The interpreter's way is kept: its pipeline is right.
         self.jit_ran = false;
         let mut why = Vec::new();
         if self.cpu.next != jit_next || self.cpu.thumb() != jit_thumb {
-            why.push(format!("went to {:08X} (recompiled: {:08X})", self.cpu.next, jit_next));
+            why.push(format!(
+                "went to {:08X} (recompiled: {:08X})",
+                self.cpu.next, jit_next
+            ));
         }
         for i in 0..16 {
             if i != 15 && self.cpu.r[i] != jit_cpu.0[i] {
-                why.push(format!("r{i} {:08X} (recompiled: {:08X})", self.cpu.r[i], jit_cpu.0[i]));
+                why.push(format!(
+                    "r{i} {:08X} (recompiled: {:08X})",
+                    self.cpu.r[i], jit_cpu.0[i]
+                ));
             }
         }
         // The flags and the mode (not the state bit, which `next` says).
         if (self.cpu.cpsr ^ jit_cpu.1) & !0x20 != 0 {
-            why.push(format!("cpsr {:08X} (recompiled: {:08X})", self.cpu.cpsr, jit_cpu.1));
+            why.push(format!(
+                "cpsr {:08X} (recompiled: {:08X})",
+                self.cpu.cpsr, jit_cpu.1
+            ));
         }
         if self.cpu.swi != jit_cpu.3 {
-            why.push(format!("swi {:?} (recompiled: {:?})", self.cpu.swi, jit_cpu.3));
+            why.push(format!(
+                "swi {:?} (recompiled: {:?})",
+                self.cpu.swi, jit_cpu.3
+            ));
         }
         let mem = self.memories();
         for ((name, a), (_, b)) in mem.iter().zip(jit_mem.iter()) {
             if let Some(i) = a.iter().zip(b.iter()).position(|(x, y)| x != y) {
-                why.push(format!("{name}+{i:X} {:02X} (recompiled: {:02X})", a[i], b[i]));
+                why.push(format!(
+                    "{name}+{i:X} {:02X} (recompiled: {:02X})",
+                    a[i], b[i]
+                ));
             }
         }
         let why = (!why.is_empty()).then(|| {
@@ -433,7 +477,11 @@ impl Gba {
             let code: Vec<String> = (0..12)
                 .map(|n| {
                     let at = (key & !1).wrapping_add(n * if thumb { 2 } else { 4 });
-                    if thumb { format!("{:04X}", self.bus.peek16(at)) } else { format!("{:08X}", self.bus.peek32(at)) }
+                    if thumb {
+                        format!("{:04X}", self.bus.peek16(at))
+                    } else {
+                        format!("{:08X}", self.bus.peek32(at))
+                    }
                 })
                 .collect();
             format!(
@@ -486,13 +534,19 @@ impl Gba {
             counts: std::mem::take(&mut self.bus.tally),
             dirtied: std::mem::take(&mut self.bus.dirtied),
             spent_ns: std::mem::take(&mut self.bus.spent),
-            code_kb: self.jit.as_ref().map_or(0, |j| j.used_bytes() as u32 / 1024),
+            code_kb: self
+                .jit
+                .as_ref()
+                .map_or(0, |j| j.used_bytes() as u32 / 1024),
             recompiles: self.jit.is_some(),
         }
     }
 
     pub fn take_log(&mut self) -> Vec<String> {
-        self.jit.as_mut().map(|j| std::mem::take(&mut j.log)).unwrap_or_default()
+        self.jit
+            .as_mut()
+            .map(|j| std::mem::take(&mut j.log))
+            .unwrap_or_default()
     }
 
     /// The last picture, in the console's colours: 5 bits each of red, green and blue.
@@ -665,7 +719,8 @@ fn table(gamma: f32, greys: usize, contrast: u8) -> std::sync::Arc<[u8]> {
         Some((k, table)) if *k == key => table.clone(),
         _ => {
             let ramp = ramp(gamma, greys, contrast);
-            let table: std::sync::Arc<[u8]> = (0..0x8000u16).map(|c| ramp[luma(c) as usize]).collect();
+            let table: std::sync::Arc<[u8]> =
+                (0..0x8000u16).map(|c| ramp[luma(c) as usize]).collect();
             *made = Some((key, table.clone()));
             table
         }
@@ -673,14 +728,23 @@ fn table(gamma: f32, greys: usize, contrast: u8) -> std::sync::Arc<[u8]> {
 }
 
 pub fn luma(c: u16) -> u8 {
-    let (r, g, b) = ((c & 31) as u32, ((c >> 5) & 31) as u32, ((c >> 10) & 31) as u32);
+    let (r, g, b) = (
+        (c & 31) as u32,
+        ((c >> 5) & 31) as u32,
+        ((c >> 10) & 31) as u32,
+    );
     ((r * 77 + g * 150 + b * 29) * 255 / (31 * 256)) as u8
 }
 
 /// The title in a game's header, if the file has one.
 pub fn header_title(rom: &[u8]) -> String {
     rom.get(0xA0..0xAC)
-        .map(|t| t.iter().take_while(|b| **b != 0).map(|b| *b as char).collect::<String>())
+        .map(|t| {
+            t.iter()
+                .take_while(|b| **b != 0)
+                .map(|b| *b as char)
+                .collect::<String>()
+        })
         .unwrap_or_default()
         .trim()
         .to_string()
@@ -692,10 +756,12 @@ pub fn header_ok(rom: &[u8]) -> bool {
     if rom.len() < 0xC0 || rom[0xB2] != 0x96 {
         return false;
     }
-    let sum = rom[0xA0..0xBD].iter().fold(0u8, |a, b| a.wrapping_sub(*b)).wrapping_sub(0x19);
+    let sum = rom[0xA0..0xBD]
+        .iter()
+        .fold(0u8, |a, b| a.wrapping_sub(*b))
+        .wrapping_sub(0x19);
     sum == rom[0xBD]
 }
-
 
 #[cfg(test)]
 mod grey_tests {

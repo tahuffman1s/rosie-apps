@@ -7,7 +7,10 @@ pub enum LineKind {
     /// `#`..`######`
     Heading(u8),
     /// `-`, `*`, `+` or `1.` items; `indent` counts leading columns.
-    ListItem { ordered: bool, indent: usize },
+    ListItem {
+        ordered: bool,
+        indent: usize,
+    },
     Quote,
     /// The ``` or ~~~ delimiter line itself.
     CodeFence,
@@ -42,7 +45,11 @@ pub fn classify_line(line: &str, in_fence: Option<char>) -> (LineKind, Option<ch
     if t.is_empty() {
         return (LineKind::Blank, None);
     }
-    let indent = line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum();
+    let indent = line
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum();
     let hashes = t.chars().take_while(|c| *c == '#').count();
     if (1..=6).contains(&hashes) && indent < 4 {
         let rest = &t[hashes..];
@@ -55,14 +62,26 @@ pub fn classify_line(line: &str, in_fence: Option<char>) -> (LineKind, Option<ch
     }
     for b in ["- ", "* ", "+ "] {
         if t.starts_with(b) {
-            return (LineKind::ListItem { ordered: false, indent }, None);
+            return (
+                LineKind::ListItem {
+                    ordered: false,
+                    indent,
+                },
+                None,
+            );
         }
     }
     let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
     if digits > 0 && digits <= 9 {
         let rest = &t[digits..];
         if rest.starts_with(". ") || rest.starts_with(") ") {
-            return (LineKind::ListItem { ordered: true, indent }, None);
+            return (
+                LineKind::ListItem {
+                    ordered: true,
+                    indent,
+                },
+                None,
+            );
         }
     }
     (LineKind::Paragraph, None)
@@ -92,9 +111,27 @@ mod tests {
         assert_eq!(k[1], LineKind::Blank);
         assert_eq!(k[2], LineKind::Heading(2));
         assert_eq!(k[3], LineKind::Paragraph);
-        assert_eq!(k[4], LineKind::ListItem { ordered: false, indent: 0 });
-        assert_eq!(k[5], LineKind::ListItem { ordered: false, indent: 2 });
-        assert_eq!(k[6], LineKind::ListItem { ordered: true, indent: 0 });
+        assert_eq!(
+            k[4],
+            LineKind::ListItem {
+                ordered: false,
+                indent: 0
+            }
+        );
+        assert_eq!(
+            k[5],
+            LineKind::ListItem {
+                ordered: false,
+                indent: 2
+            }
+        );
+        assert_eq!(
+            k[6],
+            LineKind::ListItem {
+                ordered: true,
+                indent: 0
+            }
+        );
         assert_eq!(k[7], LineKind::Quote);
         assert_eq!(k[8], LineKind::CodeFence);
         assert_eq!(k[9], LineKind::CodeBlock);
@@ -106,7 +143,15 @@ mod tests {
     #[test]
     fn mismatched_fence_stays_open() {
         let k = classify_document("```\n~~~\n```\nafter");
-        assert_eq!(k, vec![LineKind::CodeFence, LineKind::CodeBlock, LineKind::CodeFence, LineKind::Paragraph]);
+        assert_eq!(
+            k,
+            vec![
+                LineKind::CodeFence,
+                LineKind::CodeBlock,
+                LineKind::CodeFence,
+                LineKind::Paragraph
+            ]
+        );
     }
 
     #[test]

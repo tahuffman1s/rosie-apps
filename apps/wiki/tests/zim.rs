@@ -31,7 +31,10 @@ fn every_layout_reads_the_same() {
                 let e = z.lookup("Lighthouse").expect(&what);
                 assert!(z.is_article(&e), "{what}");
                 let html = String::from_utf8(z.read(&e).unwrap()).unwrap();
-                assert!(html.contains("<b>lighthouse</b>") && html.ends_with("</html>"), "{what}");
+                assert!(
+                    html.contains("<b>lighthouse</b>") && html.ends_with("</html>"),
+                    "{what}"
+                );
                 // A redirect leads to its article.
                 let r = z.lookup("Lighthouses").expect(&what);
                 assert!(matches!(r.kind, Kind::Redirect(_)), "{what}");
@@ -40,7 +43,9 @@ fn every_layout_reads_the_same() {
                 // The picture, by the address a page of either layout gives it.
                 let base = z.content_path(&e);
                 let pic = match rosie_wiki::doc::target(&base, "../I/skerry.png") {
-                    rosie_wiki::doc::Target::Page(p, _) => z.lookup(&p).or_else(|| z.lookup("I/skerry.png")),
+                    rosie_wiki::doc::Target::Page(p, _) => {
+                        z.lookup(&p).or_else(|| z.lookup("I/skerry.png"))
+                    }
                     _ => None,
                 };
                 let pic = pic.or_else(|| z.lookup("I/skerry.png")).expect(&what);
@@ -55,8 +60,23 @@ fn every_layout_reads_the_same() {
 fn titles_are_found_from_their_first_letters() {
     for old_ns in [false, true] {
         let (_d, z) = written(Pack::Zstd, old_ns, 4);
-        let titles = |q: &str| z.suggest(q, 50).into_iter().map(|h| h.title).collect::<Vec<_>>();
-        assert_eq!(titles("li"), ["Lifeboat", "Light characteristic", "Lighthouse", "Lighthouses", "Lightship", "Limpet"]);
+        let titles = |q: &str| {
+            z.suggest(q, 50)
+                .into_iter()
+                .map(|h| h.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            titles("li"),
+            [
+                "Lifeboat",
+                "Light characteristic",
+                "Lighthouse",
+                "Lighthouses",
+                "Lightship",
+                "Limpet"
+            ]
+        );
         // However it is typed.
         assert_eq!(titles("LIGHTH"), ["Lighthouse", "Lighthouses"]);
         assert_eq!(titles("fresnel l"), ["Fresnel lens"]);

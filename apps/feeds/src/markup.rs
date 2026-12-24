@@ -7,7 +7,11 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
     /// `<name a="b">`; `empty` for `<name/>`.
-    Open { name: String, attrs: Vec<(String, String)>, empty: bool },
+    Open {
+        name: String,
+        attrs: Vec<(String, String)>,
+        empty: bool,
+    },
     /// `</name>`
     Close { name: String },
     /// Character data with entities decoded.
@@ -25,12 +29,20 @@ pub struct Tokens<'a> {
 
 /// Tokenize as XML (feeds, OPML).
 pub fn xml(s: &str) -> Tokens<'_> {
-    Tokens { s, pos: 0, html: false }
+    Tokens {
+        s,
+        pos: 0,
+        html: false,
+    }
 }
 
 /// Tokenize as HTML: the contents of `<script>` and `<style>` are dropped.
 pub fn html(s: &str) -> Tokens<'_> {
-    Tokens { s, pos: 0, html: true }
+    Tokens {
+        s,
+        pos: 0,
+        html: true,
+    }
 }
 
 fn is_name_start(b: u8) -> bool {
@@ -95,7 +107,8 @@ impl<'a> Tokens<'a> {
             }
             // An attribute name: everything up to whitespace, '=', '/' or '>'.
             let a0 = i;
-            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/') {
+            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/')
+            {
                 i += 1;
             }
             if i == a0 {
@@ -147,7 +160,11 @@ impl<'a> Tokens<'a> {
                 }
                 None => self.pos = self.s.len(),
             }
-            return Some(Token::Open { name, attrs, empty: true });
+            return Some(Token::Open {
+                name,
+                attrs,
+                empty: true,
+            });
         }
         Some(Token::Open { name, attrs, empty })
     }
@@ -210,35 +227,176 @@ impl Iterator for Tokens<'_> {
 
 /// The value of attribute `name` (lowercase) in a tag's attributes.
 pub fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    attrs
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_str())
 }
 
 /// Named character references beyond the five of XML: Latin-1, punctuation and common symbols.
 const ENTITIES: &[(&str, char)] = &[
-    ("nbsp", '\u{a0}'), ("iexcl", '¡'), ("cent", '¢'), ("pound", '£'), ("curren", '¤'), ("yen", '¥'), ("brvbar", '¦'),
-    ("sect", '§'), ("uml", '¨'), ("copy", '©'), ("ordf", 'ª'), ("laquo", '«'), ("not", '¬'), ("shy", '\u{ad}'),
-    ("reg", '®'), ("macr", '¯'), ("deg", '°'), ("plusmn", '±'), ("sup2", '²'), ("sup3", '³'), ("acute", '´'),
-    ("micro", 'µ'), ("para", '¶'), ("middot", '·'), ("cedil", '¸'), ("sup1", '¹'), ("ordm", 'º'), ("raquo", '»'),
-    ("frac14", '¼'), ("frac12", '½'), ("frac34", '¾'), ("iquest", '¿'), ("Agrave", 'À'), ("Aacute", 'Á'),
-    ("Acirc", 'Â'), ("Atilde", 'Ã'), ("Auml", 'Ä'), ("Aring", 'Å'), ("AElig", 'Æ'), ("Ccedil", 'Ç'), ("Egrave", 'È'),
-    ("Eacute", 'É'), ("Ecirc", 'Ê'), ("Euml", 'Ë'), ("Igrave", 'Ì'), ("Iacute", 'Í'), ("Icirc", 'Î'), ("Iuml", 'Ï'),
-    ("ETH", 'Ð'), ("Ntilde", 'Ñ'), ("Ograve", 'Ò'), ("Oacute", 'Ó'), ("Ocirc", 'Ô'), ("Otilde", 'Õ'), ("Ouml", 'Ö'),
-    ("times", '×'), ("Oslash", 'Ø'), ("Ugrave", 'Ù'), ("Uacute", 'Ú'), ("Ucirc", 'Û'), ("Uuml", 'Ü'), ("Yacute", 'Ý'),
-    ("THORN", 'Þ'), ("szlig", 'ß'), ("agrave", 'à'), ("aacute", 'á'), ("acirc", 'â'), ("atilde", 'ã'), ("auml", 'ä'),
-    ("aring", 'å'), ("aelig", 'æ'), ("ccedil", 'ç'), ("egrave", 'è'), ("eacute", 'é'), ("ecirc", 'ê'), ("euml", 'ë'),
-    ("igrave", 'ì'), ("iacute", 'í'), ("icirc", 'î'), ("iuml", 'ï'), ("eth", 'ð'), ("ntilde", 'ñ'), ("ograve", 'ò'),
-    ("oacute", 'ó'), ("ocirc", 'ô'), ("otilde", 'õ'), ("ouml", 'ö'), ("divide", '÷'), ("oslash", 'ø'), ("ugrave", 'ù'),
-    ("uacute", 'ú'), ("ucirc", 'û'), ("uuml", 'ü'), ("yacute", 'ý'), ("thorn", 'þ'), ("yuml", 'ÿ'), ("OElig", 'Œ'),
-    ("oelig", 'œ'), ("Scaron", 'Š'), ("scaron", 'š'), ("Yuml", 'Ÿ'), ("fnof", 'ƒ'), ("circ", 'ˆ'), ("tilde", '˜'),
-    ("ensp", '\u{2002}'), ("emsp", '\u{2003}'), ("thinsp", '\u{2009}'), ("zwnj", '\u{200c}'), ("zwj", '\u{200d}'),
-    ("ndash", '–'), ("mdash", '—'), ("lsquo", '‘'), ("rsquo", '’'), ("sbquo", '‚'), ("ldquo", '“'), ("rdquo", '”'),
-    ("bdquo", '„'), ("dagger", '†'), ("Dagger", '‡'), ("bull", '•'), ("hellip", '…'), ("permil", '‰'),
-    ("prime", '′'), ("Prime", '″'), ("lsaquo", '‹'), ("rsaquo", '›'), ("oline", '‾'), ("frasl", '⁄'), ("euro", '€'),
-    ("trade", '™'), ("larr", '←'), ("uarr", '↑'), ("rarr", '→'), ("darr", '↓'), ("harr", '↔'), ("rArr", '⇒'),
-    ("minus", '−'), ("lowast", '∗'), ("radic", '√'), ("infin", '∞'), ("asymp", '≈'), ("ne", '≠'), ("equiv", '≡'),
-    ("le", '≤'), ("ge", '≥'), ("alpha", 'α'), ("beta", 'β'), ("gamma", 'γ'), ("delta", 'δ'), ("epsilon", 'ε'),
-    ("lambda", 'λ'), ("mu", 'μ'), ("pi", 'π'), ("sigma", 'σ'), ("tau", 'τ'), ("phi", 'φ'), ("omega", 'ω'),
-    ("Delta", 'Δ'), ("Sigma", 'Σ'), ("Omega", 'Ω'), ("hearts", '♥'), ("check", '✓'),
+    ("nbsp", '\u{a0}'),
+    ("iexcl", '¡'),
+    ("cent", '¢'),
+    ("pound", '£'),
+    ("curren", '¤'),
+    ("yen", '¥'),
+    ("brvbar", '¦'),
+    ("sect", '§'),
+    ("uml", '¨'),
+    ("copy", '©'),
+    ("ordf", 'ª'),
+    ("laquo", '«'),
+    ("not", '¬'),
+    ("shy", '\u{ad}'),
+    ("reg", '®'),
+    ("macr", '¯'),
+    ("deg", '°'),
+    ("plusmn", '±'),
+    ("sup2", '²'),
+    ("sup3", '³'),
+    ("acute", '´'),
+    ("micro", 'µ'),
+    ("para", '¶'),
+    ("middot", '·'),
+    ("cedil", '¸'),
+    ("sup1", '¹'),
+    ("ordm", 'º'),
+    ("raquo", '»'),
+    ("frac14", '¼'),
+    ("frac12", '½'),
+    ("frac34", '¾'),
+    ("iquest", '¿'),
+    ("Agrave", 'À'),
+    ("Aacute", 'Á'),
+    ("Acirc", 'Â'),
+    ("Atilde", 'Ã'),
+    ("Auml", 'Ä'),
+    ("Aring", 'Å'),
+    ("AElig", 'Æ'),
+    ("Ccedil", 'Ç'),
+    ("Egrave", 'È'),
+    ("Eacute", 'É'),
+    ("Ecirc", 'Ê'),
+    ("Euml", 'Ë'),
+    ("Igrave", 'Ì'),
+    ("Iacute", 'Í'),
+    ("Icirc", 'Î'),
+    ("Iuml", 'Ï'),
+    ("ETH", 'Ð'),
+    ("Ntilde", 'Ñ'),
+    ("Ograve", 'Ò'),
+    ("Oacute", 'Ó'),
+    ("Ocirc", 'Ô'),
+    ("Otilde", 'Õ'),
+    ("Ouml", 'Ö'),
+    ("times", '×'),
+    ("Oslash", 'Ø'),
+    ("Ugrave", 'Ù'),
+    ("Uacute", 'Ú'),
+    ("Ucirc", 'Û'),
+    ("Uuml", 'Ü'),
+    ("Yacute", 'Ý'),
+    ("THORN", 'Þ'),
+    ("szlig", 'ß'),
+    ("agrave", 'à'),
+    ("aacute", 'á'),
+    ("acirc", 'â'),
+    ("atilde", 'ã'),
+    ("auml", 'ä'),
+    ("aring", 'å'),
+    ("aelig", 'æ'),
+    ("ccedil", 'ç'),
+    ("egrave", 'è'),
+    ("eacute", 'é'),
+    ("ecirc", 'ê'),
+    ("euml", 'ë'),
+    ("igrave", 'ì'),
+    ("iacute", 'í'),
+    ("icirc", 'î'),
+    ("iuml", 'ï'),
+    ("eth", 'ð'),
+    ("ntilde", 'ñ'),
+    ("ograve", 'ò'),
+    ("oacute", 'ó'),
+    ("ocirc", 'ô'),
+    ("otilde", 'õ'),
+    ("ouml", 'ö'),
+    ("divide", '÷'),
+    ("oslash", 'ø'),
+    ("ugrave", 'ù'),
+    ("uacute", 'ú'),
+    ("ucirc", 'û'),
+    ("uuml", 'ü'),
+    ("yacute", 'ý'),
+    ("thorn", 'þ'),
+    ("yuml", 'ÿ'),
+    ("OElig", 'Œ'),
+    ("oelig", 'œ'),
+    ("Scaron", 'Š'),
+    ("scaron", 'š'),
+    ("Yuml", 'Ÿ'),
+    ("fnof", 'ƒ'),
+    ("circ", 'ˆ'),
+    ("tilde", '˜'),
+    ("ensp", '\u{2002}'),
+    ("emsp", '\u{2003}'),
+    ("thinsp", '\u{2009}'),
+    ("zwnj", '\u{200c}'),
+    ("zwj", '\u{200d}'),
+    ("ndash", '–'),
+    ("mdash", '—'),
+    ("lsquo", '‘'),
+    ("rsquo", '’'),
+    ("sbquo", '‚'),
+    ("ldquo", '“'),
+    ("rdquo", '”'),
+    ("bdquo", '„'),
+    ("dagger", '†'),
+    ("Dagger", '‡'),
+    ("bull", '•'),
+    ("hellip", '…'),
+    ("permil", '‰'),
+    ("prime", '′'),
+    ("Prime", '″'),
+    ("lsaquo", '‹'),
+    ("rsaquo", '›'),
+    ("oline", '‾'),
+    ("frasl", '⁄'),
+    ("euro", '€'),
+    ("trade", '™'),
+    ("larr", '←'),
+    ("uarr", '↑'),
+    ("rarr", '→'),
+    ("darr", '↓'),
+    ("harr", '↔'),
+    ("rArr", '⇒'),
+    ("minus", '−'),
+    ("lowast", '∗'),
+    ("radic", '√'),
+    ("infin", '∞'),
+    ("asymp", '≈'),
+    ("ne", '≠'),
+    ("equiv", '≡'),
+    ("le", '≤'),
+    ("ge", '≥'),
+    ("alpha", 'α'),
+    ("beta", 'β'),
+    ("gamma", 'γ'),
+    ("delta", 'δ'),
+    ("epsilon", 'ε'),
+    ("lambda", 'λ'),
+    ("mu", 'μ'),
+    ("pi", 'π'),
+    ("sigma", 'σ'),
+    ("tau", 'τ'),
+    ("phi", 'φ'),
+    ("omega", 'ω'),
+    ("Delta", 'Δ'),
+    ("Sigma", 'Σ'),
+    ("Omega", 'Ω'),
+    ("hearts", '♥'),
+    ("check", '✓'),
 ];
 
 /// Decode `&amp;`, `&#38;`, `&#x26;` and the named references of [`ENTITIES`]. Anything else
@@ -416,7 +574,11 @@ pub fn parse_xml(s: &str) -> Option<Node> {
     for t in xml(s) {
         match t {
             Token::Open { name, attrs, empty } => {
-                let n = Node { name, attrs, children: Vec::new() };
+                let n = Node {
+                    name,
+                    attrs,
+                    children: Vec::new(),
+                };
                 if empty || stack.len() > MAX_DEPTH {
                     if let Some(top) = stack.last_mut() {
                         top.children.push(Child::Node(n));
@@ -426,7 +588,11 @@ pub fn parse_xml(s: &str) -> Option<Node> {
                 }
             }
             Token::Close { name } => {
-                if let Some(at) = stack.iter().rposition(|n| n.name == name).filter(|&at| at > 0) {
+                if let Some(at) = stack
+                    .iter()
+                    .rposition(|n| n.name == name)
+                    .filter(|&at| at > 0)
+                {
                     while stack.len() > at {
                         let done = stack.pop()?;
                         stack.last_mut()?.children.push(Child::Node(done));
@@ -456,16 +622,28 @@ mod tests {
     use super::*;
 
     fn open(name: &str, attrs: &[(&str, &str)], empty: bool) -> Token {
-        Token::Open { name: name.into(), attrs: attrs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), empty }
+        Token::Open {
+            name: name.into(),
+            attrs: attrs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            empty,
+        }
     }
 
     #[test]
     fn tags_attributes_and_text() {
-        let t: Vec<Token> = xml("<a href='x&amp;y' B=\"1\" c=d e>Hi &lt;there&gt;</a><br/>").collect();
+        let t: Vec<Token> =
+            xml("<a href='x&amp;y' B=\"1\" c=d e>Hi &lt;there&gt;</a><br/>").collect();
         assert_eq!(
             t,
             vec![
-                open("a", &[("href", "x&y"), ("b", "1"), ("c", "d"), ("e", "")], false),
+                open(
+                    "a",
+                    &[("href", "x&y"), ("b", "1"), ("c", "d"), ("e", "")],
+                    false
+                ),
                 Token::Text("Hi <there>".into()),
                 Token::Close { name: "a".into() },
                 open("br", &[], true),
@@ -476,33 +654,66 @@ mod tests {
     #[test]
     fn cdata_comments_and_declarations_are_handled() {
         let t: Vec<Token> = xml("<?xml version=\"1.0\"?><!DOCTYPE x [ <!ENTITY a \"b>\"> ]><!-- no --><t><![CDATA[<b>&amp;</b>]]></t>").collect();
-        assert_eq!(t, vec![open("t", &[], false), Token::CData("<b>&amp;</b>".into()), Token::Close { name: "t".into() }]);
+        assert_eq!(
+            t,
+            vec![
+                open("t", &[], false),
+                Token::CData("<b>&amp;</b>".into()),
+                Token::Close { name: "t".into() }
+            ]
+        );
     }
 
     #[test]
     fn html_drops_script_and_style_bodies() {
-        let t: Vec<Token> = html("<p>a</p><script>if (a < b) { x = '</p>'; }</SCRIPT><style>p > a {}</style>b").collect();
+        let t: Vec<Token> =
+            html("<p>a</p><script>if (a < b) { x = '</p>'; }</SCRIPT><style>p > a {}</style>b")
+                .collect();
         let texts: Vec<&Token> = t.iter().filter(|t| matches!(t, Token::Text(_))).collect();
-        assert_eq!(texts, vec![&Token::Text("a".into()), &Token::Text("b".into())]);
+        assert_eq!(
+            texts,
+            vec![&Token::Text("a".into()), &Token::Text("b".into())]
+        );
     }
 
     #[test]
     fn broken_markup_becomes_text() {
         let t: Vec<Token> = xml("1 < 2 & 3 <").collect();
-        let s: String = t.iter().map(|t| if let Token::Text(s) = t { s.as_str() } else { "" }).collect();
+        let s: String = t
+            .iter()
+            .map(|t| {
+                if let Token::Text(s) = t {
+                    s.as_str()
+                } else {
+                    ""
+                }
+            })
+            .collect();
         assert_eq!(s, "1 < 2 & 3 <");
         // An unterminated tag and unterminated CDATA do not loop or panic.
         assert_eq!(xml("<a href=\"x").count(), 1);
-        assert_eq!(xml("<![CDATA[abc").collect::<Vec<_>>(), vec![Token::CData("abc".into())]);
+        assert_eq!(
+            xml("<![CDATA[abc").collect::<Vec<_>>(),
+            vec![Token::CData("abc".into())]
+        );
         assert_eq!(xml("<!-- never closed").count(), 0);
     }
 
     #[test]
     fn entities() {
-        assert_eq!(decode_entities("a &amp; b &#8212; c &#x2014; d &mdash; e &nbsp;f"), "a & b — c — d — e \u{a0}f");
-        assert_eq!(decode_entities("&unknown; &#xZZ; & &"), "&unknown; &#xZZ; & &");
+        assert_eq!(
+            decode_entities("a &amp; b &#8212; c &#x2014; d &mdash; e &nbsp;f"),
+            "a & b — c — d — e \u{a0}f"
+        );
+        assert_eq!(
+            decode_entities("&unknown; &#xZZ; & &"),
+            "&unknown; &#xZZ; & &"
+        );
         assert_eq!(decode_entities("&#146;&#0;"), "\u{2019}\u{fffd}");
-        assert_eq!(escape("<a href=\"x\">&</a>"), "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
+        assert_eq!(
+            escape("<a href=\"x\">&</a>"),
+            "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;"
+        );
     }
 
     #[test]
@@ -511,14 +722,20 @@ mod tests {
         assert_eq!(root.name, "r");
         assert_eq!(root.child("a").unwrap().text(), "12");
         assert_eq!(root.child_text("c").as_deref(), Some("3"));
-        assert_eq!(parse_xml("<r><a>open"), Some(parse_xml("<r><a>open</a></r>").unwrap()));
+        assert_eq!(
+            parse_xml("<r><a>open"),
+            Some(parse_xml("<r><a>open</a></r>").unwrap())
+        );
         assert!(parse_xml("just text").is_none());
     }
 
     #[test]
     fn inner_markup_round_trips_xhtml() {
         let root = parse_xml("<content><div xmlns=\"http://www.w3.org/1999/xhtml\"><xhtml:p class=\"a\">x &amp; y</xhtml:p></div></content>").unwrap();
-        assert_eq!(root.inner_markup(), "<div><p class=\"a\">x &amp; y</p></div>");
+        assert_eq!(
+            root.inner_markup(),
+            "<div><p class=\"a\">x &amp; y</p></div>"
+        );
     }
 
     #[test]

@@ -49,13 +49,17 @@ impl InstallError {
     pub fn message(&self) -> String {
         match self {
             InstallError::Net(e) => e.message(),
-            InstallError::Checksum { file } => format!("{file} did not download correctly. Try again."),
+            InstallError::Checksum { file } => {
+                format!("{file} did not download correctly. Try again.")
+            }
             InstallError::LowStorage { need, free } => format!(
                 "Not enough space: needs {}, {} free. Delete some books or fonts and try again.",
                 crate::fmt_size(*need),
                 crate::fmt_size(*free)
             ),
-            InstallError::BadFont { file, reason } => format!("{file} is not a usable font: {reason}."),
+            InstallError::BadFont { file, reason } => {
+                format!("{file} is not a usable font: {reason}.")
+            }
             InstallError::Cancelled => "Cancelled.".into(),
             InstallError::Io(e) => format!("Could not write the font files: {e}"),
         }
@@ -108,9 +112,12 @@ pub fn statvfs_free(path: &Path) -> io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
     let mut p = path;
     while !p.exists() {
-        p = p.parent().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no existing ancestor"))?;
+        p = p
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no existing ancestor"))?;
     }
-    let c = std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "nul in path"))?;
+    let c = std::ffi::CString::new(p.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "nul in path"))?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
         return Err(io::Error::last_os_error());
@@ -120,10 +127,19 @@ pub fn statvfs_free(path: &Path) -> io::Result<u64> {
 
 /// Every file a family lists, licence first, regular face last (the order they appear on disk).
 fn ordered(f: &Family) -> Vec<(&str, &str, &str, u64)> {
-    let mut v = vec![(f.licence_file.file.as_str(), f.licence_file.url.as_str(), f.licence_file.sha256.as_str(), f.licence_file.size)];
+    let mut v = vec![(
+        f.licence_file.file.as_str(),
+        f.licence_file.url.as_str(),
+        f.licence_file.sha256.as_str(),
+        f.licence_file.size,
+    )];
     let mut fonts: Vec<_> = f.files.iter().collect();
     fonts.sort_by_key(|x| x.face == Face::Regular);
-    v.extend(fonts.into_iter().map(|x| (x.file.as_str(), x.url.as_str(), x.sha256.as_str(), x.size)));
+    v.extend(
+        fonts
+            .into_iter()
+            .map(|x| (x.file.as_str(), x.url.as_str(), x.sha256.as_str(), x.size)),
+    );
     v
 }
 
@@ -145,7 +161,10 @@ impl Installer {
     }
 
     fn load(&self) -> State {
-        fs::read(&self.state_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        fs::read(&self.state_file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     fn save(&self, s: &State) -> io::Result<()> {
@@ -179,7 +198,10 @@ impl Installer {
             return Status::NotInstalled;
         }
         if let Some(rec) = self.load().families.get(&f.id) {
-            if f.files.iter().any(|ff| rec.files.get(&ff.file) != Some(&ff.sha256)) {
+            if f.files
+                .iter()
+                .any(|ff| rec.files.get(&ff.file) != Some(&ff.sha256))
+            {
                 return Status::Changed;
             }
         }
@@ -203,7 +225,11 @@ impl Installer {
 
         let have: u64 = files
             .iter()
-            .map(|x| fs::metadata(self.part(x.0)).map(|m| m.len().min(x.3)).unwrap_or(0))
+            .map(|x| {
+                fs::metadata(self.part(x.0))
+                    .map(|m| m.len().min(x.3))
+                    .unwrap_or(0)
+            })
             .sum();
         let need = (total - have) + SPACE_MARGIN;
         if let Ok(free) = (self.free_space)(&self.partial_dir) {
@@ -215,10 +241,26 @@ impl Installer {
         let mut base = 0u64;
         for &(file, url, sha, size) in &files {
             let name = file.to_string();
-            progress(Progress { done: base, total, file: name.clone() });
-            let r = fetch_verified(t, url, size, sha, &self.part(file), &mut |n| {
-                progress(Progress { done: base + n, total, file: name.clone() })
-            }, cancel);
+            progress(Progress {
+                done: base,
+                total,
+                file: name.clone(),
+            });
+            let r = fetch_verified(
+                t,
+                url,
+                size,
+                sha,
+                &self.part(file),
+                &mut |n| {
+                    progress(Progress {
+                        done: base + n,
+                        total,
+                        file: name.clone(),
+                    })
+                },
+                cancel,
+            );
             match r {
                 Err(InstallError::LowStorage { need, .. }) => {
                     let free = (self.free_space)(&self.partial_dir).unwrap_or(0);
@@ -232,7 +274,10 @@ impl Installer {
         for ff in &f.files {
             if let Err(reason) = fontcheck::check(&self.part(&ff.file)) {
                 self.discard_partials(f);
-                return Err(InstallError::BadFont { file: ff.file.clone(), reason });
+                return Err(InstallError::BadFont {
+                    file: ff.file.clone(),
+                    reason,
+                });
             }
         }
 
@@ -246,7 +291,11 @@ impl Installer {
             f.id.clone(),
             Record {
                 version: self.catalogue_version.load(Ordering::Relaxed),
-                files: f.files.iter().map(|x| (x.file.clone(), x.sha256.clone())).collect(),
+                files: f
+                    .files
+                    .iter()
+                    .map(|x| (x.file.clone(), x.sha256.clone()))
+                    .collect(),
             },
         );
         self.save(&st)?;
@@ -255,7 +304,11 @@ impl Installer {
 
     /// Delete exactly the files the family lists; missing ones are fine.
     pub fn remove(&self, f: &Family) -> Result<(), InstallError> {
-        let names = f.files.iter().map(|x| x.file.as_str()).chain(std::iter::once(f.licence_file.file.as_str()));
+        let names = f
+            .files
+            .iter()
+            .map(|x| x.file.as_str())
+            .chain(std::iter::once(f.licence_file.file.as_str()));
         for n in names {
             match fs::remove_file(self.fonts_dir.join(n)) {
                 Ok(()) => {}
@@ -285,9 +338,14 @@ impl Installer {
             .flat_map(|f| ordered(f).into_iter().map(|x| format!("{}.part", x.0)))
             .collect();
         let mut n = 0;
-        for e in fs::read_dir(&self.partial_dir).into_iter().flatten().flatten() {
+        for e in fs::read_dir(&self.partial_dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".part") && !keep.contains(&name) && fs::remove_file(e.path()).is_ok() {
+            if name.ends_with(".part") && !keep.contains(&name) && fs::remove_file(e.path()).is_ok()
+            {
                 n += 1;
             }
         }
@@ -298,7 +356,7 @@ impl Installer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{FontFile, LicenceFile, Category};
+    use crate::catalog::{Category, FontFile, LicenceFile};
     use crate::testutil::*;
 
     struct Fx {
@@ -318,11 +376,20 @@ mod tests {
         let licence = b"Open Font Licence text".to_vec();
         let t = FakeTransport::new();
         let mut files = vec![];
-        for (face, file) in [(Face::Regular, "Zed-Regular.ttf"), (Face::Bold, "Zed-Bold.ttf")] {
+        for (face, file) in [
+            (Face::Regular, "Zed-Regular.ttf"),
+            (Face::Bold, "Zed-Bold.ttf"),
+        ] {
             let mut data = font.clone();
             data.extend_from_slice(file.as_bytes()); // distinct bytes per file, still a font
             t.put(&format!("https://h/{file}"), data.clone());
-            files.push(FontFile { face, file: file.into(), url: format!("https://h/{file}"), sha256: sha(&data), size: data.len() as u64 });
+            files.push(FontFile {
+                face,
+                file: file.into(),
+                url: format!("https://h/{file}"),
+                sha256: sha(&data),
+                size: data.len() as u64,
+            });
         }
         t.put("https://h/lic", licence.clone());
         let fam = Family {
@@ -334,20 +401,37 @@ mod tests {
             description: String::new(),
             licence: "OFL-1.1".into(),
             homepage: String::new(),
-            licence_file: LicenceFile { file: "Zed-LICENSE.txt".into(), url: "https://h/lic".into(), sha256: sha(&licence), size: licence.len() as u64 },
+            licence_file: LicenceFile {
+                file: "Zed-LICENSE.txt".into(),
+                url: "https://h/lic".into(),
+                sha256: sha(&licence),
+                size: licence.len() as u64,
+            },
             files,
             preview: None,
             sample: None,
         };
-        Fx { _d: d, inst, fam, t }
+        Fx {
+            _d: d,
+            inst,
+            fam,
+            t,
+        }
     }
 
     fn go(fx: &Fx) -> Result<(), InstallError> {
-        fx.inst.install(&fx.fam, &fx.t, &mut |_| {}, &AtomicBool::new(false))
+        fx.inst
+            .install(&fx.fam, &fx.t, &mut |_| {}, &AtomicBool::new(false))
     }
 
     fn listing(dir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        let mut v: Vec<String> = fs::read_dir(dir)
+            .map(|r| {
+                r.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
         v.sort();
         v
     }
@@ -363,23 +447,39 @@ mod tests {
         let mut last = None;
         let fonts = fx.inst.fonts_dir.clone();
         fx.inst
-            .install(&fx.fam, &fx.t, &mut |p| {
-                // While downloading, fonts_dir holds nothing but the dot folder.
-                if listing(&fonts).iter().any(|n| !n.starts_with('.')) {
-                    seen_non_dot = true;
-                }
-                last = Some(p);
-            }, &AtomicBool::new(false))
+            .install(
+                &fx.fam,
+                &fx.t,
+                &mut |p| {
+                    // While downloading, fonts_dir holds nothing but the dot folder.
+                    if listing(&fonts).iter().any(|n| !n.starts_with('.')) {
+                        seen_non_dot = true;
+                    }
+                    last = Some(p);
+                },
+                &AtomicBool::new(false),
+            )
             .unwrap();
         assert!(!seen_non_dot);
         let last = last.unwrap();
         assert_eq!(last.done, last.total);
         assert_eq!(last.total, fx.fam.total_size());
-        assert_eq!(listing(&fx.inst.fonts_dir), [".rosie-fonts-partial", "Zed-Bold.ttf", "Zed-LICENSE.txt", "Zed-Regular.ttf"]);
+        assert_eq!(
+            listing(&fx.inst.fonts_dir),
+            [
+                ".rosie-fonts-partial",
+                "Zed-Bold.ttf",
+                "Zed-LICENSE.txt",
+                "Zed-Regular.ttf"
+            ]
+        );
         assert!(listing(&fx.inst.partial_dir).is_empty());
         assert_eq!(fx.inst.status(&fx.fam), Status::Installed);
         // The state file survives a reload.
-        let again = Installer::new(fx.inst.fonts_dir.parent().unwrap(), fx.inst.state_file.parent().unwrap());
+        let again = Installer::new(
+            fx.inst.fonts_dir.parent().unwrap(),
+            fx.inst.state_file.parent().unwrap(),
+        );
         assert_eq!(again.status(&fx.fam), Status::Installed);
         // A catalogue with a new hash is an update.
         let mut newer = fx.fam.clone();
@@ -402,7 +502,12 @@ mod tests {
         bad[100] ^= 0xff;
         fx.t.put("https://h/Zed-Bold.ttf", bad);
         let r = go(&fx);
-        assert_eq!(r, Err(InstallError::Checksum { file: "Zed-Bold.ttf".into() }));
+        assert_eq!(
+            r,
+            Err(InstallError::Checksum {
+                file: "Zed-Bold.ttf".into()
+            })
+        );
         assert_eq!(listing(&fx.inst.fonts_dir), [".rosie-fonts-partial"]);
         assert_eq!(fx.inst.status(&fx.fam), Status::NotInstalled);
     }
@@ -435,8 +540,15 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(fx.t.requests().is_empty());
-        let m = InstallError::LowStorage { need: 12_900_000, free: 4_300_000 }.message();
-        assert!(m.starts_with("Not enough space: needs 12.3 MB, 4.1 MB free."), "{m}");
+        let m = InstallError::LowStorage {
+            need: 12_900_000,
+            free: 4_300_000,
+        }
+        .message();
+        assert!(
+            m.starts_with("Not enough space: needs 12.3 MB, 4.1 MB free."),
+            "{m}"
+        );
     }
 
     #[test]
@@ -459,10 +571,20 @@ mod tests {
         fs::write(fx.inst.fonts_dir.join("Other-Regular.ttf"), b"x").unwrap();
         fs::write(fx.inst.fonts_dir.join("Zed-Italic.ttf"), b"mine").unwrap();
         fx.inst.remove(&fx.fam).unwrap();
-        assert_eq!(listing(&fx.inst.fonts_dir), [".rosie-fonts-partial", "Other-Regular.ttf", "Zed-Italic.ttf"]);
+        assert_eq!(
+            listing(&fx.inst.fonts_dir),
+            [
+                ".rosie-fonts-partial",
+                "Other-Regular.ttf",
+                "Zed-Italic.ttf"
+            ]
+        );
         assert_eq!(fx.inst.status(&fx.fam), Status::NotInstalled);
         fx.inst.remove(&fx.fam).unwrap(); // idempotent
-        let again = Installer::new(fx.inst.fonts_dir.parent().unwrap(), fx.inst.state_file.parent().unwrap());
+        let again = Installer::new(
+            fx.inst.fonts_dir.parent().unwrap(),
+            fx.inst.state_file.parent().unwrap(),
+        );
         assert!(again.load().families.is_empty());
     }
 
@@ -472,7 +594,13 @@ mod tests {
         fs::create_dir_all(&fx.inst.partial_dir).unwrap();
         fs::write(fx.inst.partial_dir.join("Old-Regular.ttf.part"), b"x").unwrap();
         fs::write(fx.inst.partial_dir.join("Zed-Regular.ttf.part"), b"x").unwrap();
-        let cat = Catalogue { format: 1, version: 1, generated: String::new(), families: vec![fx.fam.clone()], rejected: vec![] };
+        let cat = Catalogue {
+            format: 1,
+            version: 1,
+            generated: String::new(),
+            families: vec![fx.fam.clone()],
+            rejected: vec![],
+        };
         assert_eq!(fx.inst.cleanup_stale_partials(&cat), 1);
         assert_eq!(listing(&fx.inst.partial_dir), ["Zed-Regular.ttf.part"]);
         fx.inst.discard_partials(&fx.fam);

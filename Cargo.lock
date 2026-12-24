@@ -1070,8 +1070,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-app"
-version = "0.2.8"
-source = "git+https://github.com/tahuffman1s/rosie?rev=db4d026#db4d026637e0853a14aff9f4017e07a272e16921"
+version = "0.2.9"
+source = "git+https://github.com/tahuffman1s/rosie?rev=3fa2dcd#3fa2dcd06312bf6a55325ef15c7e4eee6f694273"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -1124,8 +1124,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-dict"
-version = "0.2.8"
-source = "git+https://github.com/tahuffman1s/rosie?rev=db4d026#db4d026637e0853a14aff9f4017e07a272e16921"
+version = "0.2.9"
+source = "git+https://github.com/tahuffman1s/rosie?rev=3fa2dcd#3fa2dcd06312bf6a55325ef15c7e4eee6f694273"
 dependencies = [
  "flate2",
 ]
@@ -1304,8 +1304,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-platform"
-version = "0.2.8"
-source = "git+https://github.com/tahuffman1s/rosie?rev=db4d026#db4d026637e0853a14aff9f4017e07a272e16921"
+version = "0.2.9"
+source = "git+https://github.com/tahuffman1s/rosie?rev=3fa2dcd#3fa2dcd06312bf6a55325ef15c7e4eee6f694273"
 dependencies = [
  "libc",
  "png 0.17.16",
@@ -1324,8 +1324,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-ui"
-version = "0.2.8"
-source = "git+https://github.com/tahuffman1s/rosie?rev=db4d026#db4d026637e0853a14aff9f4017e07a272e16921"
+version = "0.2.9"
+source = "git+https://github.com/tahuffman1s/rosie?rev=3fa2dcd#3fa2dcd06312bf6a55325ef15c7e4eee6f694273"
 dependencies = [
  "cosmic-text",
  "resvg",
@@ -1336,8 +1336,8 @@ dependencies = [
 
 [[package]]
 name = "rosie-update"
-version = "0.2.8"
-source = "git+https://github.com/tahuffman1s/rosie?rev=db4d026#db4d026637e0853a14aff9f4017e07a272e16921"
+version = "0.2.9"
+source = "git+https://github.com/tahuffman1s/rosie?rev=3fa2dcd#3fa2dcd06312bf6a55325ef15c7e4eee6f694273"
 dependencies = [
  "flate2",
  "libc",
@@ -1928,8 +1928,8 @@ dependencies = [
 
 [[package]]
 name = "tusche"
-version = "0.1.0"
-source = "git+https://github.com/tahuffman1s/tusche?rev=e5e63cb#e5e63cb78e3c2851ea495246c5e1220bf9e239a3"
+version = "0.2.0"
+source = "git+https://github.com/tahuffman1s/tusche?rev=27adcfc#27adcfc55561a02c95ecaf6a553146a371b9c1fb"
 
 [[package]]
 name = "tusche-rosie"

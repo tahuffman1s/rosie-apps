@@ -22,7 +22,11 @@ impl Clipboard {
 
     /// Replace the clipboard content. An empty selection clears it.
     pub fn set(&mut self, mode: ClipMode, paths: Vec<PathBuf>) {
-        self.content = if paths.is_empty() { None } else { Some((mode, paths)) };
+        self.content = if paths.is_empty() {
+            None
+        } else {
+            Some((mode, paths))
+        };
     }
 
     pub fn clear(&mut self) {
@@ -56,8 +60,14 @@ impl Clipboard {
     ) -> Result<Plan, PlanError> {
         let (mode, paths) = self.content.as_ref().ok_or(PlanError::NothingToDo)?;
         let op = match mode {
-            ClipMode::Copy => Operation::Copy { sources: paths.clone(), dest_dir: dest_dir.into() },
-            ClipMode::Cut => Operation::Move { sources: paths.clone(), dest_dir: dest_dir.into() },
+            ClipMode::Copy => Operation::Copy {
+                sources: paths.clone(),
+                dest_dir: dest_dir.into(),
+            },
+            ClipMode::Cut => Operation::Move {
+                sources: paths.clone(),
+                dest_dir: dest_dir.into(),
+            },
         };
         Plan::new(roots, op, policy)
     }
@@ -91,7 +101,9 @@ mod tests {
             Err(PlanError::NothingToDo)
         ));
         cb.set(ClipMode::Copy, vec![p.join("src/a")]);
-        let plan = cb.paste(&roots, &p.join("dst"), ConflictPolicy::Skip).unwrap();
+        let plan = cb
+            .paste(&roots, &p.join("dst"), ConflictPolicy::Skip)
+            .unwrap();
         let r = plan.execute(&mut |_| {}, &CancelToken::new());
         cb.finished(&r);
         assert!(p.join("src/a").exists() && p.join("dst/a").exists());
@@ -99,7 +111,9 @@ mod tests {
 
         cb.set(ClipMode::Cut, vec![p.join("src/a")]);
         assert!(cb.is_cut(&p.join("src/a")));
-        let plan = cb.paste(&roots, &p.join("dst"), ConflictPolicy::Rename).unwrap();
+        let plan = cb
+            .paste(&roots, &p.join("dst"), ConflictPolicy::Rename)
+            .unwrap();
         let r = plan.execute(&mut |_| {}, &CancelToken::new());
         cb.finished(&r);
         assert!(!p.join("src/a").exists());

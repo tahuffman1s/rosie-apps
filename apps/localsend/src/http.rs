@@ -23,13 +23,21 @@ pub struct Head {
 
 impl Head {
     pub fn content_length(&self) -> Option<u64> {
-        self.headers.get("content-length").and_then(|v| v.trim().parse().ok())
+        self.headers
+            .get("content-length")
+            .and_then(|v| v.trim().parse().ok())
     }
     pub fn chunked(&self) -> bool {
-        self.headers.get("transfer-encoding").map(|v| v.to_ascii_lowercase().contains("chunked")).unwrap_or(false)
+        self.headers
+            .get("transfer-encoding")
+            .map(|v| v.to_ascii_lowercase().contains("chunked"))
+            .unwrap_or(false)
     }
     pub fn wants_close(&self) -> bool {
-        self.headers.get("connection").map(|v| v.eq_ignore_ascii_case("close")).unwrap_or(false)
+        self.headers
+            .get("connection")
+            .map(|v| v.eq_ignore_ascii_case("close"))
+            .unwrap_or(false)
     }
 }
 
@@ -39,7 +47,11 @@ fn read_line<R: BufRead>(r: &mut R) -> Result<Option<String>> {
         let (done, used) = {
             let avail = r.fill_buf()?;
             if avail.is_empty() {
-                return if buf.is_empty() { Ok(None) } else { Err(Error::Http("eof in line".into())) };
+                return if buf.is_empty() {
+                    Ok(None)
+                } else {
+                    Err(Error::Http("eof in line".into()))
+                };
             }
             match avail.iter().position(|&b| b == b'\n') {
                 Some(i) => {
@@ -101,7 +113,13 @@ pub fn read_request<R: BufRead>(r: &mut R) -> Result<Option<Head>> {
         None => (target, HashMap::new()),
     };
     let headers = read_headers(r)?;
-    Ok(Some(Head { method: m, path, query: q, status: 0, headers }))
+    Ok(Some(Head {
+        method: m,
+        path,
+        query: q,
+        status: 0,
+        headers,
+    }))
 }
 
 pub fn read_response_head<R: BufRead>(r: &mut R) -> Result<Head> {
@@ -112,7 +130,13 @@ pub fn read_response_head<R: BufRead>(r: &mut R) -> Result<Head> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| Error::Http("bad status line".into()))?;
     let headers = read_headers(r)?;
-    Ok(Head { method: String::new(), path: String::new(), query: HashMap::new(), status, headers })
+    Ok(Head {
+        method: String::new(),
+        path: String::new(),
+        query: HashMap::new(),
+        status,
+        headers,
+    })
 }
 
 /// Body of a message: content-length, chunked, or (responses without either) until EOF.
@@ -130,7 +154,10 @@ enum Mode {
 impl<'a, R: BufRead> Body<'a, R> {
     pub fn new(r: &'a mut R, head: &Head, is_response: bool) -> Self {
         let mode = if head.chunked() {
-            Mode::Chunked { left: 0, done: false }
+            Mode::Chunked {
+                left: 0,
+                done: false,
+            }
         } else if let Some(n) = head.content_length() {
             Mode::Len(n)
         } else if is_response && head.status != 204 {
@@ -184,8 +211,12 @@ impl<R: BufRead> Read for Body<'_, R> {
                     return Ok(0);
                 }
                 if *left == 0 {
-                    let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
-                    let line = read_line(self.r).map_err(|e| bad(&e.to_string()))?.ok_or_else(|| bad("eof"))?;
+                    let bad = |m: &str| {
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string())
+                    };
+                    let line = read_line(self.r)
+                        .map_err(|e| bad(&e.to_string()))?
+                        .ok_or_else(|| bad("eof"))?;
                     let sz = line.split(';').next().unwrap_or("").trim();
                     let n = u64::from_str_radix(sz, 16).map_err(|_| bad("bad chunk size"))?;
                     if n == 0 {
@@ -236,7 +267,11 @@ pub fn write_response<W: Write>(w: &mut W, status: u16, body: &[u8], close: bool
     if !body.is_empty() {
         head.push_str("Content-Type: application/json\r\n");
     }
-    head.push_str(&format!("Content-Length: {}\r\nConnection: {}\r\n\r\n", body.len(), if close { "close" } else { "keep-alive" }));
+    head.push_str(&format!(
+        "Content-Length: {}\r\nConnection: {}\r\n\r\n",
+        body.len(),
+        if close { "close" } else { "keep-alive" }
+    ));
     w.write_all(head.as_bytes())?;
     w.write_all(body)?;
     w.flush()?;
@@ -260,7 +295,9 @@ pub fn percent_decode(s: &str) -> String {
     while i < b.len() {
         match b[i] {
             b'%' if i + 2 < b.len() => {
-                let h = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
+                let h = std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
                 match h {
                     Some(v) => {
                         out.push(v);
@@ -321,7 +358,10 @@ mod tests {
         let raw = b"POST /x?a=1 HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
         let mut r = std::io::Cursor::new(&raw[..]);
         let h = read_request(&mut r).unwrap().unwrap();
-        assert_eq!((h.method.as_str(), h.path.as_str(), h.query["a"].as_str()), ("POST", "/x", "1"));
+        assert_eq!(
+            (h.method.as_str(), h.path.as_str(), h.query["a"].as_str()),
+            ("POST", "/x", "1")
+        );
         let b = Body::new(&mut r, &h, false).read_all(100).unwrap();
         assert_eq!(b, b"abcde");
     }

@@ -31,4 +31,6 @@ pub use expand::{expand_all, Occurrence};
 pub use rrule::{Freq, Rrule};
 pub use store::Store;
 pub use tz::Tz;
-pub use views::{day_view, month_view, week_view, DayCell, DayView, MonthView, ViewConfig, WeekView};
+pub use views::{
+    day_view, month_view, week_view, DayCell, DayView, MonthView, ViewConfig, WeekView,
+};

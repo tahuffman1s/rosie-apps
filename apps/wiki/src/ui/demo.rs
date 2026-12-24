@@ -21,7 +21,8 @@ use crate::zimw::Writer;
 /// The file name of the made-up wiki.
 pub const DEMO_FILE: &str = "coast_en_all_2026-11.zim";
 /// The edition of the fixture catalogue the fixture transport has a file for.
-pub const SMALL_URL: &str = "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_knots_maxi_2026-10.zim";
+pub const SMALL_URL: &str =
+    "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_knots_maxi_2026-10.zim";
 
 /// The fixture directory baked in at build time.
 pub fn fixture_dir() -> PathBuf {
@@ -34,14 +35,29 @@ pub fn demo_png(w: u32, h: u32) -> Vec<u8> {
     let horizon = h * 62 / 100;
     for y in 0..h {
         for x in 0..w {
-            let mut v = if y < horizon { 236 - (y * 50 / horizon) as i32 } else { 120 - ((y - horizon) * 50 / (h - horizon)) as i32 + if (y / 3 + x / 9) % 5 == 0 { 26 } else { 0 } };
+            let mut v = if y < horizon {
+                236 - (y * 50 / horizon) as i32
+            } else {
+                120 - ((y - horizon) * 50 / (h - horizon)) as i32
+                    + if (y / 3 + x / 9) % 5 == 0 { 26 } else { 0 }
+            };
             // The tower: a tapering column with a dark lantern on top.
-            let (cx, top, base) = (w as i32 * 2 / 3, h as i32 / 6, horizon as i32 + h as i32 / 12);
+            let (cx, top, base) = (
+                w as i32 * 2 / 3,
+                h as i32 / 6,
+                horizon as i32 + h as i32 / 12,
+            );
             let (xi, yi) = (x as i32, y as i32);
             if yi >= top && yi < base {
                 let half = 6 + (yi - top) * (w as i32 / 22) / (base - top);
                 if (xi - cx).abs() <= half {
-                    v = if yi < top + h as i32 / 14 { 40 } else if ((yi - top) / (h as i32 / 9)) % 2 == 0 { 250 } else { 90 };
+                    v = if yi < top + h as i32 / 14 {
+                        40
+                    } else if ((yi - top) / (h as i32 / 9)) % 2 == 0 {
+                        250
+                    } else {
+                        90
+                    };
                 }
             }
             px[(y * w + x) as usize] = v.clamp(0, 255) as u8;
@@ -125,7 +141,10 @@ const MAIN: &str = r##"<html><body><h1>Coast Wiki</h1>
 pub fn demo_writer() -> Writer {
     let mut w = Writer::new();
     w.meta("Title", "Coast Wiki")
-        .meta("Description", "A small made-up wiki about lights, tides and harbours")
+        .meta(
+            "Description",
+            "A small made-up wiki about lights, tides and harbours",
+        )
         .meta("Language", "eng")
         .meta("Date", "2026-11-20")
         .meta("Name", "coast_en_all")
@@ -139,7 +158,27 @@ pub fn demo_writer() -> Writer {
         .file("I/skerry.png", "image/png", &demo_png(600, 400))
         .main_page("Main_Page");
     // Titles to search among.
-    for t in ["Lantern room", "Leading lights", "Lifeboat", "Light characteristic", "Lightship", "Limpet", "Longshore drift", "Lugger", "Foghorn", "Navigation", "Buoy", "Breakwater", "Sea mark", "Pilot boat", "Quay", "Reef", "Shoal", "Spring tide", "Neap tide"] {
+    for t in [
+        "Lantern room",
+        "Leading lights",
+        "Lifeboat",
+        "Light characteristic",
+        "Lightship",
+        "Limpet",
+        "Longshore drift",
+        "Lugger",
+        "Foghorn",
+        "Navigation",
+        "Buoy",
+        "Breakwater",
+        "Sea mark",
+        "Pilot boat",
+        "Quay",
+        "Reef",
+        "Shoal",
+        "Spring tide",
+        "Neap tide",
+    ] {
         let html = format!("<html><body><h1>{t}</h1><p><b>{t}</b> is a short made-up article of the <a href=\"Main_Page\">Coast Wiki</a>. See also <a href=\"Lighthouse\">Lighthouse</a>.</p></body></html>");
         w.article(&t.replace(' ', "_"), t, &html);
     }
@@ -175,8 +214,20 @@ pub struct FixtureTransport {
 impl FixtureTransport {
     pub fn new(dir: PathBuf) -> FixtureTransport {
         let file = demo_writer().bytes();
-        let sha = Some(format!("{}  wikipedia_en_knots_maxi_2026-10.zim\n", sha_hex(&file)));
-        FixtureTransport { dir, file, sha, fail: None, cut: None, no_range: false, lb_down: false, calls: Arc::new(Mutex::new(Vec::new())) }
+        let sha = Some(format!(
+            "{}  wikipedia_en_knots_maxi_2026-10.zim\n",
+            sha_hex(&file)
+        ));
+        FixtureTransport {
+            dir,
+            file,
+            sha,
+            fail: None,
+            cut: None,
+            no_range: false,
+            lb_down: false,
+            calls: Arc::new(Mutex::new(Vec::new())),
+        }
     }
     /// Every request fails with `e`.
     pub fn failing(mut self, e: NetError) -> FixtureTransport {
@@ -188,14 +239,20 @@ impl FixtureTransport {
         self.calls.clone()
     }
     fn note(&self, url: &str) -> Result<(), NetError> {
-        self.calls.lock().unwrap_or_else(|e| e.into_inner()).push(url.to_string());
+        self.calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(url.to_string());
         self.fail.clone().map_or(Ok(()), Err)
     }
 }
 
 pub fn sha_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// A reader that fails after `left` bytes, like a connection that drops.
@@ -207,7 +264,10 @@ struct Cut {
 impl std::io::Read for Cut {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.left == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection reset"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "connection reset",
+            ));
         }
         let n = buf.len().min(self.left).min(4096);
         let n = self.inner.read(&mut buf[..n])?;
@@ -223,7 +283,11 @@ impl Transport for FixtureTransport {
             return std::fs::read(self.dir.join("languages.xml")).map_err(|_| NetError::Http(404));
         }
         if url == format!("{SMALL_URL}.sha256") {
-            return self.sha.clone().map(String::into_bytes).ok_or(NetError::Http(404));
+            return self
+                .sha
+                .clone()
+                .map(String::into_bytes)
+                .ok_or(NetError::Http(404));
         }
         if url.starts_with(&format!("{}/catalog/v2/entries?", catalog::HOST)) {
             if !url.contains("lang=eng&category=wikipedia&") {
@@ -232,7 +296,8 @@ impl Transport for FixtureTransport {
             if !url.ends_with("start=0") {
                 return Ok(EMPTY_FEED.as_bytes().to_vec());
             }
-            let feed = std::fs::read_to_string(self.dir.join("entries.xml")).map_err(|_| NetError::Http(404))?;
+            let feed = std::fs::read_to_string(self.dir.join("entries.xml"))
+                .map_err(|_| NetError::Http(404))?;
             // The list tells the size of the file this transport really serves.
             let mark = format!("{SMALL_URL}.meta4\" length=\"");
             let feed = match feed.find(&mark) {
@@ -251,7 +316,11 @@ impl Transport for FixtureTransport {
     fn pause(&self) {}
 
     fn open(&self, url: &str, from: u64) -> Result<Response, NetError> {
-        self.note(&if from > 0 { format!("{url} from {from}") } else { url.to_string() })?;
+        self.note(&if from > 0 {
+            format!("{url} from {from}")
+        } else {
+            url.to_string()
+        })?;
         let mirror = worker::sources(SMALL_URL).pop().unwrap_or_default();
         if self.lb_down && url == SMALL_URL {
             return Err(NetError::Http(502));
@@ -263,13 +332,28 @@ impl Transport for FixtureTransport {
         let (status, start) = match from {
             0 => (200, 0),
             _ if self.no_range => (200, 0),
-            f if f >= total => return Ok(Response { status: 416, len: Some(0), range_start: None, body: Box::new(std::io::empty()) }),
+            f if f >= total => {
+                return Ok(Response {
+                    status: 416,
+                    len: Some(0),
+                    range_start: None,
+                    body: Box::new(std::io::empty()),
+                })
+            }
             f => (206, f),
         };
         let body = self.file[start as usize..].to_vec();
         let len = Some(body.len() as u64);
         let left = self.cut.unwrap_or(usize::MAX);
-        Ok(Response { status, len, range_start: (status == 206).then_some(start), body: Box::new(Cut { inner: Cursor::new(body), left }) })
+        Ok(Response {
+            status,
+            len,
+            range_start: (status == 206).then_some(start),
+            body: Box::new(Cut {
+                inner: Cursor::new(body),
+                left,
+            }),
+        })
     }
 }
 
@@ -297,19 +381,31 @@ pub fn scene(env: &AppEnv, scene: &str) -> WikiApp {
     worker.free = Arc::new(|_| 5_300_000_000);
     let mut app = WikiApp::new(env, worker);
     if scene != "empty" {
-        for (path, title) in [("Harbour", "Harbour"), ("Tide", "Tide"), ("Fresnel_lens", "Fresnel lens"), ("Lighthouse", "Lighthouse")] {
-            app.history.add(Visit { file: DEMO_FILE.into(), path: path.into(), title: title.into() });
+        for (path, title) in [
+            ("Harbour", "Harbour"),
+            ("Tide", "Tide"),
+            ("Fresnel_lens", "Fresnel lens"),
+            ("Lighthouse", "Lighthouse"),
+        ] {
+            app.history.add(Visit {
+                file: DEMO_FILE.into(),
+                path: path.into(),
+                title: title.into(),
+            });
         }
     }
     match scene {
         "search" => app.demo_search("li", true),
         "results" => app.demo_search("l", false),
         "article" | "article-2" | "table" | "contents" | "text" => {
-            app.demo_open = Some(("Lighthouse".into(), match scene {
-                "article-2" => 1,
-                "table" => 2,
-                _ => 0,
-            }));
+            app.demo_open = Some((
+                "Lighthouse".into(),
+                match scene {
+                    "article-2" => 1,
+                    "table" => 2,
+                    _ => 0,
+                },
+            ));
             app.demo_then = match scene {
                 "contents" => Some(Screen::Contents),
                 "text" => Some(Screen::Text),
@@ -343,14 +439,26 @@ pub fn scene(env: &AppEnv, scene: &str) -> WikiApp {
         "edition" => app.demo_catalog(Screen::Edition(1)),
         "edition-small" => app.demo_catalog(Screen::Edition(0)),
         "downloading" | "paused" => {
-            let list = catalog::parse_entries(&std::fs::read_to_string(fixture_dir().join("entries.xml")).unwrap_or_default()).map(|p| p.0).unwrap_or_default();
-            if let Some(e) = list.into_iter().find(|e| e.name == "wikipedia_en_medicine" && e.flavour == "nopic") {
+            let list = catalog::parse_entries(
+                &std::fs::read_to_string(fixture_dir().join("entries.xml")).unwrap_or_default(),
+            )
+            .map(|p| p.0)
+            .unwrap_or_default();
+            if let Some(e) = list
+                .into_iter()
+                .find(|e| e.name == "wikipedia_en_medicine" && e.flavour == "nopic")
+            {
                 let got = e.size * 37 / 100;
                 app.tab = Tab::Library;
                 if scene == "downloading" {
                     let progress = Arc::new(Progress::default());
                     progress.set(got, e.size);
-                    app.dl = Dl::Running { edition: e, tag: 0, progress, shown: got };
+                    app.dl = Dl::Running {
+                        edition: e,
+                        tag: 0,
+                        progress,
+                        shown: got,
+                    };
                 } else {
                     // A part of the right size on disk, without its bytes.
                     let part = worker::part_path(&app.dir, &e);

@@ -48,10 +48,21 @@ impl Picture {
     pub fn parse<'a>(rows: impl IntoIterator<Item = &'a str>) -> Option<Picture> {
         let rows: Vec<&str> = rows.into_iter().collect();
         let size = rows.len();
-        if size == 0 || size > MAX_SIZE || rows.iter().any(|r| r.len() != size || r.bytes().any(|b| b != b'#' && b != b'.')) {
+        if size == 0
+            || size > MAX_SIZE
+            || rows
+                .iter()
+                .any(|r| r.len() != size || r.bytes().any(|b| b != b'#' && b != b'.'))
+        {
             return None;
         }
-        Some(Picture { size, black: rows.iter().flat_map(|r| r.bytes().map(|b| b == b'#')).collect() })
+        Some(Picture {
+            size,
+            black: rows
+                .iter()
+                .flat_map(|r| r.bytes().map(|b| b == b'#'))
+                .collect(),
+        })
     }
 
     pub fn clue(&self, line: Line) -> Vec<u8> {
@@ -92,18 +103,38 @@ pub struct Board {
 
 impl Board {
     pub fn new(size: usize) -> Board {
-        Board { size, marks: vec![Mark::None; size * size] }
+        Board {
+            size,
+            marks: vec![Mark::None; size * size],
+        }
     }
 
     /// One character per square, for the saved state.
     pub fn to_text(&self) -> String {
-        self.marks.iter().map(|m| match m { Mark::None => '.', Mark::Black => '#', Mark::Cross => 'x' }).collect()
+        self.marks
+            .iter()
+            .map(|m| match m {
+                Mark::None => '.',
+                Mark::Black => '#',
+                Mark::Cross => 'x',
+            })
+            .collect()
     }
 
     /// `None` unless `text` is a board of this size.
     pub fn from_text(text: &str, size: usize) -> Option<Board> {
-        let marks: Option<Vec<Mark>> = text.chars().map(|c| match c { '.' => Some(Mark::None), '#' => Some(Mark::Black), 'x' => Some(Mark::Cross), _ => None }).collect();
-        marks.filter(|m| m.len() == size * size).map(|marks| Board { size, marks })
+        let marks: Option<Vec<Mark>> = text
+            .chars()
+            .map(|c| match c {
+                '.' => Some(Mark::None),
+                '#' => Some(Mark::Black),
+                'x' => Some(Mark::Cross),
+                _ => None,
+            })
+            .collect();
+        marks
+            .filter(|m| m.len() == size * size)
+            .map(|marks| Board { size, marks })
     }
 
     pub fn is_blank(&self) -> bool {
@@ -113,7 +144,12 @@ impl Board {
     /// The black squares are those of `p`. (Every puzzle has one solution, so this is the
     /// same as meeting all the clues.)
     pub fn solves(&self, p: &Picture) -> bool {
-        self.size == p.size && self.marks.iter().zip(&p.black).all(|(m, b)| (*m == Mark::Black) == *b)
+        self.size == p.size
+            && self
+                .marks
+                .iter()
+                .zip(&p.black)
+                .all(|(m, b)| (*m == Mark::Black) == *b)
     }
 
     /// The black squares of the line have the runs its clue asks for.
@@ -123,7 +159,9 @@ impl Board {
 
     /// The squares of the line marked `m`.
     pub fn bits(&self, line: Line, m: Mark) -> Bits {
-        (0..self.size).filter(|i| self.marks[line.at(*i, self.size)] == m).fold(0, |b, i| b | 1 << i)
+        (0..self.size)
+            .filter(|i| self.marks[line.at(*i, self.size)] == m)
+            .fold(0, |b, i| b | 1 << i)
     }
 
     /// Mark the squares `bits` of the line.

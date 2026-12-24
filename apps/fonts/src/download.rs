@@ -15,7 +15,10 @@ pub(crate) fn hex(d: &[u8]) -> String {
 }
 
 fn leaf(part: &Path) -> String {
-    let n = part.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let n = part
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     n.strip_suffix(".part").map(str::to_string).unwrap_or(n)
 }
 
@@ -74,7 +77,11 @@ pub fn fetch_verified(
         let h = hash_existing(part, size).map_err(io_err)?;
         return finish(h, sha256, part);
     }
-    let mut hasher = if existing > 0 { hash_existing(part, existing).map_err(io_err)? } else { Sha256::new() };
+    let mut hasher = if existing > 0 {
+        hash_existing(part, existing).map_err(io_err)?
+    } else {
+        Sha256::new()
+    };
     let mut from = existing;
     let mut retried = false;
     let resp = loop {
@@ -103,7 +110,11 @@ pub fn fetch_verified(
     let mut file = if from > 0 {
         OpenOptions::new().append(true).open(part)
     } else {
-        OpenOptions::new().write(true).create(true).truncate(true).open(part)
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(part)
     }
     .map_err(io_err)?;
     let mut written = from;
@@ -130,7 +141,10 @@ pub fn fetch_verified(
             drop(file);
             if is_full(&e) {
                 let _ = fs::remove_file(part);
-                return Err(InstallError::LowStorage { need: size - written, free: 0 });
+                return Err(InstallError::LowStorage {
+                    need: size - written,
+                    free: 0,
+                });
             }
             return Err(io_err(e));
         }
@@ -140,12 +154,17 @@ pub fn fetch_verified(
     if let Err(e) = file.sync_all() {
         if is_full(&e) {
             let _ = fs::remove_file(part);
-            return Err(InstallError::LowStorage { need: size - written, free: 0 });
+            return Err(InstallError::LowStorage {
+                need: size - written,
+                free: 0,
+            });
         }
         return Err(io_err(e));
     }
     if written < size {
-        return Err(InstallError::Net(NetError::Other("The connection was interrupted.".into())));
+        return Err(InstallError::Net(NetError::Other(
+            "The connection was interrupted.".into(),
+        )));
     }
     finish(hasher, sha256, part)
 }
@@ -157,7 +176,15 @@ mod tests {
 
     fn run(t: &FakeTransport, data: &[u8], part: &Path) -> Result<(), InstallError> {
         let cancel = AtomicBool::new(false);
-        fetch_verified(t, "https://h/f", data.len() as u64, &sha(data), part, &mut |_| {}, &cancel)
+        fetch_verified(
+            t,
+            "https://h/f",
+            data.len() as u64,
+            &sha(data),
+            part,
+            &mut |_| {},
+            &cancel,
+        )
     }
 
     #[test]
@@ -168,7 +195,16 @@ mod tests {
         let part = d.path().join("f.part");
         let mut seen = vec![];
         let cancel = AtomicBool::new(false);
-        fetch_verified(&t, "https://h/f", data.len() as u64, &sha(&data), &part, &mut |n| seen.push(n), &cancel).unwrap();
+        fetch_verified(
+            &t,
+            "https://h/f",
+            data.len() as u64,
+            &sha(&data),
+            &part,
+            &mut |n| seen.push(n),
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(fs::read(&part).unwrap(), data);
         assert_eq!(*seen.last().unwrap(), data.len() as u64);
         assert!(seen.windows(2).all(|w| w[0] <= w[1]));
@@ -200,7 +236,13 @@ mod tests {
         assert_eq!(fs::metadata(&part).unwrap().len(), 70_000);
         run(&t, &data, &part).unwrap();
         assert_eq!(fs::read(&part).unwrap(), data);
-        assert_eq!(t.requests(), vec![("https://h/f".to_string(), 0), ("https://h/f".to_string(), 70_000)]);
+        assert_eq!(
+            t.requests(),
+            vec![
+                ("https://h/f".to_string(), 0),
+                ("https://h/f".to_string(), 70_000)
+            ]
+        );
         assert_eq!(t.bytes_served(), 70_000 + 130_000);
     }
 
@@ -238,11 +280,17 @@ mod tests {
         let t = FakeTransport::new().with("https://h/f", big.clone());
         t.hide_length();
         let part = d.path().join("f.part");
-        assert_eq!(run(&t, &data, &part), Err(InstallError::Checksum { file: "f".into() }));
+        assert_eq!(
+            run(&t, &data, &part),
+            Err(InstallError::Checksum { file: "f".into() })
+        );
         assert!(!part.exists());
         // With a Content-Length it is refused before writing anything.
         let t = FakeTransport::new().with("https://h/f", big);
-        assert_eq!(run(&t, &data, &part), Err(InstallError::Checksum { file: "f".into() }));
+        assert_eq!(
+            run(&t, &data, &part),
+            Err(InstallError::Checksum { file: "f".into() })
+        );
         assert!(!part.exists());
     }
 
@@ -253,11 +301,19 @@ mod tests {
         let t = FakeTransport::new().with("https://h/f", data.clone());
         let part = d.path().join("f.part");
         let cancel = AtomicBool::new(false);
-        let r = fetch_verified(&t, "https://h/f", data.len() as u64, &sha(&data), &part, &mut |n| {
-            if n >= 100_000 {
-                cancel.store(true, Ordering::Relaxed)
-            }
-        }, &cancel);
+        let r = fetch_verified(
+            &t,
+            "https://h/f",
+            data.len() as u64,
+            &sha(&data),
+            &part,
+            &mut |n| {
+                if n >= 100_000 {
+                    cancel.store(true, Ordering::Relaxed)
+                }
+            },
+            &cancel,
+        );
         assert_eq!(r, Err(InstallError::Cancelled));
         let len = fs::metadata(&part).unwrap().len();
         assert!((100_000..300_000).contains(&len));
@@ -279,7 +335,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let t = FakeTransport::new();
         let part = d.path().join("f.part");
-        assert_eq!(run(&t, b"abc", &part), Err(InstallError::Net(NetError::Http(404))));
+        assert_eq!(
+            run(&t, b"abc", &part),
+            Err(InstallError::Net(NetError::Http(404)))
+        );
     }
 
     #[test]

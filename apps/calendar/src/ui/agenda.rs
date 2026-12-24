@@ -18,7 +18,12 @@ pub const PAGE_BUDGET: u32 = 820;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     Heading(String),
-    Item { cal: u32, uid: String, title: String, sub: String },
+    Item {
+        cal: u32,
+        uid: String,
+        title: String,
+        sub: String,
+    },
 }
 
 impl Row {
@@ -31,7 +36,12 @@ impl Row {
 }
 
 fn heading(d: Date, today: Date) -> String {
-    let base = format!("{} {} {}", d.weekday().short_name(), d.day, &MONTHS[d.month as usize - 1][..3]);
+    let base = format!(
+        "{} {} {}",
+        d.weekday().short_name(),
+        d.day,
+        &MONTHS[d.month as usize - 1][..3]
+    );
     match d.days() - today.days() {
         0 => format!("Today \u{b7} {base}"),
         1 => format!("Tomorrow \u{b7} {base}"),
@@ -62,7 +72,12 @@ pub fn build(events: &[Event], from: Date, days: i64, today: Date, tz: &Tz) -> V
             }
         };
         let sub = sub_line(o, when);
-        rows.push(Row::Item { cal: o.cal, uid: o.uid.clone(), title: title_of(o), sub });
+        rows.push(Row::Item {
+            cal: o.cal,
+            uid: o.uid.clone(),
+            title: title_of(o),
+            sub,
+        });
     }
     rows
 }
@@ -70,7 +85,11 @@ pub fn build(events: &[Event], from: Date, days: i64, today: Date, tz: &Tz) -> V
 /// Split rows (by height) into pages of at most `budget` px. A row for which
 /// `keep_with_next` is true is never left alone at the end of a page. Always returns at
 /// least one (possibly empty) page.
-pub fn paginate(heights: &[u32], budget: u32, keep_with_next: &dyn Fn(usize) -> bool) -> Vec<Range<usize>> {
+pub fn paginate(
+    heights: &[u32],
+    budget: u32,
+    keep_with_next: &dyn Fn(usize) -> bool,
+) -> Vec<Range<usize>> {
     let mut pages = vec![];
     let (mut start, mut used) = (0usize, 0u32);
     let mut i = 0;
@@ -117,7 +136,10 @@ mod tests {
                 Row::Item { title, .. } => title.clone(),
             })
             .collect();
-        assert_eq!(kinds, ["H:Today \u{b7} Tue 8 Dec", "c", "a", "H:Thu 10 Dec", "b"]);
+        assert_eq!(
+            kinds,
+            ["H:Today \u{b7} Tue 8 Dec", "c", "a", "H:Thu 10 Dec", "b"]
+        );
     }
 
     #[test]

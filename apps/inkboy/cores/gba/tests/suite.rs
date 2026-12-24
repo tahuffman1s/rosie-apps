@@ -17,7 +17,10 @@ fn rom(name: &str) -> Option<Vec<u8>> {
 fn verdict(name: &str) -> Option<Option<u32>> {
     let mut gba = Gba::new(rom(name)?, None).unwrap();
     // On an ARM processor the code is recompiled: that is what is tested there.
-    assert_eq!(gba.recompiled(), cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none());
+    assert_eq!(
+        gba.recompiled(),
+        cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none()
+    );
     for _ in 0..60 {
         gba.run_frame(false);
     }
@@ -31,7 +34,11 @@ fn verdict(name: &str) -> Option<Option<u32>> {
 fn check(name: &str) {
     match verdict(name) {
         None => eprintln!("{name}: skipped, INKBOY_GBA_TEST_ROMS is not set"),
-        Some(v) => assert_eq!(v, Some(0), "{name}: the first test to fail (None: never finished)"),
+        Some(v) => assert_eq!(
+            v,
+            Some(0),
+            "{name}: the first test to fail (None: never finished)"
+        ),
     }
 }
 
@@ -64,7 +71,12 @@ fn nes() {
 
 #[test]
 fn saves() {
-    for name in ["save/none.gba", "save/sram.gba", "save/flash64.gba", "save/flash128.gba"] {
+    for name in [
+        "save/none.gba",
+        "save/sram.gba",
+        "save/flash64.gba",
+        "save/flash128.gba",
+    ] {
         check(name);
     }
 }

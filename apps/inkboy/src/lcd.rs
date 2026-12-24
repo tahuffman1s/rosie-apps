@@ -48,7 +48,8 @@ impl Lcd {
 
     /// `black`: ink, else paper.
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, black: bool) {
-        self.c.fill_rect(r(x, y, w, h), if black { INK } else { PAPER });
+        self.c
+            .fill_rect(r(x, y, w, h), if black { INK } else { PAPER });
     }
 
     /// A line `t` dots wide around `x, y, w, h`.
@@ -65,14 +66,27 @@ impl Lcd {
         self.rect(x, y, w, h, false);
         self.frame(x, y, w, h, 6);
         self.frame(x + 10, y + 10, w - 20, h - 20, 2);
-        for (cx, cy) in [(x, y), (x + w - 6, y), (x, y + h - 6), (x + w - 6, y + h - 6)] {
+        for (cx, cy) in [
+            (x, y),
+            (x + w - 6, y),
+            (x, y + h - 6),
+            (x + w - 6, y + h - 6),
+        ] {
             self.rect(cx, cy, 6, 6, false);
         }
     }
 
     /// Text from `x, y` (its top), `size` panel dots to a dot of the letters.
     pub fn text(&mut self, s: &str, x: i32, y: i32, size: i32, black: bool) {
-        pixel::text_of(&mut self.c, s, x, y, size, if black { INK } else { PAPER }, true);
+        pixel::text_of(
+            &mut self.c,
+            s,
+            x,
+            y,
+            size,
+            if black { INK } else { PAPER },
+            true,
+        );
     }
 
     /// Text in the middle of `x .. x + w`.
@@ -92,7 +106,11 @@ impl Lcd {
         self.c.draw_image(img, r(x, y, w, h));
         let area = r(x, y, w, h).intersect(&r(0, 0, SW, SH));
         let width = self.c.width as usize;
-        let rows = || (area.y..area.bottom()).flat_map(move |yy| (area.x..area.right()).map(move |xx| yy as usize * width + xx as usize));
+        let rows = || {
+            (area.y..area.bottom()).flat_map(move |yy| {
+                (area.x..area.right()).map(move |xx| yy as usize * width + xx as usize)
+            })
+        };
         // The darkest and the lightest of what is drawn (white is the paper around it).
         let (mut lo, mut hi) = (255u8, 0u8);
         for i in rows() {
@@ -130,7 +148,10 @@ impl Lcd {
         let fill = if dotted { 0x99 } else { PAPER };
         pixel::bubble(&mut self.c, l, x, y, size, puff, INK, fill);
         if dotted {
-            let (w, h) = (pixel::width_of(l, size, false) + 2 * puff + 2, 7 * size + 2 * puff + 2);
+            let (w, h) = (
+                pixel::width_of(l, size, false) + 2 * puff + 2,
+                7 * size + 2 * puff + 2,
+            );
             self.dither(x - 1, y - 1, w + 2, h + 2);
         }
     }
@@ -177,7 +198,13 @@ impl Lcd {
         if (x, y, w) == (0, 0, SW) && h >= pad::View::for_len(grey.len()).ph as i32 {
             // The whole screen: in the same dots as when the game plays.
             let width = self.c.width as usize;
-            pad::paint_at(&mut self.c.pixels, width, (0, 0), grey, (0, 0, SW as usize, h as usize));
+            pad::paint_at(
+                &mut self.c.pixels,
+                width,
+                (0, 0),
+                grey,
+                (0, 0, SW as usize, h as usize),
+            );
             return;
         }
         let v = pad::View::for_len(grey.len());

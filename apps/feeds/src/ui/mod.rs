@@ -101,7 +101,13 @@ pub struct Add {
 
 impl Add {
     fn new() -> Add {
-        Add { query: String::new(), cursor: 0, kb: KeyboardState::default(), kb_open: true, phase: Phase::Idle }
+        Add {
+            query: String::new(),
+            cursor: 0,
+            kb: KeyboardState::default(),
+            kb_open: true,
+            phase: Phase::Idle,
+        }
     }
 }
 
@@ -386,7 +392,9 @@ impl FeedsApp {
 
     fn file(&mut self, id: u32) -> &mut FeedFile {
         let data = &self.data;
-        self.files.entry(id).or_insert_with(|| store::load_feed(data, id))
+        self.files
+            .entry(id)
+            .or_insert_with(|| store::load_feed(data, id))
     }
 
     fn contents(&mut self, id: u32) -> &mut Contents {
@@ -425,14 +433,21 @@ impl FeedsApp {
 
     fn set_read(&mut self, feed: u32, key: &str, read: bool) {
         let f = self.file(feed);
-        let Some(e) = f.entries.iter_mut().find(|e| e.key == key) else { return };
+        let Some(e) = f.entries.iter_mut().find(|e| e.key == key) else {
+            return;
+        };
         if e.read == read {
             return;
         }
         e.read = read;
         self.dirty.insert(feed);
         self.recount(feed);
-        if let Some(r) = self.rows.borrow_mut().iter_mut().find(|r| r.feed == feed && r.key == key) {
+        if let Some(r) = self
+            .rows
+            .borrow_mut()
+            .iter_mut()
+            .find(|r| r.feed == feed && r.key == key)
+        {
             r.read = read;
         }
     }
@@ -459,13 +474,28 @@ impl FeedsApp {
         let off = self.utc_offset;
         let unread_only = self.settings.unread_only;
         let feeds: Vec<(u32, String)> = match self.scope {
-            Scope::All => self.subs.feeds.iter().map(|f| (f.id, f.title.clone())).collect(),
-            Scope::Feed(id) => self.subs.get(id).map(|f| (f.id, f.title.clone())).into_iter().collect(),
+            Scope::All => self
+                .subs
+                .feeds
+                .iter()
+                .map(|f| (f.id, f.title.clone()))
+                .collect(),
+            Scope::Feed(id) => self
+                .subs
+                .get(id)
+                .map(|f| (f.id, f.title.clone()))
+                .into_iter()
+                .collect(),
         };
         let single = matches!(self.scope, Scope::Feed(_));
         let mut all: Vec<(i64, Row)> = Vec::new();
         for (id, title) in feeds {
-            for e in self.file(id).entries.iter().filter(|e| !(unread_only && e.read)) {
+            for e in self
+                .file(id)
+                .entries
+                .iter()
+                .filter(|e| !(unread_only && e.read))
+            {
                 let age = fmt_age(e.published, now, off);
                 let sub = if !single {
                     format!("{title} \u{b7} {age}")
@@ -474,7 +504,16 @@ impl FeedsApp {
                 } else {
                     format!("{} \u{b7} {age}", e.author)
                 };
-                all.push((e.published, Row { feed: id, key: e.key.clone(), title: e.title.clone(), sub, read: e.read }));
+                all.push((
+                    e.published,
+                    Row {
+                        feed: id,
+                        key: e.key.clone(),
+                        title: e.title.clone(),
+                        sub,
+                        read: e.read,
+                    },
+                ));
             }
         }
         all.sort_by_key(|r| std::cmp::Reverse(r.0));
@@ -485,7 +524,10 @@ impl FeedsApp {
     fn scope_title(&self) -> String {
         match self.scope {
             Scope::All => "All articles".into(),
-            Scope::Feed(id) => self.subs.get(id).map_or_else(|| "Feed".into(), |f| f.title.clone()),
+            Scope::Feed(id) => self
+                .subs
+                .get(id)
+                .map_or_else(|| "Feed".into(), |f| f.title.clone()),
         }
     }
 
@@ -503,11 +545,17 @@ impl FeedsApp {
         let now = self.now();
         let off = self.utc_offset;
         let feed_title = self.subs.get(feed)?.title.clone();
-        let e = self.file(feed).entries.iter().find(|e| e.key == key)?.clone();
+        let e = self
+            .file(feed)
+            .entries
+            .iter()
+            .find(|e| e.key == key)?
+            .clone();
         let body = self.contents(feed).get(key).cloned().unwrap_or_default();
         let mut blocks = html::to_blocks(&body);
         // A page's own headline repeats the title set above the text.
-        let same = |a: &str, b: &str| crate::text::squash(a).eq_ignore_ascii_case(&crate::text::squash(b));
+        let same =
+            |a: &str, b: &str| crate::text::squash(a).eq_ignore_ascii_case(&crate::text::squash(b));
         if matches!(blocks.first(), Some(html::Block::Heading(h)) if same(h, &e.title)) {
             blocks.remove(0);
         }
@@ -525,17 +573,41 @@ impl FeedsApp {
             meta.push(e.author.clone());
         }
         meta.push(format!("{}, {h}:{m:02}", fmt_date(e.published, now, off)));
-        Some((article::pieces(&e.title, &meta.join(" \u{b7} "), &blocks), e.url, e.full))
+        Some((
+            article::pieces(&e.title, &meta.join(" \u{b7} "), &blocks),
+            e.url,
+            e.full,
+        ))
     }
 
     /// Show article `index` of the list and mark it read. False when there is none.
     fn open_entry(&mut self, index: usize) -> bool {
-        let Some(row) = self.rows.borrow().get(index).cloned() else { return false };
-        let Some((pieces, url, full)) = self.pieces_of(row.feed, &row.key) else { return false };
+        let Some(row) = self.rows.borrow().get(index).cloned() else {
+            return false;
+        };
+        let Some((pieces, url, full)) = self.pieces_of(row.feed, &row.key) else {
+            return false;
+        };
         self.set_read(row.feed, &row.key, true);
         self.stamp += 1;
-        let feed_title = self.subs.get(row.feed).map(|f| f.title.clone()).unwrap_or_default();
-        self.open = Some(Open { feed: row.feed, key: row.key, index, feed_title, url, pieces: Rc::new(pieces), stamp: self.stamp, page: 0, full, loading: false, note: None });
+        let feed_title = self
+            .subs
+            .get(row.feed)
+            .map(|f| f.title.clone())
+            .unwrap_or_default();
+        self.open = Some(Open {
+            feed: row.feed,
+            key: row.key,
+            index,
+            feed_title,
+            url,
+            pieces: Rc::new(pieces),
+            stamp: self.stamp,
+            page: 0,
+            full,
+            loading: false,
+            note: None,
+        });
         self.screen = Screen::Article;
         true
     }
@@ -548,7 +620,9 @@ impl FeedsApp {
     fn turn(&mut self, forward: bool) -> Flow {
         let n = self.pages();
         let rows = self.rows.borrow().len();
-        let Some(o) = &mut self.open else { return Flow::Stay };
+        let Some(o) = &mut self.open else {
+            return Flow::Stay;
+        };
         let at = o.page.min(n - 1);
         o.note = None;
         if forward && at + 1 < n {
@@ -557,7 +631,11 @@ impl FeedsApp {
             o.page = at - 1;
         } else {
             // Past the end: the next article in the list (the previous one opens at its end).
-            let next = if forward { o.index + 1 } else { o.index.wrapping_sub(1) };
+            let next = if forward {
+                o.index + 1
+            } else {
+                o.index.wrapping_sub(1)
+            };
             if next >= rows || !self.open_entry(next) {
                 return Flow::Stay;
             }
@@ -574,7 +652,9 @@ impl FeedsApp {
     fn full_text(&mut self, cx: &mut Ctx) -> Flow {
         let now = self.now();
         let net = self.check_net(cx);
-        let Some(o) = &mut self.open else { return Flow::Stay };
+        let Some(o) = &mut self.open else {
+            return Flow::Stay;
+        };
         if o.loading || o.url.is_empty() {
             return Flow::Stay;
         }
@@ -587,8 +667,13 @@ impl FeedsApp {
                     o.loading = true;
                     o.note = None;
                 }
-                Net::Off => o.note = Some("Wi-Fi is off. Turn it on from the quick settings (swipe down from the top).".into()),
-                Net::Waiting => o.note = Some("Wi-Fi is still connecting. Try again in a moment.".into()),
+                Net::Off => o.note = Some(
+                    "Wi-Fi is off. Turn it on from the quick settings (swipe down from the top)."
+                        .into(),
+                ),
+                Net::Waiting => {
+                    o.note = Some("Wi-Fi is still connecting. Try again in a moment.".into())
+                }
                 Net::Down => o.note = Some("Not connected to Wi-Fi.".into()),
             }
         }
@@ -597,9 +682,20 @@ impl FeedsApp {
 
     /// Write the open article as an HTML file under `<books>/Feeds/` and hand it to Rosie's reader.
     fn open_in_reader(&mut self, cx: &mut Ctx) -> Flow {
-        let Some(o) = &self.open else { return Flow::Stay };
-        let (feed, key, url, feed_title) = (o.feed, o.key.clone(), o.url.clone(), o.feed_title.clone());
-        let Some(e) = self.file(feed).entries.iter().find(|e| e.key == key).cloned() else { return Flow::Stay };
+        let Some(o) = &self.open else {
+            return Flow::Stay;
+        };
+        let (feed, key, url, feed_title) =
+            (o.feed, o.key.clone(), o.url.clone(), o.feed_title.clone());
+        let Some(e) = self
+            .file(feed)
+            .entries
+            .iter()
+            .find(|e| e.key == key)
+            .cloned()
+        else {
+            return Flow::Stay;
+        };
         let body = self.contents(feed).get(&key).cloned().unwrap_or_default();
         let esc = crate::markup::escape;
         let mut doc = format!(
@@ -614,9 +710,13 @@ impl FeedsApp {
             doc.push_str(&format!("<hr>\n<p>{}</p>\n", esc(&url)));
         }
         doc.push_str("</body></html>\n");
-        let dir = self.books.join("Feeds").join(store::safe_name(&feed_title, 60));
+        let dir = self
+            .books
+            .join("Feeds")
+            .join(store::safe_name(&feed_title, 60));
         let path = dir.join(format!("{}.html", store::safe_name(&e.title, 80)));
-        let written = std::fs::create_dir_all(&dir).and_then(|_| store::write_atomic(&path, doc.as_bytes()));
+        let written =
+            std::fs::create_dir_all(&dir).and_then(|_| store::write_atomic(&path, doc.as_bytes()));
         if let Err(err) = written {
             eprintln!("feeds: {}: {err}", path.display());
             if let Some(o) = &mut self.open {
@@ -640,11 +740,15 @@ impl FeedsApp {
 
     fn check_net(&mut self, cx: &mut Ctx) -> Net {
         let now = self.now();
-        let Some(w) = cx.platform_mut().wifi.as_mut() else { return Net::Usable };
+        let Some(w) = cx.platform_mut().wifi.as_mut() else {
+            return Net::Usable;
+        };
         if !w.enabled() {
             return Net::Off;
         }
-        let Ok(s) = w.status() else { return Net::Usable };
+        let Ok(s) = w.status() else {
+            return Net::Usable;
+        };
         match s.state {
             WifiState::Connected => {
                 self.wifi_wait_until = 0;
@@ -674,7 +778,12 @@ impl FeedsApp {
                 let reqs: Vec<FeedReq> = ids
                     .iter()
                     .filter_map(|id| self.subs.get(*id))
-                    .map(|f| FeedReq { id: f.id, url: f.url.clone(), etag: f.etag.clone(), last_modified: f.last_modified.clone() })
+                    .map(|f| FeedReq {
+                        id: f.id,
+                        url: f.url.clone(),
+                        etag: f.etag.clone(),
+                        last_modified: f.last_modified.clone(),
+                    })
                     .collect();
                 self.want = None;
                 self.blocked = None;
@@ -733,7 +842,11 @@ impl FeedsApp {
         let mut error = None;
         match result {
             Ok(Update::NotModified) => {}
-            Ok(Update::Parsed { feed, etag, last_modified }) => {
+            Ok(Update::Parsed {
+                feed,
+                etag,
+                last_modified,
+            }) => {
                 // Bodies first, then the list: a crash between the two leaves bodies without
                 // an article, which the next merge drops.
                 let mut contents = std::mem::take(self.contents(id));
@@ -775,7 +888,10 @@ impl FeedsApp {
     }
 
     fn article_done(&mut self, feed: u32, key: String, result: Result<String, FetchError>) {
-        let is_open = self.open.as_ref().is_some_and(|o| o.feed == feed && o.key == key);
+        let is_open = self
+            .open
+            .as_ref()
+            .is_some_and(|o| o.feed == feed && o.key == key);
         match result {
             Ok(body) => {
                 if self.subs.get(feed).is_none() {
@@ -843,10 +959,16 @@ impl FeedsApp {
                 self.flush();
                 self.notice = Some(match (p.new, p.failed) {
                     (0, 0) => "No new articles.".into(),
-                    (0, f) => format!("No new articles. {f} of {} feeds could not be updated.", p.total),
+                    (0, f) => format!(
+                        "No new articles. {f} of {} feeds could not be updated.",
+                        p.total
+                    ),
                     (1, 0) => "1 new article.".into(),
                     (n, 0) => format!("{n} new articles."),
-                    (n, f) => format!("{n} new articles. {f} of {} feeds could not be updated.", p.total),
+                    (n, f) => format!(
+                        "{n} new articles. {f} of {} feeds could not be updated.",
+                        p.total
+                    ),
                 });
                 if self.screen == Screen::Entries && p.new > 0 {
                     self.build_rows();
@@ -866,7 +988,10 @@ impl FeedsApp {
         self.add_page = 0;
         if crate::url::from_input(&q).is_none() {
             // Words: look in the directory (no request is made).
-            let hits: Vec<Entry> = directory::search(&self.directory, &q).into_iter().cloned().collect();
+            let hits: Vec<Entry> = directory::search(&self.directory, &q)
+                .into_iter()
+                .cloned()
+                .collect();
             self.add.phase = Phase::Listed(q, hits);
             return;
         }
@@ -886,8 +1011,12 @@ impl FeedsApp {
 
     /// Subscribe to result `i` of the search, with the articles the search already fetched.
     fn subscribe(&mut self, i: usize) -> Flow {
-        let Phase::Results(_, found) = &self.add.phase else { return Flow::Stay };
-        let Some(f) = found.get(i).cloned() else { return Flow::Stay };
+        let Phase::Results(_, found) = &self.add.phase else {
+            return Flow::Stay;
+        };
+        let Some(f) = found.get(i).cloned() else {
+            return Flow::Stay;
+        };
         if self.subs.by_url(&f.url).is_some() {
             return Flow::Stay;
         }
@@ -902,7 +1031,10 @@ impl FeedsApp {
         let now = self.now();
         let known = self.subs.by_url(url).is_some();
         let Some(id) = self.subs.add(title, url, &f.feed.site_url) else {
-            self.notice = Some(format!("{} feeds are subscribed, the most there can be. Remove one to add another.", store::MAX_FEEDS));
+            self.notice = Some(format!(
+                "{} feeds are subscribed, the most there can be. Remove one to add another.",
+                store::MAX_FEEDS
+            ));
             return;
         };
         if known {
@@ -933,13 +1065,23 @@ impl FeedsApp {
     /// Fetch a feed of the directory and subscribe to it.
     fn pick(&mut self, url: &str, cx: &mut Ctx) -> Flow {
         let content = Flow::Redraw(Change::Content);
-        let entry = self.directory.iter().flat_map(|t| &t.feeds).find(|e| e.url == url).cloned();
-        let Some(entry) = entry else { return Flow::Stay };
+        let entry = self
+            .directory
+            .iter()
+            .flat_map(|t| &t.feeds)
+            .find(|e| e.url == url)
+            .cloned();
+        let Some(entry) = entry else {
+            return Flow::Stay;
+        };
         if self.picking.is_some() || self.subs.by_url(url).is_some() {
             return Flow::Stay;
         }
         if self.subs.feeds.len() >= store::MAX_FEEDS {
-            self.notice = Some(format!("{} feeds are subscribed, the most there can be. Remove one to add another.", store::MAX_FEEDS));
+            self.notice = Some(format!(
+                "{} feeds are subscribed, the most there can be. Remove one to add another.",
+                store::MAX_FEEDS
+            ));
             return content;
         }
         if !clock_is_set(self.now()) {
@@ -964,14 +1106,27 @@ impl FeedsApp {
 
     /// The directory feed that was asked for has been fetched (or not).
     fn picked(&mut self, result: Result<Vec<Found>, DiscoverError>) {
-        let Some(entry) = self.picking.take() else { return };
+        let Some(entry) = self.picking.take() else {
+            return;
+        };
         match result {
             // Only the address itself: the search also offers a site's other feeds.
             Ok(found) => match found.iter().find(|f| f.source == Source::Direct) {
                 Some(f) => self.subscribe_to(&entry.name, &entry.url, f),
-                None => self.notice = Some(format!("{} does not answer with a feed right now.", entry.name)),
+                None => {
+                    self.notice = Some(format!(
+                        "{} does not answer with a feed right now.",
+                        entry.name
+                    ))
+                }
             },
-            Err(e) => self.notice = Some(format!("{} could not be added. {}", entry.name, e.message())),
+            Err(e) => {
+                self.notice = Some(format!(
+                    "{} could not be added. {}",
+                    entry.name,
+                    e.message()
+                ))
+            }
         }
     }
 
@@ -996,11 +1151,18 @@ impl FeedsApp {
     fn opml_files(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         for dir in [&self.books, &self.data] {
-            let Ok(rd) = std::fs::read_dir(dir) else { continue };
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                continue;
+            };
             for e in rd.flatten() {
                 let p = e.path();
-                let is_opml = p.extension().is_some_and(|x| x.eq_ignore_ascii_case("opml"));
-                if is_opml && e.metadata().is_ok_and(|m| m.is_file() && m.len() <= 4 << 20) {
+                let is_opml = p
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("opml"));
+                if is_opml
+                    && e.metadata()
+                        .is_ok_and(|m| m.is_file() && m.len() <= 4 << 20)
+                {
                     out.push(p);
                 }
             }
@@ -1017,7 +1179,9 @@ impl FeedsApp {
         }
         let (mut added, mut seen, mut full) = (Vec::new(), 0, false);
         for p in &files {
-            let Ok(bytes) = std::fs::read(p) else { continue };
+            let Ok(bytes) = std::fs::read(p) else {
+                continue;
+            };
             for o in opml::parse(&crate::text::decode(&bytes, "")) {
                 seen += 1;
                 if self.subs.by_url(&o.url).is_some() {
@@ -1032,7 +1196,10 @@ impl FeedsApp {
         self.notice = Some(match (added.len(), seen, full) {
             (_, 0, _) => "The .opml file names no feeds.".into(),
             (0, _, false) => "Every feed in the .opml file is subscribed already.".into(),
-            (n, _, true) => format!("Added {n} feeds. The list is full ({} feeds); the rest were left out.", store::MAX_FEEDS),
+            (n, _, true) => format!(
+                "Added {n} feeds. The list is full ({} feeds); the rest were left out.",
+                store::MAX_FEEDS
+            ),
             (1, _, _) => "Added 1 feed. It is fetched when you refresh.".into(),
             (n, _, _) => format!("Added {n} feeds. They are fetched when you refresh."),
         });
@@ -1051,9 +1218,13 @@ impl FeedsApp {
             return;
         }
         let path = self.books.join("feeds.opml");
-        let ok = std::fs::create_dir_all(&self.books).and_then(|_| store::write_atomic(&path, opml::export(&self.subs.feeds).as_bytes()));
+        let ok = std::fs::create_dir_all(&self.books)
+            .and_then(|_| store::write_atomic(&path, opml::export(&self.subs.feeds).as_bytes()));
         self.notice = Some(match ok {
-            Ok(()) => format!("Saved {} feeds to feeds.opml in the top folder of the device storage.", self.subs.feeds.len()),
+            Ok(()) => format!(
+                "Saved {} feeds to feeds.opml in the top folder of the device storage.",
+                self.subs.feeds.len()
+            ),
             Err(_) => "Could not write feeds.opml.".into(),
         });
     }
@@ -1128,18 +1299,34 @@ impl FeedsApp {
             return ("The device clock is not set, so feeds cannot be fetched. Set the date and time in Rosie\u{2019}s settings.".into(), false);
         }
         if let Some(p) = self.refreshing {
-            return (format!("Updating\u{2026} {} of {}", (p.done + 1).min(p.total), p.total), false);
+            return (
+                format!(
+                    "Updating\u{2026} {} of {}",
+                    (p.done + 1).min(p.total),
+                    p.total
+                ),
+                false,
+            );
         }
         match self.blocked {
             Some(Net::Off) => return ("Wi-Fi is off. Showing saved articles.".into(), true),
             Some(Net::Waiting) => return ("Waiting for Wi-Fi\u{2026}".into(), false),
-            Some(Net::Down) => return ("Not connected to Wi-Fi. Showing saved articles.".into(), false),
+            Some(Net::Down) => {
+                return (
+                    "Not connected to Wi-Fi. Showing saved articles.".into(),
+                    false,
+                )
+            }
             _ => {}
         }
         let now = self.now();
         let last = self.subs.feeds.iter().map(|f| f.last_ok).max().unwrap_or(0);
         let failed = self.subs.feeds.iter().filter(|f| f.error.is_some()).count();
-        let mut s = if last == 0 { "Not fetched yet. Tap Refresh.".to_string() } else { format!("Updated {}.", fmt_age(last, now, self.utc_offset)) };
+        let mut s = if last == 0 {
+            "Not fetched yet. Tap Refresh.".to_string()
+        } else {
+            format!("Updated {}.", fmt_age(last, now, self.utc_offset))
+        };
         if failed == 1 {
             s.push_str(" 1 feed could not be updated.");
         } else if failed > 1 {
@@ -1196,13 +1383,21 @@ impl FeedsApp {
                 self.goto(Screen::Entries)
             }
             Screen::FeedInfo(_) => {
-                let to = if self.info_from == Screen::Entries { Screen::Entries } else { Screen::Home };
+                let to = if self.info_from == Screen::Entries {
+                    Screen::Entries
+                } else {
+                    Screen::Home
+                };
                 self.goto(to)
             }
             Screen::Confirm(id) => self.goto(Screen::FeedInfo(id)),
             Screen::Topic(_) => self.goto(Screen::Browse),
             Screen::Browse => {
-                let to = if self.browse_from == Screen::Add { Screen::Add } else { Screen::Home };
+                let to = if self.browse_from == Screen::Add {
+                    Screen::Add
+                } else {
+                    Screen::Home
+                };
                 self.goto(to)
             }
             Screen::Entries | Screen::Add | Screen::Settings => self.goto(Screen::Home),
@@ -1221,9 +1416,13 @@ impl FeedsApp {
             Msg::Redraw => Flow::Redraw(Change::Screen),
             Msg::Changed => content,
             Msg::Back => self.back(),
-            Msg::PagePrev | Msg::PageNext if self.screen == Screen::Article => self.turn(msg == Msg::PageNext),
+            Msg::PagePrev | Msg::PageNext if self.screen == Screen::Article => {
+                self.turn(msg == Msg::PageNext)
+            }
             Msg::PagePrev => {
-                let Some(p) = self.list_page() else { return Flow::Stay };
+                let Some(p) = self.list_page() else {
+                    return Flow::Stay;
+                };
                 if *p == 0 {
                     return Flow::Stay;
                 }
@@ -1232,7 +1431,9 @@ impl FeedsApp {
             }
             Msg::PageNext => {
                 let last = self.page_count().saturating_sub(1);
-                let Some(p) = self.list_page() else { return Flow::Stay };
+                let Some(p) = self.list_page() else {
+                    return Flow::Stay;
+                };
                 if *p >= last {
                     return Flow::Stay;
                 }
@@ -1240,7 +1441,11 @@ impl FeedsApp {
                 content
             }
             Msg::OpenAll | Msg::OpenFeed(_) => {
-                self.scope = if let Msg::OpenFeed(id) = msg { Scope::Feed(id) } else { Scope::All };
+                self.scope = if let Msg::OpenFeed(id) = msg {
+                    Scope::Feed(id)
+                } else {
+                    Scope::All
+                };
                 self.build_rows();
                 self.entries_page = 0;
                 self.goto(Screen::Entries)
@@ -1322,12 +1527,16 @@ impl FeedsApp {
                 }
             }
             Msg::ToggleRead(i) => {
-                let Some(row) = self.rows.borrow().get(i).cloned() else { return Flow::Stay };
+                let Some(row) = self.rows.borrow().get(i).cloned() else {
+                    return Flow::Stay;
+                };
                 self.set_read(row.feed, &row.key, !row.read);
                 content
             }
             Msg::KeepUnread => {
-                let Some((feed, key)) = self.open.as_ref().map(|o| (o.feed, o.key.clone())) else { return Flow::Stay };
+                let Some((feed, key)) = self.open.as_ref().map(|o| (o.feed, o.key.clone())) else {
+                    return Flow::Stay;
+                };
                 self.set_read(feed, &key, false);
                 self.open = None;
                 self.goto(Screen::Entries)
@@ -1379,7 +1588,11 @@ impl FeedsApp {
             Msg::Pick(url) => self.pick(&url, cx),
             Msg::AskRemove(id) => self.goto(Screen::Confirm(id)),
             Msg::ConfirmRemove(id) => {
-                let title = self.subs.get(id).map(|f| f.title.clone()).unwrap_or_default();
+                let title = self
+                    .subs
+                    .get(id)
+                    .map(|f| f.title.clone())
+                    .unwrap_or_default();
                 self.remove_feed(id);
                 self.notice = Some(format!("Removed {title}."));
                 self.home_page = 0;
@@ -1466,14 +1679,38 @@ impl RosieApp for FeedsApp {
             (Key::Back, _) => Some(Msg::Back),
             // Home leaves; read marks are written first.
             (Key::Home, _) => Some(Msg::Close),
-            (Key::PageForward, Screen::Home | Screen::Entries | Screen::Add | Screen::Browse | Screen::Topic(_) | Screen::Article) => Some(Msg::PageNext),
-            (Key::PageBack, Screen::Home | Screen::Entries | Screen::Add | Screen::Browse | Screen::Topic(_) | Screen::Article) => Some(Msg::PagePrev),
+            (
+                Key::PageForward,
+                Screen::Home
+                | Screen::Entries
+                | Screen::Add
+                | Screen::Browse
+                | Screen::Topic(_)
+                | Screen::Article,
+            ) => Some(Msg::PageNext),
+            (
+                Key::PageBack,
+                Screen::Home
+                | Screen::Entries
+                | Screen::Add
+                | Screen::Browse
+                | Screen::Topic(_)
+                | Screen::Article,
+            ) => Some(Msg::PagePrev),
             _ => None,
         }
     }
 
     fn swipe(&mut self, dir: Dir, _cx: &mut Ctx) -> Option<Msg> {
-        if !matches!(self.screen, Screen::Home | Screen::Entries | Screen::Add | Screen::Browse | Screen::Topic(_) | Screen::Article) {
+        if !matches!(
+            self.screen,
+            Screen::Home
+                | Screen::Entries
+                | Screen::Add
+                | Screen::Browse
+                | Screen::Topic(_)
+                | Screen::Article
+        ) {
             return None;
         }
         match dir {
@@ -1488,7 +1725,9 @@ impl RosieApp for FeedsApp {
     }
 
     fn tick_every(&self) -> Option<Duration> {
-        let waiting = matches!(self.blocked, Some(Net::Waiting)) || matches!(self.add.phase, Phase::WaitNet(..)) || self.want.is_some();
+        let waiting = matches!(self.blocked, Some(Net::Waiting))
+            || matches!(self.add.phase, Phase::WaitNet(..))
+            || self.want.is_some();
         let fast = !self.started || self.worker.busy() || waiting || self.refreshing.is_some();
         // The SDK schedules the next tick with the interval read before the previous one, so a
         // long idle interval would delay the result of something the user just asked for.

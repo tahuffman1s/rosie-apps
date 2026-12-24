@@ -57,14 +57,23 @@ fn mgba_suite() {
     };
     println!("{log}");
     assert!(log.contains("DONE"), "the suite never finished");
-    let recompiled = cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none();
+    let recompiled =
+        cfg!(target_arch = "arm") && std::env::var_os("INKBOY_GBA_INTERPRET").is_none();
     for &(name, interpreted, jit) in PASSED {
         let want = if recompiled { jit } else { interpreted };
         let line = log
             .lines()
             .find(|l| l.starts_with(&format!("RESULT {name} ")))
             .unwrap_or_else(|| panic!("{name}: no result"));
-        let passed: u32 = line.rsplit(' ').next().unwrap().split('/').next().unwrap().parse().unwrap();
+        let passed: u32 = line
+            .rsplit(' ')
+            .next()
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         assert!(passed >= want, "{name}: {passed} passed, {want} before");
     }
 }

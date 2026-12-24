@@ -63,7 +63,11 @@ impl Store {
     pub fn open(dir: impl Into<PathBuf>) -> Result<Store> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
-        let mut s = Store { dir, files: vec![], warnings: vec![] };
+        let mut s = Store {
+            dir,
+            files: vec![],
+            warnings: vec![],
+        };
         s.refresh()?;
         Ok(s)
     }
@@ -85,7 +89,10 @@ impl Store {
         for ent in fs::read_dir(&self.dir)? {
             let p = ent?.path();
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let is_ics = p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ics"));
+            let is_ics = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("ics"));
             if is_ics && !name.starts_with('.') && p.is_file() {
                 paths.push(p);
             }
@@ -109,17 +116,26 @@ impl Store {
 
     /// All events (masters and overrides), cloned.
     pub fn events(&self) -> Vec<Event> {
-        self.files.iter().flat_map(|f| f.cal.events().cloned()).collect()
+        self.files
+            .iter()
+            .flat_map(|f| f.cal.events().cloned())
+            .collect()
     }
 
     fn find(&self, uid: &str) -> Option<usize> {
-        self.files.iter().position(|f| f.cal.events().any(|e| e.uid == uid))
+        self.files
+            .iter()
+            .position(|f| f.cal.events().any(|e| e.uid == uid))
     }
 
     /// The master (non-override) event with this UID.
     pub fn get(&self, uid: &str) -> Option<Event> {
         let f = &self.files[self.find(uid)?];
-        f.cal.events().find(|e| e.uid == uid && e.recurrence_id.is_none()).or_else(|| f.cal.events().find(|e| e.uid == uid)).cloned()
+        f.cal
+            .events()
+            .find(|e| e.uid == uid && e.recurrence_id.is_none())
+            .or_else(|| f.cal.events().find(|e| e.uid == uid))
+            .cloned()
     }
 
     /// Register every VTIMEZONE of the loaded files with `tz` (call after `open` and
@@ -175,7 +191,9 @@ impl Store {
     }
 
     fn update_inner(&mut self, ev: &Event, tz: Option<&Tz>) -> Result<()> {
-        let i = self.find(&ev.uid).ok_or_else(|| Error::NotFound(ev.uid.clone()))?;
+        let i = self
+            .find(&ev.uid)
+            .ok_or_else(|| Error::NotFound(ev.uid.clone()))?;
         let mut cal = self.files[i].cal.clone();
         let slot = cal
             .items
@@ -195,7 +213,9 @@ impl Store {
 
     /// Delete the whole file holding this UID.
     pub fn delete(&mut self, uid: &str) -> Result<()> {
-        let i = self.find(uid).ok_or_else(|| Error::NotFound(uid.to_string()))?;
+        let i = self
+            .find(uid)
+            .ok_or_else(|| Error::NotFound(uid.to_string()))?;
         fs::remove_file(&self.files[i].path)?;
         self.files.remove(i);
         Ok(())
@@ -211,7 +231,11 @@ impl Store {
 pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("x");
-    let tmp = dir.join(format!(".{name}.tmp{}-{}", std::process::id(), TMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
+    let tmp = dir.join(format!(
+        ".{name}.tmp{}-{}",
+        std::process::id(),
+        TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     let res = (|| -> std::io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(data)?;
@@ -236,7 +260,12 @@ mod tests {
     use crate::rrule::{Freq, Rrule};
 
     fn tmp(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("rosie-cal-{}-{}-{}", name, std::process::id(), TMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
+        let p = std::env::temp_dir().join(format!(
+            "rosie-cal-{}-{}-{}",
+            name,
+            std::process::id(),
+            TMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&p);
         p
     }
@@ -291,11 +320,18 @@ BEGIN:VEVENT\r\nUID:m1\r\nDTSTART:20261201T100000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r
 BEGIN:VEVENT\r\nUID:m1\r\nRECURRENCE-ID:20261202T100000Z\r\nDTSTART:20261202T110000Z\r\nSUMMARY:o\r\nEND:VEVENT\r\n\
 END:VCALENDAR\r\n";
         fs::write(dir.join("some-name.ics"), ics).unwrap();
-        fs::write(dir.join("broken.ics"), "BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VCALENDAR\n").unwrap();
+        fs::write(
+            dir.join("broken.ics"),
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VCALENDAR\n",
+        )
+        .unwrap();
         fs::write(dir.join("notes.txt"), "hi").unwrap();
         let mut s = Store::open(&dir).unwrap();
         assert_eq!(s.events().len(), 2);
-        let (rs, re) = (Date::ymd(2026, 12, 1).midnight(), Date::ymd(2026, 12, 10).midnight());
+        let (rs, re) = (
+            Date::ymd(2026, 12, 1).midnight(),
+            Date::ymd(2026, 12, 10).midnight(),
+        );
         let occ = s.occurrences(rs, re, &Tz::fixed(0));
         assert_eq!(occ.len(), 3);
         assert_eq!(occ[1].summary, "o");
@@ -305,7 +341,11 @@ END:VCALENDAR\r\n";
         m.summary = "master2".into();
         s.update(&m).unwrap();
         let text = fs::read_to_string(dir.join("some-name.ics")).unwrap();
-        assert!(text.contains("BEGIN:VTIMEZONE") && text.contains("SUMMARY:o") && text.contains("SUMMARY:master2"));
+        assert!(
+            text.contains("BEGIN:VTIMEZONE")
+                && text.contains("SUMMARY:o")
+                && text.contains("SUMMARY:master2")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -318,7 +358,11 @@ END:VCALENDAR\r\n";
         r.count = Some(3);
         e.rrule = Some(r);
         s.create(e).unwrap();
-        let occ = s.occurrences(Date::ymd(2026, 12, 1).midnight(), Date::ymd(2027, 1, 31).midnight(), &Tz::fixed(0));
+        let occ = s.occurrences(
+            Date::ymd(2026, 12, 1).midnight(),
+            Date::ymd(2027, 1, 31).midnight(),
+            &Tz::fixed(0),
+        );
         assert_eq!(occ.len(), 3);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -334,14 +378,23 @@ END:VCALENDAR\r\n";
         let uid = s.create_with_tz(e.clone(), &tz).unwrap();
         let path = dir.join(uid_to_filename(&uid).unwrap());
         let text = fs::read_to_string(&path).unwrap();
-        assert!(text.contains("DTSTART;TZID=Europe/Paris:20260701T090000"), "{text}");
+        assert!(
+            text.contains("DTSTART;TZID=Europe/Paris:20260701T090000"),
+            "{text}"
+        );
         assert_eq!(text.matches("BEGIN:VTIMEZONE").count(), 1);
         assert!(text.contains("BEGIN:STANDARD") && text.contains("BEGIN:DAYLIGHT"));
         // updating does not duplicate it
         e = s.get(&uid).unwrap();
         e.summary = "Zoned 2".into();
         s.update_with_tz(&e, &tz).unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap().matches("BEGIN:VTIMEZONE").count(), 1);
+        assert_eq!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .matches("BEGIN:VTIMEZONE")
+                .count(),
+            1
+        );
         // a plain create/update never adds one; a zone without DST gets STANDARD only
         let mut cal = Calendar::new();
         assert!(cal.ensure_vtimezone(&tz, "Asia/Tokyo"));

@@ -70,12 +70,18 @@ fn face_name(f: Face) -> &'static str {
 }
 
 fn styles_text(f: &Family) -> String {
-    [Face::Regular, Face::Italic, Face::Bold, Face::BoldItalic, Face::Medium]
-        .iter()
-        .filter(|x| f.files.iter().any(|ff| ff.face == **x))
-        .map(|x| face_name(*x))
-        .collect::<Vec<_>>()
-        .join(", ")
+    [
+        Face::Regular,
+        Face::Italic,
+        Face::Bold,
+        Face::BoldItalic,
+        Face::Medium,
+    ]
+    .iter()
+    .filter(|x| f.files.iter().any(|ff| ff.face == **x))
+    .map(|x| face_name(*x))
+    .collect::<Vec<_>>()
+    .join(", ")
 }
 
 fn scripts_text(f: &Family) -> String {
@@ -84,7 +90,9 @@ fn scripts_text(f: &Family) -> String {
         .map(|s| {
             let s = s.replace('-', " ");
             let mut c = s.chars();
-            c.next().map(|h| h.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|h| h.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -93,7 +101,13 @@ fn scripts_text(f: &Family) -> String {
 /// Subtitle of a list row: "Serif · 4 styles · 1.2 MB".
 pub fn row_subtitle(f: &Family) -> String {
     let n = f.files.len();
-    format!("{} · {} style{} · {}", f.category.label(), n, if n == 1 { "" } else { "s" }, fmt_size(f.total_size()))
+    format!(
+        "{} · {} style{} · {}",
+        f.category.label(),
+        n,
+        if n == 1 { "" } else { "s" },
+        fmt_size(f.total_size())
+    )
 }
 
 /// Scale `(w, h)` down to fit `(max_w, max_h)`, keeping the aspect; never up.
@@ -101,7 +115,11 @@ fn fit(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     let (w, h) = (w.max(1) as u64, h.max(1) as u64);
     let s_num = (max_w as u64 * h).min(max_h as u64 * w).min(w * h);
     // scale = min(max_w/w, max_h/h, 1)
-    let (nw, nh) = if s_num == w * h { (w, h) } else { (w * s_num / (w * h), h * s_num / (w * h)) };
+    let (nw, nh) = if s_num == w * h {
+        (w, h)
+    } else {
+        (w * s_num / (w * h), h * s_num / (w * h))
+    };
     (nw.max(1) as u32, nh.max(1) as u32)
 }
 
@@ -201,16 +219,33 @@ impl Fonts {
     /// The real app: network through ureq, installer on `<books>/fonts`.
     pub fn new(env: &AppEnv) -> Fonts {
         let installer = Installer::new(&env.books, &env.data);
-        Fonts::with_parts(env, installer, Arc::new(UreqTransport::new()), rosie_update::RELEASE_PUBLIC_KEY.to_string())
+        Fonts::with_parts(
+            env,
+            installer,
+            Arc::new(UreqTransport::new()),
+            rosie_update::RELEASE_PUBLIC_KEY.to_string(),
+        )
     }
 
     /// Everything injected (tests, demo). Loads the cached catalogue with `pubkey`.
-    pub fn with_parts(env: &AppEnv, installer: Installer, transport: Arc<dyn Transport + Send + Sync>, pubkey: String) -> Fonts {
-        let catalogue = crate::catalog::pick(crate::catalog::builtin(), load_cached(&env.data, &pubkey));
+    pub fn with_parts(
+        env: &AppEnv,
+        installer: Installer,
+        transport: Arc<dyn Transport + Send + Sync>,
+        pubkey: String,
+    ) -> Fonts {
+        let catalogue =
+            crate::catalog::pick(crate::catalog::builtin(), load_cached(&env.data, &pubkey));
         Fonts::with_catalogue(env, catalogue, installer, transport, pubkey)
     }
 
-    pub fn with_catalogue(env: &AppEnv, catalogue: Catalogue, installer: Installer, transport: Arc<dyn Transport + Send + Sync>, pubkey: String) -> Fonts {
+    pub fn with_catalogue(
+        env: &AppEnv,
+        catalogue: Catalogue,
+        installer: Installer,
+        transport: Arc<dyn Transport + Send + Sync>,
+        pubkey: String,
+    ) -> Fonts {
         installer.set_catalogue_version(catalogue.version);
         installer.cleanup_stale_partials(&catalogue);
         let mut a = Fonts {
@@ -251,7 +286,12 @@ impl Fonts {
     // ---------------------------------------------------------------- helpers
 
     fn recompute_statuses(&mut self) {
-        self.statuses = self.catalogue.families.iter().map(|f| (f.id.clone(), self.installer.status(f))).collect();
+        self.statuses = self
+            .catalogue
+            .families
+            .iter()
+            .map(|f| (f.id.clone(), self.installer.status(f)))
+            .collect();
     }
 
     fn recompute_status(&mut self, id: &str) {
@@ -263,7 +303,10 @@ impl Fonts {
     }
 
     fn status(&self, id: &str) -> Status {
-        self.statuses.get(id).copied().unwrap_or(Status::NotInstalled)
+        self.statuses
+            .get(id)
+            .copied()
+            .unwrap_or(Status::NotInstalled)
     }
 
     fn visible(&self) -> Vec<usize> {
@@ -271,7 +314,9 @@ impl Fonts {
             .families
             .iter()
             .enumerate()
-            .filter(|(_, f)| self.filter == 0 || Category::ALL.get(self.filter - 1) == Some(&f.category))
+            .filter(|(_, f)| {
+                self.filter == 0 || Category::ALL.get(self.filter - 1) == Some(&f.category)
+            })
             .map(|(i, _)| i)
             .collect()
     }
@@ -304,14 +349,22 @@ impl Fonts {
 
     fn preview(&mut self, id: &str) -> Option<Rc<GreyImage>> {
         if !self.previews.contains_key(id) {
-            let img = self.catalogue.family(id).and_then(sample::decode_preview).map(Rc::new);
+            let img = self
+                .catalogue
+                .family(id)
+                .and_then(sample::decode_preview)
+                .map(Rc::new);
             self.previews.insert(id.to_string(), img);
         }
         self.previews.get(id).cloned().flatten()
     }
 
     fn regular_path(&self, f: &Family) -> Option<std::path::PathBuf> {
-        let ff = f.files.iter().find(|x| x.face == Face::Regular).or(f.files.first())?;
+        let ff = f
+            .files
+            .iter()
+            .find(|x| x.face == Face::Regular)
+            .or(f.files.first())?;
         Some(self.installer.fonts_dir.join(&ff.file))
     }
 
@@ -359,17 +412,37 @@ impl Fonts {
         self.pending = None;
         match p {
             Pending::Install(id) => {
-                let Some(f) = self.catalogue.family(&id).cloned() else { return self.goto(Screen::List) };
+                let Some(f) = self.catalogue.family(&id).cloned() else {
+                    return self.goto(Screen::List);
+                };
                 if self.note.as_ref().is_some_and(|n| n.0 == id) {
                     self.note = None;
                 }
                 let job = Job::start_install(self.installer.clone(), f, self.transport.clone());
-                self.run = Some(Running { job, kind: Kind::Install(id.clone()), cancelling: false, drawn: 0.0, since_draw: Duration::ZERO });
+                self.run = Some(Running {
+                    job,
+                    kind: Kind::Install(id.clone()),
+                    cancelling: false,
+                    drawn: 0.0,
+                    since_draw: Duration::ZERO,
+                });
                 self.goto(Screen::Detail(id))
             }
             Pending::Refresh => {
-                let job = Job::start_refresh(self.transport.clone(), DEFAULT_BASE.into(), self.pubkey.clone(), self.data.clone(), self.catalogue.version);
-                self.run = Some(Running { job, kind: Kind::Refresh, cancelling: false, drawn: 0.0, since_draw: Duration::ZERO });
+                let job = Job::start_refresh(
+                    self.transport.clone(),
+                    DEFAULT_BASE.into(),
+                    self.pubkey.clone(),
+                    self.data.clone(),
+                    self.catalogue.version,
+                );
+                self.run = Some(Running {
+                    job,
+                    kind: Kind::Refresh,
+                    cancelling: false,
+                    drawn: 0.0,
+                    since_draw: Duration::ZERO,
+                });
                 self.list_notice = None;
                 self.goto(Screen::List)
             }
@@ -387,7 +460,11 @@ impl Fonts {
                 match result {
                     Ok(()) => self.note = None,
                     Err(_) if s.cancelled => {
-                        self.note = Some((id, "Download stopped. Download again to resume.".into(), false));
+                        self.note = Some((
+                            id,
+                            "Download stopped. Download again to resume.".into(),
+                            false,
+                        ));
                     }
                     Err(m) => self.note = Some((id, m, true)),
                 }
@@ -429,15 +506,28 @@ impl Fonts {
 
     fn row_trailing(&self, id: &str) -> El<Msg> {
         let text = match (self.progress_of(id), self.status(id)) {
-            (Some((d, t)), _) => Some(format!("{}%", (d as f64 * 100.0 / t.max(1) as f64).floor() as u32)),
+            (Some((d, t)), _) => Some(format!(
+                "{}%",
+                (d as f64 * 100.0 / t.max(1) as f64).floor() as u32
+            )),
             (None, Status::Installed) => Some("Installed".into()),
             (None, Status::Changed) => Some("Update".into()),
             (None, Status::Incomplete) => Some("Incomplete".into()),
             _ => None,
         };
         match text {
-            Some(t) => sized(Some(140), None, label(t, BODY.color(INK_2)).right().lines(1).el()).el(),
-            None => sized(Some(32), None, icon(Icon::ChevronRight).size(32).grey(INK_2).el()).el(),
+            Some(t) => sized(
+                Some(140),
+                None,
+                label(t, BODY.color(INK_2)).right().lines(1).el(),
+            )
+            .el(),
+            None => sized(
+                Some(32),
+                None,
+                icon(Icon::ChevronRight).size(32).grey(INK_2).el(),
+            )
+            .el(),
         }
     }
 
@@ -450,10 +540,22 @@ impl Fonts {
             }
             None => label(f.name.clone(), HEADLINE).lines(1).el(),
         };
-        let left = column(vec![]).gap(S).cross(Cross::Start).push(title).push(label(row_subtitle(&f), CAPTION).lines(1).el());
-        let r = row(vec![]).gap(M).padding(Insets::xy(MARGIN, 0)).flex(1, left.el()).push(self.row_trailing(&f.id));
+        let left = column(vec![])
+            .gap(S)
+            .cross(Cross::Start)
+            .push(title)
+            .push(label(row_subtitle(&f), CAPTION).lines(1).el());
+        let r = row(vec![])
+            .gap(M)
+            .padding(Insets::xy(MARGIN, 0))
+            .flex(1, left.el())
+            .push(self.row_trailing(&f.id));
         let mut col = column(vec![]).fixed(ROW_PX - 1, r.el());
-        col = col.push(if last { spacer_el() } else { padding(Insets::xy(MARGIN, 0), divider().el()).el() });
+        col = col.push(if last {
+            spacer_el()
+        } else {
+            padding(Insets::xy(MARGIN, 0), divider().el()).el()
+        });
         tappable(sized(None, Some(ROW_PX), col.el()).el(), Msg::Open(f.id)).el()
     }
 
@@ -463,9 +565,18 @@ impl Fonts {
         let vis = self.visible();
         let (range, pages) = page_range(vis.len(), ROWS_PER_PAGE, self.page);
         self.page = self.page.min(pages - 1);
-        let mut col = column(vec![]).push(padding(Insets::xy(MARGIN, S), segmented(labels, self.filter, Msg::Filter).el()).el());
+        let mut col = column(vec![]).push(
+            padding(
+                Insets::xy(MARGIN, S),
+                segmented(labels, self.filter, Msg::Filter).el(),
+            )
+            .el(),
+        );
         if vis.is_empty() {
-            col = col.flex(1, center(label("No fonts in this list.", BODY.color(INK_2)).el()).el());
+            col = col.flex(
+                1,
+                center(label("No fonts in this list.", BODY.color(INK_2)).el()).el(),
+            );
         } else {
             let n = range.len();
             for (k, idx) in vis[range].iter().enumerate() {
@@ -474,15 +585,36 @@ impl Fonts {
             col = col.spacer();
         }
         if pages > 1 {
-            col = col.push(padding(Insets::xy(MARGIN, 0), pager(self.page, pages, Msg::Page(-1), Msg::Page(1)).el()).el());
+            col = col.push(
+                padding(
+                    Insets::xy(MARGIN, 0),
+                    pager(self.page, pages, Msg::Page(-1), Msg::Page(1)).el(),
+                )
+                .el(),
+            );
         }
         let refreshing = matches!(self.run.as_ref().map(|r| &r.kind), Some(Kind::Refresh));
-        let notice = if refreshing { Some("Checking…".to_string()) } else { self.list_notice.clone() };
+        let notice = if refreshing {
+            Some("Checking…".to_string())
+        } else {
+            self.list_notice.clone()
+        };
         if let Some(n) = notice {
-            col = col.push(padding(Insets::new(S, MARGIN, 0, MARGIN), label(n, CAPTION).lines(2).el()).el());
+            col = col.push(
+                padding(
+                    Insets::new(S, MARGIN, 0, MARGIN),
+                    label(n, CAPTION).lines(2).el(),
+                )
+                .el(),
+            );
         }
-        let b = if refreshing { secondary("Checking…", Msg::Poll) } else { secondary("Update list", Msg::Refresh) };
-        col.push(padding(Insets::new(S, MARGIN, XL, MARGIN), b.el()).el()).el()
+        let b = if refreshing {
+            secondary("Checking…", Msg::Poll)
+        } else {
+            secondary("Update list", Msg::Refresh)
+        };
+        col.push(padding(Insets::new(S, MARGIN, XL, MARGIN), b.el()).el())
+            .el()
     }
 
     fn fact(k: &str, v: String) -> El<Msg> {
@@ -495,25 +627,46 @@ impl Fonts {
     }
 
     fn view_detail(&mut self, id: &str) -> El<Msg> {
-        let Some(f) = self.catalogue.family(id).cloned() else { return center(label("Font not found.", BODY).el()).el() };
+        let Some(f) = self.catalogue.family(id).cloned() else {
+            return center(label("Font not found.", BODY).el()).el();
+        };
         let st = self.status(id);
         let installed = matches!(st, Status::Installed | Status::Changed);
         let prog = self.progress_of(id);
         let running_here = prog.is_some();
-        let mut col = column(vec![]).gap(M).padding(Insets::new(S, MARGIN, 0, MARGIN));
+        let mut col = column(vec![])
+            .gap(M)
+            .padding(Insets::new(S, MARGIN, 0, MARGIN));
 
         // Preview: a real sample once installed, else the name from the catalogue.
-        let sample_img = if installed { self.sample_image(id) } else { None };
+        let sample_img = if installed {
+            self.sample_image(id)
+        } else {
+            None
+        };
         match sample_img {
             Some(img) => {
-                col = col.push(sized(Some(img.width), Some(img.height), image(img).outline(false).radius(0.0).el()).el());
+                col = col.push(
+                    sized(
+                        Some(img.width),
+                        Some(img.height),
+                        image(img).outline(false).radius(0.0).el(),
+                    )
+                    .el(),
+                );
             }
             None => {
                 if let Some(img) = self.preview(id) {
                     let (w, h) = fit(img.width, img.height, 745, 120);
-                    col = col.push(sized(Some(w), Some(h), image(img).outline(false).radius(0.0).el()).el());
+                    col = col.push(
+                        sized(Some(w), Some(h), image(img).outline(false).radius(0.0).el()).el(),
+                    );
                 }
-                col = col.push(label("Preview of the name; download for a full sample.", CAPTION).lines(2).el());
+                col = col.push(
+                    label("Preview of the name; download for a full sample.", CAPTION)
+                        .lines(2)
+                        .el(),
+                );
             }
         }
         if !f.description.is_empty() {
@@ -531,9 +684,17 @@ impl Fonts {
         facts = facts.push(Self::fact("Licence", licence_name(&f.licence)));
         facts = facts.push(Self::fact("Download", fmt_size(f.total_size())));
         col = col.push(facts.el());
-        col = col.push(label("The licence text is saved next to the font files.", CAPTION).lines(2).el());
+        col = col.push(
+            label("The licence text is saved next to the font files.", CAPTION)
+                .lines(2)
+                .el(),
+        );
         if installed {
-            col = col.push(label("Choose it in Settings > Font and layout > Font.", BODY).lines(2).el());
+            col = col.push(
+                label("Choose it in Settings > Font and layout > Font.", BODY)
+                    .lines(2)
+                    .el(),
+            );
         }
         if let Some((nid, msg, _)) = &self.note {
             if nid == id {
@@ -546,12 +707,22 @@ impl Fonts {
         let retry = self.note.as_ref().is_some_and(|(n, _, r)| n == id && *r);
         let action: El<Msg> = if running_here {
             let (d, t) = prog.unwrap_or((0, 0));
-            let frac = if t == 0 { 0.0 } else { (d as f64 / t as f64) as f32 };
+            let frac = if t == 0 {
+                0.0
+            } else {
+                (d as f64 / t as f64) as f32
+            };
             let cancelling = self.run.as_ref().is_some_and(|r| r.cancelling);
             column(vec![])
                 .gap(M)
                 .push(progress(frac).label(progress_text(d, t)).el())
-                .push(secondary(if cancelling { "Stopping…" } else { "Cancel" }, Msg::CancelJob).el())
+                .push(
+                    secondary(
+                        if cancelling { "Stopping…" } else { "Cancel" },
+                        Msg::CancelJob,
+                    )
+                    .el(),
+                )
                 .el()
         } else if st == Status::Installed {
             secondary("Remove", Msg::AskRemove(id.into())).el()
@@ -567,11 +738,16 @@ impl Fonts {
             };
             primary(lab, Msg::Install(id.into())).el()
         };
-        col.push(padding(Insets::new(0, 0, XL, 0), action).el()).el()
+        col.push(padding(Insets::new(0, 0, XL, 0), action).el())
+            .el()
     }
 
     fn view_confirm(&mut self, id: &str) -> El<Msg> {
-        let name = self.catalogue.family(id).map(|f| f.name.clone()).unwrap_or_default();
+        let name = self
+            .catalogue
+            .family(id)
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
         let dir = self.installer.fonts_dir.display().to_string();
         column(vec![])
             .gap(L)
@@ -591,12 +767,27 @@ impl Fonts {
                     .gap(L)
                     .padding(Insets::new(XL, MARGIN, XL, MARGIN))
                     .push(label("Wi-Fi is off.", HEADLINE).el())
-                    .push(label("Fonts are downloaded over Wi-Fi.", BODY).lines(2).el())
-                    .push(label("To choose a network, go to Rosie's Settings > Wi-Fi.", CAPTION).lines(3).el());
+                    .push(
+                        label("Fonts are downloaded over Wi-Fi.", BODY)
+                            .lines(2)
+                            .el(),
+                    )
+                    .push(
+                        label(
+                            "To choose a network, go to Rosie's Settings > Wi-Fi.",
+                            CAPTION,
+                        )
+                        .lines(3)
+                        .el(),
+                    );
                 if let Some(n) = &self.wifi_note {
                     c = c.push(label(n.clone(), BODY).lines(3).el());
                 }
-                c.spacer().push(primary("Turn on Wi-Fi", Msg::TurnOnWifi).el()).push(secondary("Cancel", Msg::Back).el()).gap(L).el()
+                c.spacer()
+                    .push(primary("Turn on Wi-Fi", Msg::TurnOnWifi).el())
+                    .push(secondary("Cancel", Msg::Back).el())
+                    .gap(L)
+                    .el()
             }
             Screen::Connecting => column(vec![])
                 .gap(L)
@@ -609,7 +800,14 @@ impl Fonts {
             _ => column(vec![])
                 .gap(L)
                 .padding(Insets::new(XL, MARGIN, XL, MARGIN))
-                .push(label("Not connected to a network. Choose one in Rosie's Settings > Wi-Fi.", HEADLINE).lines(4).el())
+                .push(
+                    label(
+                        "Not connected to a network. Choose one in Rosie's Settings > Wi-Fi.",
+                        HEADLINE,
+                    )
+                    .lines(4)
+                    .el(),
+                )
                 .spacer()
                 .push(primary("Retry", Msg::Retry).el())
                 .push(secondary("Cancel", Msg::Back).el())
@@ -627,7 +825,13 @@ impl Fonts {
             cat = demo_catalogue();
         }
         let installer = Installer::new(&env.books, &env.data);
-        let mut a = Fonts::with_catalogue(env, cat, installer, Arc::new(OfflineTransport), String::new());
+        let mut a = Fonts::with_catalogue(
+            env,
+            cat,
+            installer,
+            Arc::new(OfflineTransport),
+            String::new(),
+        );
         let ids: Vec<String> = a.catalogue.families.iter().map(|f| f.id.clone()).collect();
         let first = ids[0].clone();
         match scene {
@@ -635,7 +839,11 @@ impl Fonts {
                 a.statuses.insert(ids[1].clone(), Status::Installed);
                 a.statuses.insert(ids[2].clone(), Status::Changed);
                 a.statuses.insert(ids[3].clone(), Status::Incomplete);
-                a.fake = Some(FakeProgress { id: ids[4].clone(), done: 4_100_000, total: 12_700_000 });
+                a.fake = Some(FakeProgress {
+                    id: ids[4].clone(),
+                    done: 4_100_000,
+                    total: 12_700_000,
+                });
                 a.list_notice = Some("The list is up to date.".into());
                 if scene == "list-world" {
                     a.filter = Category::ALL.len();
@@ -647,8 +855,17 @@ impl Fonts {
                 a.screen = Screen::Detail(first);
             }
             "progress" => {
-                let total = a.catalogue.family(&first).map(|f| f.total_size()).unwrap_or(12_700_000).max(10_000_000);
-                a.fake = Some(FakeProgress { id: first.clone(), done: total / 4, total });
+                let total = a
+                    .catalogue
+                    .family(&first)
+                    .map(|f| f.total_size())
+                    .unwrap_or(12_700_000)
+                    .max(10_000_000);
+                a.fake = Some(FakeProgress {
+                    id: first.clone(),
+                    done: total / 4,
+                    total,
+                });
                 a.screen = Screen::Detail(first);
             }
             "offline" => {
@@ -656,7 +873,15 @@ impl Fonts {
                 a.screen = Screen::WifiOff;
             }
             "error-space" => {
-                a.note = Some((first.clone(), InstallError::LowStorage { need: 14_200_000, free: 3_100_000 }.message(), true));
+                a.note = Some((
+                    first.clone(),
+                    InstallError::LowStorage {
+                        need: 14_200_000,
+                        free: 3_100_000,
+                    }
+                    .message(),
+                    true,
+                ));
                 a.screen = Screen::Detail(first);
             }
             "remove-confirm" => {
@@ -670,9 +895,13 @@ impl Fonts {
 
     /// Demo: pretend `id` is installed by copying any TTF found on this computer to its file name.
     fn demo_install(&mut self, _env: &AppEnv, id: &str) {
-        let Some(f) = self.catalogue.family(id).cloned() else { return };
+        let Some(f) = self.catalogue.family(id).cloned() else {
+            return;
+        };
         self.statuses.insert(id.to_string(), Status::Installed);
-        let Some(dst) = self.regular_path(&f) else { return };
+        let Some(dst) = self.regular_path(&f) else {
+            return;
+        };
         let candidates = [
             "../../../rosie/assets/fonts/Bitter-Regular.ttf",
             "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
@@ -733,16 +962,28 @@ impl RosieApp for Fonts {
         let (title, body) = match self.screen.clone() {
             Screen::List => ("Fonts".to_string(), self.view_list()),
             Screen::Detail(id) => {
-                let name = self.catalogue.family(&id).map(|f| f.name.clone()).unwrap_or_else(|| "Fonts".into());
+                let name = self
+                    .catalogue
+                    .family(&id)
+                    .map(|f| f.name.clone())
+                    .unwrap_or_else(|| "Fonts".into());
                 (name, self.view_detail(&id))
             }
             Screen::Confirm(_) => {
-                let Screen::Confirm(id) = self.screen.clone() else { unreachable!() };
+                let Screen::Confirm(id) = self.screen.clone() else {
+                    unreachable!()
+                };
                 ("Remove font".into(), self.view_confirm(&id))
             }
-            Screen::WifiOff | Screen::NoNetwork | Screen::Connecting => ("Wi-Fi".into(), self.view_wifi()),
+            Screen::WifiOff | Screen::NoNetwork | Screen::Connecting => {
+                ("Wi-Fi".into(), self.view_wifi())
+            }
         };
-        let close = if self.screen == Screen::List { Msg::Close } else { Msg::Back };
+        let close = if self.screen == Screen::List {
+            Msg::Close
+        } else {
+            Msg::Back
+        };
         app_frame(cx, &title, close, body)
     }
 
@@ -778,7 +1019,8 @@ impl RosieApp for Fonts {
             }
             Msg::Install(id) => {
                 if self.busy() {
-                    self.note = Some((id, "Wait for the current download to finish.".into(), false));
+                    self.note =
+                        Some((id, "Wait for the current download to finish.".into(), false));
                     return Flow::Redraw(Change::Content);
                 }
                 self.begin(Pending::Install(id), cx)
@@ -793,36 +1035,46 @@ impl RosieApp for Fonts {
             Msg::AskRemove(id) => self.goto(Screen::Confirm(id)),
             Msg::ConfirmRemove(id) => {
                 if self.busy() {
-                    self.note = Some((id.clone(), "Wait for the current download to finish.".into(), false));
+                    self.note = Some((
+                        id.clone(),
+                        "Wait for the current download to finish.".into(),
+                        false,
+                    ));
                     return self.goto(Screen::Detail(id));
                 }
-                let Some(f) = self.catalogue.family(&id).cloned() else { return self.goto(Screen::List) };
+                let Some(f) = self.catalogue.family(&id).cloned() else {
+                    return self.goto(Screen::List);
+                };
                 let job = Job::start_remove(self.installer.clone(), f);
-                self.run = Some(Running { job, kind: Kind::Remove(id.clone()), cancelling: false, drawn: 0.0, since_draw: Duration::ZERO });
+                self.run = Some(Running {
+                    job,
+                    kind: Kind::Remove(id.clone()),
+                    cancelling: false,
+                    drawn: 0.0,
+                    since_draw: Duration::ZERO,
+                });
                 self.goto(Screen::Detail(id))
             }
             Msg::CancelJob => {
                 self.cancel_job();
                 Flow::Redraw(Change::Content)
             }
-            Msg::TurnOnWifi => {
-                match cx.platform_mut().wifi.as_mut() {
-                    None => {
-                        self.wifi_note = Some("Wi-Fi is not available on this device.".into());
+            Msg::TurnOnWifi => match cx.platform_mut().wifi.as_mut() {
+                None => {
+                    self.wifi_note = Some("Wi-Fi is not available on this device.".into());
+                    Flow::Redraw(Change::Content)
+                }
+                Some(w) => match w.set_enabled(true) {
+                    Ok(()) => {
+                        self.wait_ticks = 0;
+                        self.goto(Screen::Connecting)
+                    }
+                    Err(_) => {
+                        self.wifi_note = Some("Wi-Fi could not be turned on.".into());
                         Flow::Redraw(Change::Content)
                     }
-                    Some(w) => match w.set_enabled(true) {
-                        Ok(()) => {
-                            self.wait_ticks = 0;
-                            self.goto(Screen::Connecting)
-                        }
-                        Err(_) => {
-                            self.wifi_note = Some("Wi-Fi could not be turned on.".into());
-                            Flow::Redraw(Change::Content)
-                        }
-                    },
-                }
-            }
+                },
+            },
             Msg::Retry => match self.pending.take() {
                 Some(p) => self.begin(p, cx),
                 None => self.goto(Screen::List),
@@ -862,7 +1114,12 @@ impl RosieApp for Fonts {
         // Waiting for Wi-Fi after "Turn on Wi-Fi".
         if self.screen == Screen::Connecting {
             self.wait_ticks += 1;
-            let state = cx.platform_mut().wifi.as_mut().and_then(|w| w.status().ok()).map(|s| s.state);
+            let state = cx
+                .platform_mut()
+                .wifi
+                .as_mut()
+                .and_then(|w| w.status().ok())
+                .map(|s| s.state);
             match state {
                 Some(WifiState::Connected) => {
                     if let Some(p) = self.pending.take() {
@@ -905,7 +1162,9 @@ impl RosieApp for Fonts {
         };
         if matches!(r.kind, Kind::Install(_)) && total > 0 {
             let frac = (done as f64 / total as f64) as f32;
-            if should_redraw(r.drawn, frac, r.since_draw) && matches!(self.screen, Screen::List | Screen::Detail(_)) {
+            if should_redraw(r.drawn, frac, r.since_draw)
+                && matches!(self.screen, Screen::List | Screen::Detail(_))
+            {
                 r.drawn = frac;
                 r.since_draw = Duration::ZERO;
                 self.redraw = Some(Change::Content);

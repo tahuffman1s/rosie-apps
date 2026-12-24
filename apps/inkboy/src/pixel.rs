@@ -47,7 +47,11 @@ pub fn text(c: &mut Canvas, s: &str, x: i32, y: i32, scale: i32, grey: u8) {
 /// shapes of their own), a dot further apart. Drawn by Tusche's canvas, on this one's
 /// dots.
 pub fn text_of(c: &mut Canvas, s: &str, x: i32, y: i32, scale: i32, grey: u8, bold: bool) {
-    let style = if bold { Style::bold(scale).spaced(1) } else { Style::new(scale) };
+    let style = if bold {
+        Style::bold(scale).spaced(1)
+    } else {
+        Style::new(scale)
+    };
     tusche_rosie::on(c, |t| t.text(&Font::ink(), s, x, y, style, Ink::Grey(grey)));
 }
 
@@ -81,7 +85,9 @@ pub fn block(c: &mut Canvas, r: Rect, t: i32, grey: u8) {
 
 /// A box with a border `t` dots thick and stepped corners, filled inside.
 pub fn frame(c: &mut Canvas, r: Rect, t: i32, border: u8, fill: u8) {
-    tusche_rosie::on(c, |c| c.stepped(rect_of(r), t, Ink::Grey(border), Ink::Grey(fill)));
+    tusche_rosie::on(c, |c| {
+        c.stepped(rect_of(r), t, Ink::Grey(border), Ink::Grey(fill))
+    });
 }
 
 /// A box that stands off the page: a frame with a hard shadow to the right and below.

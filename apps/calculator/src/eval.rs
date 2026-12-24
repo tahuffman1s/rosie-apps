@@ -188,7 +188,9 @@ fn number(s: &str) -> Result<(f64, usize), CalcError> {
         text.push_str(&exp);
         i = j;
     }
-    text.parse::<f64>().map(|n| (n, i)).map_err(|_| CalcError::Syntax)
+    text.parse::<f64>()
+        .map(|n| (n, i))
+        .map_err(|_| CalcError::Syntax)
 }
 
 /// A value and whether it is a bare percentage (`5%`), for `a + 5%`.
@@ -271,7 +273,10 @@ impl Parser {
             Some(Tok::Sub) => {
                 self.at += 1;
                 let v = self.unary()?;
-                Ok(Val { v: -v.v, pct: v.pct })
+                Ok(Val {
+                    v: -v.v,
+                    pct: v.pct,
+                })
             }
             Some(Tok::Add) => {
                 self.at += 1;
@@ -303,7 +308,10 @@ impl Parser {
                     }
                     val(1.0 / v.v)
                 }
-                Some(Tok::Percent) => Val { v: v.v / 100.0, pct: true },
+                Some(Tok::Percent) => Val {
+                    v: v.v / 100.0,
+                    pct: true,
+                },
                 _ => return Ok(v),
             };
             self.at += 1;
@@ -352,7 +360,12 @@ fn places(v: f64) -> Option<usize> {
         return None;
     }
     let (mant, exp) = sci.split_once('e')?;
-    let digits = mant.trim_start_matches('-').trim_end_matches('0').trim_end_matches('.').replace('.', "").len() as i32;
+    let digits = mant
+        .trim_start_matches('-')
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .replace('.', "")
+        .len() as i32;
     Some((digits - 1 - exp.parse::<i32>().ok()?).max(0) as usize)
 }
 
@@ -368,7 +381,10 @@ struct Sum {
 
 impl Sum {
     fn new(first: f64) -> Sum {
-        Sum { places: places(first), largest: first.abs() }
+        Sum {
+            places: places(first),
+            largest: first.abs(),
+        }
     }
 
     /// `v`, the sum with `term` just added or taken away, without the dust.
@@ -441,7 +457,8 @@ fn apply(f: Func, x: f64, angle: Angle) -> Result<f64, CalcError> {
         Angle::Rad => r,
     };
     // Whole multiples of 90° are exact.
-    let quarter = (angle == Angle::Deg && x.rem_euclid(90.0) == 0.0).then(|| (x.rem_euclid(360.0) / 90.0) as u8);
+    let quarter = (angle == Angle::Deg && x.rem_euclid(90.0) == 0.0)
+        .then(|| (x.rem_euclid(360.0) / 90.0) as u8);
     let v = match f {
         Func::Sin => match quarter {
             Some(q) => [0.0, 1.0, 0.0, -1.0][q as usize],
@@ -500,7 +517,10 @@ mod tests {
 
     fn close(s: &str, want: f64) {
         let v = ev(s).unwrap_or_else(|e| panic!("{s}: {e:?}"));
-        assert!((v - want).abs() <= 1e-12 * want.abs().max(1.0), "{s} = {v}, want {want}");
+        assert!(
+            (v - want).abs() <= 1e-12 * want.abs().max(1.0),
+            "{s} = {v}, want {want}"
+        );
     }
 
     #[test]
@@ -558,7 +578,15 @@ mod tests {
 
     #[test]
     fn decimals_of_short_numbers() {
-        for (v, want) in [(0.0, Some(0)), (1200.0, Some(0)), (-0.25, Some(2)), (0.1 + 0.2, Some(1)), (1.5e-7, Some(8)), (1.0 / 3.0, None), (PI, None)] {
+        for (v, want) in [
+            (0.0, Some(0)),
+            (1200.0, Some(0)),
+            (-0.25, Some(2)),
+            (0.1 + 0.2, Some(1)),
+            (1.5e-7, Some(8)),
+            (1.0 / 3.0, None),
+            (PI, None),
+        ] {
             assert_eq!(places(v), want, "{v}");
         }
     }
@@ -620,7 +648,14 @@ mod tests {
 
     #[test]
     fn whole_quarters_of_a_turn_are_exact() {
-        for (s, v) in [("sin(180)", 0.0), ("cos(90)", 0.0), ("sin(270)", -1.0), ("cos(−180)", -1.0), ("tan(180)", 0.0), ("sin(720)", 0.0)] {
+        for (s, v) in [
+            ("sin(180)", 0.0),
+            ("cos(90)", 0.0),
+            ("sin(270)", -1.0),
+            ("cos(−180)", -1.0),
+            ("tan(180)", 0.0),
+            ("sin(720)", 0.0),
+        ] {
             assert_eq!(ev(s), Ok(v), "{s}");
         }
         assert_eq!(ev("tan(90)"), Err(CalcError::Domain));
@@ -654,7 +689,9 @@ mod tests {
         assert_eq!(ev("(−4)^(0.5)"), Err(CalcError::Domain));
         assert_eq!(ev("171!"), Err(CalcError::Overflow));
         assert_eq!(ev("10^(400)"), Err(CalcError::Overflow));
-        for s in ["", "1+", "×2", "()", "1..2", ".", "2)", "1E", "sin", "abc", "+"] {
+        for s in [
+            "", "1+", "×2", "()", "1..2", ".", "2)", "1E", "sin", "abc", "+",
+        ] {
             assert_eq!(ev(s), Err(CalcError::Syntax), "{s:?}");
         }
     }

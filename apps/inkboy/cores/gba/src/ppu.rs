@@ -271,7 +271,12 @@ impl Ppu {
         let py = (line + vofs) & (h - 1);
         let row_block = (py / 256) * if w == 512 { 2 } else { 1 };
         let row_at = screen + row_block * 0x800 + ((py % 256) / 8) * 64;
-        let Ppu { vram, pal, bg: lines, .. } = self;
+        let Ppu {
+            vram,
+            pal,
+            bg: lines,
+            ..
+        } = self;
         let out = &mut lines[bg];
         let mut x = 0;
         while x < W {
@@ -282,10 +287,16 @@ impl Ppu {
             let entry_at = row_at + (px / 256) * 0x800 + ((px % 256) / 8) * 2;
             let dots = &mut out[x..x + run];
             x += run;
-            let Some(e) = vram.get(entry_at..entry_at + 2) else { continue };
+            let Some(e) = vram.get(entry_at..entry_at + 2) else {
+                continue;
+            };
             let entry = u16::from_le_bytes([e[0], e[1]]) as usize;
             let tile = entry & 0x3FF;
-            let fy = if entry & 0x800 != 0 { 7 - py % 8 } else { py % 8 };
+            let fy = if entry & 0x800 != 0 {
+                7 - py % 8
+            } else {
+                py % 8
+            };
             // Flipped, the row is read from its other end.
             let flip = if entry & 0x400 != 0 { 7 } else { 0 };
             if deep {
@@ -333,7 +344,11 @@ impl Ppu {
             2 => (256, 512),
             _ => (512, 512),
         };
-        let (mw, mh) = if cnt & 0x40 != 0 { Ppu::mosaic(io) } else { (1, 1) };
+        let (mw, mh) = if cnt & 0x40 != 0 {
+            Ppu::mosaic(io)
+        } else {
+            (1, 1)
+        };
         let line = line - line % mh;
         let py = (line + vofs) & (h - 1);
         let row_block = (py / 256) * if w == 512 { 2 } else { 1 };
@@ -364,12 +379,20 @@ impl Ppu {
                 let fx = if entry & 0x400 != 0 { 7 - sx } else { sx };
                 let idx = if deep {
                     let a = chars + tile * 64 + fy * 8 + fx;
-                    if a >= 0x10000 { 0 } else { self.vram[a] as usize }
+                    if a >= 0x10000 {
+                        0
+                    } else {
+                        self.vram[a] as usize
+                    }
                 } else {
                     let a = chars + tile * 32 + fy * 4 + fx / 2;
                     let b = if a >= 0x10000 { 0 } else { self.vram[a] };
                     let n = if fx & 1 != 0 { b >> 4 } else { b & 15 } as usize;
-                    if n == 0 { 0 } else { (entry >> 12) * 16 + n }
+                    if n == 0 {
+                        0
+                    } else {
+                        (entry >> 12) * 16 + n
+                    }
                 };
                 if idx != 0 {
                     let c = self.colour(idx);
@@ -404,7 +427,10 @@ impl Ppu {
         } else if ty < 0 || ty >= size {
             return;
         } else {
-            ((-tx0).clamp(0, W as i32) as usize, (size - tx0).clamp(0, W as i32) as usize)
+            (
+                (-tx0).clamp(0, W as i32) as usize,
+                (size - tx0).clamp(0, W as i32) as usize,
+            )
         };
         let ty = (ty & (size - 1)) as usize;
         let row = screen + (ty / 8) * (size as usize / 8);
@@ -417,7 +443,11 @@ impl Ppu {
                 cell = chars + self.vram[row + tile] as usize * 64 + fine;
             }
             let a = cell + tx % 8;
-            let idx = if a < 0x10000 { self.vram[a] as usize } else { 0 };
+            let idx = if a < 0x10000 {
+                self.vram[a] as usize
+            } else {
+                0
+            };
             if idx != 0 {
                 self.bg[bg][px] = self.pal[idx];
             }
@@ -435,7 +465,10 @@ impl Ppu {
         if ty < 0 || ty >= h {
             return;
         }
-        let (from, to) = ((-tx0).clamp(0, W as i32) as usize, (w - tx0).clamp(0, W as i32) as usize);
+        let (from, to) = (
+            (-tx0).clamp(0, W as i32) as usize,
+            (w - tx0).clamp(0, W as i32) as usize,
+        );
         if from >= to {
             return;
         }
@@ -472,7 +505,12 @@ impl Ppu {
         let size = 1u32 << bits;
         let wrap = cnt & 0x2000 != 0;
         let (mut x, mut y) = (self.ref_x[i], self.ref_y[i]);
-        let Ppu { vram, pal, bg: lines, .. } = self;
+        let Ppu {
+            vram,
+            pal,
+            bg: lines,
+            ..
+        } = self;
         let map = &vram[screen..screen + (1 << (2 * (bits - 3)))];
         let tiles = &vram[chars..chars + 0x4000];
         let out = &mut lines[bg];
@@ -509,9 +547,18 @@ impl Ppu {
         let pa = r16(io, 0x20) as i16 as i32;
         let pc = r16(io, 0x24) as i16 as i32;
         let page = if dispcnt & 0x10 != 0 { 0xA000 } else { 0 };
-        let (w, h) = if mode == 5 { (160u32, 128u32) } else { (240, 160) };
+        let (w, h) = if mode == 5 {
+            (160u32, 128u32)
+        } else {
+            (240, 160)
+        };
         let (mut x, mut y) = (self.ref_x[0], self.ref_y[0]);
-        let Ppu { vram, pal, bg: lines, .. } = self;
+        let Ppu {
+            vram,
+            pal,
+            bg: lines,
+            ..
+        } = self;
         let out = &mut lines[2];
         let mut px = 0;
         // As an affine line: the dots before the picture passed by, done after it.
@@ -569,7 +616,11 @@ impl Ppu {
             let (tx, ty) = (tx as usize, ty as usize);
             let tile = self.vram[screen + (ty / 8) * (size / 8) + tx / 8] as usize;
             let a = chars + tile * 64 + (ty % 8) * 8 + tx % 8;
-            let idx = if a < 0x10000 { self.vram[a] as usize } else { 0 };
+            let idx = if a < 0x10000 {
+                self.vram[a] as usize
+            } else {
+                0
+            };
             if idx != 0 {
                 self.bg[bg][px] = self.colour(idx);
             }
@@ -652,7 +703,11 @@ impl Ppu {
             if x >= 240 {
                 x -= 512;
             }
-            let stride = if one_d { (w / 8) * if deep { 2 } else { 1 } } else { 32 };
+            let stride = if one_d {
+                (w / 8) * if deep { 2 } else { 1 }
+            } else {
+                32
+            };
             let (pa, pb, pc, pd) = if affine {
                 let p = ((a1 >> 9) & 31) * 32;
                 (
@@ -671,7 +726,16 @@ impl Ppu {
                 continue;
             }
             let colours = if deep { 256 } else { 256 + pal * 16 };
-            let Ppu { vram, pal: palette, obj, obj_prio, obj_semi, obj_win, any_semi, .. } = self;
+            let Ppu {
+                vram,
+                pal: palette,
+                obj,
+                obj_prio,
+                obj_semi,
+                obj_win,
+                any_semi,
+                ..
+            } = self;
             // A dot of it, of colour `idx` of its palette, at `sx` on the screen.
             let mut put = |sx: usize, idx: usize| {
                 if idx == 0 {
@@ -760,7 +824,11 @@ impl Ppu {
             if y2 > H {
                 y2 = H;
             }
-            let in_y = if y1 <= y2 { line >= y1 && line < y2 } else { line >= y1 || line < y2 };
+            let in_y = if y1 <= y2 {
+                line >= y1 && line < y2
+            } else {
+                line >= y1 || line < y2
+            };
             if !in_y {
                 continue;
             }
@@ -778,7 +846,10 @@ impl Ppu {
     fn compose(&mut self, io: &[u8], line: usize, dispcnt: u16, drawn: [bool; 4]) {
         let bldcnt = r16(io, 0x50);
         let alpha = r16(io, 0x52);
-        let (eva, evb) = (((alpha & 31) as u32).min(16), (((alpha >> 8) & 31) as u32).min(16));
+        let (eva, evb) = (
+            ((alpha & 31) as u32).min(16),
+            (((alpha >> 8) & 31) as u32).min(16),
+        );
         let evy = ((r16(io, 0x54) & 31) as u32).min(16);
         let effect = (bldcnt >> 6) & 3;
         let windows = dispcnt & 0xE000 != 0;
@@ -801,7 +872,15 @@ impl Ppu {
         let out = line * W;
         // The layer under the top one only matters to a blend.
         let blends = effect == 1 || self.any_semi;
-        let Ppu { frame, bg, obj, obj_prio, obj_semi, win, .. } = self;
+        let Ppu {
+            frame,
+            bg,
+            obj,
+            obj_prio,
+            obj_semi,
+            win,
+            ..
+        } = self;
         let frame = &mut frame[out..out + W];
         for x in 0..W {
             let enable = if windows { win[x] } else { 0x3F };
@@ -995,7 +1074,15 @@ impl Aside {
         let oam = std::mem::take(&mut p.oam_dirty).then(|| whole(&p.oam));
         let mut regs = [0; IO_DRAWN];
         regs.copy_from_slice(&io[..IO_DRAWN]);
-        let line = Line { at: at as u8, io: regs, ref_x: p.ref_x, ref_y: p.ref_y, vram, palette, oam };
+        let line = Line {
+            at: at as u8,
+            io: regs,
+            ref_x: p.ref_x,
+            ref_y: p.ref_y,
+            vram,
+            palette,
+            oam,
+        };
         if self.tx.send(ToAside::Line(Box::new(line))).is_err() {
             // (What it was to be given is lost with it: drawn here from now on.)
             return false;
@@ -1022,7 +1109,11 @@ impl Aside {
 }
 
 fn channels(c: u16) -> [u32; 3] {
-    [(c & 31) as u32, ((c >> 5) & 31) as u32, ((c >> 10) & 31) as u32]
+    [
+        (c & 31) as u32,
+        ((c >> 5) & 31) as u32,
+        ((c >> 10) & 31) as u32,
+    ]
 }
 
 fn join(c: [u32; 3]) -> u16 {
@@ -1031,12 +1122,20 @@ fn join(c: [u32; 3]) -> u16 {
 
 fn blend(a: u16, b: u16, eva: u32, evb: u32) -> u16 {
     let (a, b) = (channels(a), channels(b));
-    join(std::array::from_fn(|i| ((a[i] * eva + b[i] * evb) >> 4).min(31)))
+    join(std::array::from_fn(|i| {
+        ((a[i] * eva + b[i] * evb) >> 4).min(31)
+    }))
 }
 
 fn fade(a: u16, evy: u32, up: bool) -> u16 {
     let a = channels(a);
-    join(std::array::from_fn(|i| if up { a[i] + (((31 - a[i]) * evy) >> 4) } else { a[i] - ((a[i] * evy) >> 4) }))
+    join(std::array::from_fn(|i| {
+        if up {
+            a[i] + (((31 - a[i]) * evy) >> 4)
+        } else {
+            a[i] - ((a[i] * evy) >> 4)
+        }
+    }))
 }
 
 #[cfg(test)]
@@ -1048,7 +1147,9 @@ mod tests {
     fn a_line_straight_across_is_the_same_line() {
         let mut seed = 12345u64;
         let mut rnd = move || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) as u32
         };
         let mut p = Ppu::new();
@@ -1075,8 +1176,16 @@ mod tests {
             for i in 0..2 {
                 // Around the edges of the biggest map, and well outside.
                 let near = |r: u32| (r % 0x60000) as i32 - 0x10000 + (r >> 20) as i32 % 256;
-                p.ref_x[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
-                p.ref_y[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
+                p.ref_x[i] = if rnd() % 8 == 0 {
+                    rnd() as i32 >> 4
+                } else {
+                    near(rnd())
+                };
+                p.ref_y[i] = if rnd() % 8 == 0 {
+                    rnd() as i32 >> 4
+                } else {
+                    near(rnd())
+                };
             }
             let dispcnt = rnd() as u16;
             for bg in 2..4 {
@@ -1102,7 +1211,9 @@ mod tests {
     fn a_turned_line_is_the_same_line() {
         let mut seed = 777u64;
         let mut rnd = move || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) as u32
         };
         let mut p = Ppu::new();
@@ -1119,14 +1230,28 @@ mod tests {
                 io[0x08 + bg * 2..0x0A + bg * 2].copy_from_slice(&(rnd() as u16).to_le_bytes());
                 let base = 0x20 + (bg - 2) * 0x10;
                 // Mostly gentle slopes, as games turn floors; now and then anything.
-                let slope = |r: u32| if r % 8 == 0 { (r >> 8) as u16 } else { ((r >> 8) % 0x400) as u16 ^ if r & 16 != 0 { 0xFFFF } else { 0 } };
+                let slope = |r: u32| {
+                    if r % 8 == 0 {
+                        (r >> 8) as u16
+                    } else {
+                        ((r >> 8) % 0x400) as u16 ^ if r & 16 != 0 { 0xFFFF } else { 0 }
+                    }
+                };
                 io[base..base + 2].copy_from_slice(&slope(rnd()).to_le_bytes());
                 io[base + 4..base + 6].copy_from_slice(&slope(rnd()).to_le_bytes());
             }
             for i in 0..2 {
                 let near = |r: u32| (r % 0x60000) as i32 - 0x10000 + (r >> 20) as i32 % 256;
-                p.ref_x[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
-                p.ref_y[i] = if rnd() % 8 == 0 { rnd() as i32 >> 4 } else { near(rnd()) };
+                p.ref_x[i] = if rnd() % 8 == 0 {
+                    rnd() as i32 >> 4
+                } else {
+                    near(rnd())
+                };
+                p.ref_y[i] = if rnd() % 8 == 0 {
+                    rnd() as i32 >> 4
+                } else {
+                    near(rnd())
+                };
             }
             let dispcnt = rnd() as u16;
             for bg in 2..4 {

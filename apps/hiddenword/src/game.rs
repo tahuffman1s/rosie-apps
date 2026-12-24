@@ -45,8 +45,14 @@ impl Reject {
             Reject::Over => "This round is over.".into(),
             Reject::Short => "Not enough letters.".into(),
             Reject::Unknown => "Not in the word list.".into(),
-            Reject::MustPlace(i, c) => format!("Hard mode: letter {} must be {}.", i + 1, c.to_ascii_uppercase()),
-            Reject::MustUse(c) => format!("Hard mode: the guess must use {}.", c.to_ascii_uppercase()),
+            Reject::MustPlace(i, c) => format!(
+                "Hard mode: letter {} must be {}.",
+                i + 1,
+                c.to_ascii_uppercase()
+            ),
+            Reject::MustUse(c) => {
+                format!("Hard mode: the guess must use {}.", c.to_ascii_uppercase())
+            }
         }
     }
 }
@@ -85,12 +91,21 @@ pub struct Game {
 
 impl Game {
     pub fn new(answer: &str, day: Option<i64>) -> Game {
-        Game { answer: answer.to_string(), guesses: Vec::new(), day }
+        Game {
+            answer: answer.to_string(),
+            guesses: Vec::new(),
+            day,
+        }
     }
 
     /// Whether this can be played: a saved file may hold anything.
     pub fn sound(&self) -> bool {
-        words::is_answer(&self.answer) && self.guesses.len() <= MAX_GUESSES && self.guesses.iter().all(|g| g.len() == self.answer.len() && g.bytes().all(|b| b.is_ascii_lowercase()))
+        words::is_answer(&self.answer)
+            && self.guesses.len() <= MAX_GUESSES
+            && self
+                .guesses
+                .iter()
+                .all(|g| g.len() == self.answer.len() && g.bytes().all(|b| b.is_ascii_lowercase()))
     }
 
     pub fn len(&self) -> usize {
@@ -112,7 +127,9 @@ impl Game {
     }
 
     pub fn marks(&self, row: usize) -> Vec<Mark> {
-        self.guesses.get(row).map_or(Vec::new(), |g| score(&self.answer, g))
+        self.guesses
+            .get(row)
+            .map_or(Vec::new(), |g| score(&self.answer, g))
     }
 
     /// The best mark each letter a..z has had so far (`None`: not tried).
@@ -200,7 +217,14 @@ mod tests {
 
         let mut g = Game::new("crane", None);
         for i in 0..MAX_GUESSES {
-            assert_eq!(g.guess("pilot", false), Ok(if i + 1 < MAX_GUESSES { State::Playing } else { State::Lost }));
+            assert_eq!(
+                g.guess("pilot", false),
+                Ok(if i + 1 < MAX_GUESSES {
+                    State::Playing
+                } else {
+                    State::Lost
+                })
+            );
         }
         assert_eq!(g.state(), State::Lost);
     }
@@ -212,7 +236,10 @@ mod tests {
         g.guess("crown", false).unwrap();
         let l = g.letters();
         let at = |c: char| l[(c as u8 - b'a') as usize];
-        assert_eq!((at('c'), at('n'), at('e'), at('o'), at('z')), (Some(Hit), Some(Near), Some(Hit), Some(Miss), None));
+        assert_eq!(
+            (at('c'), at('n'), at('e'), at('o'), at('z')),
+            (Some(Hit), Some(Near), Some(Hit), Some(Miss), None)
+        );
     }
 
     #[test]
@@ -222,8 +249,15 @@ mod tests {
         assert_eq!(g.guess("pilot", true), Err(Reject::MustPlace(0, 'c')));
         assert_eq!(g.guess("chose", true), Err(Reject::MustUse('a')));
         assert_eq!(g.guess("chafe", true), Ok(State::Playing));
-        assert_eq!(g.guess("pilot", false), Ok(State::Playing), "without hard mode anything goes");
-        assert_eq!(Reject::MustPlace(0, 'c').text(), "Hard mode: letter 1 must be C.");
+        assert_eq!(
+            g.guess("pilot", false),
+            Ok(State::Playing),
+            "without hard mode anything goes"
+        );
+        assert_eq!(
+            Reject::MustPlace(0, 'c').text(),
+            "Hard mode: letter 1 must be C."
+        );
     }
 
     #[test]

@@ -37,7 +37,13 @@ pub struct Writer {
 
 impl Default for Writer {
     fn default() -> Self {
-        Writer { items: Vec::new(), main: None, old_ns: false, pack: Pack::Zstd, per_cluster: 4 }
+        Writer {
+            items: Vec::new(),
+            main: None,
+            old_ns: false,
+            pack: Pack::Zstd,
+            per_cluster: 4,
+        }
     }
 }
 
@@ -57,24 +63,48 @@ impl Writer {
     /// An article at `path` (as links name it, without a namespace letter).
     pub fn article(&mut self, path: &str, title: &str, html: &str) -> &mut Self {
         let ns = self.content_ns("text/html");
-        self.items.push(Item { ns, path: path.into(), title: title.into(), body: Body::Content("text/html".into(), html.as_bytes().to_vec()), front: true });
+        self.items.push(Item {
+            ns,
+            path: path.into(),
+            title: title.into(),
+            body: Body::Content("text/html".into(), html.as_bytes().to_vec()),
+            front: true,
+        });
         self
     }
 
     pub fn file(&mut self, path: &str, mime: &str, bytes: &[u8]) -> &mut Self {
         let ns = self.content_ns(mime);
-        self.items.push(Item { ns, path: path.into(), title: String::new(), body: Body::Content(mime.into(), bytes.to_vec()), front: false });
+        self.items.push(Item {
+            ns,
+            path: path.into(),
+            title: String::new(),
+            body: Body::Content(mime.into(), bytes.to_vec()),
+            front: false,
+        });
         self
     }
 
     pub fn redirect(&mut self, path: &str, title: &str, to: &str) -> &mut Self {
         let ns = self.content_ns("text/html");
-        self.items.push(Item { ns, path: path.into(), title: title.into(), body: Body::Redirect(ns, to.into()), front: true });
+        self.items.push(Item {
+            ns,
+            path: path.into(),
+            title: title.into(),
+            body: Body::Redirect(ns, to.into()),
+            front: true,
+        });
         self
     }
 
     pub fn meta(&mut self, name: &str, value: &str) -> &mut Self {
-        self.items.push(Item { ns: b'M', path: name.into(), title: String::new(), body: Body::Content("text/plain".into(), value.as_bytes().to_vec()), front: false });
+        self.items.push(Item {
+            ns: b'M',
+            path: name.into(),
+            title: String::new(),
+            body: Body::Content("text/plain".into(), value.as_bytes().to_vec()),
+            front: false,
+        });
         self
     }
 
@@ -92,7 +122,10 @@ impl Writer {
         let mut items = std::mem::take(&mut self.items);
         // The layout may have been chosen after the entries were added. In the old one
         // articles are in A and pictures in I (a page names them "../I/name").
-        for i in items.iter_mut().filter(|i| matches!(i.ns, b'A' | b'I' | b'C')) {
+        for i in items
+            .iter_mut()
+            .filter(|i| matches!(i.ns, b'A' | b'I' | b'C'))
+        {
             let html = match &i.body {
                 Body::Content(mime, _) => mime.starts_with("text/html"),
                 Body::Redirect(..) => true,
@@ -109,19 +142,43 @@ impl Writer {
         }
         // The listing of front articles needs the final order, so it is added (empty) first.
         if !self.old_ns {
-            items.push(Item { ns: b'X', path: "listing/titleOrdered/v1".into(), title: String::new(), body: Body::Content("application/octet-stream+zimlisting".into(), Vec::new()), front: false });
+            items.push(Item {
+                ns: b'X',
+                path: "listing/titleOrdered/v1".into(),
+                title: String::new(),
+                body: Body::Content("application/octet-stream+zimlisting".into(), Vec::new()),
+                front: false,
+            });
         }
         items.sort_by(|a, b| (a.ns, a.path.as_bytes()).cmp(&(b.ns, b.path.as_bytes())));
         items.dedup_by(|a, b| a.ns == b.ns && a.path == b.path);
-        let key = |i: &Item| (i.ns, if i.title.is_empty() { i.path.clone().into_bytes() } else { i.title.clone().into_bytes() });
+        let key = |i: &Item| {
+            (
+                i.ns,
+                if i.title.is_empty() {
+                    i.path.clone().into_bytes()
+                } else {
+                    i.title.clone().into_bytes()
+                },
+            )
+        };
         let mut by_title: Vec<u32> = (0..items.len() as u32).collect();
         by_title.sort_by_key(|i| key(&items[*i as usize]));
         if !self.old_ns {
-            let listing: Vec<u8> = by_title.iter().filter(|i| items[**i as usize].front).flat_map(|i| i.to_le_bytes()).collect();
+            let listing: Vec<u8> = by_title
+                .iter()
+                .filter(|i| items[**i as usize].front)
+                .flat_map(|i| i.to_le_bytes())
+                .collect();
             let at = items.iter().position(|i| i.ns == b'X').unwrap();
             items[at].body = Body::Content("application/octet-stream+zimlisting".into(), listing);
         }
-        let index_of = |ns: u8, path: &str| items.iter().position(|i| i.ns == ns && i.path == path).map(|i| i as u32);
+        let index_of = |ns: u8, path: &str| {
+            items
+                .iter()
+                .position(|i| i.ns == ns && i.path == path)
+                .map(|i| i as u32)
+        };
 
         let mut mimes: Vec<String> = Vec::new();
         for i in &items {
@@ -135,9 +192,13 @@ impl Writer {
         let mut clusters: Vec<(Pack, Vec<&[u8]>)> = Vec::new();
         let mut place: Vec<(u32, u32)> = vec![(0, 0); items.len()];
         for (n, i) in items.iter().enumerate() {
-            let Body::Content(_, bytes) = &i.body else { continue };
+            let Body::Content(_, bytes) = &i.body else {
+                continue;
+            };
             let alone = i.ns == b'X';
-            let open = clusters.last().is_some_and(|(p, blobs)| !alone && *p == self.pack && blobs.len() < self.per_cluster.max(1));
+            let open = clusters.last().is_some_and(|(p, blobs)| {
+                !alone && *p == self.pack && blobs.len() < self.per_cluster.max(1)
+            });
             if !open {
                 clusters.push((if alone { Pack::Stored } else { self.pack }, Vec::new()));
             }
@@ -209,7 +270,10 @@ impl Writer {
                 }
                 Pack::Zstd => {
                     out.push(5);
-                    out.extend(ruzstd::encoding::compress_to_vec(&raw[..], ruzstd::encoding::CompressionLevel::Fastest));
+                    out.extend(ruzstd::encoding::compress_to_vec(
+                        &raw[..],
+                        ruzstd::encoding::CompressionLevel::Fastest,
+                    ));
                 }
                 Pack::Xz => {
                     out.push(4);
@@ -224,7 +288,11 @@ impl Writer {
         let checksum = out.len() as u64;
         out.extend([0u8; 16]);
 
-        let main = self.main.as_deref().and_then(|p| index_of(art, p)).unwrap_or(u32::MAX);
+        let main = self
+            .main
+            .as_deref()
+            .and_then(|p| index_of(art, p))
+            .unwrap_or(u32::MAX);
         let mut h = Vec::with_capacity(80);
         h.extend(0x044d_495au32.to_le_bytes());
         h.extend(6u16.to_le_bytes());

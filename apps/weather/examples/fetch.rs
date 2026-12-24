@@ -40,7 +40,10 @@ fn main() {
     let place = match wait(&w) {
         Done::Search(_, Ok(v)) if !v.is_empty() => {
             for p in v.iter().take(5) {
-                println!("found: {} ({}) {:.4},{:.4} {}", p.name, p.region, p.lat, p.lon, p.timezone);
+                println!(
+                    "found: {} ({}) {:.4},{:.4} {}",
+                    p.name, p.region, p.lat, p.lon, p.timezone
+                );
             }
             v[0].clone()
         }
@@ -75,9 +78,19 @@ fn main() {
                 time::fmt_time(c.time, true),
                 f.tz_abbr,
             );
-            println!("hourly {} entries, daily {} days", f.hourly.len(), f.daily.len());
+            println!(
+                "hourly {} entries, daily {} days",
+                f.hourly.len(),
+                f.daily.len()
+            );
             for d in &f.daily {
-                println!("  {}  {:>4} .. {:>4}  {}", time::fmt_date(d.date), units::fmt_temp(d.tmin_c, Default::default()), units::fmt_temp(d.tmax_c, Default::default()), wmo::text(d.code));
+                println!(
+                    "  {}  {:>4} .. {:>4}  {}",
+                    time::fmt_date(d.date),
+                    units::fmt_temp(d.tmin_c, Default::default()),
+                    units::fmt_temp(d.tmax_c, Default::default()),
+                    wmo::text(d.code)
+                );
             }
         }
         Done::Forecast(_, Err(e)) => {

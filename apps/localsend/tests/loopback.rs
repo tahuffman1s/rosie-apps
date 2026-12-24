@@ -41,8 +41,22 @@ fn env(pin: Option<&str>, decider: rosie_localsend::server::Decider) -> Env {
     let own = c.device_info(&cid.fingerprint, 1);
     let cli_state = State::new();
     let client = Client::new(own, cli_state.clone());
-    let peer = Peer { info: server.info().clone(), ip: Ipv4Addr::LOCALHOST.into(), seen: std::time::Instant::now() };
-    Env { _tmp: tmp, lib, dl, server, srv_state, client, cli_state, peer, src }
+    let peer = Peer {
+        info: server.info().clone(),
+        ip: Ipv4Addr::LOCALHOST.into(),
+        seen: std::time::Instant::now(),
+    };
+    Env {
+        _tmp: tmp,
+        lib,
+        dl,
+        server,
+        srv_state,
+        client,
+        cli_state,
+        peer,
+        src,
+    }
 }
 
 fn write(dir: &Path, name: &str, data: &[u8]) -> std::path::PathBuf {
@@ -61,7 +75,9 @@ fn send_files_end_to_end() {
     let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
     let a = write(&e.src, "book.epub", &big);
     let b = write(&e.src, "pic.jpg", b"jpegdata");
-    e.client.send_files(&e.peer, &[a, b], None, &AtomicBool::new(false)).unwrap();
+    e.client
+        .send_files(&e.peer, &[a, b], None, &AtomicBool::new(false))
+        .unwrap();
     assert_eq!(std::fs::read(e.lib.join("book.epub")).unwrap(), big);
     assert_eq!(std::fs::read(e.dl.join("pic.jpg")).unwrap(), b"jpegdata");
     let s = &e.srv_state.sessions()[0];
@@ -69,14 +85,26 @@ fn send_files_end_to_end() {
     assert_eq!(s.files_done(), 2);
     assert_eq!(s.peer_alias, "sender");
     let c = &e.cli_state.sessions()[0];
-    assert_eq!((c.direction, c.status.clone()), (Direction::Send, SessionStatus::Finished));
+    assert_eq!(
+        (c.direction, c.status.clone()),
+        (Direction::Send, SessionStatus::Finished)
+    );
     assert!((c.fraction() - 1.0).abs() < 1e-6);
     // Same name again does not overwrite.
     let a2 = write(&e.src, "book.epub", b"second");
-    e.client.send_files(&e.peer, &[a2], None, &AtomicBool::new(false)).unwrap();
-    assert_eq!(std::fs::read(e.lib.join("book (1).epub")).unwrap(), b"second");
+    e.client
+        .send_files(&e.peer, &[a2], None, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(
+        std::fs::read(e.lib.join("book (1).epub")).unwrap(),
+        b"second"
+    );
     // No partial files left behind.
-    assert!(std::fs::read_dir(&e.lib).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".part")));
+    assert!(std::fs::read_dir(&e.lib).unwrap().all(|f| !f
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .ends_with(".part")));
     e.server.stop();
 }
 
@@ -84,20 +112,33 @@ fn send_files_end_to_end() {
 fn decline_and_accept_subset() {
     let e = env(None, Arc::new(|_| Decision::Decline));
     let a = write(&e.src, "a.bin", b"x");
-    let r = e.client.send_files(&e.peer, &[a], None, &AtomicBool::new(false));
+    let r = e
+        .client
+        .send_files(&e.peer, &[a], None, &AtomicBool::new(false));
     assert!(matches!(r, Err(Error::Declined)), "{r:?}");
     assert_eq!(e.cli_state.sessions()[0].status, SessionStatus::Declined);
     assert_eq!(e.srv_state.sessions()[0].status, SessionStatus::Declined);
     assert!(!e.dl.join("a.bin").exists());
     e.server.stop();
 
-    let e = env(None, Arc::new(|o: &Offer| {
-        let keep = o.files.iter().find(|f| f.file_name == "keep.pdf").unwrap().id.clone();
-        Decision::AcceptOnly(vec![keep])
-    }));
+    let e = env(
+        None,
+        Arc::new(|o: &Offer| {
+            let keep = o
+                .files
+                .iter()
+                .find(|f| f.file_name == "keep.pdf")
+                .unwrap()
+                .id
+                .clone();
+            Decision::AcceptOnly(vec![keep])
+        }),
+    );
     let a = write(&e.src, "keep.pdf", b"k");
     let b = write(&e.src, "drop.pdf", b"d");
-    e.client.send_files(&e.peer, &[a, b], None, &AtomicBool::new(false)).unwrap();
+    e.client
+        .send_files(&e.peer, &[a, b], None, &AtomicBool::new(false))
+        .unwrap();
     assert!(e.lib.join("keep.pdf").exists() && !e.lib.join("drop.pdf").exists());
     e.server.stop();
 }
@@ -107,13 +148,28 @@ fn pin_is_enforced_and_rate_limited() {
     let e = env(Some("1234"), accept_all());
     let a = write(&e.src, "a.bin", b"x");
     let no = AtomicBool::new(false);
-    assert!(matches!(e.client.send_files(&e.peer, std::slice::from_ref(&a), None, &no), Err(Error::PinRequired)));
-    assert!(matches!(e.client.send_files(&e.peer, std::slice::from_ref(&a), Some("0000"), &no), Err(Error::PinRequired)));
-    e.client.send_files(&e.peer, std::slice::from_ref(&a), Some("1234"), &no).unwrap();
+    assert!(matches!(
+        e.client
+            .send_files(&e.peer, std::slice::from_ref(&a), None, &no),
+        Err(Error::PinRequired)
+    ));
+    assert!(matches!(
+        e.client
+            .send_files(&e.peer, std::slice::from_ref(&a), Some("0000"), &no),
+        Err(Error::PinRequired)
+    ));
+    e.client
+        .send_files(&e.peer, std::slice::from_ref(&a), Some("1234"), &no)
+        .unwrap();
     for _ in 0..5 {
-        let _ = e.client.send_files(&e.peer, std::slice::from_ref(&a), Some("bad"), &no);
+        let _ = e
+            .client
+            .send_files(&e.peer, std::slice::from_ref(&a), Some("bad"), &no);
     }
-    assert!(matches!(e.client.send_files(&e.peer, &[a], Some("1234"), &no), Err(Error::Status(429))));
+    assert!(matches!(
+        e.client.send_files(&e.peer, &[a], Some("1234"), &no),
+        Err(Error::Status(429))
+    ));
     e.server.stop();
 }
 
@@ -123,7 +179,9 @@ fn wrong_fingerprint_is_rejected() {
     let mut peer = e.peer.clone();
     peer.info.fingerprint = "00".repeat(32);
     let a = write(&e.src, "a.bin", b"x");
-    let r = e.client.send_files(&peer, &[a], None, &AtomicBool::new(false));
+    let r = e
+        .client
+        .send_files(&peer, &[a], None, &AtomicBool::new(false));
     assert!(r.is_err());
     assert!(e.srv_state.sessions().is_empty());
     e.server.stop();
@@ -132,7 +190,12 @@ fn wrong_fingerprint_is_rejected() {
 #[test]
 fn register_and_info() {
     let e = env(None, accept_all());
-    let t = Target { ip: e.peer.ip, port: e.peer.port(), https: true, fingerprint: None };
+    let t = Target {
+        ip: e.peer.ip,
+        port: e.peer.port(),
+        https: true,
+        fingerprint: None,
+    };
     let info = e.client.register(&t).unwrap();
     assert_eq!(info.alias, "eros");
     assert_eq!(info.fingerprint, e.server.info().fingerprint);
@@ -150,7 +213,9 @@ fn channel_decider_roundtrip() {
         p.reply.send(Decision::AcceptAll).unwrap();
     });
     let a = write(&e.src, "n.bin", b"hello");
-    e.client.send_files(&e.peer, &[a], None, &AtomicBool::new(false)).unwrap();
+    e.client
+        .send_files(&e.peer, &[a], None, &AtomicBool::new(false))
+        .unwrap();
     ui.join().unwrap();
     assert_eq!(std::fs::read(e.dl.join("n.bin")).unwrap(), b"hello");
     e.server.stop();
@@ -165,7 +230,11 @@ fn announce_datagram_registers_both_ways() {
     let mut ann = e.server.info().clone();
     ann.announce = Some(true);
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    sock.send_to(&serde_json::to_vec(&ann).unwrap(), ("127.0.0.1", disc.local_port())).unwrap();
+    sock.send_to(
+        &serde_json::to_vec(&ann).unwrap(),
+        ("127.0.0.1", disc.local_port()),
+    )
+    .unwrap();
     for _ in 0..50 {
         if !e.srv_state.peers().is_empty() && !e.cli_state.peers().is_empty() {
             break;
@@ -181,7 +250,8 @@ fn announce_datagram_registers_both_ways() {
 
 impl Env {
     fn client_info(&self) -> rosie_localsend::model::DeviceInfo {
-        let mut i = Config::new("x", "y").device_info(&Identity::generate().unwrap().fingerprint, 1);
+        let mut i =
+            Config::new("x", "y").device_info(&Identity::generate().unwrap().fingerprint, 1);
         i.alias = "sender".into();
         i
     }

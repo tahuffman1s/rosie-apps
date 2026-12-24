@@ -97,7 +97,9 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn random_id(n: usize) -> String {
     use ring::rand::SecureRandom;
     let mut b = vec![0u8; n];
-    ring::rand::SystemRandom::new().fill(&mut b).expect("system rng");
+    ring::rand::SystemRandom::new()
+        .fill(&mut b)
+        .expect("system rng");
     hex(&b)
 }
 

@@ -15,7 +15,11 @@ pub struct Prop {
 
 impl Prop {
     pub fn new(name: &str, value: impl Into<String>) -> Prop {
-        Prop { name: name.to_ascii_uppercase(), params: vec![], value: value.into() }
+        Prop {
+            name: name.to_ascii_uppercase(),
+            params: vec![],
+            value: value.into(),
+        }
     }
     /// Add a parameter from its plain value: RFC 6868 caret escapes are applied and
     /// the value is quoted when it contains `:`, `;` or `,`.
@@ -26,7 +30,10 @@ impl Prop {
     /// Decoded value of the first parameter called `k` (quotes removed, caret
     /// escapes resolved).
     pub fn param(&self, k: &str) -> Option<String> {
-        self.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| decode_param(v))
+        self.params
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
+            .map(|(_, v)| decode_param(v))
     }
 }
 
@@ -91,10 +98,16 @@ pub struct Component {
 
 impl Component {
     pub fn new(name: &str) -> Component {
-        Component { name: name.to_ascii_uppercase(), props: vec![], children: vec![] }
+        Component {
+            name: name.to_ascii_uppercase(),
+            props: vec![],
+            children: vec![],
+        }
     }
     pub fn prop(&self, name: &str) -> Option<&Prop> {
-        self.props.iter().find(|p| p.name.eq_ignore_ascii_case(name))
+        self.props
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -191,7 +204,11 @@ pub fn parse_prop(line: &str) -> Option<Prop> {
         }
     }
     // b[i] == ':'
-    Some(Prop { name, params, value: line[i + 1..].to_string() })
+    Some(Prop {
+        name,
+        params,
+        value: line[i + 1..].to_string(),
+    })
 }
 
 pub fn prop_to_line(p: &Prop) -> String {
@@ -224,7 +241,10 @@ pub fn parse_components_bytes(data: &[u8]) -> Result<Vec<Component>> {
             "END" => {
                 let Some(c) = stack.pop() else { continue };
                 if !c.name.eq_ignore_ascii_case(p.value.trim()) {
-                    return Err(Error::Parse(format!("END:{} closes BEGIN:{}", p.value, c.name)));
+                    return Err(Error::Parse(format!(
+                        "END:{} closes BEGIN:{}",
+                        p.value, c.name
+                    )));
                 }
                 match stack.last_mut() {
                     Some(parent) => parent.children.push(c),
@@ -382,7 +402,8 @@ mod tests {
 
     #[test]
     fn prop_params_and_quotes() {
-        let p = parse_prop("DTSTART;TZID=\"Europe/Paris;x\";VALUE=DATE-TIME:20260101T100000").unwrap();
+        let p =
+            parse_prop("DTSTART;TZID=\"Europe/Paris;x\";VALUE=DATE-TIME:20260101T100000").unwrap();
         assert_eq!(p.name, "DTSTART");
         assert_eq!(p.param("tzid").as_deref(), Some("Europe/Paris;x"));
         assert_eq!(p.value, "20260101T100000");
@@ -402,12 +423,19 @@ mod tests {
 
     #[test]
     fn rfc6868_and_quoting_round_trip() {
-        let p = Prop::new("ATTENDEE", "mailto:a@b").with_param("CN", "Say \"hi\"\nthere ^ ok, then");
+        let p =
+            Prop::new("ATTENDEE", "mailto:a@b").with_param("CN", "Say \"hi\"\nthere ^ ok, then");
         let line = prop_to_line(&p);
-        assert_eq!(line, "ATTENDEE;CN=\"Say ^'hi^'^nthere ^^ ok, then\":mailto:a@b");
+        assert_eq!(
+            line,
+            "ATTENDEE;CN=\"Say ^'hi^'^nthere ^^ ok, then\":mailto:a@b"
+        );
         let back = parse_prop(&line).unwrap();
         assert_eq!(back, p);
-        assert_eq!(back.param("cn").as_deref(), Some("Say \"hi\"\nthere ^ ok, then"));
+        assert_eq!(
+            back.param("cn").as_deref(),
+            Some("Say \"hi\"\nthere ^ ok, then")
+        );
         assert_eq!(decode_param("\"a\",\"b\""), "\"a\",\"b\""); // lists keep their quotes
         let e = parse_prop("X-A;P=:v").unwrap();
         assert_eq!(e.param("P").as_deref(), Some(""));
@@ -432,7 +460,10 @@ mod tests {
         b.extend_from_slice(b"\n ");
         b.push(0xA9);
         assert_eq!(unfold_bytes(&b), vec!["X:a\u{e9}"]);
-        assert_eq!(unfold_bytes(b"\xEF\xBB\xBFA:1\r\n\r\nB:2"), vec!["A:1", "B:2"]);
+        assert_eq!(
+            unfold_bytes(b"\xEF\xBB\xBFA:1\r\n\r\nB:2"),
+            vec!["A:1", "B:2"]
+        );
     }
 
     #[test]
@@ -459,6 +490,9 @@ mod tests {
         assert_eq!(c[0].children[0].children[0].name, "VALARM");
         assert!(parse_components("BEGIN:A\nEND:B\n").is_err());
         // unterminated is tolerated
-        assert_eq!(parse_components("BEGIN:A\nX:1\n").unwrap()[0].props.len(), 1);
+        assert_eq!(
+            parse_components("BEGIN:A\nX:1\n").unwrap()[0].props.len(),
+            1
+        );
     }
 }

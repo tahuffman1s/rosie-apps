@@ -48,8 +48,14 @@ pub fn name(code: u8) -> Option<&'static str> {
 /// Describe a code; unknown codes read "Unknown (NN)".
 pub fn describe(code: u8) -> Wmo {
     match name(code) {
-        Some(t) => Wmo { text: t.into(), known: true },
-        None => Wmo { text: format!("Unknown ({code})"), known: false },
+        Some(t) => Wmo {
+            text: t.into(),
+            known: true,
+        },
+        None => Wmo {
+            text: format!("Unknown ({code})"),
+            known: false,
+        },
     }
 }
 

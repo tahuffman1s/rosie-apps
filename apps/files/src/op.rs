@@ -11,11 +11,25 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub enum Operation {
-    Copy { sources: Vec<PathBuf>, dest_dir: PathBuf },
-    Move { sources: Vec<PathBuf>, dest_dir: PathBuf },
-    Rename { source: PathBuf, new_name: String },
-    Delete { sources: Vec<PathBuf> },
-    Mkdir { parent: PathBuf, name: String },
+    Copy {
+        sources: Vec<PathBuf>,
+        dest_dir: PathBuf,
+    },
+    Move {
+        sources: Vec<PathBuf>,
+        dest_dir: PathBuf,
+    },
+    Rename {
+        source: PathBuf,
+        new_name: String,
+    },
+    Delete {
+        sources: Vec<PathBuf>,
+    },
+    Mkdir {
+        parent: PathBuf,
+        name: String,
+    },
 }
 
 /// What to do when a destination already exists. Directories merge; files follow the policy.
@@ -141,8 +155,14 @@ fn is_real_dir(p: &Path) -> bool {
 /// "dir/name.ext" -> "dir/name (2).ext", first free number.
 pub fn unique_name(path: &Path) -> PathBuf {
     let parent = path.parent().unwrap_or(Path::new("/"));
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     (2..)
         .map(|n| parent.join(format!("{stem} ({n}){ext}")))
         .find(|p| !exists(p))
@@ -162,8 +182,12 @@ impl Plan {
             dest_dir: None,
         };
         match op {
-            Operation::Copy { sources, dest_dir } => plan.transfer(roots, Kind::Copy, sources, dest_dir)?,
-            Operation::Move { sources, dest_dir } => plan.transfer(roots, Kind::Move, sources, dest_dir)?,
+            Operation::Copy { sources, dest_dir } => {
+                plan.transfer(roots, Kind::Copy, sources, dest_dir)?
+            }
+            Operation::Move { sources, dest_dir } => {
+                plan.transfer(roots, Kind::Move, sources, dest_dir)?
+            }
             Operation::Delete { sources } => {
                 plan.kind = Kind::Delete;
                 for s in sources {
@@ -171,14 +195,19 @@ impl Plan {
                     plan.push(src, None);
                 }
             }
-            Operation::Rename { source: s, new_name } => {
+            Operation::Rename {
+                source: s,
+                new_name,
+            } => {
                 plan.kind = Kind::Rename;
                 if !valid_name(&new_name) {
                     return Err(PlanError::InvalidName(new_name));
                 }
                 let src = source(roots, &s)?;
                 let dst = src.parent().unwrap_or(Path::new("/")).join(&new_name);
-                roots.check(&dst).map_err(|_| PlanError::OutsideRoots(dst.clone()))?;
+                roots
+                    .check(&dst)
+                    .map_err(|_| PlanError::OutsideRoots(dst.clone()))?;
                 if dst != src && exists(&dst) {
                     return Err(PlanError::Exists(dst));
                 }
@@ -191,12 +220,20 @@ impl Plan {
                 if !valid_name(&name) {
                     return Err(PlanError::InvalidName(name));
                 }
-                let parent = roots.check(&parent).map_err(|_| PlanError::OutsideRoots(parent.clone()))?;
+                let parent = roots
+                    .check(&parent)
+                    .map_err(|_| PlanError::OutsideRoots(parent.clone()))?;
                 let dst = parent.join(&name);
                 if exists(&dst) {
                     return Err(PlanError::Exists(dst));
                 }
-                plan.items.push(PlanItem { src: dst.clone(), dst: Some(dst), is_dir: true, bytes: 0, files: 0 });
+                plan.items.push(PlanItem {
+                    src: dst.clone(),
+                    dst: Some(dst),
+                    is_dir: true,
+                    bytes: 0,
+                    files: 0,
+                });
             }
         }
         if plan.items.is_empty() {
@@ -209,7 +246,13 @@ impl Plan {
         let (bytes, files) = tree_stats(&src);
         self.total_bytes += bytes;
         self.total_files += files;
-        self.items.push(PlanItem { is_dir: is_real_dir(&src), src, dst, bytes, files });
+        self.items.push(PlanItem {
+            is_dir: is_real_dir(&src),
+            src,
+            dst,
+            bytes,
+            files,
+        });
     }
 
     fn transfer(
@@ -220,15 +263,22 @@ impl Plan {
         dest_dir: PathBuf,
     ) -> Result<(), PlanError> {
         self.kind = kind;
-        let dest = roots.check(&dest_dir).map_err(|_| PlanError::OutsideRoots(dest_dir.clone()))?;
+        let dest = roots
+            .check(&dest_dir)
+            .map_err(|_| PlanError::OutsideRoots(dest_dir.clone()))?;
         let dest_real = fs::canonicalize(&dest).map_err(|e| PlanError::Io(dest.clone(), e))?;
         if !dest_real.is_dir() {
-            return Err(PlanError::Io(dest, io::Error::new(io::ErrorKind::NotADirectory, "not a directory")));
+            return Err(PlanError::Io(
+                dest,
+                io::Error::new(io::ErrorKind::NotADirectory, "not a directory"),
+            ));
         }
         self.dest_dir = Some(dest_real.clone());
         for s in sources {
             let src = source(roots, &s)?;
-            let name = src.file_name().ok_or_else(|| PlanError::IsRoot(src.clone()))?;
+            let name = src
+                .file_name()
+                .ok_or_else(|| PlanError::IsRoot(src.clone()))?;
             if is_real_dir(&src) {
                 let src_real = fs::canonicalize(&src).map_err(|e| PlanError::Io(src.clone(), e))?;
                 if dest_real.starts_with(&src_real) {
@@ -262,24 +312,50 @@ impl Plan {
                 }
             }
         } else {
-            self.conflicts.push(Conflict { src: src.into(), dst: dst.into() });
+            self.conflicts.push(Conflict {
+                src: src.into(),
+                dst: dst.into(),
+            });
         }
     }
 
     /// Human-readable lines for the confirmation dialog.
     pub fn describe(&self) -> Vec<String> {
         let n = self.items.len();
-        let first = |i: &PlanItem| i.src.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let what = if n == 1 { format!("\"{}\"", first(&self.items[0])) } else { format!("{n} items") };
-        let size = format!("{} in {} file{}", human_size(self.total_bytes), self.total_files, if self.total_files == 1 { "" } else { "s" });
-        let to = self.dest_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
+        let first = |i: &PlanItem| {
+            i.src
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let what = if n == 1 {
+            format!("\"{}\"", first(&self.items[0]))
+        } else {
+            format!("{n} items")
+        };
+        let size = format!(
+            "{} in {} file{}",
+            human_size(self.total_bytes),
+            self.total_files,
+            if self.total_files == 1 { "" } else { "s" }
+        );
+        let to = self
+            .dest_dir
+            .as_ref()
+            .map(|d| d.display().to_string())
+            .unwrap_or_default();
         let mut v = vec![match self.kind {
             Kind::Copy => format!("Copy {what} to {to}"),
             Kind::Move => format!("Move {what} to {to}"),
             Kind::Rename => format!(
                 "Rename \"{}\" to \"{}\"",
                 first(&self.items[0]),
-                self.items[0].dst.as_ref().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy()
+                self.items[0]
+                    .dst
+                    .as_ref()
+                    .and_then(|d| d.file_name())
+                    .unwrap_or_default()
+                    .to_string_lossy()
             ),
             Kind::Delete => format!("Delete {what} permanently"),
             Kind::Mkdir => format!("Create folder \"{}\"", first(&self.items[0])),
@@ -294,7 +370,10 @@ impl Plan {
                 ConflictPolicy::Overwrite => "they will be overwritten",
                 ConflictPolicy::Rename => "both will be kept (new one renamed)",
             };
-            v.push(format!("{c} name conflict{}: {pol}", if c == 1 { "" } else { "s" }));
+            v.push(format!(
+                "{c} name conflict{}: {pol}",
+                if c == 1 { "" } else { "s" }
+            ));
         }
         v
     }
@@ -304,7 +383,11 @@ impl Plan {
     /// the file being written are removed, finished work is kept).
     pub fn execute(&self, progress: &mut dyn FnMut(&Progress), cancel: &CancelToken) -> Report {
         let mut cx = Cx {
-            p: Progress { bytes_total: self.total_bytes, files_total: self.total_files, ..Default::default() },
+            p: Progress {
+                bytes_total: self.total_bytes,
+                files_total: self.total_files,
+                ..Default::default()
+            },
             cb: progress,
             cancel,
             report: Report::default(),
@@ -314,7 +397,9 @@ impl Plan {
             let r = match (self.kind, &it.dst) {
                 (Kind::Copy, Some(d)) => cx.copy(&it.src, d, is_dup(&it.src, d)),
                 (Kind::Move, Some(d)) => cx.mv(&it.src, d),
-                (Kind::Rename, Some(d)) => fs::rename(&it.src, d).map(|_| cx.advance(it.bytes, it.files)).map_err(Fail::Io),
+                (Kind::Rename, Some(d)) => fs::rename(&it.src, d)
+                    .map(|_| cx.advance(it.bytes, it.files))
+                    .map_err(Fail::Io),
                 (Kind::Mkdir, Some(d)) => fs::create_dir(d).map_err(Fail::Io),
                 (Kind::Delete, _) => cx.remove(&it.src),
                 _ => Ok(()),
@@ -338,7 +423,9 @@ fn is_dup(src: &Path, dst: &Path) -> bool {
 }
 
 fn source(roots: &Roots, s: &Path) -> Result<PathBuf, PlanError> {
-    let p = roots.check(s).map_err(|_| PlanError::OutsideRoots(s.into()))?;
+    let p = roots
+        .check(s)
+        .map_err(|_| PlanError::OutsideRoots(s.into()))?;
     if roots.all().iter().any(|r| r.path == p) || p.parent().is_none() {
         return Err(PlanError::IsRoot(p));
     }
@@ -374,7 +461,11 @@ fn is_exdev(e: &io::Error) -> bool {
 
 impl Cx<'_> {
     fn check(&self) -> Result<(), Fail> {
-        if self.cancel.is_cancelled() { Err(Fail::Cancelled) } else { Ok(()) }
+        if self.cancel.is_cancelled() {
+            Err(Fail::Cancelled)
+        } else {
+            Ok(())
+        }
     }
 
     fn advance(&mut self, bytes: u64, files: u64) {
@@ -584,7 +675,9 @@ mod tests {
     }
 
     fn run(t: &T, op: Operation, pol: ConflictPolicy) -> Report {
-        Plan::new(&t.roots, op, pol).unwrap().execute(&mut |_| {}, &CancelToken::new())
+        Plan::new(&t.roots, op, pol)
+            .unwrap()
+            .execute(&mut |_| {}, &CancelToken::new())
     }
     fn w(p: &Path, s: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -600,7 +693,10 @@ mod tests {
         w(&t.p.join("a/x"), "12345");
         w(&t.p.join("a/s/y"), "123");
         fs::create_dir(t.p.join("d")).unwrap();
-        let op = Operation::Copy { sources: vec![t.p.join("a")], dest_dir: t.p.join("d") };
+        let op = Operation::Copy {
+            sources: vec![t.p.join("a")],
+            dest_dir: t.p.join("d"),
+        };
         let plan = Plan::new(&t.roots, op.clone(), ConflictPolicy::Skip).unwrap();
         assert_eq!((plan.total_bytes, plan.total_files), (8, 2));
         assert_eq!(plan.describe()[1], "8 B in 2 files");
@@ -617,7 +713,10 @@ mod tests {
         let t = t();
         w(&t.p.join("src/f.txt"), "new");
         w(&t.p.join("dst/f.txt"), "old");
-        let op = || Operation::Copy { sources: vec![t.p.join("src/f.txt")], dest_dir: t.p.join("dst") };
+        let op = || Operation::Copy {
+            sources: vec![t.p.join("src/f.txt")],
+            dest_dir: t.p.join("dst"),
+        };
         let plan = Plan::new(&t.roots, op(), ConflictPolicy::Skip).unwrap();
         assert_eq!(plan.conflicts.len(), 1);
         assert!(plan.describe()[2].contains("skipped"));
@@ -638,7 +737,10 @@ mod tests {
         w(&t.p.join("src/a/2"), "s2");
         w(&t.p.join("dst/a/2"), "d2");
         w(&t.p.join("dst/a/3"), "d3");
-        let op = Operation::Move { sources: vec![t.p.join("src/a")], dest_dir: t.p.join("dst") };
+        let op = Operation::Move {
+            sources: vec![t.p.join("src/a")],
+            dest_dir: t.p.join("dst"),
+        };
         let plan = Plan::new(&t.roots, op.clone(), ConflictPolicy::Skip).unwrap();
         assert_eq!(plan.conflicts.len(), 1);
         run(&t, op, ConflictPolicy::Skip);
@@ -653,14 +755,42 @@ mod tests {
         let t = t();
         w(&t.p.join("a/f"), "x");
         fs::create_dir(t.p.join("b")).unwrap();
-        let r = run(&t, Operation::Move { sources: vec![t.p.join("a")], dest_dir: t.p.join("b") }, ConflictPolicy::Skip);
+        let r = run(
+            &t,
+            Operation::Move {
+                sources: vec![t.p.join("a")],
+                dest_dir: t.p.join("b"),
+            },
+            ConflictPolicy::Skip,
+        );
         assert!(r.errors.is_empty() && !t.p.join("a").exists());
         assert!(t.p.join("b/a/f").exists());
-        run(&t, Operation::Rename { source: t.p.join("b/a"), new_name: "c".into() }, ConflictPolicy::Skip);
+        run(
+            &t,
+            Operation::Rename {
+                source: t.p.join("b/a"),
+                new_name: "c".into(),
+            },
+            ConflictPolicy::Skip,
+        );
         assert!(t.p.join("b/c/f").exists());
-        run(&t, Operation::Mkdir { parent: t.p.join("b"), name: "n".into() }, ConflictPolicy::Skip);
+        run(
+            &t,
+            Operation::Mkdir {
+                parent: t.p.join("b"),
+                name: "n".into(),
+            },
+            ConflictPolicy::Skip,
+        );
         assert!(t.p.join("b/n").is_dir());
-        let plan = Plan::new(&t.roots, Operation::Delete { sources: vec![t.p.join("b")] }, ConflictPolicy::Skip).unwrap();
+        let plan = Plan::new(
+            &t.roots,
+            Operation::Delete {
+                sources: vec![t.p.join("b")],
+            },
+            ConflictPolicy::Skip,
+        )
+        .unwrap();
         assert_eq!(plan.describe()[0], "Delete \"b\" permanently");
         let r = plan.execute(&mut |_| {}, &CancelToken::new());
         assert_eq!(r.files, 1);
@@ -673,26 +803,95 @@ mod tests {
         w(&t.p.join("a/f"), "x");
         w(&t.p.join("a/sub/g"), "x");
         let e = |op| Plan::new(&t.roots, op, ConflictPolicy::Skip).unwrap_err();
-        assert!(matches!(e(Operation::Copy { sources: vec![t.p.join("a")], dest_dir: t.p.join("a/sub") }), PlanError::IntoItself(_)));
-        assert!(matches!(e(Operation::Move { sources: vec![t.p.join("a")], dest_dir: t.p.join("a") }), PlanError::IntoItself(_)));
-        assert!(matches!(e(Operation::Copy { sources: vec![t.p.join("a/f")], dest_dir: t.p.join("../..") }), PlanError::OutsideRoots(_)));
-        assert!(matches!(e(Operation::Copy { sources: vec![t.p.join("../x")], dest_dir: t.p.join("a") }), PlanError::OutsideRoots(_)));
-        assert!(matches!(e(Operation::Delete { sources: vec![t.p.clone()] }), PlanError::IsRoot(_)));
-        assert!(matches!(e(Operation::Rename { source: t.p.join("a/f"), new_name: "x/y".into() }), PlanError::InvalidName(_)));
-        assert!(matches!(e(Operation::Rename { source: t.p.join("a/f"), new_name: "sub".into() }), PlanError::Exists(_)));
-        assert!(matches!(e(Operation::Mkdir { parent: t.p.join("a"), name: "sub".into() }), PlanError::Exists(_)));
-        assert!(matches!(e(Operation::Delete { sources: vec![t.p.join("zz")] }), PlanError::SourceMissing(_)));
-        assert!(matches!(e(Operation::Delete { sources: vec![] }), PlanError::NothingToDo));
+        assert!(matches!(
+            e(Operation::Copy {
+                sources: vec![t.p.join("a")],
+                dest_dir: t.p.join("a/sub")
+            }),
+            PlanError::IntoItself(_)
+        ));
+        assert!(matches!(
+            e(Operation::Move {
+                sources: vec![t.p.join("a")],
+                dest_dir: t.p.join("a")
+            }),
+            PlanError::IntoItself(_)
+        ));
+        assert!(matches!(
+            e(Operation::Copy {
+                sources: vec![t.p.join("a/f")],
+                dest_dir: t.p.join("../..")
+            }),
+            PlanError::OutsideRoots(_)
+        ));
+        assert!(matches!(
+            e(Operation::Copy {
+                sources: vec![t.p.join("../x")],
+                dest_dir: t.p.join("a")
+            }),
+            PlanError::OutsideRoots(_)
+        ));
+        assert!(matches!(
+            e(Operation::Delete {
+                sources: vec![t.p.clone()]
+            }),
+            PlanError::IsRoot(_)
+        ));
+        assert!(matches!(
+            e(Operation::Rename {
+                source: t.p.join("a/f"),
+                new_name: "x/y".into()
+            }),
+            PlanError::InvalidName(_)
+        ));
+        assert!(matches!(
+            e(Operation::Rename {
+                source: t.p.join("a/f"),
+                new_name: "sub".into()
+            }),
+            PlanError::Exists(_)
+        ));
+        assert!(matches!(
+            e(Operation::Mkdir {
+                parent: t.p.join("a"),
+                name: "sub".into()
+            }),
+            PlanError::Exists(_)
+        ));
+        assert!(matches!(
+            e(Operation::Delete {
+                sources: vec![t.p.join("zz")]
+            }),
+            PlanError::SourceMissing(_)
+        ));
+        assert!(matches!(
+            e(Operation::Delete { sources: vec![] }),
+            PlanError::NothingToDo
+        ));
     }
 
     #[test]
     fn copy_onto_self_makes_duplicate_and_move_is_noop() {
         let t = t();
         w(&t.p.join("a.txt"), "x");
-        run(&t, Operation::Copy { sources: vec![t.p.join("a.txt")], dest_dir: t.p.clone() }, ConflictPolicy::Overwrite);
+        run(
+            &t,
+            Operation::Copy {
+                sources: vec![t.p.join("a.txt")],
+                dest_dir: t.p.clone(),
+            },
+            ConflictPolicy::Overwrite,
+        );
         assert_eq!(rd(&t.p.join("a.txt")), "x");
         assert_eq!(rd(&t.p.join("a (2).txt")), "x");
-        let e = Plan::new(&t.roots, Operation::Move { sources: vec![t.p.join("a.txt")], dest_dir: t.p.clone() }, ConflictPolicy::Skip);
+        let e = Plan::new(
+            &t.roots,
+            Operation::Move {
+                sources: vec![t.p.join("a.txt")],
+                dest_dir: t.p.clone(),
+            },
+            ConflictPolicy::Skip,
+        );
         assert!(matches!(e, Err(PlanError::NothingToDo)));
     }
 
@@ -701,10 +900,25 @@ mod tests {
         let t = t();
         w(&t.p.join("big"), &"x".repeat(CHUNK * 4));
         fs::create_dir(t.p.join("d")).unwrap();
-        let plan = Plan::new(&t.roots, Operation::Copy { sources: vec![t.p.join("big")], dest_dir: t.p.join("d") }, ConflictPolicy::Skip).unwrap();
+        let plan = Plan::new(
+            &t.roots,
+            Operation::Copy {
+                sources: vec![t.p.join("big")],
+                dest_dir: t.p.join("d"),
+            },
+            ConflictPolicy::Skip,
+        )
+        .unwrap();
         let c = CancelToken::new();
         let c2 = c.clone();
-        let r = plan.execute(&mut |p| if p.bytes_done >= CHUNK as u64 { c2.cancel() }, &c);
+        let r = plan.execute(
+            &mut |p| {
+                if p.bytes_done >= CHUNK as u64 {
+                    c2.cancel()
+                }
+            },
+            &c,
+        );
         assert!(r.cancelled);
         assert!(!t.p.join("d/big").exists());
         assert!(t.p.join("big").exists());
@@ -716,8 +930,18 @@ mod tests {
         w(&t.p.join("a/f"), "x");
         std::os::unix::fs::symlink("f", t.p.join("a/l")).unwrap();
         fs::create_dir(t.p.join("d")).unwrap();
-        run(&t, Operation::Copy { sources: vec![t.p.join("a")], dest_dir: t.p.join("d") }, ConflictPolicy::Skip);
-        assert_eq!(fs::read_link(t.p.join("d/a/l")).unwrap(), PathBuf::from("f"));
+        run(
+            &t,
+            Operation::Copy {
+                sources: vec![t.p.join("a")],
+                dest_dir: t.p.join("d"),
+            },
+            ConflictPolicy::Skip,
+        );
+        assert_eq!(
+            fs::read_link(t.p.join("d/a/l")).unwrap(),
+            PathBuf::from("f")
+        );
     }
 
     #[test]
@@ -731,14 +955,24 @@ mod tests {
         if fs::metadata(a.path()).unwrap().dev() == fs::metadata(b.path()).unwrap().dev() {
             return;
         }
-        let (pa, pb) = (fs::canonicalize(a.path()).unwrap(), fs::canonicalize(b.path()).unwrap());
+        let (pa, pb) = (
+            fs::canonicalize(a.path()).unwrap(),
+            fs::canonicalize(b.path()).unwrap(),
+        );
         let roots = Roots::new([("a", pa.clone()), ("b", pb.clone())]);
         w(&pa.join("d/f"), "data");
-        let plan = Plan::new(&roots, Operation::Move { sources: vec![pa.join("d")], dest_dir: pb.clone() }, ConflictPolicy::Skip).unwrap();
+        let plan = Plan::new(
+            &roots,
+            Operation::Move {
+                sources: vec![pa.join("d")],
+                dest_dir: pb.clone(),
+            },
+            ConflictPolicy::Skip,
+        )
+        .unwrap();
         let r = plan.execute(&mut |_| {}, &CancelToken::new());
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(rd(&pb.join("d/f")), "data");
         assert!(!pa.join("d").exists());
     }
-
 }

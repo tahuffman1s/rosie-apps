@@ -80,7 +80,13 @@ pub fn channel_decider(timeout: Duration) -> (Decider, mpsc::Receiver<PendingOff
     let tx = Mutex::new(tx);
     let d: Decider = Arc::new(move |offer: &Offer| {
         let (rtx, rrx) = mpsc::channel();
-        let sent = tx.lock().unwrap_or_else(|e| e.into_inner()).send(PendingOffer { offer: offer.clone(), reply: rtx });
+        let sent = tx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(PendingOffer {
+                offer: offer.clone(),
+                reply: rtx,
+            });
         if sent.is_err() {
             return Decision::Decline;
         }
@@ -126,7 +132,12 @@ pub(crate) fn tls_server_config(id: &Identity) -> Result<Arc<rustls::ServerConfi
 
 impl Server {
     /// Bind and start accepting. `cfg.port == 0` picks a free port (see [`Server::port`]).
-    pub fn start(cfg: Config, identity: &Identity, state: State, decider: Decider) -> Result<Server> {
+    pub fn start(
+        cfg: Config,
+        identity: &Identity,
+        state: State,
+        decider: Decider,
+    ) -> Result<Server> {
         let tls = tls_server_config(identity)?;
         let listener = TcpListener::bind(SocketAddr::new(cfg.bind, cfg.port))?;
         let addr = listener.local_addr()?;
@@ -141,19 +152,27 @@ impl Server {
             stop: AtomicBool::new(false),
         });
         let sh = shared.clone();
-        let thread = std::thread::Builder::new().name("localsend-accept".into()).spawn(move || {
-            for conn in listener.incoming() {
-                if sh.stop.load(Ordering::Relaxed) {
-                    break;
+        let thread = std::thread::Builder::new()
+            .name("localsend-accept".into())
+            .spawn(move || {
+                for conn in listener.incoming() {
+                    if sh.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let Ok(tcp) = conn else { continue };
+                    let (sh, tls) = (sh.clone(), tls.clone());
+                    let _ = std::thread::Builder::new()
+                        .name("localsend-conn".into())
+                        .spawn(move || {
+                            let _ = serve_conn(&sh, tls, tcp);
+                        });
                 }
-                let Ok(tcp) = conn else { continue };
-                let (sh, tls) = (sh.clone(), tls.clone());
-                let _ = std::thread::Builder::new().name("localsend-conn".into()).spawn(move || {
-                    let _ = serve_conn(&sh, tls, tcp);
-                });
-            }
-        })?;
-        Ok(Server { shared, addr, thread: Some(thread) })
+            })?;
+        Ok(Server {
+            shared,
+            addr,
+            thread: Some(thread),
+        })
     }
 
     pub fn port(&self) -> u16 {
@@ -175,7 +194,11 @@ impl Server {
 
     pub fn stop(mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
-        let target = if self.addr.ip().is_unspecified() { SocketAddr::new(Ipv4Addr::LOCALHOST.into(), self.addr.port()) } else { self.addr };
+        let target = if self.addr.ip().is_unspecified() {
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), self.addr.port())
+        } else {
+            self.addr
+        };
         let _ = TcpStream::connect_timeout(&target, Duration::from_secs(1));
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -216,7 +239,12 @@ fn json<T: serde::Serialize>(v: &T) -> Result<Reply> {
     Ok((200, serde_json::to_vec(v)?))
 }
 
-fn route<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpAddr) -> Result<Reply> {
+fn route<R: std::io::BufRead>(
+    sh: &Arc<Shared>,
+    head: &Head,
+    r: &mut R,
+    ip: IpAddr,
+) -> Result<Reply> {
     let Some(ep) = head.path.strip_prefix(API) else {
         Body::new(r, head, false).drain()?;
         return Ok((404, Vec::new()));
@@ -271,7 +299,12 @@ fn cancel_active(sh: &Shared, from: Option<(&str, IpAddr)>) -> bool {
     ok
 }
 
-fn prepare_upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpAddr) -> Result<Reply> {
+fn prepare_upload<R: std::io::BufRead>(
+    sh: &Arc<Shared>,
+    head: &Head,
+    r: &mut R,
+    ip: IpAddr,
+) -> Result<Reply> {
     let body = Body::new(r, head, false).read_all(4 * 1024 * 1024)?;
     if let Some(pin) = &sh.cfg.pin {
         let mut fails = lock(&sh.pin_fails);
@@ -299,7 +332,13 @@ fn prepare_upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R,
             let old = a.id.clone();
             sh.state.set_status(&old, SessionStatus::Cancelled);
         }
-        *g = Some(Active { id: sid.clone(), ip, files: HashMap::new(), last: Instant::now(), deciding: true });
+        *g = Some(Active {
+            id: sid.clone(),
+            ip,
+            files: HashMap::new(),
+            last: Instant::now(),
+            deciding: true,
+        });
     }
     let files: Vec<FileMeta> = req.files.into_values().collect();
     let progress: Vec<FileProgress> = files
@@ -321,7 +360,12 @@ fn prepare_upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R,
         files: progress,
         status: SessionStatus::WaitingForDecision,
     });
-    let offer = Offer { session_id: sid.clone(), from: req.info, ip, files: files.clone() };
+    let offer = Offer {
+        session_id: sid.clone(),
+        from: req.info,
+        ip,
+        files: files.clone(),
+    };
     let decision = (sh.decider)(&offer);
     let accepted: Vec<&FileMeta> = match &decision {
         Decision::Decline => Vec::new(),
@@ -335,7 +379,11 @@ fn prepare_upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R,
             *g = None;
         }
         drop(g);
-        let st = if still_ours { SessionStatus::Declined } else { SessionStatus::Cancelled };
+        let st = if still_ours {
+            SessionStatus::Declined
+        } else {
+            SessionStatus::Cancelled
+        };
         sh.state.set_status(&sid, st);
         return Ok((403, Vec::new()));
     }
@@ -357,10 +405,18 @@ fn prepare_upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R,
         }
         s.status = SessionStatus::Active;
     });
-    json(&PrepareUploadResponse { session_id: sid, files: tokens })
+    json(&PrepareUploadResponse {
+        session_id: sid,
+        files: tokens,
+    })
 }
 
-fn upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpAddr) -> Result<Reply> {
+fn upload<R: std::io::BufRead>(
+    sh: &Arc<Shared>,
+    head: &Head,
+    r: &mut R,
+    ip: IpAddr,
+) -> Result<Reply> {
     let q = |k: &str| head.query.get(k).cloned();
     let (Some(sid), Some(fid), Some(token)) = (q("sessionId"), q("fileId"), q("token")) else {
         Body::new(r, head, false).drain()?;
@@ -405,19 +461,28 @@ fn upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpA
     }
 
     let name = sanitize_file_name(&meta.file_name);
-    let dir = if is_book(&name) { &sh.cfg.library_dir } else { &sh.cfg.downloads_dir };
+    let dir = if is_book(&name) {
+        &sh.cfg.library_dir
+    } else {
+        &sh.cfg.downloads_dir
+    };
     let fail = |sh: &Shared, msg: &str, part: Option<&PathBuf>| {
         if let Some(p) = part {
             let _ = std::fs::remove_file(p);
         }
-        sh.state.file_progress(&sid, &fid, 0, FileStatus::Failed(msg.to_string()));
+        sh.state
+            .file_progress(&sid, &fid, 0, FileStatus::Failed(msg.to_string()));
         sh.state.settle(&sid);
     };
     if let Err(e) = std::fs::create_dir_all(dir) {
         fail(sh, &e.to_string(), None);
         return Ok((500, Vec::new()));
     }
-    let part = dir.join(format!(".{}.{}.part", random_id(4), name.chars().take(60).collect::<String>()));
+    let part = dir.join(format!(
+        ".{}.{}.part",
+        random_id(4),
+        name.chars().take(60).collect::<String>()
+    ));
     let mut file = match std::fs::File::create(&part) {
         Ok(f) => f,
         Err(e) => {
@@ -446,11 +511,16 @@ fn upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpA
         }
         if last_report.elapsed() > Duration::from_millis(250) {
             last_report = Instant::now();
-            let cancelled = sh.state.session(&sid).map(|s| s.status != SessionStatus::Active).unwrap_or(true);
+            let cancelled = sh
+                .state
+                .session(&sid)
+                .map(|s| s.status != SessionStatus::Active)
+                .unwrap_or(true);
             if cancelled {
                 break Err((403, "cancelled".into()));
             }
-            sh.state.file_progress(&sid, &fid, total, FileStatus::Transferring);
+            sh.state
+                .file_progress(&sid, &fid, total, FileStatus::Transferring);
             if let Some(a) = &mut *lock(&sh.active) {
                 a.last = Instant::now();
             }
@@ -461,7 +531,9 @@ fn upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpA
             return Err((400, "size mismatch".into()));
         }
         if let Some(want) = &meta.sha256 {
-            if !want.is_empty() && !want.eq_ignore_ascii_case(&crate::hex(ctx.clone().finish().as_ref())) {
+            if !want.is_empty()
+                && !want.eq_ignore_ascii_case(&crate::hex(ctx.clone().finish().as_ref()))
+            {
                 return Err((422, "sha256 mismatch".into()));
             }
         }
@@ -484,7 +556,12 @@ fn upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpA
                 }
             });
             sh.state.settle(&sid);
-            if sh.state.session(&sid).map(|s| s.status.is_over()).unwrap_or(true) {
+            if sh
+                .state
+                .session(&sid)
+                .map(|s| s.status.is_over())
+                .unwrap_or(true)
+            {
                 let mut g = lock(&sh.active);
                 if g.as_ref().map(|a| a.id == sid).unwrap_or(false) {
                     *g = None;
@@ -494,14 +571,23 @@ fn upload<R: std::io::BufRead>(sh: &Arc<Shared>, head: &Head, r: &mut R, ip: IpA
         }
         Err((code, msg)) => {
             fail(sh, &msg, Some(&part));
-            if sh.state.session(&sid).map(|s| s.status.is_over()).unwrap_or(true) {
+            if sh
+                .state
+                .session(&sid)
+                .map(|s| s.status.is_over())
+                .unwrap_or(true)
+            {
                 let mut g = lock(&sh.active);
                 if g.as_ref().map(|a| a.id == sid).unwrap_or(false) {
                     *g = None;
                 }
             }
             // code 0: connection broke, no point answering.
-            if code == 0 { Err(Error::Io(std::io::ErrorKind::BrokenPipe.into())) } else { Ok((code, Vec::new())) }
+            if code == 0 {
+                Err(Error::Io(std::io::ErrorKind::BrokenPipe.into()))
+            } else {
+                Ok((code, Vec::new()))
+            }
         }
     }
 }

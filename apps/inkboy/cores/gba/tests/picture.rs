@@ -44,12 +44,18 @@ fn run_drawn(rom: &[u8], frames: u32, aside: bool) -> u64 {
 
 #[test]
 fn a_games_screen() {
-    assert_eq!(run(include_bytes!("picture/game.gba"), 300), 7719321699576277884);
+    assert_eq!(
+        run(include_bytes!("picture/game.gba"), 300),
+        7719321699576277884
+    );
 }
 
 #[test]
 fn every_register_at_random() {
-    assert_eq!(run(include_bytes!("picture/random.gba"), 1200), 730039901605448238);
+    assert_eq!(
+        run(include_bytes!("picture/random.gba"), 1200),
+        730039901605448238
+    );
 }
 
 /// The pictures of `rom`, every `nth` drawn, the rest only run.

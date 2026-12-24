@@ -24,10 +24,18 @@ impl Identity {
     }
 
     fn from_pems(cert_pem: String, key_pem: String) -> Result<Identity> {
-        let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes()).map_err(|e| Error::Tls(e.to_string()))?;
-        let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).map_err(|e| Error::Tls(e.to_string()))?;
+        let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes())
+            .map_err(|e| Error::Tls(e.to_string()))?;
+        let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
+            .map_err(|e| Error::Tls(e.to_string()))?;
         let fingerprint = fingerprint_of(cert.as_ref());
-        Ok(Identity { cert, key, fingerprint, cert_pem, key_pem })
+        Ok(Identity {
+            cert,
+            key,
+            fingerprint,
+            cert_pem,
+            key_pem,
+        })
     }
 
     /// Load `cert.pem`/`key.pem` from `dir`, generating and saving them when missing or unreadable.

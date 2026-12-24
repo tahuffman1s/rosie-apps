@@ -111,7 +111,12 @@ pub(crate) fn agent() -> ureq::Agent {
 }
 
 fn stem(game: &Game) -> Option<String> {
-    Some(Path::new(game.path.as_ref()?).file_stem()?.to_string_lossy().to_string())
+    Some(
+        Path::new(game.path.as_ref()?)
+            .file_stem()?
+            .to_string_lossy()
+            .to_string(),
+    )
 }
 
 /// The title in a game file's header, read from the file.
@@ -148,7 +153,16 @@ pub fn boxes(games: Vec<Game>, data: &Path, net: bool) -> Receiver<(String, Art)
                 let title = header_title(path);
                 // The box, where there is one.
                 for (kind, w, h) in [(Kind::Cover, 340, 380)] {
-                    let Some(art) = find(&dir, &game.key, &stem, &title, repos(game.color, game.advance), &[kind], now_s(), get) else {
+                    let Some(art) = find(
+                        &dir,
+                        &game.key,
+                        &stem,
+                        &title,
+                        repos(game.color, game.advance),
+                        &[kind],
+                        now_s(),
+                        get,
+                    ) else {
                         continue;
                     };
                     let small = match art {
@@ -178,9 +192,15 @@ pub fn shrink(img: &GreyImage, w: u32, h: u32) -> GreyImage {
     let (iw, ih) = (img.width as usize, img.height as usize);
     let mut pixels = Vec::with_capacity((nw * nh) as usize);
     for y in 0..nh as usize {
-        let (y0, y1) = (y * ih / nh as usize, ((y + 1) * ih / nh as usize).max(y * ih / nh as usize + 1));
+        let (y0, y1) = (
+            y * ih / nh as usize,
+            ((y + 1) * ih / nh as usize).max(y * ih / nh as usize + 1),
+        );
         for x in 0..nw as usize {
-            let (x0, x1) = (x * iw / nw as usize, ((x + 1) * iw / nw as usize).max(x * iw / nw as usize + 1));
+            let (x0, x1) = (
+                x * iw / nw as usize,
+                ((x + 1) * iw / nw as usize).max(x * iw / nw as usize + 1),
+            );
             let (mut sum, mut n) = (0u32, 0u32);
             for yy in y0..y1.min(ih) {
                 for xx in x0..x1.min(iw) {
@@ -191,7 +211,11 @@ pub fn shrink(img: &GreyImage, w: u32, h: u32) -> GreyImage {
             pixels.push((sum / n.max(1)) as u8);
         }
     }
-    GreyImage { width: nw, height: nh, pixels }
+    GreyImage {
+        width: nw,
+        height: nh,
+        pixels,
+    }
 }
 
 pub(crate) fn now_s() -> u64 {
@@ -355,7 +379,10 @@ fn names(dir: &Path, repo: &str, kind: Kind, now: u64, get: Get) -> Option<Vec<S
     let file = dir.join(format!("{repo}.{}.txt", kind.dir()));
     if let Ok(text) = std::fs::read_to_string(&file) {
         let mut lines = text.lines();
-        let at = lines.next().and_then(|l| l.parse::<u64>().ok()).unwrap_or(0);
+        let at = lines
+            .next()
+            .and_then(|l| l.parse::<u64>().ok())
+            .unwrap_or(0);
         if now.saturating_sub(at) < LIST_FOR_S {
             return Some(lines.map(str::to_string).collect());
         }
@@ -449,22 +476,24 @@ pub fn grey_png(bytes: &[u8]) -> Option<GreyImage> {
 /// A picture of the collection as greys on white. A logo loses the transparent space
 /// around it, so it fills the room it is given.
 fn decode(kind: Kind, bytes: &[u8]) -> Option<Art> {
-    let mut d = png::Decoder::new_with_limits(
-        std::io::Cursor::new(bytes),
-        png::Limits { bytes: 64 << 20 },
-    );
+    let mut d =
+        png::Decoder::new_with_limits(std::io::Cursor::new(bytes), png::Limits { bytes: 64 << 20 });
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().ok()?;
     let mut buf = vec![0u8; r.output_buffer_size()?];
     let info = r.next_frame(&mut buf).ok()?;
     let (w, h) = (info.width as usize, info.height as usize);
     let data = &buf[..info.buffer_size()];
-    let luma = |r: u8, g: u8, b: u8| ((r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000) as u8;
+    let luma =
+        |r: u8, g: u8, b: u8| ((r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000) as u8;
     // Grey and coverage of every pixel.
     let px: Vec<(u8, u8)> = match info.color_type {
         png::ColorType::Grayscale => data.iter().map(|v| (*v, 255)).collect(),
         png::ColorType::GrayscaleAlpha => data.chunks_exact(2).map(|p| (p[0], p[1])).collect(),
-        png::ColorType::Rgb => data.chunks_exact(3).map(|p| (luma(p[0], p[1], p[2]), 255)).collect(),
+        png::ColorType::Rgb => data
+            .chunks_exact(3)
+            .map(|p| (luma(p[0], p[1], p[2]), 255))
+            .collect(),
         png::ColorType::Rgba => data
             .chunks_exact(4)
             .map(|p| (luma(p[0], p[1], p[2]), p[3]))
@@ -546,8 +575,14 @@ mod tests {
     #[test]
     fn a_name_is_found_by_its_words() {
         let l = list();
-        assert_eq!(best(&l, "Pokemon Red"), Some("Pokemon - Red Version (USA, Europe) (SGB Enhanced)"));
-        assert_eq!(best(&l, "POKEMON RED"), Some("Pokemon - Red Version (USA, Europe) (SGB Enhanced)"));
+        assert_eq!(
+            best(&l, "Pokemon Red"),
+            Some("Pokemon - Red Version (USA, Europe) (SGB Enhanced)")
+        );
+        assert_eq!(
+            best(&l, "POKEMON RED"),
+            Some("Pokemon - Red Version (USA, Europe) (SGB Enhanced)")
+        );
         assert_eq!(best(&l, "tetris"), Some("Tetris (World)"));
         assert_eq!(best(&l, "Tetris 2"), Some("Tetris 2 (USA)"));
         assert_eq!(best(&l, "Pokemon Green"), None);
@@ -567,7 +602,10 @@ mod tests {
         let Some(Art::Logo(img)) = decode(Kind::Logo, &logo()) else {
             panic!("a logo")
         };
-        assert_eq!((img.width, img.height, img.pixels.clone()), (2, 1, vec![0, 0]));
+        assert_eq!(
+            (img.width, img.height, img.pixels.clone()),
+            (2, 1, vec![0, 0])
+        );
     }
 
     const L: [Kind; 2] = [Kind::Logo, Kind::Cover];
@@ -576,7 +614,11 @@ mod tests {
     fn the_shelf_gets_the_boxes_kept_without_the_net() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("art")).unwrap();
-        std::fs::write(d.path().join("art/a.gb.cover.png"), png_of(1, 1, &[0, 0, 0, 255])).unwrap();
+        std::fs::write(
+            d.path().join("art/a.gb.cover.png"),
+            png_of(1, 1, &[0, 0, 0, 255]),
+        )
+        .unwrap();
         let game = |key: &str| Game {
             path: Some(d.path().join(key)),
             name: key.into(),
@@ -584,7 +626,11 @@ mod tests {
             color: false,
             advance: false,
         };
-        let rx = boxes(vec![game("a.gb"), game("b.gb"), Game::practice()], d.path(), false);
+        let rx = boxes(
+            vec![game("a.gb"), game("b.gb"), Game::practice()],
+            d.path(),
+            false,
+        );
         let got: Vec<_> = rx.iter().collect();
         assert_eq!(got.len(), 1);
         assert!(matches!(&got[0], (k, Art::Cover(_)) if k == "a.gb"));
@@ -594,7 +640,11 @@ mod tests {
 
     #[test]
     fn a_picture_is_made_smaller_to_fit() {
-        let img = GreyImage { width: 4, height: 2, pixels: vec![0, 0, 255, 255, 0, 0, 255, 255] };
+        let img = GreyImage {
+            width: 4,
+            height: 2,
+            pixels: vec![0, 0, 255, 255, 0, 0, 255, 255],
+        };
         let s = shrink(&img, 2, 2);
         assert_eq!((s.width, s.height, s.pixels), (2, 1, vec![0, 255]));
         assert_eq!(shrink(&img, 10, 10).width, 4);
@@ -620,29 +670,97 @@ mod tests {
         };
         // Called by its No-Intro name: asked for straight away.
         let red = "Pokemon - Red Version (USA, Europe) (SGB Enhanced)";
-        assert!(matches!(find(d.path(), "a.gb", red, "", repos(false, false), &L, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(
+            find(
+                d.path(),
+                "a.gb",
+                red,
+                "",
+                repos(false, false),
+                &L,
+                2_000_000_000,
+                &get
+            ),
+            Some(Art::Logo(_))
+        ));
         assert_eq!(asked.borrow().len(), 1);
         // Kept: not asked again.
-        assert!(matches!(find(d.path(), "a.gb", red, "", repos(false, false), &L, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(
+            find(
+                d.path(),
+                "a.gb",
+                red,
+                "",
+                repos(false, false),
+                &L,
+                2_000_000_000,
+                &get
+            ),
+            Some(Art::Logo(_))
+        ));
         assert_eq!(asked.borrow().len(), 1);
 
         // Called otherwise: found in the list by its words.
         asked.borrow_mut().clear();
-        assert!(matches!(find(d.path(), "b.gb", "pokemon_red", "", repos(false, false), &L, 2_000_000_000, &get), Some(Art::Logo(_))));
+        assert!(matches!(
+            find(
+                d.path(),
+                "b.gb",
+                "pokemon_red",
+                "",
+                repos(false, false),
+                &L,
+                2_000_000_000,
+                &get
+            ),
+            Some(Art::Logo(_))
+        ));
         assert!(asked.borrow().iter().any(|u| u.ends_with("trees/abc")));
 
         // Nothing to be found: kept as such for a week (a box neither: the listing of
         // boxes is not there).
         asked.borrow_mut().clear();
-        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", repos(false, false), &L, 2_000_000_000, &get).is_none());
-        assert!(d.path().join("c.gb.logo.none").exists() && d.path().join("c.gb.cover.none").exists());
+        assert!(find(
+            d.path(),
+            "c.gb",
+            "My Homebrew",
+            "HOMEBREW",
+            repos(false, false),
+            &L,
+            2_000_000_000,
+            &get
+        )
+        .is_none());
+        assert!(
+            d.path().join("c.gb.logo.none").exists() && d.path().join("c.gb.cover.none").exists()
+        );
         let n = asked.borrow().len();
-        assert!(find(d.path(), "c.gb", "My Homebrew", "HOMEBREW", repos(false, false), &L, 2_000_100_000, &get).is_none());
+        assert!(find(
+            d.path(),
+            "c.gb",
+            "My Homebrew",
+            "HOMEBREW",
+            repos(false, false),
+            &L,
+            2_000_100_000,
+            &get
+        )
+        .is_none());
         assert_eq!(asked.borrow().len(), n, "not asked again within the week");
 
         // Offline: nothing is kept, so it is asked again next time.
         let offline = |_: &str, _: usize| -> Result<Vec<u8>, NetError> { Err(NetError::Offline) };
-        assert!(find(d.path(), "d.gb", "Tetris (World)", "", repos(false, false), &L, 2_000_000_000, &offline).is_none());
+        assert!(find(
+            d.path(),
+            "d.gb",
+            "Tetris (World)",
+            "",
+            repos(false, false),
+            &L,
+            2_000_000_000,
+            &offline
+        )
+        .is_none());
         assert!(!d.path().join("d.gb.logo.none").exists());
     }
 }

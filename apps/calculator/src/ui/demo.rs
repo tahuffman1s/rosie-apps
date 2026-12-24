@@ -54,7 +54,20 @@ pub fn keys(c: &mut Calc, s: &str) {
 
 /// A history of a few days' sums.
 fn history(c: &mut Calc) {
-    for s in ["12.5*4=", "1200+15%=", "[√]2)=", "2^10=", "365*24*60=", "19.99*3-5=", "[sin]30)+[cos]60)=", "100/7=", "6!=", "(3+4)*(5-2)=", "1/3=", "250-12%="] {
+    for s in [
+        "12.5*4=",
+        "1200+15%=",
+        "[√]2)=",
+        "2^10=",
+        "365*24*60=",
+        "19.99*3-5=",
+        "[sin]30)+[cos]60)=",
+        "100/7=",
+        "6!=",
+        "(3+4)*(5-2)=",
+        "1/3=",
+        "250-12%=",
+    ] {
         keys(c, s);
     }
 }
@@ -88,7 +101,11 @@ pub fn scene(env: &AppEnv, name: &str) -> CalcApp {
         }
         "history" | "history-2" | "confirm" => {
             history(c);
-            app.screen = if name == "confirm" { Screen::ConfirmClear } else { Screen::History };
+            app.screen = if name == "confirm" {
+                Screen::ConfirmClear
+            } else {
+                Screen::History
+            };
             if name == "history-2" {
                 app.page = 1;
             }
