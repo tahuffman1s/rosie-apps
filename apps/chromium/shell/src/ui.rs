@@ -228,6 +228,7 @@ impl Browser {
             size: css(self.settings.scale, PAGE_H),
             settings: &self.settings,
             blocked: BLOCKED,
+            version: &self.version,
         })?;
         self.screen = Some(screen);
         Ok(engine)
@@ -892,10 +893,21 @@ impl RosieApp for Browser {
                 self.relaunch();
             }
             Msg::Forget => {
-                self.page.forget_everything();
+                // The engine leaves first: it would write its cookies once more.
+                self.state = State::None;
+                for dir in ["profile", "cache"] {
+                    match std::fs::remove_dir_all(self.env.data.join(dir)) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            eprintln!("chromium: {dir}: {e}")
+                        }
+                        _ => {}
+                    }
+                }
+                self.launch();
+                self.view = View::Start;
                 self.notice = Some("Cookies, log-ins and saved pages are gone".into());
                 self.wake();
-                return self.leave();
+                return screen;
             }
             Msg::Download => {
                 if let Some(path) = self.page.download.take().and_then(|d| d.path) {
@@ -993,6 +1005,10 @@ impl RosieApp for Browser {
     }
 
     fn tick_every(&self) -> Option<Duration> {
+        if self.env.platform == "sim" && !self.scripted() {
+            // Always the same, or the script's `wait` would not take as long as it says.
+            return Some(BUSY);
+        }
         let busy = self.page.loading
             || Instant::now() < self.busy_until
             || matches!(self.state, State::Unpacking(..));

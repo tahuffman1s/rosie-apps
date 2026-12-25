@@ -96,3 +96,29 @@
    configs -= [ "//build/config/compiler:thinlto_optimize_default" ]
    configs += [ "//build/config/compiler:thinlto_optimize_max" ]
  
+--- a/headless/lib/browser/headless_browser_impl.cc
++++ b/headless/lib/browser/headless_browser_impl.cc
+@@ -64,7 +64,8 @@
+ namespace {
+ 
+ // Product name for building the default user agent string.
+-const char kHeadlessProductName[] = "HeadlessChrome";
++// eros: not "HeadlessChrome", which sites take for a robot; somebody is reading.
++const char kHeadlessProductName[] = "Chromium";
+ 
+ #if defined(HEADLESS_USE_PREFS)
+ const base::FilePath::CharType kLocalStateFilename[] =
+--- a/headless/lib/browser/headless_platform_delegate_aura.cc
++++ b/headless/lib/browser/headless_platform_delegate_aura.cc
+@@ -63,7 +63,10 @@
+   }
+ 
+   // Update RootWindow.
+-  web_contents->window_tree_host()->SetBoundsInPixels(bounds);
++  // eros: `bounds` are not pixels where there is a scale, and the compositor
++  // draws what is in its pixels only.
++  web_contents->window_tree_host()->SetBoundsInPixels(gfx::ScaleToRoundedRect(
++      bounds, web_contents->window_tree_host()->device_scale_factor()));
+ }
+ 
+ ui::Compositor* HeadlessPlatformDelegate::GetCompositor(

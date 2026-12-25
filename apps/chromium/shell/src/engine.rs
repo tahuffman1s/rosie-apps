@@ -27,6 +27,8 @@ pub struct Start<'a> {
     pub settings: &'a Settings,
     /// Hosts not to load from.
     pub blocked: &'a str,
+    /// The engine's version.
+    pub version: &'a str,
 }
 
 /// The engine's arguments.
@@ -70,6 +72,7 @@ pub fn arguments(s: &Start) -> Vec<String> {
     );
     a.push("--enable-features=NetworkServiceInProcess2".into());
     a.push(format!("--eros-screen={}", s.screen.display()));
+    a.push(format!("--user-agent={}", crate::page::agent(s.version)));
     a.push(format!(
         "--user-data-dir={}",
         s.data.join("profile").display()
@@ -107,6 +110,8 @@ pub struct Engine {
     child: Child,
     to: Option<File>,
     from: Receiver<Value>,
+    /// `EROS_CHROMIUM_TRACE` is set: write down what is said.
+    trace: bool,
 }
 
 impl Engine {
@@ -164,10 +169,14 @@ impl Engine {
             child,
             to: Some(to),
             from,
+            trace: std::env::var_os("EROS_CHROMIUM_TRACE").is_some(),
         })
     }
 
     pub fn send(&mut self, message: &str) {
+        if self.trace {
+            eprintln!("> {message}");
+        }
         if let Some(to) = &mut self.to {
             let mut b = Vec::with_capacity(message.len() + 1);
             b.extend_from_slice(message.as_bytes());
@@ -181,7 +190,12 @@ impl Engine {
 
     pub fn hear(&mut self) -> Heard {
         match self.from.try_recv() {
-            Ok(v) => Heard::Message(v),
+            Ok(v) => {
+                if self.trace {
+                    eprintln!("< {v}");
+                }
+                Heard::Message(v)
+            }
             Err(TryRecvError::Empty) => Heard::Nothing,
             Err(TryRecvError::Disconnected) => Heard::End,
         }
@@ -219,6 +233,7 @@ mod tests {
             size: (550, 693),
             settings,
             blocked: "# ads\nads.test  # one\n\n",
+            version: "159.0.8154.112",
         }
     }
 

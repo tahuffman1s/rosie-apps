@@ -274,19 +274,6 @@ impl Page {
         }
     }
 
-    pub fn forget_everything(&mut self) {
-        self.tell(
-            "Storage.clearDataForOrigin",
-            json!({"origin": "*", "storageTypes": "all"}),
-        );
-        self.tell("Network.clearBrowserCookies", json!({}));
-        self.tell("Network.clearBrowserCache", json!({}));
-    }
-
-    pub fn quit(&mut self) {
-        self.tell("Browser.close", json!({}));
-    }
-
     // ---------------------------------------------------------------- said by the engine
 
     pub fn heard(&mut self, m: &Value) -> Changed {
@@ -331,6 +318,8 @@ impl Page {
                     std::mem::replace(&mut self.loading, method == "Page.frameStartedLoading");
                 if was && !self.loading {
                     self.ask_place();
+                    // Asked at the start of a page it may still be that of the one before.
+                    self.ask(Want::History, "Page.getNavigationHistory", json!({}));
                 }
                 Changed {
                     bars: was != self.loading,
@@ -589,13 +578,20 @@ impl Page {
     }
 }
 
+/// The user agent, also for the engine's command line: what a page asks for before the
+/// override below is there goes out with that one.
+pub fn agent(version: &str) -> String {
+    let major = version.split('.').next().unwrap_or("0");
+    format!("Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Mobile Safari/537.36")
+}
+
 /// Chromium by its own name. The engine would call itself "HeadlessChrome", which many
 /// sites turn away as a robot; somebody is reading here.
 fn user_agent(version: &str) -> Value {
     let major = version.split('.').next().unwrap_or("0");
     let brands = |v: &str| json!([{"brand": "Chromium", "version": v}, {"brand": "Not=A?Brand", "version": "24"}]);
     json!({
-        "userAgent": format!("Mozilla/5.0 (X11; Linux armv7l) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Mobile Safari/537.36"),
+        "userAgent": agent(version),
         "userAgentMetadata": {
             "brands": brands(major), "fullVersionList": brands(version), "platform": "Linux", "platformVersion": "",
             "architecture": "arm", "model": "", "mobile": true, "bitness": "32", "wow64": false
