@@ -23,6 +23,7 @@ apps from this repository's signed release index and installs the ones you pick.
 | [Inkboy](apps/inkboy/README.md) | `eros.inkboy` | Plays your own Game Boy and Game Boy Color game files: buttons on the screen that can be held, the place in a game kept by itself, three save slots, fast forward, and a picture drawn quickly while it moves and in clean greys when it stands still; comes with a practice room and no games; no sound |
 | [Wiki](apps/wiki/README.md) | `eros.wiki` | Wikipedia without a connection: downloads editions from Kiwix (Wikipedia and its sister projects, many languages; resumable, checksum-checked) and reads the ZIM files itself, with articles set natively in pages (tables, pictures, links), search by title, contents and history |
 | [NetSurf](apps/netsurf/README.md) | `eros.netsurf` | Web browser: NetSurf 3.11 (GPL-2.0, a separate C program) with a screen and touch backend for eros; pages turn instead of scrolling |
+| [Chromium](apps/chromium/README.md) | `eros.chromium` | Web browser: upstream Chromium's own engine, cut down for the reader (software drawing, no video, no printing, eight pictures a second), in Rosie's frame with her keyboard, the page drawn through Tusche; can be the app that opens links; follows upstream's stable releases by itself (a daily job builds, tries and publishes each) |
 | [Calculator](apps/calculator/README.md) | `eros.calculator` | Basic and scientific calculator: the answer shown as you type, usual precedence, per cent as on a desk calculator, trigonometry in degrees or radians, powers, roots, logarithms, factorials, a history of 100 calculations to reuse answers from, USB keyboard; no network |
 | [Inkfiend](apps/inkfiend/README.md) | `eros.inkfiend` | The Doom engine (doomgeneric, GPL-2.0) in black and white dots made for the panel: plays WAD files you provide, or Freedoom (a free game for the engine, fetched on request); buttons on the screen that can be held, page keys fire and use, USB keyboard, the game's own saves; comes with no game data; no sound |
 | [Inkblade](apps/inkblade/README.md) | `eros.inkblade` | A 3D sword-fighting game played with a pen: draw a line on the island and the knight of ink runs it, cutting what it crosses, while time nearly stands still; draw a ring and that piece of the paper falls out for good; turn the page with the page keys and fight on its back; its own renderer in black and white dots, 25 pictures a second; runs kept between floors; no network, no sound |
@@ -41,6 +42,8 @@ Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
   the dot renderer Inkboy, Inkfiend and Inkblade draw through (greys as dots, tiles, and the
   pacing of what goes to the panel). Tusche is declared once in the root `Cargo.toml`, pinned to a
   commit.
+- `apps/chromium/`: Chromium's engine, built from upstream's source by its own workflow, and
+  the app around it, a crate in `shell/` ([apps/chromium/README.md](apps/chromium/README.md)).
 - `apps/netsurf/`, `apps/koreader/`: not crates. Each has a `build.sh` that leaves its binary and
   a `<name>.files/` folder for the package; KOReader is not compiled at all but taken from
   upstream's release ([apps/koreader/README.md](apps/koreader/README.md)).
@@ -49,6 +52,8 @@ Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
   packages, signs the index and publishes a release on a `v*` tag. See [docs/release.md](docs/release.md).
 - `.github/workflows/koreader.yml`: every day, moves the KOReader app to upstream's latest release
   if it builds and passes its smoke test, and starts the release workflow.
+- `.github/workflows/chromium.yml`: the same for Chromium's stable releases; it builds the
+  engine in stages (`chromium-stage.yml`) and keeps it as a pre-release.
 
 The app format and SDK are described in Rosie's `docs/apps.md`. The `rosie-app` and
 `rosie-update` dependencies are declared once in the root `Cargo.toml` (path for local work, git

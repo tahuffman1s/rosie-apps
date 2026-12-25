@@ -1,8 +1,9 @@
 # Builds every app static for the device, packages it and writes the index. Publishes a signed
 # GitHub release on a push to main that changes an app's version (the next v* tag is created
 # with the release) and on a pushed v* tag. The koreader workflow starts it the same way
-# (`release: true`) after it has moved the KOReader app to a new upstream release: a push made
-# by a workflow starts no workflow by itself. See docs/release.md.
+# (`release: true`) after it has moved the KOReader app to a new upstream release, and so does
+# the chromium workflow: a push made by a workflow starts no workflow by itself. See
+# docs/release.md.
 name: release
 
 on:
@@ -164,6 +165,13 @@ jobs:
           name: koreader-smoke
           path: ${{ runner.temp }}/koreader-smoke/
           if-no-files-found: ignore
+
+      # Chromium's engine is built by the chromium workflow and kept as a release of its own;
+      # here it is only fetched (checked by sha256) and packed with its app, see
+      # apps/chromium/README.md. Without app.toml there is no engine yet, and no app.
+      - name: Build Chromium for the device
+        if: hashFiles('apps/chromium/app.toml') != ''
+        run: RUST_TARGET="$TARGET" apps/chromium/build.sh
 
       - name: Check the binaries are static
         run: |

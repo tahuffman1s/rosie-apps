@@ -24,6 +24,7 @@ members = [
     "apps/inkfiend",
     "apps/inkblade",
     "apps/inkcadet",
+    "apps/chromium/shell",
     "crates/tusche-rosie",
     "xtask",
 ]

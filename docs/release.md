@@ -33,6 +33,17 @@ fails and tries again the next day. Details: [apps/koreader/README.md](../apps/k
 Started by hand without `release: true`, the release workflow builds and tests without releasing,
 as before.
 
+## Chromium: an engine built apart
+
+The Chromium app (`apps/chromium`) follows upstream's stable releases in the same way, by
+`.github/workflows/chromium.yml`. Its engine takes hours to build, so that workflow builds it
+in stages and keeps it as a pre-release of this repository
+(`chromium-engine-<version>-<n>`); `apps/chromium/upstream.env` has its sha256 sum, and the
+release workflow only fetches it. Pre-releases do not count as the latest release, so the
+store's index stays where it is. Until the workflow has run once there is no
+`apps/chromium/app.toml`, and the release workflow leaves the app out. Details:
+[apps/chromium/README.md](../apps/chromium/README.md).
+
 ## Package layout
 
 `dist/<id>-<version>.tar.gz`, a gzip tar built by Rosie's `store::pack` (files at the top level, sorted, mtime 0; the exec is 0755). Layout, per `rosie/docs/apps.md`: `app.toml` (`id` like `eros.<name>`, `exec = "bin/<name>"`), `icon.svg` (or `.png`), and the binary at the `exec` path. `xtask package` stages each app and packs it:
