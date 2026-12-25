@@ -9,6 +9,10 @@ on:
       stage:
         type: number
         required: true
+      after:
+        description: "The stage whose tree it goes on with; 0: none"
+        type: number
+        default: 0
       last:
         description: "The engine has to be finished by this one; it is tried and packed"
         type: boolean
@@ -44,13 +48,13 @@ jobs:
           df -h / /mnt
 
       - uses: actions/download-artifact@v4
-        if: inputs.stage > 1
+        if: inputs.after > 0
         with:
-          name: chromium-tree-${{ inputs.stage - 1 }}
+          name: chromium-tree-${{ inputs.after }}
           path: ${{ runner.temp }}/tree
 
       - name: Take over the tree
-        if: inputs.stage > 1
+        if: inputs.after > 0
         run: |
           set -eu
           zstd -dc -T0 "$RUNNER_TEMP/tree/tree.tar.zst" | tar -C "$CHROMIUM_WORK" -xf -

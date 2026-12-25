@@ -75,19 +75,19 @@ jobs:
   stage2:
     needs: stage1
     uses: ./.github/workflows/chromium-stage.yml
-    with: { stage: 2 }
+    with: { stage: 2, after: 1 }
   stage3:
     needs: stage2
     uses: ./.github/workflows/chromium-stage.yml
-    with: { stage: 3 }
+    with: { stage: 3, after: 2 }
   stage4:
     needs: stage3
     uses: ./.github/workflows/chromium-stage.yml
-    with: { stage: 4 }
+    with: { stage: 4, after: 3 }
   stage5:
     needs: stage4
     uses: ./.github/workflows/chromium-stage.yml
-    with: { stage: 5, last: true }
+    with: { stage: 5, after: 4, last: true }
 
   publish:
     needs: [track, stage5]
