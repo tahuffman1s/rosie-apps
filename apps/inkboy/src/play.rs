@@ -648,6 +648,15 @@ impl Session {
         self.writer.flush();
     }
 
+    /// A slot locked, or free again: nothing is saved over a locked one.
+    pub fn toggle_lock(&mut self, n: usize) {
+        if let Some(l) = self.meta.locked.get_mut(n) {
+            *l = !*l;
+            self.put_meta();
+            self.writer.flush();
+        }
+    }
+
     pub fn load_slot(&mut self, n: usize) -> Result<(), String> {
         self.writer.flush();
         let state = std::fs::read(self.saves.slot(n)).map_err(|_| "EMPTY".to_string())?;

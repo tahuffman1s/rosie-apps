@@ -1,0 +1,3 @@
+# INKBOY_DEMO=options-console
+wait 10
+wait 500

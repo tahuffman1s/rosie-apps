@@ -23,6 +23,12 @@ fn run(root: &Path, script: &str) -> i32 {
         "ROSIE_BOOKS" => Some(format!("{r}/books")),
         _ => None,
     });
+    // A console that was started before: its first questions are not asked again.
+    let settings = root.join("data/settings.json");
+    if !settings.exists() {
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(&settings, "{}").unwrap();
+    }
     let (p, h) = headless_in(root);
     h.borrow_mut().script = parse_script(script).unwrap();
     run_with(InkApp::from_env(&env), p, env).unwrap()
@@ -31,18 +37,19 @@ fn run(root: &Path, script: &str) -> i32 {
 #[test]
 fn the_buttons_go_to_the_left_hand() {
     let d = tempfile::tempdir().unwrap();
-    // SELECT, down to CONTROLS and into it, down to its last row, HAND: LEFT. Back to the
-    // shelf (a keyboard's Z is B), and A, now on the left, starts the game.
-    let (boot, select, down, a, b) = (
+    // SELECT, the BUTTONS page by its tab, down to its last row, LEFT-HANDED, and on.
+    // Back to the shelf (a keyboard's Z is B), and A, now on the left, starts the game.
+    let (boot, select, tab, down, a, b) = (
         "wait 10\nwait 100\nwait 1800\n",
         "tap 350 1148\n",
+        "tap 329 214\n",
         "tap 190 1100\n",
         "tap 712 948\n",
         "typed 44 -\n",
     );
     let script = format!(
-        "{boot}{select}{down}{down}{down}{a}{}{a}wait 200\n{b}{b}wait 200\ntap 113 948\nwait 2300\nwait 500\nkey home\n",
-        down.repeat(7)
+        "{boot}{select}{tab}{}{a}wait 200\n{b}wait 200\ntap 113 948\nwait 2900\nwait 500\nkey home\n",
+        down.repeat(5)
     );
     assert_eq!(run(d.path(), &script), 0);
     assert!(Settings::load(&d.path().join("data")).lefty);

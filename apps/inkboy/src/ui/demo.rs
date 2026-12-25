@@ -197,6 +197,18 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         plant_games(&env.books);
     }
     let mut con = Console::from_env(env);
+    con.settings.greeted = name != "hello";
+    // INKBOY_DEMO_FRAME: a sharp picture in that frame; INKBOY_DEMO_SHELL: that body.
+    let number = |var: &str| std::env::var(var).ok().and_then(|v| v.parse::<u8>().ok());
+    if let Some(frame) = number("INKBOY_DEMO_FRAME") {
+        con.settings.sharp = true;
+        con.settings.frame = frame;
+    }
+    if let Some(shell) = number("INKBOY_DEMO_SHELL") {
+        con.settings.secret = true;
+        con.settings.shell = shell;
+    }
+    con.apply_options();
     con.mode = Mode::Shelf;
     if name == "empty" {
         return InkApp::with(con);
@@ -239,6 +251,22 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
     );
     con.settings.last = Some("Lantern Cove (World).gbc".into());
     con.rescan();
+    if name == "hello" {
+        con.go(Mode::Hello(0));
+        return InkApp::with(con);
+    }
+    if name == "card" {
+        for d in [0, 1, 2, 4, 5, 8, 9, 10, 13] {
+            con.settings.days.insert(now / 86_400 - d);
+        }
+        con.settings.since = now - 86_400 * 40;
+        con.go(Mode::Card);
+        return InkApp::with(con);
+    }
+    if name == "doodle" {
+        con.go(Mode::Doodle);
+        return InkApp::with(con);
+    }
     if name == "boot" {
         con.mode = Mode::Boot;
         return InkApp::with(con);
@@ -306,6 +334,8 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
         "cheats" => Mode::Cheats,
         "achievements" => Mode::Achievements,
         "popup" => Mode::Play,
+        "notice" => Mode::Notice,
+        "album" => Mode::Album(0),
         _ => Mode::Menu,
     });
     if matches!(name, "achievements" | "popup") {
@@ -325,6 +355,22 @@ pub fn scene(env: &AppEnv, name: &str) -> InkApp {
             foot: "+10 POINTS".into(),
             badge: Some(badge(&BADGES[1])),
         });
+    }
+    if name == "poster" {
+        con.poster = true;
+    }
+    if name == "album" {
+        // Three screenshots taken along the way.
+        let _ = std::fs::remove_dir_all(env.books.join("Screenshots"));
+        if let Some(s) = con.session.as_mut() {
+            for _ in 0..3 {
+                for _ in 0..50 {
+                    s.step(button::LEFT | button::DOWN, true);
+                }
+                let _ = s.screenshot(&env.books);
+            }
+        }
+        con.find_album();
     }
     if matches!(name, "login" | "phone") {
         con.sim = true;

@@ -27,14 +27,10 @@ use crate::meta;
 use crate::pad::{self, Hit, Led};
 use crate::phone;
 use crate::pixel;
-use crate::play::{
-    pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, REWIND_FRAMES, TILE,
-};
+use crate::play::{pressed, typed_button, Pace, Pic, Session, Show, FRAME_US, KEYS, TILE};
 use crate::popup::{self, Popup};
 use crate::retro;
-use crate::shelf::{
-    self, Game, Meta, Own, Saves, Settings, IDLES, REFRESHES, REWINDS, SLOTS, SPEEDS,
-};
+use crate::shelf::{self, Game, Meta, Own, Saves, Settings, SLOTS, SPEEDS};
 use rosie_app::rosie_ui::theme::{INK, PAPER};
 
 /// (With no button touched for the options' PAUSE AFTER the game is paused, to spare the
@@ -45,133 +41,12 @@ const SLIDE_MS: u64 = SLIDE_STEPS * SLIDE_STEP_MS;
 /// It goes in steps a little apart: each step is drawn whole on the panel before the next
 /// (a tile changes at most every 120 ms), so no box is ever drawn half in one place and
 /// half in the next.
-/// Marks a row's value in `list` as a slider at a step (the number after it).
-const SLIDER: &str = "\u{1}";
-
-/// What a row that opens a page of the options shows for its value.
-const OPENS: &str = "\u{25b6}";
-
-/// The options are a short first page, each of its rows opening a page of a few options
-/// that belong together: nothing is more than two presses away, and no page is so long
-/// that the eye has to look for a row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    Top,
-    /// The games on the shelf: their order, the one in the middle.
-    Shelf,
-    /// How a game's picture looks.
-    Picture,
-    /// How smoothly it moves and how fast it runs.
-    Speed,
-    /// The buttons.
-    Controls,
-    /// How the console runs, and the player's name.
-    System,
-    /// What has been played, added up: only to read.
-    Records,
-}
-
-impl Page {
-    fn name(self) -> &'static str {
-        match self {
-            Page::Top => "OPTIONS",
-            Page::Shelf => "SHELF",
-            Page::Picture => "PICTURE",
-            Page::Speed => "SPEED",
-            Page::Controls => "CONTROLS",
-            Page::System => "SYSTEM",
-            Page::Records => "RECORDS",
-        }
-    }
-
-    fn named(name: &str) -> Option<Page> {
-        [
-            Page::Shelf,
-            Page::Picture,
-            Page::Speed,
-            Page::Controls,
-            Page::System,
-            Page::Records,
-        ]
-        .into_iter()
-        .find(|p| p.name() == name)
-    }
-}
-/// What an option does, told under the options when it is chosen: at most three lines.
-const HELP_LINES: usize = 3;
-/// A line of it is this high, a letter this wide (screen dots), and the room it takes.
-const HELP_LINE: i32 = 22;
-const HELP_LETTER: i32 = 14;
-const HELP_H: i32 = HELP_LINES as i32 * HELP_LINE + 18;
-
-/// What the option called `name` does, in a few words.
-pub fn help(name: &str) -> &'static str {
-    match name {
-        // The pages.
-        "SHELF" => "THE GAMES ON THE SHELF: THEIR ORDER, THEIR ART, YOUR FAVOURITES.",
-        "PICTURE" => "HOW A GAME LOOKS: HOW DARK, HOW MANY GREYS, HOW LARGE.",
-        "SPEED" => "HOW SMOOTHLY A GAME MOVES AND HOW FAST IT RUNS.",
-        "CONTROLS" => "THE BUTTONS: TURBO, THE PAGE KEYS, WHICH HAND.",
-        "SYSTEM" => "ACHIEVEMENTS, THE REWIND, PAUSING BY ITSELF.",
-        "RECORDS" => "WHAT HAS BEEN PLAYED, AND FOR HOW LONG.",
-        "THIS GAME" => "OWN: THIS GAME HAS OPTIONS OF ITS OWN. CHOOSE IT TO GIVE THEM UP FOR THE ONES ALL GAMES HAVE.",
-        "ALBUM" => "THE SCREENSHOTS THE CAMERA KEY TOOK.",
-        "POWER OFF" => "LEAVES INKBOY.",
-        // The picture.
-        "SHADES" => "HOW DARK THE PICTURE IS. LEFT AND RIGHT CHANGE IT.",
-        "GREYS" => "8: MORE SHADES, A FINER PICTURE. 4: FEWER AND BOLDER, AS ON THE FIRST GAME BOY.",
-        "CONTRAST" => "HOW MUCH OF THE LIGHT AND DARK BECOMES PLAIN WHITE AND BLACK. STRONG IS CLEAREST WHILE MOVING.",
-        "SIZE" => "FULL: AS WIDE AS THE SCREEN. SHARP: SMALLER, EVERY DOT THE SAME SIZE, AND QUICKER TO SHOW.",
-        "MOVING IN" => "DOTS: BLACK AND WHITE, THE QUICKEST. 4 GREYS: REAL GREYS WHILE MOVING, SLOWER, MAY LEAVE SHADOWS.",
-        "REFRESH" => "THE WHOLE SCREEN IS CLEANED THIS OFTEN WHILE PLAYING, WITH A FLASH. OFF: NEVER.",
-        "RESET" => "PUTS THE OPTIONS OF THIS PAGE BACK AS THEY CAME: THE BEST PICTURE THAT STILL RUNS AT FULL SPEED.",
-        // Speed.
-        "MOTION" => "QUICK: 30 PICTURES A SECOND, THE SMOOTHEST. STEADY: FEWER, CALMER. BY SPEED: HOLDS BACK WHAT MOVES FAST.",
-        "DIRECT DRIVE" => "ON: DOTS START TO TURN AT ONCE, HALF THE DELAY. OFF: SLOWER TO SHOW, A LITTLE CLEANER.",
-        "RUN AHEAD" => "SHOWS THE GAME A FEW PICTURES EARLY TO HIDE THE DELAY OF THE SCREEN. COSTS SPEED: OFF IS QUICKEST.",
-        "LINES" => "ALL: THE WHOLE PICTURE. HALF: EVERY OTHER LINE, DRAWN TWICE. ROUGHER, BUT QUICKER.",
-        "ACCURACY" => "ACCURATE: AS THE CONSOLE. FAST: QUICKER, BUT A GAME THAT MINDS ITS TIMING MAY GO WRONG.",
-        "WAIT STATES" => "NORMAL: AS THE CONSOLE. NONE: BUSY MOMENTS SLOW DOWN LESS, AND THE READER WORKS HARDER.",
-        "SPEED SHOWN" => "HOW FAST THE GAME RUNS, IN A CORNER OF ITS PICTURE. 100% IS FULL SPEED.",
-        // The system.
-        "RECOMPILER" => "ON: THE QUICKEST. OFF AND CHECKED ARE MUCH SLOWER, AND ONLY FOR FINDING A FAULT.",
-        "ACHIEVEMENTS" => "YOUR RETROACHIEVEMENTS NAME. CHOOSE IT TO LOG IN OR OUT.",
-        "PAUSE AFTER" => "A GAME LEFT ALONE PAUSES ITSELF AFTER THIS LONG.",
-        "REWIND" => "HOW FAR BACK THE REWIND GOES. OFF SAVES A LITTLE SPEED.",
-        "HOURS PLAYED" => "TELLS YOU WHEN A ROUND NUMBER OF HOURS HAS BEEN PLAYED.",
-        // The controls.
-        "FAST SPEED" => "HOW MANY TIMES ITS SPEED A GAME RUNS WITH FAST FORWARD ON.",
-        "TURBO A" | "TURBO B" => "ON: THE BUTTON HELD PRESSES AGAIN AND AGAIN, 15 TIMES A SECOND.",
-        "PAGE KEYS" => "ON: THE PAGE KEYS OF THE READER PRESS A AND B.",
-        "FAST KEY" => "TAP: FAST FORWARD IS SWITCHED ON AND OFF. HOLD: IT IS ON WHILE THE KEY IS HELD.",
-        "REWIND KEY" => "TAP: OPENS THE REWIND. HOLD: GOES BACK FOR AS LONG AS THE KEY IS HELD.",
-        "A AND B" => "SWAPPED: THE A BUTTON PRESSES B, AND B PRESSES A.",
-        "HAND" => "LEFT: THE DIRECTIONS ON THE RIGHT, A AND B ON THE LEFT.",
-        // The shelf.
-        "SORT" => "THE ORDER OF THE GAMES ON THE SHELF.",
-        "GAME ART" => "ON: THE ART OF A GAME IS FETCHED FROM THE INTERNET AND SHOWN ON THE SHELF.",
-        "FAVOURITE" => "A FAVOURITE COMES FIRST ON THE SHELF.",
-        "GAME INFO" => "WHAT IS KNOWN OF THE GAME IN THE MIDDLE OF THE SHELF.",
-        "FIND GAMES" => "LOOKS THROUGH THE BOOKS FOLDER FOR GAMES AGAIN.",
-        "SURPRISE ME" => "TURNS THE SHELF TO A GAME AT RANDOM.",
-        _ => "",
-    }
-}
-
-/// `text` in lines of at most `width` letters, broken between words.
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-    for word in text.split_whitespace() {
-        match lines.last_mut() {
-            Some(l) if l.chars().count() + 1 + word.chars().count() <= width => {
-                l.push(' ');
-                l.push_str(word);
-            }
-            _ => lines.push(word.to_string()),
-        }
-    }
-    lines
-}
+mod extras;
+mod keepsakes;
+mod options;
+mod shelves;
+mod widgets;
+pub use options::{help, wrap, Page};
 
 /// How long the rewind's effect shows after a step back, and how often it changes (ms).
 const SCRUB_MS: u64 = 600;
@@ -180,6 +55,10 @@ const SLIDE_STEPS: u64 = 4;
 const SLIDE_STEP_MS: u64 = 130;
 /// Switching on: the light, then the name coming down, then the shelf (ms).
 const BOOT_MS: u64 = 1700;
+/// A game slower than nine tenths of its speed for this long (us) is offered SPEEDY.
+const SLOW_US: u64 = 20_000_000;
+/// The power light says the battery is low from this much of it left (percent).
+const LOW_BATTERY: u8 = 15;
 /// A game starts with the same intro as the console (as long, [`BOOT_MS`]); a colour
 /// game's lasts this long, while "COLOR" comes in.
 const START_MS: u64 = 2100;
@@ -235,6 +114,14 @@ pub enum Mode {
     Login,
     /// The screenshots taken, one at a time: the one shown (the newest is the first).
     Album(usize),
+    /// The questions of the first start: which one.
+    Hello(u8),
+    /// A game that runs slowly: whether it should be made quicker.
+    Notice,
+    /// What has been played, as a card.
+    Card,
+    /// A frame of the player's own, being drawn with a finger.
+    Doodle,
 }
 
 /// What the player asked for.
@@ -273,8 +160,16 @@ enum Target {
     Row(usize),
     /// The rewind's bar: the moment under the finger.
     Bar,
-    /// A step of the SHADES slider.
+    /// A step of the DARKNESS slider.
     Shade(u8),
+    /// A page of the options.
+    Tab(usize),
+    /// An order of the shelf.
+    Sort(shelf::Sort),
+    /// A spine under the shelf: the box at this place of it.
+    Jump(usize),
+    /// A choice of a row of the options: the row, the choice.
+    Pick(usize, usize),
     /// A key of the login grid.
     Key(usize),
     /// A field of the login: the name (0) or the password.
@@ -365,7 +260,6 @@ pub struct Console {
     /// The one of them last shown, read from its file.
     album_img: Option<(usize, GreyImage)>,
     /// The RECORDS page's rows, added up when it is opened.
-    records: Vec<(&'static str, String)>,
     /// Whole hours the open game had been played when last looked at: a round number
     /// reached while playing is told (see [`MILESTONES`]).
     hours: u64,
@@ -373,6 +267,37 @@ pub struct Console {
     code: usize,
     /// The console's front is to be drawn again (the buttons moved to the other hand).
     pub redraw_front: bool,
+    /// While a game is open: whether what the options change is kept for it alone.
+    own: bool,
+    /// The button last pressed in the options, for the little console of BUTTONS.
+    pressed: u16,
+    /// How long every game together has been played (s), added up with the shelf.
+    total_s: u64,
+    /// What is in the middle of the shelf (`at` is its game, when it is one), and which
+    /// shelf of the bookcase is shown.
+    item: shelves::Item,
+    row: usize,
+    /// A direction held on the shelf: which, for how many boxes, and when last (ms).
+    run: (i32, u32, u64),
+    /// The pictures of the moments games were left at (by key), as they are read.
+    moments: HashMap<String, Option<Vec<u8>>>,
+    /// A game was chosen: its box goes down into the shelf, since when (ms).
+    sinking: Option<u64>,
+    /// How far the reader's clock is from UTC (s).
+    pub utc_offset: i64,
+    /// When each screenshot of the album was taken, and those read from their files.
+    album_when: Vec<i64>,
+    album_imgs: Vec<(usize, GreyImage)>,
+    /// The album shows one screenshot as large as fits, not the strip.
+    album_full: bool,
+    /// The reader's battery is nearly empty: the power light says so.
+    pub low_battery: bool,
+    /// This start is one of the rare ones with more sparkles.
+    pub rare: bool,
+    /// The reader goes to sleep: the screen is the poster of the game left.
+    pub poster: bool,
+    /// The frame the player draws (see `pad::set_doodle`).
+    doodle: Vec<u8>,
 }
 
 /// Hours played of a game that are told with a box over it as they are reached.
@@ -391,11 +316,6 @@ const CODE: [Act; 10] = [
     Act::B,
     Act::A,
 ];
-
-/// The choice after `now` in `all`, round to the first again.
-fn after(all: &[u32], now: u32) -> u32 {
-    all[(all.iter().position(|v| *v == now).map_or(0, |i| i + 1)) % all.len()]
-}
 
 fn now_label(then: i64, now: i64) -> String {
     let ago = (now - then).max(0);
@@ -423,10 +343,6 @@ struct LoginForm {
     server: Option<phone::Server>,
     url: Option<String>,
 }
-
-/// Where the achievements' rows start, and how tall each is (dots).
-const CHEEVOS_TOP: i32 = 112;
-const CHEEVO_ROW: i32 = 86;
 
 /// Where the cheats' rows start, and how tall each is (dots).
 const CHEATS_TOP: i32 = 98;
@@ -472,7 +388,7 @@ impl Console {
                 s
             },
             shelf_options: None,
-            page: Page::Top,
+            page: Page::Picture,
             games: Vec::new(),
             at: 0,
             mode: Mode::Boot,
@@ -497,10 +413,25 @@ impl Console {
             popups: VecDeque::new(),
             album: Vec::new(),
             album_img: None,
-            records: Vec::new(),
             hours: 0,
             code: 0,
             redraw_front: false,
+            own: false,
+            pressed: 0,
+            total_s: 0,
+            item: shelves::Item::Game(0),
+            row: 0,
+            run: (0, 0, 0),
+            moments: HashMap::new(),
+            sinking: None,
+            utc_offset: 0,
+            album_when: Vec::new(),
+            album_imgs: Vec::new(),
+            album_full: false,
+            low_battery: false,
+            rare: false,
+            poster: false,
+            doodle: Vec::new(),
             form: LoginForm::default(),
             login_rx: None,
             sim: false,
@@ -519,7 +450,10 @@ impl Console {
     /// The games on the reader; the shelf at the game played last.
     pub fn rescan(&mut self) {
         self.games = shelf::scan(&self.books);
+        // The room that comes with the console is always there to play.
+        self.games.push(Game::practice());
         self.metas.clear();
+        self.moments.clear();
         self.order();
         self.at = self
             .settings
@@ -529,6 +463,10 @@ impl Console {
             .unwrap_or(0);
         self.boxes_rx = None;
         self.boxes_asked = false;
+        self.item = shelves::Item::Game(self.at);
+        self.row = usize::MAX;
+        self.place();
+        self.find_album();
     }
 
     /// The shelf put in the order asked for, the game in the middle kept there.
@@ -549,10 +487,16 @@ impl Console {
         if let Some(k) = keep {
             self.at = self.games.iter().position(|g| g.key == k).unwrap_or(0);
         }
+        self.total_s = metas.values().map(|m| m.seconds).sum();
+        self.place();
     }
 
     /// The options written down: a game's own while it is open (see [`Own`]).
     fn save_settings(&mut self) {
+        // What a game's options change is every game's, unless it is kept for it alone.
+        if self.session.is_some() && !self.own {
+            self.shelf_options = Some(Own::of(&self.settings));
+        }
         let game = self
             .session
             .as_ref()
@@ -562,7 +506,7 @@ impl Console {
     }
 
     /// The recompiler and the shades as the options have them now.
-    fn apply_options(&self) {
+    pub fn apply_options(&self) {
         crate::machine::set_recompile(self.settings.recompile, self.settings.recompile_check);
         crate::machine::set_tuning(
             self.settings.fast,
@@ -574,6 +518,8 @@ impl Console {
         crate::machine::set_contrast(self.settings.contrast);
         crate::play::set_rewind(self.settings.rewind_s);
         pad::set_sharp(self.settings.sharp);
+        pad::set_frame(self.settings.frame);
+        pad::set_shell((self.settings.shell as usize).min(self.shells().len() - 1) as u8);
         pad::set_lefty(self.settings.lefty);
         pad::set_four(self.settings.four_greys);
         crate::play::set_motion(
@@ -616,14 +562,22 @@ impl Console {
                 self.session = Some(s);
                 // Its own options, if it has any.
                 self.shelf_options = Some(Own::of(&self.settings));
+                self.own = false;
                 if let Some(own) = self.settings.games.get(&game.key).copied() {
                     own.put(&mut self.settings);
+                    self.own = true;
                     self.apply_options();
                 }
                 self.settings.last = Some(game.key);
+                // Played today.
+                let day = (self.unix + self.utc_offset).div_euclid(86_400);
+                self.settings.days.insert(day);
+                self.settings.days.retain(|d| *d > day - 62);
                 self.save_settings();
                 self.go(Mode::Start);
-                self.boot_ms = now_ms;
+                // Its box goes down into the shelf first, then the intro.
+                self.sinking = Some(now_ms);
+                self.boot_ms = now_ms + SLIDE_MS;
                 Go::Stay
             }
             Err(why) => {
@@ -637,7 +591,7 @@ impl Console {
     /// Into the rewind, at now.
     pub fn open_rewind(&mut self) {
         if self.settings.rewind_s == 0 {
-            self.note = Some("THE REWIND IS OFF: SEE THE OPTIONS, SYSTEM".into());
+            self.note = Some("The rewind tape is off. See OPTIONS, CONSOLE.".into());
             return;
         }
         let Some(s) = self.session.as_mut() else {
@@ -674,6 +628,7 @@ impl Console {
         if let Some(mut s) = self.session.take() {
             s.keep(self.unix);
             self.metas.remove(&s.game.key);
+            self.moments.remove(&s.game.key);
         }
         // The options are every game's again.
         if let Some(shelf) = self.shelf_options.take() {
@@ -712,247 +667,8 @@ impl Console {
         }
     }
 
-    /// The name of the option the cursor is on.
-    fn option(&self) -> &'static str {
-        self.options().get(self.cursor).map_or("", |o| o.0)
-    }
-
-    /// The row that puts a page's options back as they came: chosen twice, so that a
-    /// slip of the finger does not do it.
-    fn reset_row(&self) -> (&'static str, String) {
-        let armed = self.reset_armed == Some(self.page);
-        ("RESET", if armed { "SURE?" } else { "" }.to_string())
-    }
-
-    /// The options of the page open now as they came. On PICTURE how a game looks, on
-    /// SPEED how it moves and runs: the best picture that still runs at the game's speed
-    /// (every grey, every line, the whole screen; 30 pictures a second in the direct
-    /// mode; kept to the console's clock).
-    fn reset_page(&mut self) {
-        let d = Settings::default();
-        let s = &mut self.settings;
-        match self.page {
-            Page::Picture => {
-                s.shade = d.shade;
-                s.greys = d.greys;
-                s.contrast = d.contrast;
-                s.sharp = d.sharp;
-                s.four_greys = d.four_greys;
-                s.refresh_min = d.refresh_min;
-            }
-            Page::Speed => {
-                s.quick_looks = d.quick_looks;
-                s.by_speed = d.by_speed;
-                s.direct = d.direct;
-                s.run_ahead = d.run_ahead;
-                s.half_lines = d.half_lines;
-                s.fast = d.fast;
-                s.no_waits = d.no_waits;
-            }
-            _ => return,
-        }
-        self.apply_options();
-        self.repaint_paused();
-        self.note = Some(format!("{} AS IT CAME", self.page.name()));
-    }
-
-    fn options(&self) -> Vec<(&'static str, String)> {
-        let on = |b: bool| if b { "ON" } else { "OFF" }.to_string();
-        let opens = |p: Page| (p.name(), OPENS.to_string());
-        match self.page {
-            Page::Top => {
-                let mut out = Vec::new();
-                if self.session.is_none() {
-                    out.push(opens(Page::Shelf));
-                }
-                out.extend([
-                    opens(Page::Picture),
-                    opens(Page::Speed),
-                    opens(Page::Controls),
-                    opens(Page::System),
-                ]);
-                if let Some(shelf) = self.shelf_options {
-                    // Whether this game's options are its own (choosing it gives them up).
-                    let own = Own::of(&self.settings) != shelf;
-                    out.push(("THIS GAME", if own { "OWN" } else { "AS ALL" }.to_string()));
-                }
-                if self.session.is_none() {
-                    out.push(("ALBUM", self.album.len().to_string()));
-                    out.push(opens(Page::Records));
-                    out.push(("POWER OFF", String::new()));
-                }
-                out
-            }
-            Page::Shelf => {
-                let fav = self
-                    .games
-                    .get(self.at)
-                    .is_some_and(|g| self.settings.favourites.contains(&g.key));
-                vec![
-                    ("SORT", self.settings.sort.label().to_string()),
-                    ("GAME ART", on(self.settings.art)),
-                    ("FAVOURITE", if fav { "\u{2605}" } else { "NO" }.to_string()),
-                    ("GAME INFO", String::new()),
-                    ("FIND GAMES", String::new()),
-                    ("SURPRISE ME", String::new()),
-                ]
-            }
-            Page::Picture => vec![
-                // A slider (see `list`).
-                ("SHADES", format!("{SLIDER}{}", self.settings.shade)),
-                ("GREYS", self.settings.greys.to_string()),
-                (
-                    "CONTRAST",
-                    ["SOFT", "NORMAL", "STRONG"][self.settings.contrast.min(2) as usize]
-                        .to_string(),
-                ),
-                (
-                    "SIZE",
-                    if self.settings.sharp { "SHARP" } else { "FULL" }.to_string(),
-                ),
-                (
-                    "MOVING IN",
-                    if self.settings.four_greys {
-                        "4 GREYS"
-                    } else {
-                        "DOTS"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "REFRESH",
-                    match self.settings.refresh_min {
-                        0 => "OFF".to_string(),
-                        m => format!("{m} MIN"),
-                    },
-                ),
-                self.reset_row(),
-            ],
-            Page::Speed => vec![
-                (
-                    "MOTION",
-                    match (self.settings.quick_looks, self.settings.by_speed) {
-                        (_, true) => "BY SPEED",
-                        (true, _) => "QUICK",
-                        _ => "STEADY",
-                    }
-                    .to_string(),
-                ),
-                ("DIRECT DRIVE", on(self.settings.direct)),
-                (
-                    "RUN AHEAD",
-                    match self.settings.run_ahead {
-                        0 => "OFF".to_string(),
-                        n => n.to_string(),
-                    },
-                ),
-                (
-                    "LINES",
-                    if self.settings.half_lines {
-                        "HALF"
-                    } else {
-                        "ALL"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "ACCURACY",
-                    if self.settings.fast {
-                        "FAST"
-                    } else {
-                        "ACCURATE"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "WAIT STATES",
-                    if self.settings.no_waits {
-                        "NONE"
-                    } else {
-                        "NORMAL"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "SPEED SHOWN",
-                    crate::play::SPEED_VIEWS[self.settings.speed_view.min(3) as usize].to_string(),
-                ),
-                self.reset_row(),
-            ],
-            Page::Controls => vec![
-                ("FAST SPEED", format!("\u{d7}{}", self.settings.speed)),
-                ("TURBO A", on(self.settings.turbo_a)),
-                ("TURBO B", on(self.settings.turbo_b)),
-                ("PAGE KEYS", on(self.settings.page_keys)),
-                (
-                    "FAST KEY",
-                    if self.settings.fast_hold {
-                        "HOLD"
-                    } else {
-                        "TAP"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "REWIND KEY",
-                    if self.settings.rewind_hold {
-                        "HOLD"
-                    } else {
-                        "TAP"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "A AND B",
-                    if self.settings.swap_ab {
-                        "SWAPPED"
-                    } else {
-                        "AS MARKED"
-                    }
-                    .to_string(),
-                ),
-                (
-                    "HAND",
-                    if self.settings.lefty { "LEFT" } else { "RIGHT" }.to_string(),
-                ),
-            ],
-            Page::System => vec![
-                (
-                    "RECOMPILER",
-                    match (self.settings.recompile, self.settings.recompile_check) {
-                        (false, _) => "OFF".to_string(),
-                        (true, false) => "ON".to_string(),
-                        (true, true) => "CHECKED".to_string(),
-                    },
-                ),
-                (
-                    "ACHIEVEMENTS",
-                    self.ra
-                        .as_ref()
-                        .map_or("LOG IN".to_string(), |l| lcd::cut(&l.user, 8)),
-                ),
-                (
-                    "PAUSE AFTER",
-                    match self.settings.idle_min {
-                        0 => "NEVER".to_string(),
-                        m => format!("{m} MIN"),
-                    },
-                ),
-                (
-                    "REWIND",
-                    match self.settings.rewind_s {
-                        0 => "OFF".to_string(),
-                        s => format!("{} MIN", s / 60),
-                    },
-                ),
-                ("HOURS PLAYED", on(self.settings.milestones)),
-            ],
-            Page::Records => self.records.clone(),
-        }
-    }
-
     /// The screenshots in the books folder, looked for again: the newest first.
-    fn find_album(&mut self) {
+    pub fn find_album(&mut self) {
         let mut found: Vec<(std::time::SystemTime, PathBuf)> =
             std::fs::read_dir(self.books.join("Screenshots"))
                 .into_iter()
@@ -970,80 +686,16 @@ impl Console {
                 })
                 .collect();
         found.sort_by(|a, b| b.cmp(a));
+        self.album_when = found
+            .iter()
+            .map(|f| {
+                f.0.duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64)
+            })
+            .collect();
         self.album = found.into_iter().map(|f| f.1).collect();
         self.album_img = None;
-    }
-
-    /// What has been played, added up from what is kept of every game.
-    fn add_records(&mut self) {
-        let keys: Vec<(String, String)> = self
-            .games
-            .iter()
-            .map(|g| (g.key.clone(), g.name.clone()))
-            .collect();
-        let (mut total, mut played, mut top) = (0u64, 0usize, (0u64, String::new()));
-        for (key, name) in &keys {
-            let seconds = self.meta(key).seconds;
-            total += seconds;
-            played += (seconds > 0) as usize;
-            if seconds > top.0 {
-                top = (seconds, name.clone());
-            }
-        }
-        let favourites = keys
-            .iter()
-            .filter(|k| self.settings.favourites.contains(&k.0))
-            .count();
-        self.records = vec![
-            (
-                "PLAYED",
-                if total == 0 {
-                    "NOT YET".into()
-                } else {
-                    played_label(total)
-                },
-            ),
-            ("GAMES", format!("{played} OF {}", keys.len())),
-            (
-                "TOP GAME",
-                if top.0 == 0 {
-                    "-".into()
-                } else {
-                    lcd::cut(&top.1.to_uppercase(), 12)
-                },
-            ),
-            (
-                "ITS TIME",
-                if top.0 == 0 {
-                    "-".into()
-                } else {
-                    played_label(top.0)
-                },
-            ),
-            ("FAVOURITES", favourites.to_string()),
-            ("SCREENSHOTS", self.album.len().to_string()),
-        ];
-    }
-
-    /// The options at a page, the cursor on the row of a name.
-    /// The options' page called `name` open, the cursor on row `row` (for the demos).
-    pub fn show_page(&mut self, name: &str, row: usize) {
-        if let Some(page) = Page::named(name) {
-            self.open_options(page, "");
-            self.cursor = row.min(self.rows().saturating_sub(1));
-        }
-    }
-
-    fn open_options(&mut self, page: Page, row: &str) {
-        if self.mode != Mode::Options {
-            self.find_album();
-        }
-        if page == Page::Records {
-            self.add_records();
-        }
-        self.go(Mode::Options);
-        self.page = page;
-        self.cursor = self.options().iter().position(|o| o.0 == row).unwrap_or(0);
+        self.album_imgs.clear();
     }
 
     fn menu_items(&self) -> Vec<(&'static str, String)> {
@@ -1086,6 +738,7 @@ impl Console {
             Mode::Restart => 2,
             Mode::Cheats => self.cheat_list().map_or(0, |l| l.len()),
             Mode::Achievements => self.ra_set.as_ref().map_or(0, |s| s.achievements.len()),
+            Mode::Hello(_) => 3,
             _ => 0,
         }
     }
@@ -1101,6 +754,10 @@ impl Console {
             return Go::Stay;
         }
         let act = match act {
+            Act::Touch(x, y, _) if self.mode == Mode::Doodle => {
+                self.doodle_at(x, y);
+                return Go::Stay;
+            }
             Act::Touch(x, y, moving) => {
                 let Some(t) = self
                     .targets
@@ -1141,6 +798,38 @@ impl Console {
                         self.dirty = true;
                         return Go::Stay;
                     }
+                    Target::Sort(sort) => {
+                        if !moving {
+                            self.set_sort(sort);
+                            self.dirty = true;
+                        }
+                        return Go::Stay;
+                    }
+                    Target::Jump(pos) => {
+                        if !moving {
+                            self.jump(pos, now_ms);
+                            self.dirty = true;
+                        }
+                        return Go::Stay;
+                    }
+                    Target::Tab(i) => {
+                        if !moving {
+                            self.page = Page::ALL[i.min(Page::ALL.len() - 1)];
+                            self.cursor = 0;
+                            self.reset_armed = None;
+                            self.dirty = true;
+                        }
+                        return Go::Stay;
+                    }
+                    Target::Pick(row, k) => {
+                        if !moving {
+                            self.cursor = row;
+                            let name = self.option();
+                            self.set_choice(name, k);
+                            self.dirty = true;
+                        }
+                        return Go::Stay;
+                    }
                     Target::Shade(step) => {
                         self.set_shade(step);
                         self.save_settings();
@@ -1177,41 +866,40 @@ impl Console {
                 let n = self.album.len().max(1);
                 match act {
                     Act::Left | Act::Prev | Act::Up => self.mode = Mode::Album((i + n - 1) % n),
-                    Act::Right | Act::Next | Act::Down | Act::A => {
-                        self.mode = Mode::Album((i + 1) % n)
-                    }
-                    _ => self.open_options(Page::Top, "ALBUM"),
+                    Act::Right | Act::Next | Act::Down => self.mode = Mode::Album((i + 1) % n),
+                    // One of them as large as fits, and back to the strip.
+                    Act::A | Act::Start => self.album_full = !self.album_full,
+                    _ if self.album_full => self.album_full = false,
+                    _ => self.go(Mode::Shelf),
                 }
                 Go::Stay
             }
-            Mode::Boot => {
+            Mode::Hello(step) => {
+                self.hello_act(step, act);
+                Go::Stay
+            }
+            Mode::Notice => self.notice_act(act),
+            Mode::Card => {
                 self.go(Mode::Shelf);
+                Go::Stay
+            }
+            Mode::Doodle => {
+                self.doodle_act(act);
+                Go::Stay
+            }
+            Mode::Boot => {
+                self.after_boot();
                 Go::Stay
             }
             // Any button skips the intro.
             Mode::Start => match act {
                 Act::Touch(..) => Go::Stay,
-                _ => Go::Play,
-            },
-            Mode::Shelf => {
-                let n = self.games.len();
-                match act {
-                    Act::Left | Act::Prev | Act::Up if n > 1 => {
-                        self.at = (self.at + n - 1) % n;
-                        self.slide = Some((-1, now_ms));
-                    }
-                    Act::Right | Act::Next | Act::Down if n > 1 => {
-                        self.at = (self.at + 1) % n;
-                        self.slide = Some((1, now_ms));
-                    }
-                    Act::A | Act::Start => return self.open(now_ms),
-                    Act::B if n > 0 => self.go(Mode::Info),
-                    Act::Fav if n > 0 => self.toggle_favourite(),
-                    Act::Select | Act::Menu => self.open_options(Page::Top, ""),
-                    _ => {}
+                _ => {
+                    self.sinking = None;
+                    Go::Play
                 }
-                Go::Stay
-            }
+            },
+            Mode::Shelf => self.shelf_act(act, now_ms),
             Mode::Cheats => {
                 let n = rows.max(1);
                 let page = self.cheat_page();
@@ -1241,10 +929,14 @@ impl Console {
                 let n = rows.max(1);
                 let page = self.cheevo_page();
                 match act {
-                    Act::Up => self.cursor = (self.cursor + n - 1) % n,
-                    Act::Down => self.cursor = (self.cursor + 1) % n,
-                    Act::Left | Act::Prev => self.cursor = self.cursor.saturating_sub(page),
-                    Act::Right | Act::Next => self.cursor = (self.cursor + page).min(n - 1),
+                    // Rows of four stickers.
+                    Act::Up => self.cursor = self.cursor.saturating_sub(4),
+                    Act::Down => self.cursor = (self.cursor + 4).min(n - 1),
+                    Act::Left => self.cursor = (self.cursor + n - 1) % n,
+                    Act::Right => self.cursor = (self.cursor + 1) % n,
+                    Act::Prev => self.cursor = self.cursor.saturating_sub(page),
+                    Act::Next => self.cursor = (self.cursor + page).min(n - 1),
+                    Act::A | Act::Start => {}
                     Act::B | Act::Menu | Act::Select => {
                         self.go(Mode::Menu);
                         self.cursor = 6;
@@ -1258,69 +950,68 @@ impl Console {
                 Go::Stay
             }
             Mode::Info => {
-                let n = self.games.len().max(1);
                 match act {
-                    Act::Left | Act::Prev | Act::Up => self.at = (self.at + n - 1) % n,
-                    Act::Right | Act::Next | Act::Down => self.at = (self.at + 1) % n,
+                    // The box beside it, turned over too (where it is a game).
+                    Act::Left | Act::Prev | Act::Right | Act::Next => {
+                        self.shelf_act(act, now_ms);
+                        self.slide = None;
+                        if self.middle().is_none() {
+                            self.go(Mode::Shelf);
+                        }
+                    }
+                    Act::A | Act::Start => {
+                        self.go(Mode::Shelf);
+                        return self.open(now_ms);
+                    }
                     _ => self.go(Mode::Shelf),
                 }
                 Go::Stay
             }
             Mode::Play => Go::Stay,
-            Mode::Menu | Mode::Options | Mode::Slots(_) | Mode::Restart => {
+            Mode::Options => {
+                self.pressed = match act {
+                    Act::Up => button::UP,
+                    Act::Down => button::DOWN,
+                    Act::Left => button::LEFT,
+                    Act::Right => button::RIGHT,
+                    Act::A => button::A,
+                    Act::B => button::B,
+                    _ => 0,
+                };
                 match act {
-                    Act::Up | Act::Prev => {
+                    Act::Up => {
                         self.cursor = (self.cursor + rows - 1) % rows;
                         self.reset_armed = None;
                     }
-                    Act::Down | Act::Next => {
+                    Act::Down => {
                         self.cursor = (self.cursor + 1) % rows;
                         self.reset_armed = None;
                     }
-                    Act::Left | Act::Right
-                        if self.mode == Mode::Options && self.option() == "SHADES" =>
-                    {
-                        let s = self.settings.shade;
-                        self.set_shade(if act == Act::Left {
-                            s.saturating_sub(1)
-                        } else {
-                            s + 1
-                        });
-                        self.save_settings();
+                    // The pages turn as a booklet's.
+                    Act::Prev | Act::Next => self.turn_page(act == Act::Next),
+                    Act::Left | Act::Right => self.step_option(act == Act::Right),
+                    Act::A | Act::Start => return self.choose_option(),
+                    Act::B | Act::Menu | Act::Select => return self.back(),
+                    _ => {}
+                }
+                Go::Stay
+            }
+            Mode::Menu | Mode::Slots(_) | Mode::Restart => {
+                match act {
+                    Act::Up | Act::Prev => self.cursor = (self.cursor + rows - 1) % rows,
+                    Act::Down | Act::Next => self.cursor = (self.cursor + 1) % rows,
+                    // The save files are side by side.
+                    Act::Left if matches!(self.mode, Mode::Slots(_)) => {
+                        self.cursor = (self.cursor + rows - 1) % rows
                     }
-                    Act::Left | Act::Right
-                        if self.mode == Mode::Options && self.option() == "SORT" =>
-                    {
-                        self.settings.sort = if act == Act::Right {
-                            self.settings.sort.next()
-                        } else {
-                            self.settings.sort.next().next().next()
-                        };
-                        self.order();
-                        self.save_settings();
+                    Act::Right if matches!(self.mode, Mode::Slots(_)) => {
+                        self.cursor = (self.cursor + 1) % rows
                     }
-                    Act::Left | Act::Right
-                        if self.mode == Mode::Options && self.option() == "FAST SPEED" =>
-                    {
-                        let i = SPEEDS
-                            .iter()
-                            .position(|s| *s == self.settings.speed)
-                            .unwrap_or(1);
-                        let j = if act == Act::Left {
-                            i.saturating_sub(1)
-                        } else {
-                            (i + 1).min(SPEEDS.len() - 1)
-                        };
-                        self.settings.speed = SPEEDS[j];
-                        self.save_settings();
-                    }
-                    Act::Right
-                        if self.mode == Mode::Options && Page::named(self.option()).is_some() =>
-                    {
-                        return self.choose();
-                    }
-                    Act::Left if self.mode == Mode::Options && self.page != Page::Top => {
-                        return self.back()
+                    // A file locked is not saved over.
+                    Act::Select if matches!(self.mode, Mode::Slots(_)) => {
+                        if let Some(s) = self.session.as_mut() {
+                            s.toggle_lock(self.cursor);
+                        }
                     }
                     Act::A | Act::Start => return self.choose(),
                     Act::B | Act::Menu | Act::Select => return self.back(),
@@ -1367,12 +1058,6 @@ impl Console {
     fn back(&mut self) -> Go {
         match self.mode {
             Mode::Menu => Go::Play,
-            Mode::Options if self.page != Page::Top => {
-                // Back to the first page, on the row that opened this one.
-                let from = self.page.name();
-                self.open_options(Page::Top, from);
-                Go::Stay
-            }
             Mode::Options if self.session.is_none() => {
                 self.go(Mode::Shelf);
                 Go::Stay
@@ -1433,7 +1118,7 @@ impl Console {
                     Go::Stay
                 }
                 8 => {
-                    self.open_options(Page::Top, "");
+                    self.open_options(Page::Picture, "");
                     Go::Stay
                 }
                 _ => {
@@ -1445,10 +1130,13 @@ impl Console {
                 let Some(s) = self.session.as_mut() else {
                     return Go::Stay;
                 };
-                if save {
+                if save && s.meta.locked[at.min(SLOTS - 1)] {
+                    self.note = Some(format!("File {} is locked. SELECT unlocks it.", at + 1));
+                    Go::Stay
+                } else if save {
                     s.save_slot(at, self.unix);
                     self.back();
-                    self.note = Some(format!("SAVED IN FILE {}", at + 1));
+                    self.note = Some(format!("Saved in file {}.", at + 1));
                     Go::Stay
                 } else {
                     match s.load_slot(at) {
@@ -1474,200 +1162,7 @@ impl Console {
                 }
                 self.back()
             }
-            Mode::Options => {
-                let name = self.options().get(at).map_or("", |o| o.0);
-                if let Some(page) = Page::named(name) {
-                    self.open_options(page, "");
-                    return Go::Stay;
-                }
-                if self.page == Page::Records {
-                    // Only to read.
-                    return Go::Stay;
-                }
-                if name != "RESET" {
-                    self.reset_armed = None;
-                }
-                match name {
-                    "ALBUM" if self.album.is_empty() => {
-                        self.note = Some("NO SCREENSHOTS YET: THE CAMERA KEY TAKES ONE".into());
-                    }
-                    "ALBUM" => {
-                        self.go(Mode::Album(0));
-                        return Go::Stay;
-                    }
-                    "SURPRISE ME" if self.games.len() < 2 => {
-                        self.note = Some("NO OTHER GAME".into())
-                    }
-                    "SURPRISE ME" => {
-                        // Any game but the one in the middle, by the clocks' last digits.
-                        let n = self.games.len();
-                        let mut r = (self.unix as u64 ^ self.boot_ms.wrapping_mul(0x9E37_79B9)) | 1;
-                        r ^= r << 13;
-                        r ^= r >> 7;
-                        r ^= r << 17;
-                        self.at = (self.at + 1 + (r % (n as u64 - 1)) as usize) % n;
-                        self.go(Mode::Shelf);
-                        return Go::Stay;
-                    }
-                    "RESET" if self.reset_armed == Some(self.page) => {
-                        self.reset_armed = None;
-                        self.reset_page();
-                    }
-                    "RESET" => {
-                        self.reset_armed = Some(self.page);
-                        return Go::Stay;
-                    }
-                    "CONTRAST" => {
-                        self.settings.contrast = (self.settings.contrast + 1) % 3;
-                        self.apply_options();
-                        self.repaint_paused();
-                    }
-                    "REFRESH" => {
-                        self.settings.refresh_min = after(&REFRESHES, self.settings.refresh_min)
-                    }
-                    "PAUSE AFTER" => self.settings.idle_min = after(&IDLES, self.settings.idle_min),
-                    "REWIND" => {
-                        self.settings.rewind_s = after(&REWINDS, self.settings.rewind_s);
-                        self.apply_options();
-                    }
-                    "FAST KEY" => self.settings.fast_hold = !self.settings.fast_hold,
-                    "REWIND KEY" => self.settings.rewind_hold = !self.settings.rewind_hold,
-                    "A AND B" => self.settings.swap_ab = !self.settings.swap_ab,
-                    "HAND" => {
-                        self.settings.lefty = !self.settings.lefty;
-                        self.apply_options();
-                        self.redraw_front = true;
-                    }
-                    // OFF, SIMPLE, FPS, ADVANCED, then OFF again.
-                    "SPEED SHOWN" => self.settings.speed_view = (self.settings.speed_view + 1) % 4,
-                    "HOURS PLAYED" => self.settings.milestones = !self.settings.milestones,
-                    "TURBO A" => self.settings.turbo_a = !self.settings.turbo_a,
-                    "TURBO B" => self.settings.turbo_b = !self.settings.turbo_b,
-                    "FAST SPEED" => {
-                        let i = SPEEDS
-                            .iter()
-                            .position(|s| *s == self.settings.speed)
-                            .unwrap_or(1);
-                        self.settings.speed = SPEEDS[(i + 1) % SPEEDS.len()];
-                    }
-                    "PAGE KEYS" => self.settings.page_keys = !self.settings.page_keys,
-                    "GAME ART" => {
-                        self.settings.art = !self.settings.art;
-                        self.boxes_rx = None;
-                        self.boxes_asked = false;
-                    }
-                    "ACCURACY" => {
-                        self.settings.fast = !self.settings.fast;
-                        self.apply_options();
-                    }
-                    "LINES" => {
-                        self.settings.half_lines = !self.settings.half_lines;
-                        self.apply_options();
-                    }
-                    "WAIT STATES" => {
-                        self.settings.no_waits = !self.settings.no_waits;
-                        self.apply_options();
-                    }
-                    "RECOMPILER" => {
-                        // ON, then CHECKED, then OFF.
-                        let s = &mut self.settings;
-                        (s.recompile, s.recompile_check) = match (s.recompile, s.recompile_check) {
-                            (true, false) => (true, true),
-                            (true, true) => (false, false),
-                            _ => (true, false),
-                        };
-                        crate::machine::set_recompile(s.recompile, s.recompile_check);
-                    }
-                    "SHADES" => self.set_shade((self.settings.shade + 1) % crate::machine::SHADES),
-                    // Looked at 25 times a second, a tile again when the panel has shown
-                    // it; or 60 times, everything at once.
-                    "MOTION" => {
-                        // Steady, quick, by speed (at once where the dots a tile turns
-                        // have arrived, held where they are on their way).
-                        let s = &mut self.settings;
-                        (s.quick_looks, s.by_speed) = match (s.quick_looks, s.by_speed) {
-                            (false, false) => (true, false),
-                            (true, false) => (false, true),
-                            _ => (false, false),
-                        };
-                        self.apply_options();
-                    }
-                    // The picture a few of the game's pictures ahead, to make up for the
-                    // time the panel takes.
-                    "RUN AHEAD" => {
-                        self.settings.run_ahead = (self.settings.run_ahead + 1) % 4;
-                        self.apply_options();
-                    }
-                    // The display's direct mode where it has one, or always its fast one.
-                    "DIRECT DRIVE" => {
-                        self.settings.direct = !self.settings.direct;
-                        self.apply_options();
-                    }
-                    // Black and white dots, or the panel's quick mode of four greys.
-                    "MOVING IN" => {
-                        self.settings.four_greys = !self.settings.four_greys;
-                        self.apply_options();
-                        self.repaint_paused();
-                    }
-                    "GREYS" => {
-                        self.settings.greys = if self.settings.greys == 4 { 8 } else { 4 };
-                        self.apply_options();
-                        self.repaint_paused();
-                    }
-                    "SIZE" => {
-                        self.settings.sharp = !self.settings.sharp;
-                        self.apply_options();
-                        self.repaint_paused();
-                    }
-                    "THIS GAME" => {
-                        // Its own options given up: as every other game's again.
-                        if let Some(shelf) = self.shelf_options {
-                            if Own::of(&self.settings) != shelf {
-                                shelf.put(&mut self.settings);
-                                self.apply_options();
-                                self.repaint_paused();
-                                self.note = Some("AS ALL GAMES".into());
-                            }
-                        }
-                    }
-                    "ACHIEVEMENTS" if self.ra.is_some() => {
-                        retro::forget_login(&self.data);
-                        self.ra = None;
-                        self.ra_for = None;
-                        self.ra_rx = None;
-                        self.ra_set = None;
-                        if let Some(s) = self.session.as_mut() {
-                            s.set_cheevos(Vec::new());
-                        }
-                        self.note = Some("LOGGED OUT".into());
-                    }
-                    "ACHIEVEMENTS" => {
-                        self.open_login();
-                        return Go::Stay;
-                    }
-                    "SORT" => {
-                        self.settings.sort = self.settings.sort.next();
-                        self.order();
-                    }
-                    "FAVOURITE" | "GAME INFO" if self.games.is_empty() => {
-                        self.note = Some("NO GAMES".into())
-                    }
-                    "FAVOURITE" => self.toggle_favourite(),
-                    "GAME INFO" => self.go(Mode::Info),
-                    "FIND GAMES" => {
-                        self.rescan();
-                        let n = self.games.len();
-                        self.note = Some(match n {
-                            0 => "NO GAMES FOUND".into(),
-                            1 => "1 GAME FOUND".into(),
-                            n => format!("{n} GAMES FOUND"),
-                        });
-                    }
-                    _ => return Go::Exit,
-                }
-                self.save_settings();
-                Go::Stay
-            }
+            Mode::Options => self.choose_option(),
             _ => Go::Stay,
         }
     }
@@ -1676,7 +1171,7 @@ impl Console {
     fn moving(&self, now_ms: u64) -> bool {
         match self.mode {
             Mode::Boot | Mode::Start => true,
-            Mode::Shelf => self.slide.is_some_and(|(_, t)| now_ms < t + SLIDE_MS + 1),
+            Mode::Shelf | Mode::Info => self.slide.is_some_and(|(_, t)| now_ms < t + SLIDE_MS + 1),
             Mode::Rewind(_) => now_ms < self.scrub + SCRUB_MS + 1,
             _ => false,
         }
@@ -1694,12 +1189,6 @@ impl Console {
                 .collect();
             self.boxes_rx = Some(art::boxes(games, &self.data, self.settings.art && !sim));
         }
-    }
-
-    /// Achievements on a page of the screen.
-    fn cheevo_page(&self) -> usize {
-        ((pad::game_area(self.front_look()).h as i32 - CHEEVOS_TOP - 90) / CHEEVO_ROW).max(1)
-            as usize
     }
 
     /// Into the login: the QR code for a phone first, when the reader is on a network.
@@ -1731,7 +1220,7 @@ impl Console {
         self.ra_for = None;
         self.login_rx = None;
         self.form = LoginForm::default();
-        self.open_options(Page::System, "ACHIEVEMENTS");
+        self.open_options(Page::Console, "ACHIEVEMENTS");
     }
 
     /// A button or a key on the login.
@@ -1740,7 +1229,7 @@ impl Console {
             match act {
                 Act::B | Act::Menu => {
                     self.form = LoginForm::default();
-                    self.open_options(Page::System, "ACHIEVEMENTS");
+                    self.open_options(Page::Console, "ACHIEVEMENTS");
                 }
                 // Typing on the reader instead (the phone's page still works).
                 Act::A | Act::Start | Act::Select | Act::Char(_) => {
@@ -1795,7 +1284,7 @@ impl Console {
             }
             Act::B | Act::Menu => {
                 self.form = LoginForm::default();
-                self.open_options(Page::System, "ACHIEVEMENTS");
+                self.open_options(Page::Console, "ACHIEVEMENTS");
                 return;
             }
             _ => None,
@@ -2101,6 +1590,14 @@ impl Console {
                 120..=239 => Led::Dim,
                 _ => Led::On,
             },
+            // The battery nearly empty: the light is dim, and goes out a second in two.
+            Mode::Shelf | Mode::Play if self.low_battery => {
+                if now_ms % 2000 < 1000 {
+                    Led::Dim
+                } else {
+                    Led::Off
+                }
+            }
             Mode::Shelf | Mode::Play => {
                 if now_ms % BEAT_MS < BEAT_DIM_MS {
                     Led::Dim
@@ -2140,6 +1637,10 @@ impl Console {
     /// Which front the console has: the game's while one is open, else its own.
     fn front_id(&self) -> Option<(String, bool, pad::Look)> {
         let look = self.front_look();
+        if self.sinking.is_some() {
+            // The box is still going down into the shelf.
+            return None;
+        }
         match (self.mode, self.session.as_ref()) {
             // A colour game's intro is on the console's own front, of the colour kind.
             (Mode::Start, Some(s)) if s.game.color => Some(("#colour console".into(), false, look)),
@@ -2154,7 +1655,7 @@ impl Console {
     /// The kind of front the console has now: the game's while one is open (an
     /// Advance's for its intro and menus too), the Game Boy's on the shelf.
     pub fn front_look(&self) -> pad::Look {
-        let Some(s) = self.session.as_ref() else {
+        let Some(s) = self.session.as_ref().filter(|_| self.sinking.is_none()) else {
             return pad::Look::GameBoy;
         };
         match (self.mode, s.game.look()) {
@@ -2180,6 +1681,10 @@ impl Console {
         self.targets.clear();
         // The screen is as large as the console's: an Advance's is shorter.
         l.h = pad::game_area(self.front_look()).h as i32;
+        if self.poster {
+            self.draw_poster(l);
+            return;
+        }
         match self.mode {
             Mode::Boot | Mode::Start => self.draw_boot(l, now_ms),
             Mode::Shelf => self.draw_shelf(l, now_ms),
@@ -2209,8 +1714,7 @@ impl Console {
                     l.fade();
                     self.targets.clear();
                 }
-                let items = self.options();
-                self.list(l, self.page.name(), &items);
+                self.draw_options(l);
             }
             Mode::Restart => {
                 self.behind(l);
@@ -2226,10 +1730,15 @@ impl Console {
             Mode::Cheats => self.draw_cheats(l),
             Mode::Achievements => self.draw_cheevos(l),
             Mode::Login => self.draw_login(l),
-            Mode::Album(i) => self.draw_album(l, i),
+            Mode::Album(i) if self.album_full => self.draw_album(l, i),
+            Mode::Album(i) => self.draw_strip(l, i),
+            Mode::Hello(step) => self.draw_hello(l, step),
+            Mode::Notice => self.draw_notice(l),
+            Mode::Card => self.draw_card(l),
+            Mode::Doodle => self.draw_doodle(l),
         }
         if let Some(note) = self.note.clone() {
-            let lines = lcd::wrap(&note, 22, 4);
+            let lines = lcd::wrap(&note, 22, 5);
             let h = 80 + lines.len() as i32 * 44;
             let y = (l.h - h) / 2;
             l.window(60, y, SW - 120, h);
@@ -2250,6 +1759,15 @@ impl Console {
     /// letters, drops in and bounces, a shine runs across it and sparkles pop round it; a
     /// colour game's "COLOR" follows, its round letters dropping in one by one.
     fn draw_boot(&mut self, l: &mut Lcd, now_ms: u64) {
+        if let Some(t) = self.sinking {
+            if now_ms < t + SLIDE_MS {
+                // The game's box going down into the shelf, before its intro.
+                self.draw_shelf(l, now_ms);
+                self.targets.clear();
+                return;
+            }
+            self.sinking = None;
+        }
         l.clear();
         let step = (now_ms.saturating_sub(self.boot_ms) / INTRO_STEP_MS) as i32;
         if step < 1 {
@@ -2277,12 +1795,24 @@ impl Console {
         }
         // Sparkles round the name, popping and gone.
         if landed {
-            let spots = [
+            let mut spots = vec![
                 (x - 30, y + 10, 0),
                 (x + w + 20, y + 30, 1),
                 (x + w - 60, y - 34, 2),
                 (x + 40, y + h + 26, 3),
             ];
+            if self.rare && self.mode == Mode::Boot {
+                // Once in a while it sparkles all over.
+                spots.extend([
+                    (x + 120, y - 70, 1),
+                    (x - 60, y + h + 10, 2),
+                    (x + w + 40, y + h + 40, 0),
+                    (x + w / 2, y + h + 70, 3),
+                    (x + w / 2 - 90, y - 90, 4),
+                    (x + w + 50, y - 60, 5),
+                    (x - 50, y - 50, 6),
+                ]);
+            }
             for (sx, sy, k) in spots {
                 let age = after - k;
                 let r = match age {
@@ -2394,192 +1924,6 @@ impl Console {
         }
     }
 
-    /// A game's box, `x, y, w, h`: its own if there is one, else one drawn here.
-    fn draw_box(&self, l: &mut Lcd, game: &Game, x: i32, y: i32, w: i32, h: i32) {
-        match self.boxes.get(&game.key) {
-            Some(Art::Cover(img)) => {
-                let (iw, ih) = fit(img, w - 8, h - 8);
-                let (ix, iy) = (x + (w - iw) / 2, y + h - ih - 4);
-                l.image(img, ix, iy, iw, ih);
-                l.frame(ix - 4, iy - 4, iw + 8, ih + 8, 4);
-            }
-            _ => {
-                l.rect(x, y, w, h, false);
-                l.frame(x, y, w, h, 4);
-                // A band across the top with the console it is for.
-                let band = h / 7;
-                l.rect(x + 4, y + 4, w - 8, band, true);
-                let word = match (&game.path, game.look()) {
-                    (None, _) => "INKBOY",
-                    (_, pad::Look::Advance) => "ADVANCE",
-                    (_, pad::Look::Color) => "COLOR",
-                    (_, pad::Look::GameBoy) => "GAME BOY",
-                };
-                let size = (band / 12).clamp(1, 4);
-                if lcd::width(word, size) < w - 16 {
-                    l.text_mid(word, x, w, y + 4 + (band - 7 * size) / 2, size, false);
-                }
-                let room = (x + 14, y + band + 14, w - 28, h - band - 44);
-                // Its name, as big as lets every word fit on a line.
-                let longest = game
-                    .name
-                    .split_whitespace()
-                    .map(|w| w.chars().count())
-                    .max()
-                    .unwrap_or(1) as i32;
-                let size = (1..=4)
-                    .rev()
-                    .find(|z| longest * 7 * z <= room.2)
-                    .unwrap_or(1);
-                let (adv, line) = (7 * size, 11 * size);
-                let cols = ((room.2 + size) / adv).max(1) as usize;
-                let most = (room.3 / line).max(1) as usize;
-                let lines = lcd::wrap(&game.name, cols, most);
-                let top = room.1 + (room.3 - lines.len() as i32 * line) / 2 + 2 * size;
-                for (i, text) in lines.iter().enumerate() {
-                    l.text_mid(text, room.0, room.2, top + i as i32 * line, size, true);
-                }
-                // A stripe along the bottom.
-                for i in 0..3 {
-                    l.rect(x + 14, y + h - 26 + i * 6, w - 28, 2, true);
-                }
-            }
-        }
-    }
-
-    fn draw_shelf(&mut self, l: &mut Lcd, now_ms: u64) {
-        l.clear();
-        let n = self.games.len();
-        if n == 0 {
-            l.text_mid("NO GAMES", 0, SW, 260, 6, true);
-            l.text_mid(".GB .GBC .GBA", 0, SW, 360, 4, true);
-            l.text_mid("IN THE BOOKS FOLDER", 0, SW, 410, 4, true);
-            return;
-        }
-        let off = match self.slide {
-            Some((dir, t)) if now_ms < t + SLIDE_MS => {
-                // The step it is at: the first one at once.
-                let step = ((now_ms - t) / SLIDE_STEP_MS + 1).min(SLIDE_STEPS);
-                let f = step as f32 / SLIDE_STEPS as f32;
-                dir as f32 * (1.0 - f) * (1.0 - f)
-            }
-            _ => 0.0,
-        };
-        // The shelf goes round: the last game is left of the first, so with two games
-        // the other one stands on both sides.
-        let sides: &[i32] = match n {
-            1 => &[0],
-            2..=4 => &[-1, 1, 0],
-            _ => &[-2, 2, -1, 1, 0],
-        };
-        let (bw, bh, top) = (340.0f32, 380.0f32, 24.0f32);
-        for &d in sides {
-            let i = (self.at as i32 + d).rem_euclid(n as i32) as usize;
-            let p = d as f32 + off;
-            let scale = 1.0 - 0.4 * p.abs().min(1.0);
-            let (w, h) = (bw * scale, bh * scale);
-            let cx = SW as f32 / 2.0 + p * 300.0;
-            let (x, y) = ((cx - w / 2.0).round() as i32, (top + bh - h).round() as i32);
-            let game = self.games[i].clone();
-            // Lighter the further from the middle.
-            self.draw_box(l, &game, x, y, w as i32, h as i32);
-            let target = if d != 0 {
-                l.lighten(x, y, w as i32, h as i32);
-                if d < 0 {
-                    Act::Left
-                } else {
-                    Act::Right
-                }
-            } else {
-                Act::A
-            };
-            self.targets
-                .push(((x, y, w as i32, h as i32), Target::Act(target)));
-            // The middle one's star: black when it is a favourite; a tap marks it.
-            if d == 0 && off == 0.0 {
-                let fav = self.settings.favourites.contains(&game.key);
-                let (sx, sy, ss) = (x + w as i32 - 46, y - 14, 60);
-                l.rect(sx, sy, ss, ss, true);
-                l.rect(sx + 4, sy + 4, ss - 8, ss - 8, fav);
-                l.text_mid("\u{2605}", sx, ss, sy + 16, 4, !fav);
-                self.targets
-                    .push(((sx - 10, sy - 10, ss + 20, ss + 20), Target::Act(Act::Fav)));
-            }
-        }
-        // The shelf they stand on.
-        let floor = (top + bh) as i32 + 8;
-        l.rect(0, floor, SW, 4, true);
-        let game = self.games[self.at].clone();
-        // Its name plate: its name between two lines on each side.
-        let plate_y = floor + 18;
-        let plate_h = 124;
-        let (lx, lw) = {
-            let lines = lcd::wrap(&game.name, 20, 2);
-            let size = if lines.len() == 1 && lcd::width(&lines[0], 5) <= 560 {
-                5
-            } else {
-                4
-            };
-            let lines = if size == 5 {
-                lines
-            } else {
-                lcd::wrap(&game.name, 20, 2)
-            };
-            let step = 11 * size;
-            let mut y = plate_y + (plate_h - lines.len() as i32 * step) / 2 + 2 * size;
-            let w = lines.iter().map(|t| lcd::width(t, size)).max().unwrap_or(0);
-            for line in &lines {
-                l.text_mid(line, 0, SW, y, size, true);
-                y += step;
-            }
-            ((SW - w) / 2, w)
-        };
-        let mid = plate_y + plate_h / 2;
-        for (from, to) in [(24, lx - 28), (lx + lw + 28, SW - 24)] {
-            if to - from > 16 {
-                l.rect(from, mid - 8, to - from, 5, true);
-                l.rect(from, mid + 3, to - from, 2, true);
-            }
-        }
-        let meta = self.meta(&game.key);
-        let info = match (&game.path, meta.seconds) {
-            (None, 0) => "PRACTICE".to_string(),
-            (_, 0) if meta.last_played == 0 => "NEW".to_string(),
-            (_, s) => played_label(s),
-        };
-        let kind = match (&game.path, game.look()) {
-            (None, _) => "INKBOY",
-            (_, pad::Look::Advance) => "ADVANCE",
-            (_, pad::Look::Color) => "COLOR",
-            (_, pad::Look::GameBoy) => "GAME BOY",
-        };
-        // What it is, and how long it has been played, on a black tag.
-        let star = if self.settings.favourites.contains(&game.key) {
-            "\u{2605} "
-        } else {
-            ""
-        };
-        let tag = format!("{star}{kind} \u{b7} {info}");
-        let tw = lcd::width(&tag, 3) + 44;
-        let ty = plate_y + plate_h + 14;
-        l.rect((SW - tw) / 2 + 8, ty, tw - 16, 42, true);
-        l.rect((SW - tw) / 2, ty + 8, tw, 26, true);
-        l.text_mid(&tag, 0, SW, ty + 11, 3, false);
-        // The tag opens what is known about the game.
-        self.targets.push((
-            ((SW - tw) / 2 - 20, ty - 10, tw + 40, 62),
-            Target::Act(Act::B),
-        ));
-        if n > 1 {
-            let page = format!("\u{25c0}  {}/{n}  \u{25b6}", self.at + 1);
-            l.text_mid(&page, 0, SW, l.h - 56, 4, true);
-            self.targets
-                .push(((0, l.h - 110, 260, 110), Target::Act(Act::Left)));
-            self.targets
-                .push(((SW - 260, l.h - 110, 260, 110), Target::Act(Act::Right)));
-        }
-    }
-
     /// Typing a login: the name and the password (as stars), over a grid of letters.
     fn draw_login(&mut self, l: &mut Lcd) {
         if self.session.is_some() {
@@ -2679,98 +2023,6 @@ impl Console {
         ));
     }
 
-    /// The game's achievements: a page of them, each with its picture (pale until earned),
-    /// its name, what to do and its points.
-    fn draw_cheevos(&mut self, l: &mut Lcd) {
-        self.behind(l);
-        let (x, w) = (16, SW - 32);
-        l.window(x, 8, w, l.h - 16);
-        let set = self.ra_set.clone();
-        let title = set
-            .as_ref()
-            .filter(|s| !s.title.is_empty())
-            .map_or("ACHIEVEMENTS".to_string(), |s| s.title.clone());
-        l.text_mid(&lcd::cut(&title, 26), x, w, 26, 4, true);
-        let cheat = self.session.as_ref().is_some_and(|s| s.cheats_on() > 0);
-        let status = match (&self.ra, &self.ra_note, &set) {
-            (None, _, _) => Some("LOG IN UNDER OPTIONS".to_string()),
-            (_, Some(n), _) => Some(n.clone()),
-            (_, _, None) => Some("LOOKING FOR ACHIEVEMENTS...".to_string()),
-            (_, _, Some(s)) if s.achievements.is_empty() => Some("NONE FOR THIS GAME".to_string()),
-            _ => None,
-        };
-        if let Some(st) = status {
-            for (i, line) in lcd::wrap(&st, 24, 3).iter().enumerate() {
-                l.text_mid(line, x, w, (l.h - 60) / 2 + i as i32 * 40, 4, true);
-            }
-            return;
-        }
-        let set = set.unwrap_or_default();
-        let (n, pts) = set.earned();
-        let sub = if cheat {
-            "PAUSED: A CHEAT IS ON".to_string()
-        } else {
-            format!(
-                "\u{2605} {n}/{} \u{b7} {pts}/{} POINTS",
-                set.achievements.len(),
-                set.points()
-            )
-        };
-        l.text_mid(&sub, x, w, 70, 3, true);
-        l.rect(x + 24, 100, w - 48, 3, true);
-        let page = self.cheevo_page();
-        let first = self.cursor / page * page;
-        let tx = x + 30 + 64 + 18;
-        let room = |size: i32| {
-            ((x + w - 24 - tx) / (lcd::width("MM", size) - lcd::width("M", size))).max(8) as usize
-        };
-        for (k, a) in set.achievements.iter().enumerate().skip(first).take(page) {
-            let ry = CHEEVOS_TOP + (k - first) as i32 * CHEEVO_ROW;
-            if k == self.cursor {
-                l.frame(x + 12, ry - 4, w - 24, CHEEVO_ROW - 4, 3);
-            }
-            let (bx, by) = (x + 30, ry + (CHEEVO_ROW - 8 - 64) / 2);
-            match self.badges.get(&a.badge) {
-                Some(img) => l.image(img, bx, by, 64, 64),
-                None => {
-                    l.rect(bx, by, 64, 64, true);
-                    l.text_mid("\u{2605}", bx, 64, by + 18, 4, false);
-                }
-            }
-            if !a.earned {
-                l.lighten(bx, by, 64, 64);
-            }
-            let pts = format!("{}", a.points);
-            let head = lcd::cut(&a.title, room(3).saturating_sub(pts.len() + 1));
-            l.text(&head, tx, ry + 6, 3, true);
-            l.text(&pts, x + w - 30 - lcd::width(&pts, 3), ry + 6, 3, true);
-            for (i, line) in lcd::wrap(&a.description, room(2).saturating_sub(4), 2)
-                .iter()
-                .enumerate()
-            {
-                l.text(line, tx, ry + 38 + i as i32 * 20, 2, true);
-            }
-            if a.earned {
-                l.text(
-                    "\u{2605}",
-                    x + w - 30 - lcd::width("\u{2605}", 3),
-                    ry + 44,
-                    3,
-                    true,
-                );
-            }
-        }
-        let pages = set.achievements.len().div_ceil(page);
-        if pages > 1 {
-            let label = format!("\u{25c0}  {}/{pages}  \u{25b6}", first / page + 1);
-            l.text_mid(&label, x, w, l.h - 62, 4, true);
-            self.targets
-                .push(((0, l.h - 90, 260, 90), Target::Act(Act::Left)));
-            self.targets
-                .push(((SW - 260, l.h - 90, 260, 90), Target::Act(Act::Right)));
-        }
-    }
-
     /// The game's cheats: a page of them, each with a box ticked with a star when it is on.
     fn draw_cheats(&mut self, l: &mut Lcd) {
         self.behind(l);
@@ -2843,169 +2095,15 @@ impl Console {
         }
     }
 
-    /// What is known about the game in the middle of the shelf, in a box over the shelf.
-    fn draw_info(&mut self, l: &mut Lcd, now_ms: u64) {
-        self.draw_shelf(l, now_ms);
-        l.fade();
-        self.targets.clear();
-        let Some(game) = self.games.get(self.at).cloned() else {
-            return;
-        };
-        let (facts, found) = self.infos.get(&game.key).cloned().unwrap_or((None, None));
-        let played = self.meta(&game.key);
-        let mut rows: Vec<(&str, String)> = Vec::new();
-        let mut status = None;
-        match &found {
-            Some(meta::Lookup::Found(d)) => {
-                for (k, v) in [
-                    ("DEVELOPER", d.developer.clone()),
-                    ("PUBLISHER", d.publisher.clone()),
-                    ("RELEASED", d.year.clone()),
-                    ("GENRE", d.genre.clone()),
-                    ("PLAYERS", d.players.clone()),
-                    ("REGION", d.region()),
-                ] {
-                    if !v.is_empty() {
-                        rows.push((k, v));
-                    }
-                }
-            }
-            Some(meta::Lookup::NotFound) => status = Some("NOT IN THE DATABASE"),
-            Some(meta::Lookup::Offline) => status = Some("OFFLINE"),
-            None => status = Some("LOOKING IT UP..."),
-        }
-        let console = match game.look() {
-            pad::Look::Advance => "Game Boy Advance",
-            pad::Look::Color => "Game Boy Color",
-            pad::Look::GameBoy => "Game Boy",
-        };
-        let mut own: Vec<(&str, String)> = vec![("CONSOLE", console.into())];
-        if let Some(f) = &facts {
-            if !f.title.is_empty() {
-                let title = if f.code.is_empty() {
-                    f.title.clone()
-                } else {
-                    format!("{} \u{b7} {}", f.title, f.code)
-                };
-                own.push(("HEADER", title));
-            }
-            own.push(("FILE", f.file.clone()));
-            own.push(("SIZE", size_label(f.bytes)));
-            own.push(("CHECKSUM", format!("{:08X}", f.crc)));
-        }
-        own.push((
-            "PLAYED",
-            match (played.seconds, played.last_played) {
-                (0, 0) => "Never".into(),
-                (s, 0) => played_label(s),
-                (s, last) => format!("{} \u{b7} {}", played_label(s), now_label(last, self.unix)),
-            },
-        ));
-
-        // Two columns: names, and their values in up to two lines.
-        let (x, w) = (30, SW - 60);
-        let (size, line) = (3, 34);
-        let vx = x + 40 + lcd::width("DEVELOPER", size) + 32;
-        let chars = ((x + w - 36 - vx) / (lcd::width("M", size) + 3)).max(8) as usize;
-        let mut most = 2;
-        let title = lcd::wrap(
-            found.as_ref().map_or(&game.name, |f| match f {
-                meta::Lookup::Found(d) if !d.name.is_empty() => &d.name,
-                _ => &game.name,
-            }),
-            26,
-            2,
-        );
-        let gap = 26;
-        let height = |most: usize| {
-            let body = |rows: &[(&str, String)]| {
-                rows.iter()
-                    .map(|(_, v)| lcd::wrap(v, chars, most).len().max(1) as i32)
-                    .sum::<i32>()
-                    * line
-            };
-            40 + title.len() as i32 * 40
-                + 26
-                + if status.is_some() {
-                    line + 8
-                } else {
-                    body(&rows)
-                }
-                + gap
-                + body(&own)
-                + 30
-        };
-        // Long values in two lines where that fits, else cut to one.
-        if height(most) > l.h - 8 {
-            most = 1;
-        }
-        let lines = |v: &str| lcd::wrap(v, chars, most);
-        let h = height(most);
-        let y = ((l.h - h) / 2).max(4);
-        l.window(x, y, w, h);
-        let mut ty = y + 30;
-        for t in &title {
-            l.text_mid(t, x, w, ty, 4, true);
-            ty += 40;
-        }
-        l.rect(x + 24, ty, w - 48, 3, true);
-        ty += 22;
-        let put = |l: &mut Lcd, rows: &[(&str, String)], ty: &mut i32| {
-            for (k, v) in rows {
-                l.text(k, x + 40, *ty, size, true);
-                for part in lines(v) {
-                    l.text(&part, vx, *ty, size, true);
-                    *ty += line;
-                }
-            }
-        };
-        if let Some(st) = status {
-            l.text_mid(st, x, w, ty, size, true);
-            ty += line + 8;
-        } else {
-            put(l, &rows, &mut ty);
-        }
-        // What the file itself says, under a dotted line.
-        let mid = ty + gap / 2 - 4;
-        let mut dx = x + 24;
-        while dx < x + w - 24 {
-            l.rect(dx, mid, 6, 3, true);
-            dx += 14;
-        }
-        ty += gap;
-        put(l, &own, &mut ty);
-        // Anywhere closes it.
-        self.targets.push(((0, 0, SW, SH), Target::Act(Act::B)));
-    }
-
     /// A list in a box in the middle: a title, and rows of a name and a value, the chosen
     /// one in reverse.
     fn list(&mut self, l: &mut Lcd, title: &str, items: &[(&str, String)]) {
         // Rows as tall as fit, at most 58 dots.
         let n = items.len().max(1) as i32;
         let (x, w) = (70, SW - 140);
-        // Under the options, what the chosen one does (where the rows leave room for it).
-        let told = (self.mode == Mode::Options)
-            .then(|| items.get(self.cursor).map_or("", |i| help(i.0)))
-            .filter(|t| !t.is_empty())
-            .map(|t| wrap(t, ((w - 88) / HELP_LETTER) as usize));
-        // (Lower over a picture being tried, to leave more of it to see.)
-        let most = if self.tries_picture() { 44 } else { 58 };
-        let mut help_h = if self.mode == Mode::Options && self.page != Page::Records {
-            HELP_H
-        } else {
-            0
-        };
-        if (l.h - 126 - help_h) / n < 36 {
-            help_h = 0;
-        }
-        let row = ((l.h - 126 - help_h) / n).min(most);
-        let h = 110 + n * row + help_h;
-        let y = if self.tries_picture() {
-            l.h - h - 8
-        } else {
-            (l.h - h) / 2
-        };
+        let row = ((l.h - 126) / n).min(58);
+        let h = 110 + n * row;
+        let y = (l.h - h) / 2;
         l.window(x, y, w, h);
         l.text_mid(&lcd::cut(title, 22), x, w, y + 30, 4, true);
         l.rect(x + 24, y + 76, w - 48, 3, true);
@@ -3017,36 +2115,11 @@ impl Console {
             }
             let ty = ry + (row - 30) / 2;
             l.text(name, x + 44, ty, 4, !chosen);
-            if let Some(step) = value.strip_prefix(SLIDER) {
-                // A slider of square dots, filled up to its step, as the console's own.
-                let step: u8 = step.parse().unwrap_or(0);
-                let n = crate::machine::SHADES as i32;
-                let (cell, gap) = (20, 6);
-                let sx = x + w - 44 - (n * (cell + gap) - gap);
-                let sy = ry + (row - 4 - cell) / 2;
-                for k in 0..n {
-                    let cx = sx + k * (cell + gap);
-                    let filled = k <= step as i32;
-                    // Inverted on the chosen row (white on its black).
-                    l.rect(cx, sy, cell, cell, !chosen);
-                    if !filled {
-                        l.rect(cx + 4, sy + 4, cell - 8, cell - 8, chosen);
-                    }
-                    self.targets
-                        .push(((cx - gap / 2, ry, cell + gap, row), Target::Shade(k as u8)));
-                }
-            } else if !value.is_empty() {
+            if !value.is_empty() {
                 l.text(value, x + w - 44 - lcd::width(value, 4), ty, 4, !chosen);
             }
             self.targets
                 .push(((x + 10, ry, w - 20, row), Target::Row(i)));
-        }
-        if let Some(lines) = told.filter(|_| help_h > 0) {
-            let ty = y + 90 + n * row + 4;
-            l.rect(x + 24, ty, w - 48, 2, true);
-            for (i, line) in lines.iter().take(HELP_LINES).enumerate() {
-                l.text(line, x + 44, ty + 12 + i as i32 * HELP_LINE, 2, true);
-            }
         }
     }
 
@@ -3094,84 +2167,6 @@ impl Console {
         self.targets
             .push(((SW - SW / 3, 0, SW / 3, l.h), Target::Act(Act::Right)));
     }
-
-    fn draw_slots(&mut self, l: &mut Lcd, save: bool) {
-        self.behind(l);
-        l.window(16, 8, SW - 32, l.h - 16);
-        l.text_mid(if save { "SAVE" } else { "LOAD" }, 16, SW - 32, 34, 4, true);
-        let meta = self
-            .session
-            .as_ref()
-            .map(|s| s.meta.clone())
-            .unwrap_or_default();
-        // Rows as tall as fit (206 dots on the Game Boy), each with a picture of the game
-        // in its own shape.
-        let step = ((l.h - 100) / SLOTS as i32).min(206);
-        let (ph, pw) = (
-            step - 44,
-            (step - 44) * if l.h < SH { 3 } else { 10 } / if l.h < SH { 2 } else { 9 },
-        );
-        for n in 0..SLOTS {
-            let ry = 84 + n as i32 * step;
-            let chosen = n == self.cursor;
-            if chosen {
-                l.frame(36, ry, SW - 72, step - 10, 8);
-            }
-            match self.slot_shots.get(n).and_then(|s| s.as_ref()) {
-                Some(shot) => {
-                    l.game(shot, 60, ry + 18, pw, ph);
-                    l.frame(56, ry + 14, pw + 8, ph + 8, 4);
-                }
-                None => {
-                    l.frame(56, ry + 14, pw + 8, ph + 8, 2);
-                }
-            }
-            let tx = 60 + pw + 40;
-            l.text(&format!("FILE {}", n + 1), tx, ry + step / 2 - 47, 5, true);
-            let when = match meta.slots[n] {
-                Some(t) => now_label(t, self.unix),
-                None => "EMPTY".into(),
-            };
-            l.text(&when, tx, ry + step / 2 + 17, 3, true);
-            self.targets
-                .push(((36, ry, SW - 72, step - 10), Target::Row(n)));
-        }
-    }
-
-    fn draw_rewind(&mut self, l: &mut Lcd, i: usize, now_ms: u64) {
-        let Some(s) = self.session.as_ref() else {
-            return;
-        };
-        let n = s.rewind.len();
-        match s.rewind.get(i) {
-            Some(m) => l.game(&m.grey, 0, 0, SW, l.h),
-            None => l.game(&self.paused, 0, 0, SW, l.h),
-        }
-        let (top, (bx, bw)) = (l.h - 150, (60, SW - 120));
-        if now_ms < self.scrub + SCRUB_MS {
-            rewind_effect(l, top, now_ms / SCRUB_STEP_MS);
-        }
-        l.window(0, top, SW, 150);
-        let back = (n.saturating_sub(1) - i.min(n.saturating_sub(1))) as u64 * REWIND_FRAMES as u64;
-        // Pictures of the game to seconds (59.73 a second).
-        let secs = back * FRAME_US / 1_000_000;
-        l.text("\u{25c0}\u{25c0} REWIND", 40, top + 30, 4, true);
-        let label = if secs == 0 {
-            "NOW".to_string()
-        } else {
-            format!("-{}:{:02}", secs / 60, secs % 60)
-        };
-        l.text(&label, SW - 40 - lcd::width(&label, 4), top + 30, 4, true);
-        l.rect(bx, top + 100, bw, 6, true);
-        let x = if n > 1 {
-            bx + (i * bw as usize / (n - 1)) as i32
-        } else {
-            bx + bw
-        };
-        l.rect(x - 14, top + 78, 28, 50, true);
-        l.rect(x - 8, top + 84, 16, 38, false);
-        self.targets.push(((0, top, SW, 150), Target::Bar));
-    }
 }
 
 /// The size `img` is drawn at to fit `w` by `h`.
@@ -3209,6 +2204,33 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
     let unix0 = cx.platform_mut().clock.unix();
     let offset = cx.platform_mut().clock.utc_offset();
     crate::machine::UTC_OFFSET.store(offset, std::sync::atomic::Ordering::Relaxed);
+    con.utc_offset = offset as i64;
+    con.load_doodle();
+    if !sim {
+        // The day the console was first started, and that day each year after; and one
+        // start in twenty sparkles more.
+        let today = extras::civil(unix0 + con.utc_offset);
+        if con.settings.since == 0 {
+            con.settings.since = unix0;
+            con.save_settings();
+        } else {
+            let first = extras::civil(con.settings.since + con.utc_offset);
+            if today.0 > first.0 && (today.1, today.2) == (first.1, first.2) {
+                con.rare = true;
+                let years = today.0 - first.0;
+                con.note = Some(format!(
+                    "Happy birthday, Inkboy! {} year{} of play.",
+                    years,
+                    if years == 1 { "" } else { "s" }
+                ));
+            }
+        }
+        con.rare |= unix0.rem_euclid(20) == 0;
+    }
+    // The reader's battery, looked at once a minute; and since when the game has run
+    // slowly (us).
+    let mut battery_at: Option<u64> = None;
+    let mut slow_since: Option<u64> = None;
     let started = Instant::now();
     let mut sim_us: Option<u64> = None;
     let mut sim_base = 0;
@@ -3599,10 +2621,28 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
         if exit {
             break End::Exit;
         }
+        if battery_at.map_or(true, |t| now.saturating_sub(t) >= 60_000_000) {
+            battery_at = Some(now);
+            let low = cx
+                .battery()
+                .is_some_and(|b| b.percent <= LOW_BATTERY && !b.charging);
+            if low != con.low_battery {
+                con.low_battery = low;
+                con.dirty = true;
+            }
+        }
         if sleep {
             // The power key: write everything down, sleep, and go on where it was.
             if let Some(s) = con.session.as_mut() {
                 s.keep(con.unix);
+            }
+            if con.session.is_some() && !sim {
+                // The screen keeps its picture asleep: a poster of the game left.
+                con.poster = true;
+                con.draw(&mut lcd, now_ms);
+                con.poster = false;
+                show.look_screen(cx, now_ms, &lcd.c.pixels);
+                show.flush(cx, now_ms);
             }
             let _ = cx.platform_mut().display.wait_idle(Duration::from_secs(2));
             if let Some(p) = cx.platform_mut().power.as_mut() {
@@ -3691,10 +2731,28 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                     last_battery = now;
                     s.keep_battery();
                 }
+                let mut notice = false;
+                // An Advance game slow for a while is offered SPEEDY, once.
+                let slow = s.game.advance
+                    && !s.fast
+                    && pace.speed.is_some_and(|v| v < 90)
+                    && options::mode_of(&con.settings) != Some(2)
+                    && !con.settings.asked.contains(&s.game.key);
+                if !slow {
+                    slow_since = None;
+                } else if now.saturating_sub(*slow_since.get_or_insert(now)) >= SLOW_US {
+                    slow_since = None;
+                    con.paused = s.shot();
+                    notice = true;
+                    pace.release();
+                }
                 if !sim && now.saturating_sub(last_keep) >= KEEP_EVERY_US {
                     last_keep = now;
                     // Written by the writer's thread: the game does not wait for the storage.
                     s.keep_soon(con.unix);
+                }
+                if notice {
+                    con.go(Mode::Notice);
                 }
             }
         } else {
@@ -3708,8 +2766,9 @@ pub fn run(con: &mut Console, cx: &mut Ctx) -> End {
                 repeat.1 = now_ms + REPEAT_EVERY_MS;
                 acts_of(dirs, &mut acts);
             }
+            slow_since = None;
             if con.mode == Mode::Boot && now_ms >= con.boot_ms + BOOT_MS {
-                con.go(Mode::Shelf);
+                con.after_boot();
             }
             let start_ms = match con.session.as_ref() {
                 Some(s) if s.game.advance => ADVANCE_MS,
@@ -3967,61 +3026,73 @@ fn rewind_effect(l: &mut Lcd, top: i32, step: u64) {
 mod tests {
     use super::*;
 
-    /// Every option says what it does, in the three lines there is room for.
+    /// Every option says what it does, in the two lines there is room for. (No console
+    /// is made here: one sets what the other tests' games go by.)
     #[test]
-    fn every_option_is_explained_in_three_lines() {
-        let width = ((SW - 140 - 88) / HELP_LETTER) as usize;
+    fn every_option_is_explained_in_two_lines() {
         let rows = [
-            "SHELF",
-            "PICTURE",
-            "SPEED",
-            "CONTROLS",
-            "SYSTEM",
-            "RECORDS",
-            "THIS GAME",
-            "ALBUM",
-            "POWER OFF",
-            "SHADES",
+            "KEEP FOR",
+            "MODE",
+            "DARKNESS",
             "GREYS",
             "CONTRAST",
+            "FRAME",
+            "DRAW A FRAME",
+            "CLEAN SCREEN",
+            "START FRESH",
+            "FAST FORWARD",
+            "\u{25b6}\u{25b6} KEY",
+            "\u{25c0}\u{25c0} KEY",
+            "PAGE KEYS",
+            "SWAP A AND B",
+            "LEFT-HANDED",
+            "ACHIEVEMENTS",
+            "REWIND TAPE",
+            "NAP AFTER",
+            "HOUR STAMPS",
+            "SHELL",
+            "BOX ART",
+            "FIND GAMES",
+            "POWER OFF",
             "SIZE",
             "MOVING IN",
-            "REFRESH",
-            "RESET",
             "MOTION",
             "DIRECT DRIVE",
             "RUN AHEAD",
             "LINES",
             "ACCURACY",
             "WAIT STATES",
-            "SPEED SHOWN",
             "RECOMPILER",
-            "ACHIEVEMENTS",
-            "PAUSE AFTER",
-            "REWIND",
-            "HOURS PLAYED",
-            "FAST SPEED",
-            "TURBO A",
-            "TURBO B",
-            "PAGE KEYS",
-            "FAST KEY",
-            "REWIND KEY",
-            "A AND B",
-            "HAND",
-            "SORT",
-            "GAME ART",
-            "FAVOURITE",
-            "GAME INFO",
-            "FIND GAMES",
-            "SURPRISE ME",
+            "SPEED METER",
         ];
         for name in rows {
+            // (Beside the little console of BUTTONS there is less room.)
+            let buttons = name.ends_with("KEY")
+                || name.ends_with("KEYS")
+                || name.contains('A') && name.contains("AND")
+                || name == "FAST FORWARD"
+                || name == "LEFT-HANDED";
+            let width = options::HELP_WIDTH - if buttons { 4 } else { 0 };
             let lines = wrap(help(name), width);
             assert!(!lines.is_empty(), "{name} is not explained");
-            assert!(lines.len() <= HELP_LINES, "{name}: {lines:?}");
+            assert!(lines.len() <= options::HELP_LINES, "{name}: {lines:?}");
             assert!(lines.iter().all(|l| l.chars().count() <= width), "{name}");
         }
         assert_eq!(wrap("ONE TWO THREE", 7), ["ONE TWO", "THREE"]);
+    }
+
+    /// MODE sets the picture's ways together, and says so when they are not one of its.
+    #[test]
+    fn the_mode_is_the_ways_together() {
+        let mut s = Settings::default();
+        assert_eq!(options::mode_of(&s), Some(1));
+        options::set_mode(&mut s, 2);
+        assert!(s.sharp && s.half_lines && s.fast);
+        assert_eq!(options::mode_of(&s), Some(2));
+        s.run_ahead = 2;
+        assert_eq!(options::mode_of(&s), None);
+        options::set_mode(&mut s, 0);
+        assert!(s.four_greys && !s.quick_looks && s.run_ahead == 0);
     }
 
     #[test]

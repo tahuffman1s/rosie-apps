@@ -29,6 +29,12 @@ fn run(root: &Path, script: &str) -> (i32, Vec<String>) {
     let games = root.join("books/Games");
     std::fs::create_dir_all(&games).unwrap();
     std::fs::write(games.join(PRACTICE_FILE), inkboy::practice::rom()).unwrap();
+    // A console that was started before: its first questions are not asked again.
+    let settings = root.join("data/settings.json");
+    if !settings.exists() {
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(&settings, "{}").unwrap();
+    }
     let (p, h) = headless_in(root);
     h.borrow_mut().script = parse_script(script).unwrap();
     let env = env_for(root);
@@ -77,7 +83,6 @@ const BOOT: &str = "wait 10\nwait 100\nwait 1800\n";
 const A: &str = "tap 712 948\n";
 /// A on the shelf: the game starts, after its intro.
 const OPEN: &str = "tap 712 948\nwait 2300\n";
-const RIGHT_TAP: &str = "tap 290 995\n";
 const LEFT_TAP: &str = "tap 90 1008\n";
 const DOWN_TAP: &str = "tap 190 1100\n";
 const UP_TAP: &str = "tap 195 900\n";
@@ -92,8 +97,10 @@ const RESUME: &str = "tap 400 236\n";
 const REWIND: &str = "tap 400 294\n";
 const SAVE: &str = "tap 400 352\n";
 const LOAD: &str = "tap 400 410\n";
-const FILE_1: &str = "tap 400 304\n";
-const FILE_2: &str = "tap 400 510\n";
+const FILE_1: &str = "tap 172 434\n";
+const FILE_2: &str = "tap 412 434\n";
+/// The options' pages after the first, by their tabs (as PICTURE has them on the shelf).
+const BUTTONS_TAB: &str = "tap 329 214\n";
 
 #[test]
 fn the_practice_room_is_played_left_and_gone_on_with() {
@@ -213,6 +220,7 @@ fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
             "Moss Runner",
             "Nine Bells",
             "Paper Kites",
+            "Practice room",
             "Tiny Orchard",
         ]
     );
@@ -223,11 +231,12 @@ fn games_in_the_books_folder_are_on_the_shelf_and_a_broken_file_says_so() {
         0
     );
     assert!(!d.path().join("data/saves").exists());
-    // The next is a colour game: it starts, and the shelf is at it afterwards.
+    // The shelf under it is the colour games': its first starts, and the shelf is at it
+    // afterwards.
     assert_eq!(
         run(
             d.path(),
-            &format!("{BOOT}{RIGHT_TAP}{OPEN}{RIGHT}key home\n")
+            &format!("{BOOT}{DOWN_TAP}wait 400\n{OPEN}wait 800\n{RIGHT}key home\n")
         )
         .0,
         0
@@ -258,48 +267,47 @@ fn a_game_starts_after_its_intro_and_a_button_skips_it() {
 #[test]
 fn the_options_are_on_the_console_too() {
     let d = tempfile::tempdir().unwrap();
-    // SELECT on the shelf: the options; down to CONTROLS and into it, down to the page
+    // SELECT on the shelf: the options; the BUTTONS page by its tab, down to the page
     // keys, and switch them.
-    let script = format!("{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
+    let script =
+        format!("{BOOT}{SELECT}{BUTTONS_TAB}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
     assert!(!Settings::load(&d.path().join("data")).page_keys);
 }
 
-/// SPEED's options changed, then RESET: chosen once it only asks, chosen again they are
-/// as they came.
+/// The picture's MODE changed, then START FRESH: chosen once it only asks, chosen again
+/// the picture is as it came.
 #[test]
-fn reset_puts_a_page_back_when_chosen_twice() {
-    // Into SPEED; MOTION to BY SPEED, DIRECT DRIVE off, LINES to HALF; down to RESET.
-    let changed = format!(
-        "{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{A}{A}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}"
-    );
-    let as_it_came = Settings::default();
+fn start_fresh_puts_the_picture_back_when_chosen_twice() {
+    // MODE on to SPEEDY (a sharp picture: FRAME is a row too); down to START FRESH.
+    let changed = format!("{BOOT}{SELECT}{A}{}", DOWN_TAP.repeat(6));
     let d = tempfile::tempdir().unwrap();
     assert_eq!(
         run(d.path(), &format!("{changed}{A}wait 200\nkey home\n")).0,
         0
     );
     let s = Settings::load(&d.path().join("data"));
-    assert!(s.by_speed && !s.direct && s.half_lines, "asked only");
+    assert!(s.sharp && s.half_lines, "asked only");
     let d = tempfile::tempdir().unwrap();
     assert_eq!(
         run(d.path(), &format!("{changed}{A}{A}wait 200\nkey home\n")).0,
         0
     );
     let s = Settings::load(&d.path().join("data"));
+    let as_it_came = Settings::default();
     assert_eq!(
-        (s.quick_looks, s.by_speed, s.direct, s.half_lines),
-        (as_it_came.quick_looks, false, true, false)
+        (s.sharp, s.half_lines, s.fast),
+        (as_it_came.sharp, as_it_came.half_lines, as_it_came.fast)
     );
     // The cursor moved away and back: it asks again.
     let d = tempfile::tempdir().unwrap();
     let script = format!("{changed}{A}{UP_TAP}{DOWN_TAP}{A}wait 200\nkey home\n");
     assert_eq!(run(d.path(), &script).0, 0);
-    assert!(Settings::load(&d.path().join("data")).by_speed);
+    assert!(Settings::load(&d.path().join("data")).half_lines);
 }
 
 #[test]
-fn the_album_and_the_records_are_looked_at_and_left() {
+fn the_album_and_the_card_are_looked_at_and_left() {
     let d = tempfile::tempdir().unwrap();
     // A screenshot, as the camera key leaves them.
     let shots = d.path().join("books/Screenshots");
@@ -316,14 +324,13 @@ fn the_album_and_the_records_are_looked_at_and_left() {
     }
     std::fs::write(shots.join("Practice 001.png"), file).unwrap();
     // (A keyboard's keys: X is A, Z is B, the arrows.)
-    let (a, b, up) = ("typed 45 -\n", "typed 44 -\n", "typed 103 -\n");
-    // The options' sixth row is the album: into it, on to the next picture (the same, of
-    // one), and back; the seventh the records: into them, where A does nothing, and back.
-    // The console is still on: up to CONTROLS, and the page keys switched.
+    let (a, b, right) = ("typed 45 -\n", "typed 44 -\n", "typed 106 -\n");
+    // Down to the console's own shelf, and along it to the album: into it, on to the next
+    // picture (the same, of one), that one large and small again, and back. The box
+    // after it is the player's card: into it, and any button leaves it. The console is
+    // still on: the page keys are switched in its options.
     let script = format!(
-        "{BOOT}{SELECT}{}{a}typed 106 -\n{b}{DOWN_TAP}{a}{a}{b}{}{a}{}{a}wait 200\nkey home\n",
-        DOWN_TAP.repeat(5),
-        up.repeat(3),
+        "{BOOT}{DOWN_TAP}wait 400\n{right}wait 700\n{a}{right}{a}{b}{b}{right}wait 700\n{a}{a}{SELECT}{BUTTONS_TAB}{}{a}wait 200\nkey home\n",
         DOWN_TAP.repeat(3)
     );
     let (code, power) = run(d.path(), &script);

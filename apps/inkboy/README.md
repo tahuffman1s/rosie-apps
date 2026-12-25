@@ -22,21 +22,37 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
 - **Getting games onto the reader**: copy files ending in `.gb`, `.gbc` or `.gba` into the books
   folder from a computer, in any folder up to five deep. "Find games" in the options finds
   new ones.
-- **The shelf**: the games stand on a shelf as boxes. Left and right
-  (or the page keys, or a tap on a box at the side) slide the shelf by one, in four even
-  steps; under the box in the middle is a name plate, the game's name between two lines
-  on each side, and a black tag with its console and how long it has
-  been played. A or Start
-  (or a tap on the box) plays it, from the moment it was left, after the console's
-  intro again, the same as switching on; for a colour game "COLOR" then drops in under the
-  name, its round letters one by one, each with a bounce, as on the front of a colour console. Any button skips it. Select or Menu opens the
-  options. B (or a tap on the tag, or "Game info" in the options) shows what is known
-  about the game in the middle (below). The shelf opens at the game played last.
-- **Order and favourites**: "Sort" in the shelf's options puts the games by name (A-Z),
-  the last played first (RECENT), the most played first (PLAYED) or by console. A
-  favourite stands first whatever the order, with a star on its tag: the star at the top
-  right of the box in the middle marks it (or unmarks it), as does "Favourite" in the
-  options.
+- **The shelf**: the games stand on a shelf as boxes, a shelf for each console (GAME BOY,
+  COLOR, ADVANCE), one for the favourites above them and the console's own below. Up and
+  down go from shelf to shelf (the corners say which is next); left and right (or the
+  page keys, or a tap on a box at the side) slide the shelf by one, in four even steps,
+  and held, a letter at a time. A box without art has a label of its own, a pattern made
+  from the game's key, so each is known at a glance; a game never played is tagged NEW,
+  one not played for a month gets a cobweb, and one played for an hour or more wears its
+  last hour stamp. Under the shelf is the game in the middle: the picture of the moment
+  it was left at, its name, CONTINUE and how long it has been played (PLAY for a new
+  one), when it was left, and what the buttons do. Along the bottom every box of the
+  shelf stands as a spine with its first letter; a tap on one goes to it. A or Start (or
+  a tap on the box or the picture) plays the game from the moment it was left: its box
+  drops into the shelf, then the console's intro again, the same as switching on; for a
+  colour game "COLOR" then drops in under the name, its round letters one by one, each
+  with a bounce, as on the front of a colour console. Any button skips it. Select or Menu
+  opens the options. B flips the box over (below). The shelf opens at the game played
+  last.
+- **Order and favourites**: the tabs at the top left put the games by name (A-Z), the
+  last played first (RECENT) or the most played first (MOST PLAYED); a tap chooses one,
+  and ▶▶ goes on to the next. The star at the top right of the box in the middle makes
+  the game a favourite (or not one): favourites stand first, and on a shelf of their own.
+- **The console's own shelf** holds the practice room (a small room to walk around in,
+  to try the buttons; with no games yet it is the first thing there, under a note saying
+  how to add some), a "?" box that turns the shelf to a game picked by chance, the ALBUM
+  and the PLAYER CARD.
+- **The album**: the screenshots taken with the camera key, the newest first, as a strip
+  from a little printer, each with its name and day under it and a torn edge at the end.
+  Up and down roll it; A shows one as large as fits.
+- **The player card**: what has been played, added up: the time in all, the game played
+  most, how many games were played, since when; the hour stamps earned by the whole
+  shelf; and this month, a star on each day a game was played.
 - **The buttons** are below the screen, on the console's grey body: a direction pad, A and B, Select and Start. A button
   is held for as long as a finger is on it, a finger can slide from one direction to another,
   and two fingers hold two buttons. Between two directions the pad presses both. A button
@@ -76,209 +92,73 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
   the one shown, B goes back to the menu and changes nothing. Going back, the picture runs
   as a tape run back would: bands of it torn sideways, streaks across it, a large ◀◀,
   until it stands still again.
-- **Options**: a short first page whose rows each open a page of the options that belong
-  together (A or right opens one, B or left goes back to the row it was opened from):
-  - SHELF (on the shelf only): "Sort", "Game art", "Favourite", "Game info", "Find games"
-    and "Surprise me", which turns the shelf to a game picked by chance.
-  - Under the rows of every page, three small lines say what the chosen option does and
-    what each of its settings costs or gives.
-  - The pages: PICTURE holds how a game looks (SHADES, GREYS, CONTRAST, SIZE, MOVING IN,
-    REFRESH); SPEED how smoothly it moves and how fast it runs (MOTION, DIRECT DRIVE, RUN
-    AHEAD, LINES, ACCURACY, WAIT STATES, SPEED SHOWN); SYSTEM the rest (the recompiler,
-    the RetroAchievements name, PAUSE AFTER, REWIND, HOURS PLAYED). PICTURE and SPEED
-    each end in RESET, which puts that page's options back as they came: every grey and
-    every line on the whole screen, 30 pictures a second in the direct mode, kept to
-    the console's clock (the best picture that still runs at the game's speed). It is
-    chosen twice: the first time it only asks ("SURE?").
-  - PICTURE: SHADES (how dark Advance pictures are, a slider of nine steps: left and
-    right, or a finger on a step); and for the Advance's picture GREYS (8, or the Game
-    Boy's 4, which some games of few colours and much text look cleaner in) and SIZE:
-    FULL, as wide as the screen, a game dot three or four panel dots; or SHARP, three
-    panel dots a game dot, every dot alike and each grey a mark in its own square, a tenth
-    smaller with the glass black around it. Letters and thin lines are cleaner sharp.
-    CONTRAST says how much of the light and the dark goes to plain white and black:
-    SOFT keeps more greys in a dark game, STRONG makes paper whiter and ink blacker.
-    LINES, ALL or HALF: with HALF only every other line of an Advance picture is drawn,
-    and the line under it shows the same; half the drawing, and half the detail up and
-    down.
-    REFRESH drives the whole screen clean every 1, 5 or 15 minutes while a game plays
-    (a flash, which takes the ghosts of old pictures with it), or never.
-    With an Advance game open the page sits at the foot of the screen and the game's
-    picture stays clear above it, drawn again as SHADES, GREYS, SIZE or CONTRAST is
-    changed, so what a step does is seen at once.
-  - CONTROLS: fast forward's speed, the two turbo buttons (as the marks by A and B switch
-    them), and the page keys; FAST KEY, whether ▶▶ switches fast forward with a tap or
-    has it on only while held; REWIND KEY, whether ◀◀ opens the rewind with a tap or,
-    held, goes back a moment every fifth of a second for as long as it is held (the
-    picture running back) and plays on from there when let go; A AND B, as marked or swapped (the A button presses the
-    game's B); and HAND, which puts the direction pad on the right and A and B on the
-    left, for the left hand.
-  - SYSTEM: the Advance's recompiler; ACCURACY, ACCURATE (the default: kept to the
-    console's clock, as the tests have it) or FAST, where the recompiler keeps less
-    exactly to it for speed: an interrupt or timer comes at the end of the block it falls
-    in rather than to the clock, a wait goes straight on to the event, the cartridge read
-    as data costs the same each time, and a game whose wait for the next picture is known
-    (mGBA's list: the Advance Wars games, Final Fantasy Tactics Advance, Golden Sun: The
-    Lost Age, Mega Man Battle Network and Zero, Metal Slug Advance, Pokémon Emerald, Super
-    Mario Advance 2 to 4) has it skipped. A game that minds its timing may go wrong in
-    FAST: ACCURATE puts it right. WAIT STATES, NORMAL or NONE: with NONE the cartridge and
-    the slower work memory are as quick as the rest, so a game that slows down on the
-    console in busy moments does so less; the reader does more for it, so it suits a game
-    that runs at full speed already. Then the RetroAchievements name; SPEED SHOWN, how
-    fast the game runs in the bottom right corner of its picture, worked out each second:
-    OFF; SIMPLE, as a percentage (100% is the console's own speed; less, and the reader
-    is not keeping up); FPS, in pictures a second (the Advance and Game Boy run about
-    59.7); ADVANCED, the percentage and, for the Advance, where the time went after it in six short lines,
-    as `detail` in `src/play.rs` tells them apart: the second core's milliseconds a
-    picture, of which 16.7 is all there are, what the core counted, and the milliseconds
-    in blocks, in the slow ways through the bus, drawing and keeping moments, the slow ways' time in the bus itself, and last the slow ways by kind (cartridge, registers, video memory, the rest) and the blocks made inside another); PAUSE AFTER, how long a game left alone goes on before it pauses itself
-    (2, 5 or 15 minutes, or never); REWIND, how far back it goes (2 minutes, 1, or off,
-    which also spares the reader keeping a moment every half second); and HOURS PLAYED,
-    whether a round number of hours is told.
-
-  The first page of the shelf's options goes on with ALBUM, the screenshots taken with
-  the camera key, the newest first, one at a time and as large as fits, its name and
-  which one it is under it (left and right, or a touch on that side of it, turn to the
-  next; B or a touch in the middle goes back); and RECORDS, what has been played added
-  up: the time in all, how many of the games were played, the one played most and for
-  how long, the favourites and the screenshots. It ends with "Power off". The recompiler, ACCURACY,
-  WAIT STATES, SHADES, GREYS, SIZE, CONTRAST, LINES, A AND B and the two turbo buttons changed while a game is open are that game's own,
-  and come back with it; changed on the shelf they are every other game's. While a game
-  is open the first page ends with THIS GAME: OWN when its options are unlike the others'
-  (choosing it gives them up), AS ALL when they are the same, and then it follows them.
+- **Options**: four pages with a tab each, PICTURE, BUTTONS, CONSOLE and WORKSHOP. The
+  page keys (or a tap on a tab) turn the page, up and down choose a row, left and right
+  (or A, or a tap on a choice) change it, B goes back. A row shows all its choices side by
+  side where there are two or three, a switch where it is on or off. Under the rows one
+  or two short lines say what the chosen row does. An Advance-only row is not shown with
+  a Game Boy game open.
+  - PICTURE: MODE sets how the picture trades looks for speed in one go: PRETTY (every
+    grey, steady), BALANCED (as the console comes) or SPEEDY (sharp, every other line,
+    less exact timing); it reads CUSTOM when the workshop's rows are set some other way.
+    DARKNESS (how dark Advance pictures are, nine steps), GREYS (8, or the Game Boy's 4),
+    CONTRAST (SOFT, NORMAL, STRONG), FRAME (what the black edge around a sharp picture
+    wears: NONE, CHECKS, STARS, WAVES or MINE, with DRAW A FRAME to draw MINE on the
+    edge with a finger), CLEAN SCREEN (the whole screen driven clean every 1, 5 or 15
+    minutes, or never) and START FRESH, which puts the picture back as it came; it is
+    chosen twice. With a game open the page begins with KEEP FOR: ALL GAMES, or THIS
+    GAME, whose picture and workshop then are its own and come back with it.
+  - BUTTONS: FAST FORWARD (×2, ×3, ×5), the ▶▶ and ◀◀ keys (TAP or HOLD), PAGE KEYS (the
+    reader's page keys press A and B), SWAP A AND B and LEFT-HANDED. A little console
+    beside the help lights the button being pressed, and shows which hand the pad is in.
+  - CONSOLE: ACHIEVEMENTS (the RetroAchievements name), REWIND TAPE (2 minutes, 1, or
+    off), NAP AFTER (how long a game left alone goes on before it pauses itself), HOUR
+    STAMPS, SHELL (the console's body: CLASSIC; SILVER after 10 hours played in all,
+    CHARCOAL after 50), and on the shelf BOX ART, FIND GAMES and POWER OFF.
+  - WORKSHOP, for a game that runs slowly or looks wrong: SIZE (FULL, as wide as the
+    screen, a game dot three or four panel dots; or SHARP, three panel dots a game dot,
+    a tenth smaller with the glass black around it), MOVING IN, MOTION, DIRECT DRIVE, RUN
+    AHEAD, LINES (ALL or HALF), ACCURACY (ACCURATE, kept to the console's clock as the
+    tests have it, or FAST, where the recompiler keeps less exactly to it: a game that
+    minds its timing may go wrong), WAIT STATES (NORMAL or NONE), RECOMPILER and SPEED
+    METER (OFF; SIMPLE, a percentage; FPS; ADVANCED, the percentage and where the time
+    went, as `detail` in `src/play.rs` tells it apart).
+- **The first start** asks three things, each answered by choosing a picture of it: which
+  thumb takes the pad, whether the picture is to be pretty, balanced or speedy, and
+  whether the page keys press A and B. B skips them; the options hold all three.
+- **A slow game**: an Advance game that runs under nine tenths of its speed for twenty
+  seconds is asked about, once: "This one's struggling. Switch to SPEEDY for this game?"
+  A does, for that game only; B plays on as it was.
+- **Save files** are three pictures pinned up side by side, each with when it was saved.
+  Select locks one (a padlock on it): nothing is saved over a locked file until Select
+  unlocks it.
 - **Hours played**: a game reaching 1, 2, 5, 10, 25, 50, 100 or 200 hours played says so
   in a box over it, as an achievement does. And Up, Up, Down, Down, Left, Right, Left,
-  Right, B, A on the shelf switches the console on again, sparkles and all.
+  Right, B, A on the shelf switches the console on again, sparkles and all, and unlocks
+  every shell. One start in twenty sparkles more than the others, and so does the day of
+  the year the console was first started.
 - **Leaving**: Home closes the app from anywhere (the screen clears and the light goes
-  out). The power key puts the reader to sleep and wakes up where it was. A game left alone
-  for five minutes pauses itself (the options' PAUSE AFTER says how long).
-
-## Saving
-
-- **Your place** is written down whenever you leave a game, close the app or put the reader
-  to sleep, and once a minute while playing. Opening the game goes on from there.
-- **The game's own save** (what the cartridge battery kept) is written within two seconds of
-  the game changing it. It is the `.sav` format other emulators use, including the clock of
-  games that have one, which runs on while the reader is off. A `.sav` file lying next to a
-  game file is picked up the first time the game is played; after that Inkboy keeps its own.
-- **Game clocks keep real time.** A Game Boy cartridge's clock (Pokémon Gold, Silver and
-  Crystal) runs on while the game is closed: going back to where it was left, to a file or
-  in the rewind does not turn it back, and a new one starts at the time of day. An
-  Advance cartridge's (Pokémon Ruby, Sapphire and Emerald) always shows the reader's date
-  and time of day.
-- **Three files** in the pause menu keep moments to come back to, each with its picture and
-  the time it was saved. Loading a file goes on from it at once.
-- **The rewind** is kept in memory only (at most 32 MB, so a game with a big memory keeps
-  fewer moments): it is gone when the game is left, a file is loaded or the game starts
-  over.
-- **Start over** switches the game off and on: the game's own save and the files stay.
-
-Everything is in the app's data folder, under `saves/<file name of the game>/`: `battery.sav`,
-`auto.state` and `auto.shot`, `slot1.state` to `slot3.state` with their `.shot` pictures, and
-`meta.json`; the art in `art/`. Removing the app removes them.
-
-## The console's front and the game's art
-
-The screen sits in the front of a console, which goes from edge to edge of the reader's
-screen, buttons and all: a dark grey one with two lines across the top, the same for every
-game, Game Boy or colour, a dark lens around the picture with the console's name under it, as
-the real ones have theirs ("INKBOY" in light slanted letters, and for a colour game "COLOR"
-after it in round puffed-up letters, each its own grey and at its own height) and a power light that comes on when the console starts,
-beats (dims for a moment every few seconds) while it is on, blinks while a game is paused
-and goes out when it is switched off, with two lines across the top beside it. The picture
-sits under a dark glass.
-
-The boxes on the shelf are the fronts of the games' boxes from the [libretro thumbnail
-collection](https://github.com/libretro-thumbnails) (`Named_Boxarts`; else a box drawn by
-the app, with the game's name on it). Art is only looked for on the shelf (`src/art.rs`),
-not while a game plays.
-
-The collection names its pictures after the No-Intro name of the game, which is what most
-game files are called: that name is asked for straight away. Otherwise the collection's list
-of names is fetched once from GitHub (kept for a month) and the game is looked for in it by
-the words of its file name, then of the title in its header (all of them must be there; the
-shortest name wins, the USA or world release first). Art kept from before is there at once; new art arrives while the shelf is looked at, and is kept in `art/` in the app's data folder; a game found to
-have none of a kind is asked about again a week later; while offline nothing is kept and
-nothing waits. "Game art" in the options switches it off. The boxes belong to their makers; none comes with the app.
-
-### Achievements
-
-[RetroAchievements](https://retroachievements.org): log in under "Achievements" in the
-options. On Wi-Fi the screen shows a QR code first: scanned with a phone on the same
-network, it opens a login page the reader serves itself (`src/phone.rs`), where the
-phone's own keyboard types the name and password; the reader logs in with them and the
-screen goes back to the options. The page's address holds a secret made afresh each time,
-and it is only served while the QR code shows. It is plain HTTP inside the local network:
-the password crosses the Wi-Fi once, to the reader, and is not kept. A network that keeps
-its devices apart (some guest networks) does not let the phone reach the page.
-
-"Type it here instead" (or A) logs in on the reader, typing the name and password on Inkboy's keyboard
-("QR" at the top goes back to the code): a grid of letters at the
-bottom of the console's screen, as a game's own name screen (the direction pad and A, or a
-finger; Select changes field, Start logs in; a USB keyboard types too). Anything in Inkboy
-that needs words typed uses this keyboard (`src/keys.rs`). Only the token the server gives back is kept (`ra/` in the app's data
-folder), not the password; choosing the row again logs out.
-
-Opening a game then asks for its achievements (the game is known by the MD5 of its file),
-and those not yet earned are tested after every picture. One earned pops up over the game:
-a box with its picture, its name and its points springs up from the bottom as the game's
-own text boxes, stars twinkling round it, and drops away again a few seconds later; earning
-the last one says GAME MASTERED. "Achievements" in the pause menu lists them all, the
-earned ones dark with a star, the others pale, with the points earned of all.
-
-The conditions are tested by Inkboy's own reading of rcheevos' rules (`src/cheevo.rs`):
-memory of each size, its value a picture ago and before it last changed, BCD, hits,
-PauseIf, ResetIf, AddSource, SubSource, AddHits, SubHits, AndNext, OrNext, AddAddress,
-Remember, ResetNextIf, alternatives. Floating point is not done: an achievement that needs
-it is left out. Translated into steps, rcheevos' own tests of conditions and triggers agree
-with it (128 of them; the rest need floating point or what is not done here). An
-achievement is not given in the moment it is switched on, or right after a file is loaded
-or the rewind used: its condition must first be false, as rcheevos has it.
-
-The server's own notes, which come in a set as achievements that are true at once
-("Warning: Unknown Emulator", as it does not know Inkboy; "Unsupported Game Version" for a
-file of a game it knows otherwise), are left out: they popped up as an achievement worth
-nothing each time a game started.
-
-Achievements are earned in softcore (Inkboy has save files, the rewind and fast forward),
-and not while a cheat is on (the list says so). One earned offline is kept and sent the
-next time the game is opened online, with how long ago it was earned. Their set, what was
-earned and their pictures are kept, so the list and the popups work offline too.
-
-### Cheats
-
-Nothing to type: the cheats come from the [libretro database](https://github.com/libretro/libretro-database)
-(`cht/`), whose lists hold several thousand for these consoles, each with a name. A game's list
-is found by the words of its file's name (then of the title in its header) among the names
-of the lists, which are fetched from GitHub once a month; the list itself is fetched the
-first time the cheats are opened and kept in `cheats/` in the app's data folder, so it is
-there offline from then on (`src/cheats.rs`). "Game art" switched off keeps it from the net
-too.
-
-Only cheats Inkboy can do are offered. On the Game Boy and Game Boy Color: GameShark codes
-(a byte of memory kept at a value after every picture, in a bank of the colour console's
-work memory where the code says) and Game Genie codes (a byte of the game's program changed,
-where it was a given byte; put back when switched off). On the Game Boy Advance:
-CodeBreaker codes that are not encrypted (memory kept at a value, filled, ORed, ANDed or
-added to, and conditions on memory or the buttons held). That is, of the database, 11,800
-cheats for 1,374 of its 1,496 Game Boy games, 7,000 for 776 of 960 Color games and 6,650
-for 495 of 517 Advance games; codes left out are those with a value to choose (`??`),
-encrypted ones, and the Advance's GameShark and Action Replay codes.
+  out). The power key puts the reader to sleep and wakes up where it was; with a game
+  open the screen keeps a poster while it sleeps: the game's picture, PAUSED, its name
+  and how long it has been played. A game left alone for five minutes pauses itself (the
+  options' NAP AFTER says how long). With 15% of the battery left or less (and not
+  charging) the power light goes dim and blinks.
 
 ### Game info
 
-What is known about a game, in a box over the shelf: its developer, publisher, year,
-genre, players and region from the [libretro database](https://github.com/libretro/libretro-database)
-(`metadat/`), then what its own file says: the console, the title in its header, the
-file's name, size and checksum, and how long and when it was last played. Left and right go
-to the next game's; any other button or a tap closes it.
+The back of a game's box, over the shelf (B on the shelf flips it): the picture of the
+moment it was left at; its genre, players, year, region and console; who made and
+published it, from the [libretro database](https://github.com/libretro/libretro-database)
+(`metadat/`); how long and when it was last played, the file's name and size; and at the
+foot its checksum as a bar code, beside the hour stamps it has earned. Left and right
+flip the next box; A plays the game; any other button or a tap turns it back.
 
 A game is found in the database by the checksum (CRC-32) of its file, so a renamed file is
 still found; a Game Boy game is looked for in the Game Boy lists, then the Color ones (and
 the other way round for a colour game). The database has a list for each kind of fact and
 each console (about 100 to 350 KB each). Each is fetched from GitHub the first time it is
 needed, kept in `meta/` in the app's data folder, and fetched again a month later
-(`src/meta.rs`). While offline, or with "Game art" switched off, only kept lists are used:
+(`src/meta.rs`). While offline, or with BOX ART switched off, only kept lists are used:
 the box says OFFLINE until they are had.
 
 ## The look
@@ -401,7 +281,7 @@ darkened as that screen showed them, the lightest made white and the darkest bla
 box's paper and a cloud are clean white, outlines and letters clean black), and each goes
 to the nearest of eight greys. With four (up to 0.10.22) a sky's shading came out as three
 bands and colours of a like brightness as one grey; eight show the shading, and tell a red
-coat from blue trousers. SHADES
+coat from blue trousers. DARKNESS
 in the options chooses how much, from their own brightness to much darker (the fourth of
 its nine steps unless changed). The greys are the same in
 every picture, so they hold still as the picture changes, and the game's own fades show.
@@ -491,7 +371,7 @@ drew before. `INKBOY_PICTURE_TIME=1` prints how long their pictures take: the ga
 screen, a hard one, in two thirds of the time it took. An affine background or a bitmap
 that is neither turned nor scaled on a line (most are) goes straight across, a tile or a
 row of the bitmap at a time: such a line in a half to a quarter of the time. A turned or scaled line passes by the dots before the map and is done at the first dot after it (the same dots, a little sooner; a test holds both ways to a dot at a time). A picture's greys are looked up in
-a table made once for each step of SHADES.
+a table made once for each step of DARKNESS.
 
 A line is only drawn again when something it is drawn from changed since it was drawn:
 video memory, the palettes, the objects or a display register, written with another value
@@ -706,9 +586,13 @@ Nothing here has run on the PB970. In particular:
 | ![What is known about a game](../../docs/screenshots/inkboy-info.png) | ![The options](../../docs/screenshots/inkboy-options.png) |
 | ![A game's cheats](../../docs/screenshots/inkboy-cheats.png) | ![A game's achievements](../../docs/screenshots/inkboy-achievements.png) |
 | ![An achievement earned](../../docs/screenshots/inkboy-popup.png) | ![Logging in to RetroAchievements with a phone](../../docs/screenshots/inkboy-phone.png) |
-| ![Logging in on the reader](../../docs/screenshots/inkboy-login.png) | |
+| ![Logging in on the reader](../../docs/screenshots/inkboy-login.png) | ![Saving in a file](../../docs/screenshots/inkboy-save.png) |
+| ![The first start's questions](../../docs/screenshots/inkboy-hello.png) | ![The player card](../../docs/screenshots/inkboy-card.png) |
+| ![The album](../../docs/screenshots/inkboy-album.png) | ![The poster of a sleeping reader](../../docs/screenshots/inkboy-poster.png) |
+| ![A slow game asked about](../../docs/screenshots/inkboy-notice.png) | ![A frame around a sharp picture](../../docs/screenshots/inkboy-advance-frame.png) |
 
-Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-save`, `inkboy-restart`,
+Also in `docs/screenshots`: `inkboy-start` (a game starting), `inkboy-moving`, `inkboy-restart`,
+`inkboy-options-buttons`, `inkboy-options-console`, `inkboy-options-workshop`,
 `inkboy-empty`, `inkboy-advance-menu` (a homebrew Pong on the Advance), and `inkboy-advance`,
 `inkboy-advance-sharp` and `inkboy-advance-options`: a town standing still, a program made
 for these pictures (`cores/gba/tests/picture/town`), shown with `INKBOY_DEMO=file
@@ -724,7 +608,8 @@ ROSIE_BOOKS=/tmp/inkboy/books INKBOY_DEMO=shelf ROSIE_SIM_SCRIPT=apps/inkboy/sim
 ROSIE_SIM_OUT=docs/screenshots/inkboy-shelf.png cargo run -p rosie-inkboy
 ```
 
-The first line of each script in `sim/` names its scene.
+The first line of each script in `sim/` names its scene. `INKBOY_DEMO_FRAME=<1 to 4>` shows a sharp
+picture in that frame, `INKBOY_DEMO_SHELL=<0 to 2>` the console in that body.
 
 ## Names
 

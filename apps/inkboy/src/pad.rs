@@ -291,7 +291,8 @@ fn at_controls(
         return area;
     }
     let mut s = Canvas::new(c.width, c.height);
-    s.fill(BODY_GREY);
+    let body = body();
+    s.fill(body);
     f(&mut s);
     let w = c.width as usize;
     let (x0, x1) = (area.x as usize, area.right() as usize);
@@ -301,7 +302,7 @@ fn at_controls(
         if over {
             for x in x0..x1 {
                 let p = s.pixels[from + x];
-                if p != BODY_GREY {
+                if p != body {
                     c.pixels[to + x] = p;
                 }
             }
@@ -583,11 +584,11 @@ pub fn draw_menu(c: &mut Canvas, down: bool, look: Look) -> Rect {
     let r = menu_area(look);
     if look == Look::Advance {
         // On the raised controller's body, afresh.
-        c.fill_rect(r, BODY_GREY);
+        c.fill_rect(r, body());
         menu_key(c, menu_at(look), down);
         return r;
     }
-    c.fill_rect(r, BODY_GREY);
+    c.fill_rect(r, body());
     menu_key(c, MENU_AT, down);
     r
 }
@@ -601,7 +602,7 @@ pub fn draw_shot(c: &mut Canvas, down: bool, look: Look) -> Rect {
         2 * MENU_R as u32 + 8,
         2 * MENU_R as u32 + 8,
     );
-    c.fill_rect(r, BODY_GREY);
+    c.fill_rect(r, body());
     shot_key(c, (x, y), down);
     r
 }
@@ -628,7 +629,7 @@ pub fn draw_turbo(c: &mut Canvas, a: bool, on: bool, look: Look) -> Rect {
         for y in r.y.max(0)..r.bottom().min(c.height as i32) {
             for x in r.x.max(0)..r.right().min(w) {
                 if [0, PUSH, LIFT].iter().any(|o| in_bean(at, *o, x, y)) {
-                    c.pixels[(y * w + x) as usize] = BODY_GREY;
+                    c.pixels[(y * w + x) as usize] = body();
                 }
             }
         }
@@ -871,7 +872,7 @@ fn plate(c: &mut Canvas, r: Rect, radii: [i32; 4], step: i32, grey: u8) {
 /// label in the band above the picture shows the game's art, or its name.
 fn draw_bezel(c: &mut Canvas, look: Look) {
     // Square at the top, where it meets the edge of the screen.
-    plate(c, bezel(look), [0, 0, 40, 8], 4, BODY_GREY);
+    plate(c, bezel(look), [0, 0, 40, 8], 4, body());
     let (lx, ly) = led_at(look);
     // Two lines across the top, from beside the power light, level with it.
     let left = lx + 24 + pixel::width_of("POWER", 2, true) + 20;
@@ -927,7 +928,7 @@ fn draw_led_at(c: &mut Canvas, led: Led, look: Look) -> Rect {
 /// Everything on the game screen but the picture: the front of a console.
 pub fn draw_frame(c: &mut Canvas, look: Look, fast: bool, turbo: [bool; 2]) {
     // The console's body, from edge to edge, the buttons on it.
-    c.fill(BODY_GREY);
+    c.fill(body());
     draw_bezel(c, look);
     draw_controls(c, 0, fast, turbo, look);
 }
@@ -941,8 +942,8 @@ fn draw_controller(c: &mut Canvas, top: i32) {
     c.fill_rect(Rect::new(0, top, w as u32, 6), INK);
     c.fill_rect(Rect::new(0, top + 6, w as u32, 4), PAPER);
     c.fill_rect(Rect::new(0, top + 10, w as u32, 6), LINE);
-    pixel::checker(c, Rect::new(0, top + 16, w as u32, 10), 2, LINE, BODY_GREY);
-    pixel::checker(c, Rect::new(0, top + 26, w as u32, 14), 2, INK_3, BODY_GREY);
+    pixel::checker(c, Rect::new(0, top + 16, w as u32, 10), 2, LINE, body());
+    pixel::checker(c, Rect::new(0, top + 26, w as u32, 14), 2, INK_3, body());
     // The sides: lit on the left, in shade on the right, and the shaded underside.
     c.fill_rect(Rect::new(0, top + 10, 4, (h - top - 10) as u32), LINE);
     pixel::checker(
@@ -950,7 +951,7 @@ fn draw_controller(c: &mut Canvas, top: i32) {
         Rect::new(4, top + 16, 6, (h - top - 16) as u32),
         2,
         LINE,
-        BODY_GREY,
+        body(),
     );
     c.fill_rect(Rect::new(w - 6, top + 10, 6, (h - top - 10) as u32), INK);
     pixel::checker(
@@ -958,20 +959,76 @@ fn draw_controller(c: &mut Canvas, top: i32) {
         Rect::new(w - 14, top + 10, 8, (h - top - 10) as u32),
         2,
         INK,
-        BODY_GREY,
+        body(),
     );
     c.fill_rect(Rect::new(0, h - 6, w as u32, 6), INK);
-    pixel::checker(
-        c,
-        Rect::new(6, h - 14, (w - 20) as u32, 8),
-        2,
-        INK,
-        BODY_GREY,
-    );
+    pixel::checker(c, Rect::new(6, h - 14, (w - 20) as u32, 8), 2, INK, body());
 }
 
-/// The grey of the console's body, the first console's, for every game.
-const BODY_GREY: u8 = INK_2;
+/// The greys the console's body can have (the options' SHELL): the first console's, a
+/// silver one and a charcoal one. Each is a grey nothing else on the front has, so what
+/// is drawn on the body can be told from it.
+pub const SHELLS: [u8; 3] = [INK_2, 136, 40];
+
+static SHELL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_shell(n: u8) {
+    SHELL.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The grey of the console's body.
+fn body() -> u8 {
+    SHELLS[(SHELL.load(std::sync::atomic::Ordering::Relaxed) as usize).min(SHELLS.len() - 1)]
+}
+
+/// The frame around a sharp picture (the options' FRAME): none, checks, stars, waves,
+/// the player's own.
+static FRAME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The player's own frame: [`DOODLE_W`] by [`DOODLE_H`] squares of [`DOODLE`] panel dots,
+/// over the Advance's screen; a square not 0 is white.
+pub const DOODLE: usize = 8;
+pub const DOODLE_W: usize = 100;
+pub const DOODLE_H: usize = 67;
+static DRAWN: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+pub fn set_frame(n: u8) {
+    FRAME.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn set_doodle(squares: &[u8]) {
+    *DRAWN.lock().unwrap() = squares.to_vec();
+}
+
+/// Whether the frame `kind` is white at a panel dot of [`PICTURE`], `top` the first row
+/// of it that an Advance's screen shows.
+fn frame_dot(kind: u8, x: usize, y: usize, top: usize, drawn: &[u8]) -> bool {
+    match kind {
+        // Checks, eight dots a square.
+        1 => (x / 8 + y / 8) % 2 == 0,
+        // Stars: a small one every 40 dots, every other row of them moved over.
+        2 => {
+            let row = y / 40;
+            let (u, v) = (((x + row % 2 * 20) % 40) as i32 - 20, (y % 40) as i32 - 20);
+            let (a, b) = (u.abs(), v.abs());
+            (a <= 1 && b <= 7) || (b <= 1 && a <= 7) || (a <= 3 && b <= 3)
+        }
+        // Waves: a line every 16 dots that goes up and down.
+        3 => {
+            let m = x % 48;
+            let lift = if m < 24 { m } else { 48 - m } / 3;
+            (y + lift) % 16 < 3
+        }
+        4 => {
+            let (cx, cy) = (x / DOODLE, y.saturating_sub(top) / DOODLE);
+            y >= top
+                && cx < DOODLE_W
+                && cy < DOODLE_H
+                && drawn.get(cy * DOODLE_W + cx).is_some_and(|s| *s != 0)
+        }
+        _ => false,
+    }
+}
 
 /// The buttons' faces and the marks on them: black ones with white marks.
 fn face_and_mark() -> (u8, u8) {
@@ -1291,6 +1348,27 @@ pub fn paint_at(
             0,
             levels,
         );
+        // The frame: the black around the picture, dressed.
+        let kind = FRAME.load(std::sync::atomic::Ordering::Relaxed);
+        if kind != 0 {
+            let drawn = DRAWN.lock().unwrap();
+            let top = View::full(240, 160).y0;
+            let (ax, ay, aw, ah) = area;
+            for y in ay..ay + ah {
+                let inside_y = y >= v.y0 && y < v.y0 + v.ph;
+                let row = (origin.1 + y) * width + origin.0;
+                for x in ax..ax + aw {
+                    if inside_y && x >= v.x0 && x < v.x0 + v.pw {
+                        continue;
+                    }
+                    if frame_dot(kind, x, y, top, &drawn) {
+                        if let Some(p) = target.pixels.get_mut(row + x) {
+                            *p = 255;
+                        }
+                    }
+                }
+            }
+        }
     } else {
         tusche::paint_levels(&mut target, grey, &view, spread, (0, 0), area, 255, levels);
     }
@@ -1325,12 +1403,18 @@ mod tests {
                 y += 40;
             }
         }
-        eprintln!("a picture as dots: {:.0} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        eprintln!(
+            "a picture as dots: {:.0} us",
+            t.elapsed().as_secs_f64() * 1e6 / n as f64
+        );
         let t = std::time::Instant::now();
         for _ in 0..n {
             paint(&mut pixels, w, &grey, area);
         }
-        eprintln!("in one piece: {:.0} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        eprintln!(
+            "in one piece: {:.0} us",
+            t.elapsed().as_secs_f64() * 1e6 / n as f64
+        );
     }
 
     // The picture's patterns as they were before Tusche had them: what it is checked against.

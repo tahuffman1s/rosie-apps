@@ -267,6 +267,8 @@ pub struct Meta {
     pub seconds: u64,
     /// When each slot was saved.
     pub slots: [Option<i64>; SLOTS],
+    /// The slots that are locked: nothing is saved over them.
+    pub locked: [bool; SLOTS],
 }
 
 /// The files of one game, in the app's own folder.
@@ -474,6 +476,27 @@ pub struct Settings {
     pub tuned: u8,
     /// The games with options of their own (by key), where they are unlike the ones above.
     pub games: std::collections::BTreeMap<String, Own>,
+    /// The frame around a sharp picture: one of the options' FRAMES (0: none).
+    pub frame: u8,
+    /// The console's body: one of the options' SHELLS.
+    pub shell: u8,
+    /// The code was pressed on the shelf: every shell is the player's.
+    pub secret: bool,
+    /// The questions of the first start were asked (or it is not the first start: a
+    /// settings file from before them has been greeted already).
+    #[serde(default = "yes")]
+    pub greeted: bool,
+    /// The games (by key) the player was asked about once, when they ran slowly.
+    pub asked: std::collections::BTreeSet<String>,
+    /// The days a game was played on (days since 1970, by the reader's clock): the last
+    /// two months of them.
+    pub days: std::collections::BTreeSet<i64>,
+    /// When the console was first switched on (seconds since 1970; 0: not known).
+    pub since: i64,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The options a game can have its own of: changed while it is open, they are kept for it
@@ -574,6 +597,13 @@ impl Default for Settings {
             direct: true,
             favourites: Default::default(),
             games: Default::default(),
+            frame: 0,
+            shell: 0,
+            secret: false,
+            greeted: false,
+            asked: Default::default(),
+            days: Default::default(),
+            since: 0,
         }
     }
 }
