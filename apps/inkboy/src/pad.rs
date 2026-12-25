@@ -1325,12 +1325,18 @@ mod tests {
                 y += 40;
             }
         }
-        eprintln!("a picture as dots: {:.0} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        eprintln!(
+            "a picture as dots: {:.0} us",
+            t.elapsed().as_secs_f64() * 1e6 / n as f64
+        );
         let t = std::time::Instant::now();
         for _ in 0..n {
             paint(&mut pixels, w, &grey, area);
         }
-        eprintln!("in one piece: {:.0} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        eprintln!(
+            "in one piece: {:.0} us",
+            t.elapsed().as_secs_f64() * 1e6 / n as f64
+        );
     }
 
     // The picture's patterns as they were before Tusche had them: what it is checked against.

@@ -738,7 +738,9 @@ changed; they have been tried in the sim only, not on the panel.
 
 - **MOTION.** STEADY: the picture is looked at 25 times a second, a tile again when the
   panel has shown it, and a picture that changes all over (a map that scrolls) about six
-  times a second. QUICK: 30 times a second, every tile at once, a scrolling map too. BY
+  times a second. QUICK: 30 times a second, every tile at once, a scrolling map too. QUICK
+  60: as QUICK, at every picture of the game (60 times a second) where the game has the
+  time for it; where it has not, 30 as QUICK, and tried again when it has time to spare. BY
   SPEED: 30 times a second, a tile at once where the dots it turns have arrived and held
   where they are on their way. With either, a game that runs slow is looked at less often
   (20, 15, 10 times) until it runs at its speed. The speed shown with where the time went

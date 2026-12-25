@@ -271,7 +271,7 @@ fn the_options_are_on_the_console_too() {
 fn reset_puts_a_page_back_when_chosen_twice() {
     // Into SPEED; MOTION to BY SPEED, DIRECT DRIVE off, LINES to HALF; down to RESET.
     let changed = format!(
-        "{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{A}{A}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}"
+        "{BOOT}{SELECT}{DOWN_TAP}{DOWN_TAP}{A}{A}{A}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{A}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}{DOWN_TAP}"
     );
     let as_it_came = Settings::default();
     let d = tempfile::tempdir().unwrap();
@@ -288,8 +288,8 @@ fn reset_puts_a_page_back_when_chosen_twice() {
     );
     let s = Settings::load(&d.path().join("data"));
     assert_eq!(
-        (s.quick_looks, s.by_speed, s.direct, s.half_lines),
-        (as_it_came.quick_looks, false, true, false)
+        (s.quick_looks, s.sixty, s.by_speed, s.direct, s.half_lines),
+        (as_it_came.quick_looks, false, false, true, false)
     );
     // The cursor moved away and back: it asks again.
     let d = tempfile::tempdir().unwrap();

@@ -126,7 +126,7 @@ pub fn help(name: &str) -> &'static str {
         "REFRESH" => "THE WHOLE SCREEN IS CLEANED THIS OFTEN WHILE PLAYING, WITH A FLASH. OFF: NEVER.",
         "RESET" => "PUTS THE OPTIONS OF THIS PAGE BACK AS THEY CAME: THE BEST PICTURE THAT STILL RUNS AT FULL SPEED.",
         // Speed.
-        "MOTION" => "QUICK: 30 PICTURES A SECOND, THE SMOOTHEST. STEADY: FEWER, CALMER. BY SPEED: HOLDS BACK WHAT MOVES FAST.",
+        "MOTION" => "QUICK: 30 PICTURES A SECOND. QUICK 60: 60 WHERE THE GAME HAS TIME. STEADY: FEWER. BY SPEED: HOLDS FAST MOVES.",
         "DIRECT DRIVE" => "ON: DOTS START TO TURN AT ONCE, HALF THE DELAY. OFF: SLOWER TO SHOW, A LITTLE CLEANER.",
         "RUN AHEAD" => "SHOWS THE GAME A FEW PICTURES EARLY TO HIDE THE DELAY OF THE SCREEN. COSTS SPEED: OFF IS QUICKEST.",
         "LINES" => "ALL: THE WHOLE PICTURE. HALF: EVERY OTHER LINE, DRAWN TWICE. ROUGHER, BUT QUICKER.",
@@ -578,6 +578,7 @@ impl Console {
         pad::set_four(self.settings.four_greys);
         crate::play::set_motion(
             self.settings.quick_looks,
+            self.settings.sixty,
             self.settings.by_speed,
             self.settings.run_ahead,
         );
@@ -743,6 +744,7 @@ impl Console {
             Page::Speed => {
                 s.quick_looks = d.quick_looks;
                 s.by_speed = d.by_speed;
+                s.sixty = d.sixty;
                 s.direct = d.direct;
                 s.run_ahead = d.run_ahead;
                 s.half_lines = d.half_lines;
@@ -833,6 +835,7 @@ impl Console {
                     "MOTION",
                     match (self.settings.quick_looks, self.settings.by_speed) {
                         (_, true) => "BY SPEED",
+                        (true, _) if self.settings.sixty => "QUICK 60",
                         (true, _) => "QUICK",
                         _ => "STEADY",
                     }
@@ -1582,14 +1585,17 @@ impl Console {
                     // Looked at 25 times a second, a tile again when the panel has shown
                     // it; or 60 times, everything at once.
                     "MOTION" => {
-                        // Steady, quick, by speed (at once where the dots a tile turns
-                        // have arrived, held where they are on their way).
+                        // Steady, quick, quick at every picture of the game, by speed
+                        // (at once where the dots a tile turns have arrived, held where
+                        // they are on their way).
                         let s = &mut self.settings;
-                        (s.quick_looks, s.by_speed) = match (s.quick_looks, s.by_speed) {
-                            (false, false) => (true, false),
-                            (true, false) => (false, true),
-                            _ => (false, false),
-                        };
+                        (s.quick_looks, s.sixty, s.by_speed) =
+                            match (s.quick_looks, s.sixty, s.by_speed) {
+                                (false, _, false) => (true, false, false),
+                                (true, false, false) => (true, true, false),
+                                (true, true, false) => (false, false, true),
+                                _ => (false, false, false),
+                            };
                         self.apply_options();
                     }
                     // The picture a few of the game's pictures ahead, to make up for the
