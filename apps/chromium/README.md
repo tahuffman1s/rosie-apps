@@ -65,7 +65,7 @@ And while it runs:
 |---|---|
 | `shell/` | the app that Rosie starts (Rust, static musl): Rosie's SDK, the panel, the DevTools protocol on a pipe |
 | `overlay/` | files added to Chromium's source: one output device for the compositor |
-| `patches/eros.patch` | what is changed in it: a few lines in nine files, to use that device, draw at a scale, tune for the Cortex-A7, leave out the DevTools front end, and find the package's glibc |
+| `patches/eros.patch` | what is changed in it: a few lines in ten files, to use that device, draw at a scale, tune for the Cortex-A7, leave out the DevTools front end, and find the package's glibc |
 | `args.gn` | the build's switches |
 | `upstream.env` | the release of Chromium, and the built engine |
 | `app.toml.in` | the manifest; `app.toml` is made from it once there is an engine |
