@@ -81,8 +81,9 @@ these libraries (`LD_LIBRARY_PATH` is not set).
 
 Why packed: Rosie's store takes no package of more than 64 MiB unpacked, and KOReader with
 its fonts is 86. As long as `payload.tar.gz` is there the next start unpacks again, so an
-unpacking that was cut short (power, a full volume) starts over. It needs the system's `tar`
-(busybox, in every eros system) and about 130 MiB free while it runs.
+unpacking that was cut short (power, a full volume) starts over. It needs the system's `gunzip`
+and `tar` (busybox, in every eros system; that `tar` has no `-z`, so the launcher pipes one
+into the other) and about 130 MiB free while it runs.
 
 ## Following upstream
 

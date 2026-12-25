@@ -14,7 +14,7 @@
  * Rosie's store takes no package of more than 64 MiB unpacked, and KOReader with its
  * fonts is 86: the package brings it packed. At the first start after an install or an
  * update (the payload is there) the launcher says so on the panel, unpacks it with the
- * system's tar and removes the payload; an unpacking that was cut short starts over.
+ * system's gunzip and tar and removes the payload; an unpacking that was cut short starts over.
  *
  * As `koreader` it sets the environment, runs `luajit reader.lua` and runs it again for
  * as long as KOReader asks to be restarted (exit code 85). A book or folder Rosie wants
@@ -158,6 +158,49 @@ static int run(char *const argv[])
 	return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
 }
 
+/* `gunzip -c file | tar -xof - -C dir`. Two programs, because eros's tar (busybox without
+ * FEATURE_SEAMLESS_GZ) has no -z. 0 when both ended with 0. */
+static int untar(const char *file, const char *dir)
+{
+	char *gunzip[] = { "gunzip", "-c", (char *)file, NULL };
+	/* -o: the books volume is FAT, where files cannot be given an owner. */
+	char *tar[] = { "tar", "-xof", "-", "-C", (char *)dir, NULL };
+	char **argv[2] = { gunzip, tar };
+	pid_t pid[2];
+	int p[2], i, status, bad = 0;
+
+	if (pipe2(p, O_CLOEXEC) != 0) {
+		return -1;
+	}
+	for (i = 0; i < 2; i++) {
+		pid[i] = fork();
+		if (pid[i] == 0) {
+			/* gunzip writes into the pipe, tar reads from it. */
+			dup2(p[1 - i], 1 - i);
+			execvp(argv[i][0], argv[i]);
+			fprintf(stderr, "koreader: %s: %s\n", argv[i][0], strerror(errno));
+			_exit(127);
+		}
+	}
+	close(p[0]);
+	close(p[1]);
+	for (i = 0; i < 2; i++) {
+		if (pid[i] < 0) {
+			bad = 1;
+			continue;
+		}
+		while (waitpid(pid[i], &status, 0) < 0) {
+			if (errno != EINTR) {
+				return -1;
+			}
+		}
+		if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+			bad = 1;
+		}
+	}
+	return bad ? -1 : 0;
+}
+
 /* The eros e-ink driver's update call (driver/kernel/eros_eink_uapi.h in the eros
  * repository): _IOW('F', 0xe0, struct eros_update_req), GC16 is waveform 2. */
 struct eros_update_req {
@@ -210,8 +253,6 @@ static int unpack(const char *app)
 {
 	char payload[PATH_MAX + 32], a[PATH_MAX + 32], b[PATH_MAX + 32];
 	char *rm[] = { "rm", "-rf", a, b, NULL };
-	/* -o: the books volume is FAT, where files cannot be given an owner. */
-	char *tar[] = { "tar", "-xzof", payload, "-C", (char *)app, NULL };
 
 	snprintf(payload, sizeof payload, "%s/payload.tar.gz", app);
 	if (access(payload, F_OK) != 0) {
@@ -222,8 +263,8 @@ static int unpack(const char *app)
 	/* What an unpacking that was cut short left behind. */
 	snprintf(a, sizeof a, "%s/koreader", app);
 	snprintf(b, sizeof b, "%s/glibc", app);
-	if (run(rm) != 0 || run(tar) != 0) {
-		fprintf(stderr, "koreader: could not unpack %s (is the storage full?)\n", payload);
+	if (run(rm) != 0 || untar(payload, app) != 0) {
+		fprintf(stderr, "koreader: could not unpack %s (the lines above say why; is the storage full?)\n", payload);
 		return -1;
 	}
 	sync();

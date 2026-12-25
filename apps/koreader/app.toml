@@ -1,6 +1,6 @@
 id = "eros.koreader"
 name = "KOReader"
-version = "2026.7.100"
+version = "2026.7.101"
 description = "KOReader, the document reader (EPUB, PDF, DjVu, CBZ, FB2 and more), as upstream releases it, with a screen, touch and keyboard layer for eros"
 author = "eros (KOReader by the KOReader community, AGPL-3.0)"
 exec = "bin/koreader"

@@ -120,6 +120,16 @@ else
     mkdir -p "$D/app/bin"
     cp "$W/host-launcher" "$D/app/bin/koreader"
     export ROSIE_APP_DIR="$D/app" EROS_KOREADER_LOADER=none
+    # eros's tar is busybox's without gzip. One that knows -z would hide a launcher that
+    # asks for it (2026.7.100 did, and could not unpack itself on the device).
+    mkdir -p "$D/bin"
+    cat >"$D/bin/tar" <<EOF
+#!/bin/sh
+case "\$1" in *z*) echo "tar: unrecognized option: z" >&2; exit 1 ;; esac
+exec $(command -v tar) "\$@"
+EOF
+    chmod +x "$D/bin/tar"
+    export PATH="$D/bin:$PATH"
     set -- "$D/app/bin/koreader"
 fi
 
