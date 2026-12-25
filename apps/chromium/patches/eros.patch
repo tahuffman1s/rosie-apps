@@ -122,3 +122,22 @@
  }
  
  ui::Compositor* HeadlessPlatformDelegate::GetCompositor(
+--- a/net/cert/internal/system_trust_store.cc
++++ b/net/cert/internal/system_trust_store.cc
+@@ -425,6 +425,16 @@
+ 
+ #endif  // CHROME_ROOT_STORE_SUPPORTED
+ 
++#elif BUILDFLAG(IS_LINUX)
++
++// eros: a system without NSS has no certificates of its own. Chromium's list of
++// roots is all there is.
++std::unique_ptr<SystemTrustStore> CreateSslSystemTrustStoreChromeRoot(
++    std::unique_ptr<TrustStoreChrome> chrome_root) {
++  return std::make_unique<SystemTrustStoreChromeWithUnOwnedSystemStore>(
++      std::move(chrome_root), nullptr);
++}
++
+ #endif
+ 
+ }  // namespace net
