@@ -857,6 +857,14 @@ pub struct Show {
     /// Since the speed was last told: looks at the picture, times something went to the
     /// panel, times the panel took no more.
     pub tally: [u32; 3],
+    /// And the time putting pictures on the screen as dots and handing them to the
+    /// panel took (us).
+    pub tally_us: u64,
+    /// The last look found most of the picture changed: the next flush paints it in one
+    /// piece, not tile by tile (a row of dots is set up once, not once a tile: a
+    /// picture that scrolls takes 0.34 ms so, 0.57 by tiles, on the machine this was
+    /// written on).
+    whole: bool,
     pub canvas: Canvas,
     /// The picture as last looked at, as greys.
     grey: Vec<u8>,
@@ -909,6 +917,8 @@ impl Show {
     pub fn new(canvas: Canvas, screen: GameScreen, quick: Waveform) -> Show {
         Show {
             tally: [0; 3],
+            tally_us: 0,
+            whole: false,
             canvas,
             grey: vec![255; W * H],
             next: vec![255; W * H],
@@ -1188,6 +1198,7 @@ impl Show {
             }
         }
         self.send.looked(changes);
+        self.whole = changes * 2 >= COLS * ROWS;
         std::mem::swap(&mut self.grey, &mut self.next);
     }
 
@@ -1207,6 +1218,11 @@ impl Show {
         self.send
             .set_clip(Some(tusche::Rect::new(area.x, area.y, area.w, area.h)));
         let (grey, hi, on_hi) = (&self.grey, &self.hi, self.on_hi);
+        let whole = std::mem::take(&mut self.whole) && !on_hi;
+        let began = std::time::Instant::now();
+        if whole {
+            pad::paint(&mut self.canvas.pixels, width, grey, area);
+        }
         let mut panel = tusche_rosie::Display::new(cx, self.quick());
         let went = self.send.flush(
             now_ms,
@@ -1215,7 +1231,9 @@ impl Show {
             width,
             |_, tile, _, pixels| {
                 let rect = Rect::new(tile.x, tile.y, tile.w, tile.h).intersect(&area);
-                if on_hi {
+                if whole {
+                    // Painted already.
+                } else if on_hi {
                     paint_hi(pixels, width, hi, rect);
                 } else {
                     pad::paint(pixels, width, grey, rect);
@@ -1224,7 +1242,8 @@ impl Show {
         );
         match went {
             tusche::present::Flush::Sent { .. } | tusche::present::Flush::Rested { .. } => {
-                self.tally[1] += 1
+                self.tally[1] += 1;
+                self.tally_us += began.elapsed().as_micros() as u64;
             }
             tusche::present::Flush::Full => self.tally[2] += 1,
             _ => {}
@@ -1470,13 +1489,16 @@ impl Pace {
             }
             self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
             // And how the picture went: the MOTION (Q, B or S; D with DIRECT DRIVE), how
-            // often it is looked at (ms), and in the second the looks, the times something
-            // went to the panel and the times the panel took no more.
+            // often it is looked at (ms), in the second the looks, the times something
+            // went to the panel and the times the panel took no more, and the ms one that
+            // went took the first core (made into dots and handed to the panel).
             let [looks, went, full] = std::mem::take(&mut show.tally);
+            // (What one that went took, in ms.)
+            let each = std::mem::take(&mut show.tally_us) / went.max(1) as u64;
             let per = |n: u32| (n as u64 * 1_000_000 + took / 2) / took;
             self.detail = self.detail.take().map(|d| {
                 format!(
-                    "{d}\n{}{} {} L{} U{} F{}",
+                    "{d}\n{}{} {} L{} U{} F{} T{}.{}",
                     match (by_speed(), quick_looks()) {
                         (true, _) => "B",
                         (_, true) => "Q",
@@ -1493,6 +1515,8 @@ impl Pace {
                     per(looks),
                     per(went),
                     per(full),
+                    each / 1000,
+                    each % 1000 / 100,
                 )
             });
             (self.since, self.ran) = (now, 0);

@@ -742,9 +742,10 @@ changed; they have been tried in the sim only, not on the panel.
   SPEED: 30 times a second, a tile at once where the dots it turns have arrived and held
   where they are on their way. With either, a game that runs slow is looked at less often
   (20, 15, 10 times) until it runs at its speed. The speed shown with where the time went
-  ends in a line for this, as "QD 33 L30 U30 F0": the motion (Q, B or S; D with DIRECT
-  DRIVE), how often the picture is looked at (ms), and in the last second the looks, the
-  times something went to the panel and the times the panel took no more.
+  ends in a line for this, as "QD 33 L30 U30 F0 T2.1": the motion (Q, B or S; D with
+  DIRECT DRIVE), how often the picture is looked at (ms), in the last second the looks,
+  the times something went to the panel and the times the panel took no more, and the
+  milliseconds one that went took to make into dots and hand to the panel.
 - **MOVING IN.** DOTS: black and white, as ever. 4 GREYS: the panel's quick mode of four
   greys, in which the Game Boy's four shades are flat and an Advance picture's greys are
   patterns of two neighbouring ones.

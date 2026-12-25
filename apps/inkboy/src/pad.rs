@@ -1300,6 +1300,39 @@ pub fn paint_at(
 mod tests {
     use super::*;
 
+    /// With `INKBOY_PICTURE_TIME`: how long an Advance picture takes to put on the screen
+    /// as dots, tile by tile as the sender asks for them.
+    #[test]
+    fn how_long_a_picture_takes_as_dots() {
+        if std::env::var_os("INKBOY_PICTURE_TIME").is_none() {
+            return;
+        }
+        let grey: Vec<u8> = (0..240 * 160).map(|i| (i * 7 % 256) as u8).collect();
+        let (w, h) = (825usize, 1200usize);
+        let mut pixels = vec![0u8; w * h];
+        let area = game_area(Look::Advance);
+        let n = 300;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let mut y = area.y;
+            while y < area.bottom() {
+                let mut x = area.x;
+                while x < area.right() {
+                    let r = Rect::new(x, y, 40, 40).intersect(&area);
+                    paint(&mut pixels, w, &grey, r);
+                    x += 40;
+                }
+                y += 40;
+            }
+        }
+        eprintln!("a picture as dots: {:.0} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            paint(&mut pixels, w, &grey, area);
+        }
+        eprintln!("in one piece: {:.0} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+    }
+
     // The picture's patterns as they were before Tusche had them: what it is checked against.
     /// The order in which the 25 panel dots of one game dot turn black as its grey darkens:
     /// spread as evenly as can be, also across neighbouring game dots (each game dot has the

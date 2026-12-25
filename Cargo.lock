@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "rosie-inkboy"
-version = "0.10.54"
+version = "0.10.55"
 dependencies = [
  "inkboy-gb",
  "inkboy-gba",
@@ -1929,7 +1929,7 @@ dependencies = [
 [[package]]
 name = "tusche"
 version = "0.3.0"
-source = "git+https://github.com/tahuffman1s/tusche?rev=aff2bc4#aff2bc4aa8f33908afd68a3a71e5d65d36ec7af5"
+source = "git+https://github.com/tahuffman1s/tusche?rev=2d0c7e7#2d0c7e71e119e0bb8441ece662c8b405b64ab0f1"
 
 [[package]]
 name = "tusche-rosie"
