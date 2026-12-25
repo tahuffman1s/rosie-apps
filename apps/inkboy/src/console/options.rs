@@ -57,7 +57,7 @@ const NAPS: [u32; 4] = [2, 5, 15, 0];
 
 /// The rows whose choices are all shown side by side; the others show the chosen one
 /// between two arrows.
-const SIDE_BY_SIDE: [&str; 12] = [
+const SIDE_BY_SIDE: [&str; 11] = [
     "KEEP FOR",
     "MODE",
     "CONTRAST",
@@ -66,7 +66,6 @@ const SIDE_BY_SIDE: [&str; 12] = [
     "\u{25c0}\u{25c0} KEY",
     "SIZE",
     "MOVING IN",
-    "MOTION",
     "LINES",
     "ACCURACY",
     "WAIT STATES",
@@ -104,7 +103,7 @@ pub fn help(name: &str) -> &'static str {
         // The workshop.
         "SIZE" => "Full fills the screen. Sharp is smaller, crisper.",
         "MOVING IN" => "Dots are quickest. Greys look richer, may ghost.",
-        "MOTION" => "Quick is smoothest. Steady is calmer.",
+        "MOTION" => "Quick is smooth, Quick 60 smoother. Steady is calmer.",
         "DIRECT DRIVE" => "Dots turn sooner. Off is a touch cleaner.",
         "RUN AHEAD" => "Hides screen lag. Costs speed.",
         "LINES" => "Half draws every other line. Rougher, quicker.",
@@ -176,6 +175,8 @@ pub fn set_mode(s: &mut Settings, mode: usize) {
         s.fast,
         s.no_waits,
     ) = WAYS[mode.min(2)];
+    // (A mode leaves QUICK at 30 pictures a second: QUICK 60 is the workshop's.)
+    s.sixty = false;
 }
 
 /// How a row's value is shown.
@@ -294,11 +295,11 @@ impl Console {
             "SIZE" => (vec!["FULL", "SHARP"], s.sharp as usize),
             "MOVING IN" => (vec!["DOTS", "GREYS"], s.four_greys as usize),
             "MOTION" => (
-                vec!["QUICK", "STEADY", "BY SPEED"],
+                vec!["QUICK", "QUICK 60", "STEADY", "BY SPEED"],
                 match (s.quick_looks, s.by_speed) {
-                    (_, true) => 2,
-                    (true, _) => 0,
-                    _ => 1,
+                    (_, true) => 3,
+                    (true, _) => s.sixty as usize,
+                    _ => 2,
                 },
             ),
             "RUN AHEAD" => (vec!["OFF", "1", "2", "3"], s.run_ahead.min(3) as usize),
@@ -398,8 +399,12 @@ impl Console {
             "SIZE" => s.sharp = i == 1,
             "MOVING IN" => s.four_greys = i == 1,
             "MOTION" => {
-                (s.quick_looks, s.by_speed) =
-                    [(true, false), (false, false), (false, true)][i.min(2)]
+                (s.quick_looks, s.sixty, s.by_speed) = [
+                    (true, false, false),
+                    (true, true, false),
+                    (false, false, false),
+                    (false, false, true),
+                ][i.min(3)]
             }
             "RUN AHEAD" => s.run_ahead = i.min(3) as u8,
             "LINES" => s.half_lines = i == 1,

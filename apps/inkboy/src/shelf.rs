@@ -462,6 +462,8 @@ pub struct Settings {
     /// Looked at 60 times a second, a tile at once where the dots it turns have arrived
     /// and held where they are on their way (BY SPEED).
     pub by_speed: bool,
+    /// With `quick_looks`, every picture of the game where it has the time (QUICK 60).
+    pub sixty: bool,
     /// How many pictures ahead of the game the one shown is, to make up for the time the
     /// panel takes: 0 (none) to 3.
     pub run_ahead: u8,
@@ -591,6 +593,7 @@ impl Default for Settings {
             sort: Sort::Name,
             quick_looks: true,
             by_speed: false,
+            sixty: false,
             tuned: 1,
             run_ahead: 0,
             four_greys: false,

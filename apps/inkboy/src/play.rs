@@ -54,6 +54,7 @@ static REWIND_MOST: std::sync::atomic::AtomicUsize =
 static QUICK_LOOKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RUN_AHEAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static BY_SPEED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SIXTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DIRECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// The options' DIRECT DRIVE: what moves goes in the display's direct mode where it has
@@ -69,15 +70,25 @@ fn direct() -> bool {
 /// The picture looked at 60 times a second and sent at once, or (`by_speed`) at once
 /// where the dots a tile turns have arrived and held where they are on their way (else
 /// 25 times, a tile again when the panel has shown it); and shown `ahead` pictures ahead
-/// of the game.
-pub fn set_motion(quick: bool, by_speed: bool, ahead: u8) {
+/// of the game. `sixty`: with quick, every picture of the game where it has the time.
+pub fn set_motion(quick: bool, sixty: bool, by_speed: bool, ahead: u8) {
     QUICK_LOOKS.store(quick || by_speed, std::sync::atomic::Ordering::Relaxed);
+    SIXTY.store(
+        quick && sixty && !by_speed,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     BY_SPEED.store(by_speed, std::sync::atomic::Ordering::Relaxed);
     RUN_AHEAD.store(ahead.min(3), std::sync::atomic::Ordering::Relaxed);
 }
 
 fn by_speed() -> bool {
     BY_SPEED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The first of [`LOOKS_MS`] the options' MOTION lets the picture be looked at by: every
+/// picture of the game only where that was asked for.
+fn looks_top() -> usize {
+    !SIXTY.load(std::sync::atomic::Ordering::Relaxed) as usize
 }
 
 fn quick_looks() -> bool {
@@ -87,24 +98,26 @@ fn quick_looks() -> bool {
 /// How often the game's picture is looked at (ms).
 fn show_every() -> u64 {
     if quick_looks() {
-        LOOKS_MS[0]
+        LOOKS_MS[looks_top()]
     } else {
         SHOW_EVERY_MS
     }
 }
 
-/// With QUICK, how often the picture is looked at (ms), from every other picture of the
-/// game's down: see [`Looks`]. Not every one: drawn, a picture of an Advance game takes
+/// With QUICK, how often the picture is looked at (ms), from every picture of the game's
+/// down: see [`Looks`]. Every one only where the options ask for it (QUICK 60): drawn, a picture of an Advance game takes
 /// the reader about three times what it takes run undrawn (8 ms more, measured), which
 /// with all else leaves the game no time, and the panel, whose dots take a fifth of a
 /// second to turn, shows little more for it.
-const LOOKS_MS: [u64; 4] = [33, 50, 67, 100];
+const LOOKS_MS: [u64; 5] = [16, 33, 50, 67, 100];
 
 /// With QUICK the game's speed comes first: a picture drawn and sent costs the reader
 /// time the game may not have. Second by second: a game that ran slow is looked at less
 /// often (the next of [`LOOKS_MS`]); one that ran at its speed with time to spare for a
 /// few seconds is tried more often again, and when that made it slow, the next try waits
-/// twice as long (up to a minute), so it does not falter again and again.
+/// twice as long (up to a minute), so it does not falter again and again. `top` is the
+/// first of [`LOOKS_MS`] it may go to; every picture of the game is tried only with more
+/// time to spare, as it costs the most.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Looks {
     /// Which of [`LOOKS_MS`].
@@ -128,26 +141,28 @@ impl Default for Looks {
 }
 
 impl Looks {
-    pub fn every_ms(&self) -> u64 {
-        LOOKS_MS[self.step]
+    pub fn every_ms(&self, top: usize) -> u64 {
+        LOOKS_MS[self.step.max(top)]
     }
 
     /// A second went by: the game ran at `speed` percent of its own, a picture of it
     /// taking the second core `each_us`.
-    pub fn second(&mut self, speed: u32, each_us: u64) {
+    pub fn second(&mut self, speed: u32, each_us: u64, top: usize) {
+        self.step = self.step.max(top);
+        let spare = if self.step == 1 { 8_000 } else { 11_000 };
         if speed < 97 {
             if self.tried {
                 self.wait = (self.wait * 2).min(60);
             }
             self.step = (self.step + 1).min(LOOKS_MS.len() - 1);
             (self.good, self.tried) = (0, false);
-        } else if each_us < 11_000 {
+        } else if each_us < spare {
             if std::mem::take(&mut self.tried) {
                 // The try held.
                 self.wait = 3;
             }
             self.good += 1;
-            if self.good >= self.wait && self.step > 0 {
+            if self.good >= self.wait && self.step > top {
                 self.step -= 1;
                 (self.good, self.tried) = (0, true);
             }
@@ -1494,7 +1509,8 @@ impl Pace {
             self.pressed = each > 15_000 || (self.pressed && each > 12_000);
             // A second with a pause in it says nothing of the reader.
             if took < 1_500_000 && !s.fast {
-                self.looks.second(self.speed.unwrap_or(100), each);
+                self.looks
+                    .second(self.speed.unwrap_or(100), each, looks_top());
             }
             self.detail = detail(&std::mem::take(&mut s.load), self.ran.max(1));
             // And how the picture went: the MOTION (Q, B or S; D with DIRECT DRIVE), how
@@ -1515,7 +1531,7 @@ impl Pace {
                     },
                     if direct() { "D" } else { "" },
                     if quick_looks() {
-                        self.looks.every_ms()
+                        self.looks.every_ms(looks_top())
                     } else if self.pressed {
                         SHOW_PRESSED_MS
                     } else {
@@ -1540,7 +1556,7 @@ impl Pace {
             // picture drawn costs it several run undrawn, and the panel shows no more.
             show.due_ms = now_ms
                 + if quick_looks() {
-                    self.looks.every_ms()
+                    self.looks.every_ms(looks_top())
                 } else if self.pressed {
                     SHOW_PRESSED_MS
                 } else {
@@ -1757,8 +1773,8 @@ mod tests {
 
     /// A map that scrolls changes all over at every look. How many pictures of it reach
     /// the panel in a second, by the MOTION.
-    fn scrolled_in_a_second(quick: bool) -> usize {
-        set_motion(quick, false, 0);
+    fn scrolled_in_a_second(quick: bool, sixty: bool) -> usize {
+        set_motion(quick, sixty, false, 0);
         let mut send = sender();
         send.sender().set_pace(pace_now());
         let (w, h) = (1072usize, 1448usize);
@@ -1778,55 +1794,75 @@ mod tests {
             }
             now += step;
         }
-        set_motion(false, false, 0);
+        set_motion(false, false, false, 0);
         panel.calls.len()
     }
 
     #[test]
     fn a_game_that_runs_slow_is_looked_at_less_often() {
         let mut l = Looks::default();
-        assert_eq!(l.every_ms(), 33);
+        assert_eq!(l.every_ms(1), 33);
         // Slow at every other picture and at every third: every fourth it keeps up with.
-        l.second(75, 16_000);
-        l.second(90, 14_000);
-        assert_eq!(l.every_ms(), 67);
+        l.second(75, 16_000, 1);
+        l.second(90, 14_000, 1);
+        assert_eq!(l.every_ms(1), 67);
         // With no time to spare it stays.
         for _ in 0..10 {
-            l.second(100, 12_000);
+            l.second(100, 12_000, 1);
         }
-        assert_eq!(l.every_ms(), 67);
+        assert_eq!(l.every_ms(1), 67);
         // With time to spare for three seconds, more often is tried; it is slow again,
         // and the next try waits six.
         for _ in 0..3 {
-            l.second(100, 9_000);
+            l.second(100, 9_000, 1);
         }
-        assert_eq!(l.every_ms(), 50);
-        l.second(88, 15_000);
-        assert_eq!(l.every_ms(), 67);
+        assert_eq!(l.every_ms(1), 50);
+        l.second(88, 15_000, 1);
+        assert_eq!(l.every_ms(1), 67);
         for _ in 0..5 {
-            l.second(100, 9_000);
+            l.second(100, 9_000, 1);
         }
-        assert_eq!(l.every_ms(), 67);
-        l.second(100, 9_000);
-        assert_eq!(l.every_ms(), 50);
+        assert_eq!(l.every_ms(1), 67);
+        l.second(100, 9_000, 1);
+        assert_eq!(l.every_ms(1), 50);
         // This time it holds, and the wait is three again.
         for _ in 0..3 {
-            l.second(100, 9_000);
+            l.second(100, 9_000, 1);
         }
-        assert_eq!(l.every_ms(), 33);
+        assert_eq!(l.every_ms(1), 33);
         // Never less often than ten times a second.
         for _ in 0..9 {
-            l.second(50, 20_000);
+            l.second(50, 20_000, 1);
         }
-        assert_eq!(l.every_ms(), 100);
+        assert_eq!(l.every_ms(1), 100);
+        // Every picture of the game only where it is asked for, and with more to spare.
+        let mut l = Looks::default();
+        assert_eq!(l.every_ms(0), 16);
+        l.second(80, 15_000, 0);
+        assert_eq!(l.every_ms(0), 33);
+        for _ in 0..5 {
+            l.second(100, 9_000, 0);
+        }
+        assert_eq!(l.every_ms(0), 33);
+        for _ in 0..3 {
+            l.second(100, 7_000, 0);
+        }
+        assert_eq!(l.every_ms(0), 16);
+        // At it, it stays while the game keeps its speed, and not when it is not asked for.
+        l.second(100, 14_000, 0);
+        assert_eq!(l.every_ms(0), 16);
+        l.second(100, 14_000, 1);
+        assert_eq!(l.every_ms(1), 33);
     }
 
     #[test]
     fn a_scrolling_map_goes_out_at_every_look_with_quick() {
-        let steady = scrolled_in_a_second(false);
-        let quick = scrolled_in_a_second(true);
+        let steady = scrolled_in_a_second(false, false);
+        let quick = scrolled_in_a_second(true, false);
+        let sixty = scrolled_in_a_second(true, true);
         assert!((5..=10).contains(&steady), "{steady}");
-        assert!(quick >= 29, "{quick}");
+        assert!((29..=32).contains(&quick), "{quick}");
+        assert!(sixty >= 58, "{sixty}");
     }
 
     #[test]

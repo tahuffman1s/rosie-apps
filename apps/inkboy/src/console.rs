@@ -524,6 +524,7 @@ impl Console {
         pad::set_four(self.settings.four_greys);
         crate::play::set_motion(
             self.settings.quick_looks,
+            self.settings.sixty,
             self.settings.by_speed,
             self.settings.run_ahead,
         );
