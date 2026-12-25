@@ -1,6 +1,8 @@
 # Builds every app static for the device, packages it and writes the index. Publishes a signed
 # GitHub release on a push to main that changes an app's version (the next v* tag is created
-# with the release) and on a pushed v* tag. See docs/release.md.
+# with the release) and on a pushed v* tag. The koreader workflow starts it the same way
+# (`release: true`) after it has moved the KOReader app to a new upstream release: a push made
+# by a workflow starts no workflow by itself. See docs/release.md.
 name: release
 
 on:
@@ -9,6 +11,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "On main: release if an app's version changed, as a push to main does"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,13 +46,14 @@ jobs:
         id: rel
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
         run: |
           set -eu
           release=false
           tag="$GITHUB_REF_NAME"
           if [ "${GITHUB_REF#refs/tags/v}" != "$GITHUB_REF" ]; then
             release=true
-          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+          elif { [ "$GITHUB_EVENT_NAME" = push ] || [ "$RELEASE_INPUT" = true ]; } && [ "$GITHUB_REF" = refs/heads/main ]; then
             now=$(for t in apps/*/app.toml; do
               printf '%s %s\n' "$(sed -n 's/^id *= *"\(.*\)"/\1/p' "$t")" "$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$t")"
             done | sort)
@@ -137,6 +145,25 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q flex bison gperf pkg-config patch libpng-dev
           TC="$HOME/toolchain/$TC_NAME" RUST_TARGET="$TARGET" apps/netsurf/build.sh
+
+      # Not a crate either: upstream's own KOReader release with the eros device layer and a
+      # glibc, see apps/koreader/README.md. Nothing of KOReader is compiled; every download is
+      # checked by sha256. Leaves target/$TARGET/release/koreader and koreader.files/. The
+      # result is then run under qemu-arm (smoke.sh): a package that does not start, turn a
+      # page and leave is not published.
+      - name: Build KOReader for the device
+        run: |
+          set -eu
+          sudo apt-get install -y -q qemu-user-static
+          TC="$HOME/toolchain/$TC_NAME" RUST_TARGET="$TARGET" apps/koreader/build.sh
+          SMOKE_OUT="$RUNNER_TEMP/koreader-smoke" apps/koreader/smoke.sh -a
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: koreader-smoke
+          path: ${{ runner.temp }}/koreader-smoke/
+          if-no-files-found: ignore
 
       - name: Check the binaries are static
         run: |

@@ -19,6 +19,20 @@ cargo run -p xtask --release -- verify --pubkey keys/rosie-release.pub dist/inde
 
 `xtask` also has `keygen <dir>` (writes `rosie.pub` and an unencrypted `rosie.key`). The public key in `keys/rosie-release.pub` is the same one Rosie ships.
 
+## KOReader: releases that make themselves
+
+The KOReader app (`apps/koreader`) follows upstream. `.github/workflows/koreader.yml` runs every day
+and, when `koreader/koreader` has a newer release than `apps/koreader/upstream.env` names, builds the
+app from it, runs `apps/koreader/smoke.sh` on x86_64 and on the ARM package under qemu-arm, commits
+the new `upstream.env` and `app.toml` version to `main` as `github-actions[bot]`, and starts this
+release workflow with `release: true` (a push made with the workflow token starts no workflow, a
+`workflow_dispatch` does). The release workflow then sees a changed app version and releases as for
+any push to `main`. A release of upstream's that does not build or pass is not committed; the run
+fails and tries again the next day. Details: [apps/koreader/README.md](../apps/koreader/README.md).
+
+Started by hand without `release: true`, the release workflow builds and tests without releasing,
+as before.
+
 ## Package layout
 
 `dist/<id>-<version>.tar.gz`, a gzip tar built by Rosie's `store::pack` (files at the top level, sorted, mtime 0; the exec is 0755). Layout, per `rosie/docs/apps.md`: `app.toml` (`id` like `eros.<name>`, `exec = "bin/<name>"`), `icon.svg` (or `.png`), and the binary at the `exec` path. `xtask package` stages each app and packs it:

@@ -27,6 +27,7 @@ apps from this repository's signed release index and installs the ones you pick.
 | [Inkfiend](apps/inkfiend/README.md) | `eros.inkfiend` | The Doom engine (doomgeneric, GPL-2.0) in black and white dots made for the panel: plays WAD files you provide, or Freedoom (a free game for the engine, fetched on request); buttons on the screen that can be held, page keys fire and use, USB keyboard, the game's own saves; comes with no game data; no sound |
 | [Inkblade](apps/inkblade/README.md) | `eros.inkblade` | A 3D sword-fighting game played with a pen: draw a line on the island and the knight of ink runs it, cutting what it crosses, while time nearly stands still; draw a ring and that piece of the paper falls out for good; turn the page with the page keys and fight on its back; its own renderer in black and white dots, 25 pictures a second; runs kept between floors; no network, no sound |
 | [Almanac](apps/almanac/README.md) | `eros.almanac` | The sky, a day to a page: the moon's phase and when it rises and sets, sunrise and sunset, how long the day is and whether the light is coming or going, a month of moons; worked out on the reader for a city you choose; no network |
+| [KOReader](apps/koreader/README.md) | `eros.koreader` | KOReader, the document reader (EPUB, PDF, DjVu, CBZ, FB2 and more): upstream's own release, unchanged, with a screen, touch, light and sleep layer for eros and Rosie's keyboard; can be the reader that opens the books you open in Rosie; follows upstream by itself (a daily job builds, tries and publishes each new release) |
 
 Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
 
@@ -39,9 +40,14 @@ Screenshots from the simulator are in [docs/screenshots/](docs/screenshots/).
   the dot renderer Inkboy, Inkfiend and Inkblade draw through (greys as dots, tiles, and the
   pacing of what goes to the panel). Tusche is declared once in the root `Cargo.toml`, pinned to a
   commit.
+- `apps/netsurf/`, `apps/koreader/`: not crates. Each has a `build.sh` that leaves its binary and
+  a `<name>.files/` folder for the package; KOReader is not compiled at all but taken from
+  upstream's release ([apps/koreader/README.md](apps/koreader/README.md)).
 - `xtask/`: packaging, index and signing tool (`cargo run -p xtask -- <command>`).
 - `.github/workflows/release.yml`: builds every app static for `armv7-unknown-linux-musleabihf`,
   packages, signs the index and publishes a release on a `v*` tag. See [docs/release.md](docs/release.md).
+- `.github/workflows/koreader.yml`: every day, moves the KOReader app to upstream's latest release
+  if it builds and passes its smoke test, and starts the release workflow.
 
 The app format and SDK are described in Rosie's `docs/apps.md`. The `rosie-app` and
 `rosie-update` dependencies are declared once in the root `Cargo.toml` (path for local work, git

@@ -1,0 +1,10 @@
+id = "eros.koreader"
+name = "KOReader"
+version = "2026.7.100"
+description = "KOReader, the document reader (EPUB, PDF, DjVu, CBZ, FB2 and more), as upstream releases it, with a screen, touch and keyboard layer for eros"
+author = "eros (KOReader by the KOReader community, AGPL-3.0)"
+exec = "bin/koreader"
+icon = "icon.svg"
+min_rosie = "0.2.6"
+permissions = ["books-read", "books-write", "light", "power", "network"]
+roles = ["reader"]
