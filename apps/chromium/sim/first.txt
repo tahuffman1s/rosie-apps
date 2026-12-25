@@ -1,0 +1,6 @@
+# The first page is there and drawn, and a page key moves it.
+wait 60000
+key pageforward
+wait 8000
+key pageback
+wait 8000

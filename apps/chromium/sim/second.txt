@@ -1,0 +1,10 @@
+# Follow the link, tap the field, type two letters.
+wait 60000
+tap 400 560
+wait 25000
+tap 400 250
+wait 8000
+typed 35 h
+wait 2000
+typed 23 i
+wait 8000

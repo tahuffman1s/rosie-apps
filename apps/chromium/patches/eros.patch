@@ -1,0 +1,98 @@
+--- a/.gn
++++ b/.gn
+@@ -478,4 +478,8 @@
+ # entries in this list should be reviewed by a member of the chrome build team.
+ allow_circular_includes_from_allowlist =
+     allow_circular_includes_from_untriaged + project_bedrock_circular_includes +
+-    []
+\ No newline at end of file
++    []
++# eros: only the engine. With everything in reach, tests pull in the whole of Chrome, which
++# does not go with what args.gn leaves out.
++root = "//headless"
++root_patterns = [ "//headless:headless_shell" ]
+--- a/build/config/compiler_cpu_abi.gn
++++ b/build/config/compiler_cpu_abi.gn
+@@ -80,6 +80,10 @@
+     }
+     cpu_abi_cflags += [
+       "-march=$arm_arch",
++
++      # eros: a Cortex-A7, which divides in hardware.
++      "-mtune=cortex-a7",
++      "-mhwdiv=arm,thumb",
+       "-mfloat-abi=$arm_float_abi",
+     ]
+   } else if (current_cpu == "arm64") {
+--- a/components/viz/service/BUILD.gn
++++ b/components/viz/service/BUILD.gn
+@@ -467,6 +467,8 @@
+       "display/overlay_processor_delegated_support.h",
+       "display/overlay_processor_ozone.cc",
+       "display/overlay_processor_ozone.h",
++      "display_embedder/software_output_device_eros.cc",
++      "display_embedder/software_output_device_eros.h",
+       "display_embedder/software_output_device_ozone.cc",
+       "display_embedder/software_output_device_ozone.h",
+     ]
+--- a/components/viz/service/display_embedder/output_surface_provider_impl.cc
++++ b/components/viz/service/display_embedder/output_surface_provider_impl.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "components/viz/service/display_embedder/output_surface_provider_impl.h"
+ 
++#include "components/viz/service/display_embedder/software_output_device_eros.h"
++
+ #include <memory>
+ #include <utility>
+ 
+@@ -141,8 +143,12 @@
+ OutputSurfaceProviderImpl::CreateSoftwareOutputDeviceForPlatform(
+     gpu::SurfaceHandle surface_handle,
+     mojom::DisplayClient* display_client) {
+-  if (headless_)
++  if (headless_) {
++    if (auto eros = CreateSoftwareOutputDeviceEros()) {
++      return eros;
++    }
+     return std::make_unique<SoftwareOutputDevice>();
++  }
+ 
+ #if BUILDFLAG(IS_WIN)
+   HWND child_hwnd;
+--- a/content/browser/devtools/features.gni
++++ b/content/browser/devtools/features.gni
+@@ -5,4 +5,5 @@
+ import("//build/config/chrome_build.gni")
+ 
+ # iOS and Fuchsia don't support DevTools front-end.
+-enable_devtools_frontend = !is_ios && !is_fuchsia
++# eros: nor here (nobody opens DevTools on the reader).
++enable_devtools_frontend = false
+--- a/headless/BUILD.gn
++++ b/headless/BUILD.gn
+@@ -101,7 +101,8 @@
+     "//ui/strings",
+   ]
+ 
+-  if (!is_fuchsia) {
++  # eros: no DevTools front end in the package.
++  if (false) {
+     sources +=
+         [ "$root_gen_dir/content/browser/devtools/devtools_resources.pak" ]
+     deps += [ "//content/browser/devtools:devtools_resources" ]
+@@ -880,6 +881,14 @@
+ }
+ 
+ executable("headless_shell") {
++  # eros has musl; this one brings its glibc along. It starts itself again for
++  # its other processes, so the loader has to be in the file and not in front.
++  if (current_cpu == "arm") {
++    ldflags = [
++      "-Wl,--dynamic-linker=/mnt/ext1/eros/apps/eros.chromium/engine/ld-linux-armhf.so.3",
++      "-Wl,-rpath=\$ORIGIN",
++    ]
++  }
+   configs -= [ "//build/config/compiler:thinlto_optimize_default" ]
+   configs += [ "//build/config/compiler:thinlto_optimize_max" ]
+ 

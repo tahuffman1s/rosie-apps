@@ -1,0 +1,129 @@
+# What this build of Chromium is, and is not (README.md, "What is cut").
+# build.sh copies this file to the output folder and adds nothing to it.
+
+# The PB970: Allwinner B288, two Cortex-A7 at about 1 GHz with NEON and VFPv4, 512 MiB.
+target_os = "linux"
+target_cpu = "arm"
+arm_version = 7
+arm_arch = "armv7-a"
+arm_float_abi = "hard"
+arm_use_thumb = true
+
+# A release build for size. ThinLTO wants more memory than a build runner has.
+is_debug = false
+is_official_build = true
+is_component_build = false
+dcheck_always_on = false
+optimize_for_size = true
+use_thin_lto = false
+is_cfi = false
+chrome_pgo_phase = 0
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+treat_warnings_as_errors = false
+exclude_unwind_tables = true
+use_siso = false
+use_remoteexec = false
+
+# The headless shell of upstream: content and Blink, no browser window, no views.
+use_ozone = true
+ozone_auto_platforms = false
+ozone_platform = "headless"
+ozone_platform_headless = true
+headless_use_embedded_resources = false
+headless_enable_commands = false
+headless_use_prefs = false
+use_aura = true
+
+# Everything it needs is in the package: nothing from the system.
+use_sysroot = true
+use_bundled_fontconfig = true
+use_system_freetype = false
+use_system_harfbuzz = false
+icu_use_data_file = true
+v8_use_external_startup_data = true
+
+# No GPU in the device: the compositor draws in software.
+enable_vulkan = false
+angle_enable_vulkan = false
+angle_enable_swiftshader = false
+enable_swiftshader = false
+angle_enable_gl = false
+# It does not compile with no back end at all.
+angle_enable_null = true
+use_vaapi = false
+use_v4l2_codec = false
+
+# No sound, no video, no camera.
+use_alsa = false
+use_pulseaudio = false
+media_use_ffmpeg = false
+media_use_libvpx = false
+media_use_openh264 = false
+enable_dav1d_decoder = false
+enable_libaom = false
+enable_hls_demuxer = false
+enable_mse_mpeg2ts_stream_parser = false
+proprietary_codecs = false
+ffmpeg_branding = "Chromium"
+enable_library_cdms = false
+enable_widevine = false
+enable_media_remoting = false
+rtc_use_pipewire = false
+rtc_use_h264 = false
+rtc_include_tests = false
+
+# Nothing to print on, no PDF, no desktop around it.
+enable_printing = false
+enable_pdf = false
+use_cups = false
+use_dbus = false
+use_gio = false
+use_glib = false
+use_gtk = false
+use_qt5 = false
+use_qt6 = false
+use_pangocairo = false
+use_kerberos = false
+use_libpci = false
+use_udev = false
+use_bluez = false
+use_nss_certs = false
+enable_screen_ai_service = false
+enable_openxr = false
+enable_vr = false
+enable_mdns = false
+enable_reporting = false
+enable_remoting = false
+enable_backup_ref_ptr_support = false
+v8_enable_lazy_source_positions = true
+
+# Blink's own V8 snapshot is made by a second Blink built for the build machine: half of
+# the work of the whole build, for some tens of milliseconds at a page's start.
+use_v8_context_snapshot = false
+enable_webui_generate_code_cache = false
+
+# WebGPU, WebNN and models that run on the device: not on this one.
+skia_use_dawn = false
+dawn_use_swiftshader = false
+dawn_enable_vulkan = false
+dawn_enable_vulkan_validation_layers = false
+dawn_enable_spirv_validation = false
+dawn_enable_desktop_gl = false
+enable_swiftshader_vulkan = false
+webnn_use_tflite = false
+webnn_use_litert = false
+build_with_model_execution = false
+use_on_device_model_service = false
+enable_on_device_translation = false
+enable_compute_pressure = false
+
+# Formats and services nobody meets here.
+media_use_iamf_tools = false
+media_use_symphonia = false
+enable_jxl_decoder = false
+enable_paint_preview = false
+enable_disk_cache_sql_backend = false
+enable_gwp_asan_malloc = false
+enable_gwp_asan_partitionalloc = false

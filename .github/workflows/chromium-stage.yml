@@ -1,0 +1,112 @@
+# One stage of building the Chromium engine: see chromium.yml, which runs these one after
+# the other. The source tree with everything built so far goes from stage to stage as an
+# artifact (its times are kept, or ninja would build it all again).
+name: chromium-stage
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: number
+        required: true
+      last:
+        description: "The engine has to be finished by this one; it is tried and packed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      CHROMIUM_WORK: /mnt/chromium
+      # What is left of six hours after unpacking, packing and sending the tree.
+      SECONDS_TO_BUILD: 16200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chromium-app
+          path: apps/chromium
+
+      - name: Room and tools
+        run: |
+          set -eu
+          chmod +x apps/chromium/*.sh
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo mkdir -p "$CHROMIUM_WORK"
+          sudo chown "$USER" "$CHROMIUM_WORK"
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build gperf zstd unzip patch qemu-user
+          df -h / /mnt
+
+      - uses: actions/download-artifact@v4
+        if: inputs.stage > 1
+        with:
+          name: chromium-tree-${{ inputs.stage - 1 }}
+          path: ${{ runner.temp }}/tree
+
+      - name: Take over the tree
+        if: inputs.stage > 1
+        run: |
+          set -eu
+          zstd -dc -T0 "$RUNNER_TEMP/tree/tree.tar.zst" | tar -C "$CHROMIUM_WORK" -xf -
+          rm "${RUNNER_TEMP:?}/tree/tree.tar.zst"
+
+      - name: Build
+        id: build
+        run: |
+          code=0
+          apps/chromium/build.sh engine "$SECONDS_TO_BUILD" || code=$?
+          case $code in
+            0) echo "done=true" >>"$GITHUB_OUTPUT" ;;
+            75) echo "The time is up; the next stage goes on." ;;
+            *) exit "$code" ;;
+          esac
+
+      - name: Hand the tree on
+        if: ${{ !inputs.last }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/out"
+          tar -C "$CHROMIUM_WORK" -cf - --exclude=./dl . | zstd -q -T0 -3 -o "$RUNNER_TEMP/out/tree.tar.zst"
+          ls -lh "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.last }}
+        with:
+          name: chromium-tree-${{ inputs.stage }}
+          path: ${{ runner.temp }}/out/tree.tar.zst
+          compression-level: 0
+          retention-days: 2
+
+      - name: Pack and try
+        if: inputs.last
+        env:
+          DONE: ${{ steps.build.outputs.done }}
+        run: |
+          set -eu
+          if [ "$DONE" != true ]; then
+            echo "::error::The engine was not finished in the stages there are; add one to chromium.yml."
+            exit 1
+          fi
+          apps/chromium/build.sh payload
+          SMOKE_OUT="$RUNNER_TEMP/smoke" apps/chromium/smoke.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.last
+        with:
+          name: chromium-smoke
+          path: ${{ runner.temp }}/smoke/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.last
+        with:
+          name: chromium-payload
+          path: /mnt/chromium/payload.tar.zst
+          compression-level: 0
+          retention-days: 7
