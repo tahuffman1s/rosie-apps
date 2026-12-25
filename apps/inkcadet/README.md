@@ -18,15 +18,23 @@ the light shows go by; the game plays without them. With both tables there, Opti
 | To | Touch | Reader's keys | USB keyboard |
 |---|---|---|---|
 | Flip | the left or right half of the table | page back, page forward | Z and /, or left and right |
-| Pull the plunger | hold the plunger beside the table, let go | | Space, or down |
+| Pull the plunger | pull the knob beside the table down, let go | | hold Space, or down |
 | Bump the table | the arrows above the plunger | | X, . and up |
-| New game, pause | the buttons in the menu bar | | F2, F3 |
+| New game, pause | the buttons in the menu bar; the table goes on with a paused game | | F2, F3 |
 | Open the menu | Game, Options, Help | menu | |
 | Leave | X, or Game, Exit | Home | Esc |
 
+The plunger's knob is where the finger is, and the ball goes as hard as the knob is far down when
+it is let go: the scale beside the spring, and the number above it, say how hard. Pushed back to
+the top, it launches nothing. A key pulls it as on the PC, further the longer it is held.
+
+The top 40 dots of the screen are Rosie's: a tap there, or a swipe down from the top edge, opens
+her quick settings. The game pauses itself for them, and when the reader sleeps, and waits for a
+touch. Buttons act when the finger lifts from them, so that swipe can cross the menu bar.
+
 The menus are the game's: Launch Ball, High Scores and Demo in Game; the players, the table, the
 picture's brightness and Player Controls in Options. Sounds, music and window sizes are gone.
-While a menu or dialog is open, or the reader sleeps, the game stands still.
+While a menu or dialog is open the game stands still.
 
 A new high score is given its name on Rosie's own keyboard. Scores are kept for each table in the
 app's data folder.
@@ -51,6 +59,7 @@ PC: every dot of the panel would have to turn, twice.
 - Files are found whatever the case of their names.
 - It says which part of the table it drew, so only that is turned to grey: that was nearly all of
   the work of a look.
+- The plunger can be put anywhere (`TPlunger::Pull`), not only pulled for a time.
 - Text boxes and high scores are drawn and kept by the app. Two messages name buttons, not keys.
 - An error in a data file ends in a message, not in a crash.
 

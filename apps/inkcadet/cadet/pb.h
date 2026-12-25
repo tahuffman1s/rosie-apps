@@ -45,6 +45,7 @@ public:
 	static void loose_focus();
 	static void InputUp(GameBindings binding);
 	static void InputDown(GameBindings binding);
+	static void PullPlunger(float part); // eros
 	static void InputChar(char key);
 	static void launch_ball();
 	static void end_game();

@@ -71,7 +71,7 @@ fn a_game_ends_with_a_name_from_rosies_keyboard() {
     let mut script = "wait 500\nkey back\n".to_string();
     // The plunger only: no flipper keeps the ball.
     for i in 0..400 {
-        script += &format!("long 789 800\nwait {}\n", 2000 + i * 37 % 500);
+        script += &format!("swipe 789 790 789 1080\nwait {}\n", 2000 + i * 37 % 500);
     }
     let mut keys = vec![SoftKey::Backspace; 20];
     keys.extend([

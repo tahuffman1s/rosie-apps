@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use rosie_app::rosie_platform::{Event, Key, Refresh, TouchPhase, Waveform};
 use rosie_app::rosie_ui::canvas::Canvas;
+use rosie_app::rosie_ui::gesture::{Dir, Gesture, Recognizer};
 use rosie_app::rosie_ui::theme::{INK, PAPER};
 use rosie_app::rosie_ui::Rect;
 use rosie_app::Ctx;
@@ -18,7 +19,7 @@ use tusche::{Leave, Mode, Pace, Surface};
 use crate::data::{self, Settings, Table};
 use crate::dots::{self, H, PTILE, W};
 use crate::engine::{Engine, Input, Score, State, PLACES, STEP_MS};
-use crate::gui::{self, Act, Hits, Menu, Over, Shown, Side, BAR, SH, SIDE, SW, TABLE};
+use crate::gui::{self, Act, Hits, Menu, Over, Shown, Side, SH, SIDE, SKY, SW, TABLE};
 
 /// How often the table is looked at while it is played (ms).
 const LOOK_MS: u64 = 16;
@@ -29,6 +30,14 @@ const SIDE_MS: u64 = 250;
 const SHOW_MS: u64 = 20_000;
 /// The most time made up for in one look: a hiccup must not cost the ball.
 const CATCH_UP_MS: u64 = 100;
+
+/// How soon the plunger may be drawn again while it moves.
+const KNOB_MS: u64 = 60;
+/// A swipe down that starts above this opens Rosie's quick settings, as a tap on the
+/// [`SKY`] does (Rosie's `docs/apps.md`).
+const QUICK_EDGE: i32 = 120;
+/// Away for this much longer than was waited for: Rosie had stopped the app.
+const STOPPED_MS: u64 = 1000;
 
 const PACE: Pace = Pace {
     gap_ms: 14,
@@ -94,6 +103,8 @@ pub struct Game {
     hits: Hits,
     /// Where `over` stands on the canvas.
     over_at: Rect,
+    /// The step the plunger is drawn at.
+    knob: u8,
     clock: Clock,
 }
 
@@ -191,6 +202,7 @@ impl Game {
             bar: Vec::new(),
             hits: Vec::new(),
             over_at: Rect::default(),
+            knob: 0,
             clock: if sim {
                 Clock::Script(0)
             } else {
@@ -301,10 +313,12 @@ impl Game {
         } else {
             c.fill_rect(SIDE, INK);
         }
+        gui::draw_column(c);
         if self.play.is_some() {
             for i in Input::ALL {
-                gui::draw_button(c, i, false);
+                gui::draw_bump(c, i, false);
             }
+            gui::draw_plunger(c, t, self.knob);
         }
         let open = match self.over {
             Some(Over::Menu(m)) => Some(m),
@@ -393,6 +407,21 @@ impl Game {
         self.present(cx, r, Waveform::Gl16);
     }
 
+    /// Stop a game that is being played, with nothing on the table hurried: the player's
+    /// hands or eyes are elsewhere.
+    fn hold(&mut self) {
+        let state = self.state();
+        if self.over.is_some() || !state.playing || state.paused || state.demo {
+            return;
+        }
+        if let Some(p) = &mut self.play {
+            p.engine.pause();
+            p.look();
+            p.side_changed();
+            self.over = Some(Over::Paused);
+        }
+    }
+
     fn act(&mut self, cx: &mut Ctx, act: Act) -> Option<End> {
         self.over = None;
         let play = self.play.as_mut();
@@ -472,6 +501,9 @@ impl Game {
                 self.over = Some(Over::Menu(Menu::Options));
             }
         }
+        if self.over.is_none() && self.state().paused {
+            self.over = Some(Over::Paused);
+        }
         // What the engine has now to say (paused, a new game) is on the panel at once.
         if let Some(p) = &mut self.play {
             p.look();
@@ -528,6 +560,12 @@ fn table_key(code: u16) -> Option<Input> {
 #[derive(Default)]
 struct Held {
     touches: Vec<(u32, Input)>,
+    /// The finger on the plunger, and how far it pulls.
+    pull: Option<(u32, f32)>,
+    /// It let go with the plunger this far down, which the table has yet to hear.
+    let_go: Option<f32>,
+    /// The table's plunger is held for a finger.
+    pulled: bool,
     keys: u32,
     sent: u32,
 }
@@ -536,6 +574,13 @@ impl Held {
     fn bits(&self) -> u32 {
         self.touches.iter().fold(self.keys, |a, t| a | t.1.bit())
     }
+    /// All hands off the table. What was `sent` is still to be taken back.
+    fn off(&mut self) {
+        self.touches.clear();
+        self.pull = None;
+        self.let_go = None;
+        self.keys = 0;
+    }
     fn key(&mut self, i: Input, down: bool) {
         if down {
             self.keys |= i.bit();
@@ -543,6 +588,26 @@ impl Held {
             self.keys &= !i.bit();
         }
     }
+}
+
+/// A finger on something that acts when it is let go there.
+struct Press {
+    id: u32,
+    act: Act,
+    /// Empty: anywhere but on the open menu.
+    on: Rect,
+}
+
+/// Does this touch end the gesture that opens Rosie's quick settings? (She sees it too, and
+/// stops the app while they are up.)
+fn opens_quick(rec: &mut Recognizer, e: &Event) -> bool {
+    rec.feed(e).iter().any(|g| match *g {
+        Gesture::Tap { y, .. } => y < SKY.bottom(),
+        Gesture::Swipe {
+            dir: Dir::Down, y, ..
+        } => y < QUICK_EDGE,
+        _ => false,
+    })
 }
 
 fn sleep(cx: &mut Ctx) {
@@ -590,6 +655,10 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
     let mut next_side = last;
     let mut over_since: Option<u64> = None;
     let mut bar = g.state();
+    let mut press: Option<Press> = None;
+    let mut gesture = Recognizer::new();
+    let mut next_knob = last;
+    let mut woke = last;
     loop {
         let state = g.state();
         // Nothing moves: a menu, a pause, a game long over. Wait for a touch.
@@ -614,12 +683,17 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
         } else {
             20
         };
+        // Rosie stops the app while her quick settings are over it.
+        let mut stopped = now > woke + STOPPED_MS;
         let events = cx
             .platform_mut()
             .input
             .poll(Some(Duration::from_millis(wait.max(1))))
             .unwrap_or_default();
+        woke = g.clock.now();
+        stopped |= woke > now + wait + STOPPED_MS;
         if let Clock::Script(_) = g.clock {
+            stopped = false;
             if events.is_empty() {
                 return End::ScriptEnd;
             }
@@ -639,13 +713,20 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
                 next_look += LOOK_MS;
             }
             g.clock = Clock::Script(t.max(g.clock.now()));
+            woke = g.clock.now();
         }
 
         let was_live = live(g);
         let mut act = None;
         let mut slept = false;
+        // The player went to the quick settings.
+        let mut away = stopped;
+        let mut dropped = false;
         let mut letters = String::new();
         for e in events {
+            if matches!(e, Event::Touch { id, .. } if id != u32::MAX) {
+                away |= opens_quick(&mut gesture, &e);
+            }
             match e {
                 // (No finger: the runtime's own.)
                 Event::Touch { id: u32::MAX, .. } => {}
@@ -655,27 +736,49 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
                     TouchPhase::Down => {
                         held.touches.retain(|t| t.0 != id);
                         let over = g.over.is_some();
-                        let on = |h: &Hits| h.iter().find(|(r, _)| r.contains(x, y)).map(|h| h.1);
-                        act = act.or(on(&g.hits)).or_else(|| {
+                        let on = |h: &Hits| h.iter().find(|(r, _)| r.contains(x, y)).copied();
+                        let mut new = on(&g.hits).or_else(|| {
                             // A dialog is answered first; beside a menu, it closes.
                             match g.over {
-                                None | Some(Over::Menu(_)) => on(&g.bar),
-                                _ if BAR.contains(x, y) => on(&g.bar).filter(|a| *a == Act::Exit),
-                                _ => None,
+                                None | Some(Over::Menu(_) | Over::Paused) => on(&g.bar),
+                                _ => on(&g.bar).filter(|h| h.1 == Act::Exit),
                             }
                         });
-                        if act.is_none() && over && !g.over_at.contains(x, y) {
-                            if let Some(Over::Menu(_)) = g.over {
-                                act = Some(Act::Close);
-                            }
+                        if new.is_none() && !SKY.contains(x, y) && !g.over_at.contains(x, y) {
+                            new = match g.over {
+                                Some(Over::Menu(_)) => Some((Rect::default(), Act::Close)),
+                                // The whole table goes on with a game that waits.
+                                Some(Over::Paused) if TABLE.contains(x, y) => {
+                                    Some((Rect::default(), Act::Pause))
+                                }
+                                _ => None,
+                            };
                         }
-                        if act.is_none() && !over {
-                            if let Some(i) = gui::hit(x, y) {
-                                held.touches.push((id, i));
+                        match new {
+                            // Shown pressed at once; done when the finger lets go of it, so
+                            // that a swipe from the top edge across the bar does nothing.
+                            Some((on, act)) if press.is_none() => {
+                                g.canvas.invert_rect(on);
+                                g.present(cx, on, Waveform::A2);
+                                press = Some(Press { id, act, on });
                             }
+                            Some(_) => {}
+                            None if over => {}
+                            None => match gui::hit(x, y) {
+                                Some(Input::Plunger) if held.pull.is_none() => {
+                                    held.pull = Some((id, gui::pull_at(y)));
+                                    held.let_go = None;
+                                }
+                                Some(Input::Plunger) | None => {}
+                                Some(i) => held.touches.push((id, i)),
+                            },
                         }
                     }
                     TouchPhase::Move => {
+                        if let Some(p) = held.pull.as_mut().filter(|p| p.0 == id) {
+                            // It has the knob, wherever it goes sideways.
+                            p.1 = gui::pull_at(y);
+                        }
                         // A finger slides from flipper to flipper, not onto a button.
                         if let Some(t) = held.touches.iter_mut().find(|t| t.0 == id) {
                             if let (None, Some(i)) = (gui::button(t.1), gui::hit(x, y)) {
@@ -685,7 +788,26 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
                             }
                         }
                     }
-                    _ => held.touches.retain(|t| t.0 != id),
+                    TouchPhase::Up => {
+                        held.touches.retain(|t| t.0 != id);
+                        if held.pull.take_if(|p| p.0 == id).is_some() {
+                            held.let_go = Some(gui::pull_at(y));
+                        }
+                        if let Some(p) = press.take_if(|p| p.id == id) {
+                            let there = match p.on.is_empty() {
+                                true => {
+                                    !SKY.contains(x, y) && !g.over_at.contains(x, y)
+                                        || g.over == Some(Over::Paused)
+                                }
+                                false => p.on.contains(x, y),
+                            };
+                            if there {
+                                act = act.or(Some(p.act));
+                            } else {
+                                dropped = true;
+                            }
+                        }
+                    }
                 },
                 Event::Key { key, down, .. } => match key {
                     // The page keys under the screen are the flippers.
@@ -694,7 +816,7 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
                     Key::Enter => held.key(Input::Plunger, down),
                     Key::Menu | Key::Back if down => {
                         act = Some(match (&g.over, g.play.is_some()) {
-                            (None, _) => Act::Open(Menu::Game),
+                            (None | Some(Over::Paused), _) => Act::Open(Menu::Game),
                             (Some(_), true) => Act::Close,
                             (Some(_), false) => Act::Exit,
                         })
@@ -715,7 +837,11 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
                     }
                     if down {
                         match code {
-                            1 if g.over.is_some() && g.play.is_some() => act = Some(Act::Close),
+                            1 if !matches!(g.over, None | Some(Over::Paused))
+                                && g.play.is_some() =>
+                            {
+                                act = Some(Act::Close)
+                            }
                             1 => act = Some(Act::Exit),
                             60 => act = Some(Act::NewGame),
                             61 => act = Some(Act::Pause),
@@ -730,15 +856,18 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
         if g.play.is_none() && !matches!(act, None | Some(Act::Exit | Act::LookAgain)) {
             act = None;
         }
-        if slept {
-            held = Held::default();
+        // The fingers that leave now are not seen to.
+        if slept || away {
+            held.off();
+            dropped |= press.take().is_some();
+            act = act.filter(|a| !away || *a == Act::Exit);
+        }
+        if stopped {
+            gesture = Recognizer::new();
         }
         // The table only hears of the hands while it plays.
-        let bits = if g.over.is_none() && act.is_none() {
-            held.bits()
-        } else {
-            0
-        };
+        let hands = g.over.is_none() && act.is_none();
+        let bits = if hands { held.bits() } else { 0 };
         let turned = bits ^ held.sent;
         if turned != 0 {
             let mut list = Vec::new();
@@ -747,8 +876,8 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
                 if let Some(p) = &mut g.play {
                     p.engine.input(i, down);
                 }
-                if let Some(rect) = gui::button(i) {
-                    gui::draw_button(&mut g.canvas, i, down);
+                if let Some(rect) = gui::button(i).filter(|_| i != Input::Plunger) {
+                    gui::draw_bump(&mut g.canvas, i, down);
                     list.push(Refresh {
                         rect,
                         waveform: Waveform::A2,
@@ -761,8 +890,53 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
             }
             held.sent = bits;
         }
+        if !hands {
+            held.pull = None;
+            held.let_go = None;
+        }
+        let mut flew = false;
+        if let Some(p) = &mut g.play {
+            // Said at every look, not only when the finger moves: the engine may just have
+            // put the plunger back from the last ball.
+            if let Some((_, pull)) = held.pull {
+                p.engine.pull(pull);
+                held.pulled = true;
+            } else if held.pulled || held.let_go.is_some() {
+                // Let go: the ball goes. The finger was taken off it: eased back.
+                p.engine.pull(held.let_go.take().unwrap_or(0.0));
+                p.engine.input(Input::Plunger, false);
+                held.pulled = false;
+                flew = true;
+            }
+            // The knob is under the finger, or where the engine has it (a key, the demo).
+            let pull = held.pull.map_or_else(|| p.engine.pulled(), |p| p.1);
+            let knob = if flew { 0 } else { gui::knob(pull) };
+            let now = g.clock.now();
+            if knob != g.knob && g.over.is_none() && (knob == 0 || now >= next_knob) {
+                next_knob = now + KNOB_MS;
+                g.knob = knob;
+                gui::draw_plunger(&mut g.canvas, cx.text_mut(), knob);
+                let rect = gui::button(Input::Plunger).unwrap_or_default();
+                g.present(cx, rect, Waveform::A2);
+            }
+        }
         if let Some(p) = g.play.as_mut().filter(|_| was_live) {
             letters.chars().for_each(|c| p.engine.letter(c));
+        }
+        if away {
+            g.hold();
+        }
+        if stopped {
+            // Whatever Rosie left on the panel, and the panel's mode she may have changed.
+            cx.platform_mut().display.game_mode(true);
+            g.whole(cx, Waveform::Gl16);
+        } else if (away || dropped) && act.is_none() {
+            g.renew(cx);
+        }
+        if away {
+            bar = g.state();
+            last = g.clock.now();
+            next_look = last;
         }
         if let Some(act) = act {
             if let Some(end) = g.act(cx, act) {
@@ -776,15 +950,18 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
             }
         }
         if slept {
+            g.hold();
+            g.renew(cx);
             sleep(cx);
             cx.platform_mut().display.game_mode(true);
             g.whole(cx, Waveform::Gc16);
+            bar = g.state();
             last = g.clock.now();
             next_look = last;
         }
         let now = g.clock.now();
         if live(g) {
-            if turned != 0 || now >= next_look {
+            if turned != 0 || flew || now >= next_look {
                 if let Some(end) = look(g, cx, &mut last, &mut next_side, &mut bar) {
                     return end;
                 }
@@ -795,6 +972,10 @@ fn play(g: &mut Game, cx: &mut Ctx, shown: bool) -> End {
         }
         if g.over.is_none() {
             flush(g, cx, quick);
+        }
+        if act.is_some() || slept || stopped {
+            // (Reading a table or sleeping is not being stopped.)
+            woke = g.clock.now();
         }
     }
 }
@@ -865,6 +1046,27 @@ mod tests {
         b[23] = 1;
         b[57] = 1;
         assert_eq!(differs(&a, &b, 10), Rect::new(3, 2, 5, 4));
+    }
+
+    #[test]
+    fn rosies_quick_settings_are_seen_to_open() {
+        // From `(x, y)` down by `dy`, or a tap.
+        let go = |y: i32, dy: i32| {
+            let mut rec = Recognizer::new();
+            let touch = |phase, y, time_ms| Event::Touch {
+                id: 1,
+                phase,
+                x: 500,
+                y,
+                time_ms,
+            };
+            let down = opens_quick(&mut rec, &touch(TouchPhase::Down, y, 0));
+            assert!(!down, "only when the finger lifts");
+            opens_quick(&mut rec, &touch(TouchPhase::Up, y + dy, 80))
+        };
+        assert!(go(20, 0) && go(5, 300) && go(90, 300));
+        // The bar's buttons, and a flipper's finger that slides.
+        assert!(!go(72, 0) && !go(500, 300) && !go(20, 40));
     }
 
     #[test]

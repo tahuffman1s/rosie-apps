@@ -64,6 +64,29 @@ fn a_ball_is_played() {
 }
 
 #[test]
+fn the_plunger_goes_where_it_is_pulled() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut e) = start() else { return };
+    e.new_game(1);
+    // The ball is on the plunger.
+    e.run(600);
+    for part in [0.25, 1.0, 0.5] {
+        e.pull(part);
+        e.run(120);
+        assert!((e.pulled() - part).abs() < 0.001, "it stays there");
+    }
+    // Eased back it launches nothing.
+    e.pull(0.0);
+    e.input(Input::Plunger, false);
+    e.run(12);
+    assert_eq!(e.pulled(), 0.0);
+    e.pull(1.0);
+    e.input(Input::Plunger, false);
+    e.run(12);
+    assert_eq!(e.pulled(), 0.0);
+}
+
+#[test]
 fn pause_scores_demo_and_a_second_start() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     for _ in 0..2 {

@@ -1,9 +1,9 @@
 id          = "eros.inkcadet"
 name        = "Inkcadet"
-version     = "0.1.0"
+version     = "0.2.0"
 exec        = "bin/inkcadet"
 icon        = "icon.svg"
 min_rosie   = "0.1.0"
-description = "3D Pinball - Space Cadet (the SpaceCadetPinball engine, MIT) on the e-ink screen, with the game's own window laid out for the reader. Touch the halves of the table or press the page keys to flip. Needs your own PINBALL.DAT or CADET.DAT: it comes with no game data. No sound."
+description = "3D Pinball - Space Cadet (the SpaceCadetPinball engine, MIT) on the e-ink screen, with the game's own window laid out for the reader. Touch the halves of the table or press the page keys to flip; the further you pull the plunger down, the harder the ball goes. Needs your own PINBALL.DAT or CADET.DAT: it comes with no game data. No sound."
 author      = "eros (engine: Andrey Muzychenko and SpaceCadetPinball contributors, MIT)"
 permissions = ["books-read"]

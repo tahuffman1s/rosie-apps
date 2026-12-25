@@ -1,13 +1,17 @@
 //! The game's own window, laid out for the reader held upright: the menu bar (Game, Options,
 //! Help), the side panel with the title, the score and the messages (beside the table on the
 //! PC, above it here), the table, and the dialogs. Beside the table is the column a hand
-//! reaches: the bumps and the plunger.
+//! reaches: the bumps and the plunger, which goes where the finger pulls it.
+//!
+//! The top of the screen is Rosie's: a tap on its first 40 dots, or a swipe down from there,
+//! opens her quick settings over any app. So nothing to touch is up there, only a sky.
 
 use rosie_app::rosie_ui::canvas::{quantize16, Canvas};
 use rosie_app::rosie_ui::icons::{self, Icon};
 use rosie_app::rosie_ui::text::{Align, Text};
 use rosie_app::rosie_ui::theme::{
-    Family, TextStyle, BODY, CAPTION, FILL, INK, INK_2, LABEL, PAPER, TITLE,
+    Family, TextStyle, BODY, CAPTION, DISPLAY, FILL, HEADLINE, INK, INK_2, INK_3, LABEL, LINE,
+    PAPER, STATUS_H,
 };
 use rosie_app::rosie_ui::Rect;
 
@@ -17,14 +21,33 @@ use crate::engine::{Box4, Input, Layout, Score, State, PLACES};
 
 pub const SW: i32 = 825;
 pub const SH: i32 = 1200;
-pub const BAR: Rect = Rect::new(0, 0, SW as u32, 64);
+/// The strip kept for Rosie's quick settings: shown, never touched.
+pub const SKY: Rect = Rect::new(0, 0, SW as u32, STATUS_H);
+pub const BAR: Rect = Rect::new(0, SKY.h as i32, SW as u32, 64);
 /// The side panel's place, above the table.
-pub const SIDE: Rect = Rect::new(0, 66, SW as u32, 298);
+pub const SIDE: Rect = Rect::new(0, 108, SW as u32, 256);
 pub const TABLE: Rect = Rect::new(0, SH - PH as i32, PW as u32, PH as u32);
 const COLUMN: i32 = TABLE.x + PW as i32 + 4;
 const COLUMN_W: u32 = (SW - COLUMN - 2) as u32;
 /// How far down the dialog for a new high score may reach: Rosie's keyboard is below.
 pub const ABOVE_KEYBOARD: i32 = SH - rosie_app::rosie_ui::widget::KEYBOARD_H as i32;
+
+const PLUNGER: Rect = Rect::new(COLUMN, TABLE.y + 312, COLUMN_W, PH as u32 - 316);
+/// The middle of the plunger's knob at rest, and pulled all the way.
+pub const KNOB_REST: i32 = PLUNGER.y + 92;
+pub const KNOB_FULL: i32 = KNOB_REST + 300;
+/// The plunger is drawn in this many steps from rest to full.
+pub const KNOB_STEPS: u8 = 20;
+
+/// How far (0 to 1) a finger at `y` pulls the plunger: the knob is where the finger is.
+pub fn pull_at(y: i32) -> f32 {
+    ((y - KNOB_REST) as f32 / (KNOB_FULL - KNOB_REST) as f32).clamp(0.0, 1.0)
+}
+
+/// The step the plunger is drawn at when it is pulled this far.
+pub fn knob(pull: f32) -> u8 {
+    (pull.clamp(0.0, 1.0) * KNOB_STEPS as f32).round() as u8
+}
 
 /// A button of the column.
 pub fn button(i: Input) -> Option<Rect> {
@@ -33,7 +56,7 @@ pub fn button(i: Input) -> Option<Rect> {
         Input::BumpRight => bump(0),
         Input::BumpUp => bump(1),
         Input::BumpLeft => bump(2),
-        Input::Plunger => Rect::new(COLUMN, TABLE.y + 312, COLUMN_W, PH as u32 - 316),
+        Input::Plunger => PLUNGER,
         Input::Left | Input::Right => return None,
     })
 }
@@ -92,6 +115,8 @@ pub enum Over {
     Controls,
     Topics,
     About,
+    /// The game stands still until it is touched.
+    Paused,
     /// No game to play, and why.
     NoData(String),
 }
@@ -109,12 +134,85 @@ pub type Hits = Vec<(Rect, Act)>;
 
 const MENU_ITEM: TextStyle = BODY;
 
+/// Stars in `r`, always the same ones for a place: what is drawn again does not twinkle.
+pub fn stars(c: &mut Canvas, r: Rect) {
+    const CELL: i32 = 34;
+    for gy in r.y.div_euclid(CELL)..=(r.bottom() - 1).div_euclid(CELL) {
+        for gx in r.x.div_euclid(CELL)..=(r.right() - 1).div_euclid(CELL) {
+            let mut n =
+                (gx as u32).wrapping_mul(0x9E37_79B1) ^ (gy as u32).wrapping_mul(0x85EB_CA77);
+            n = (n ^ n >> 15).wrapping_mul(0x2C1B_3C6D);
+            n ^= n >> 13;
+            let (x, y) = (
+                gx * CELL + (n & 31) as i32,
+                gy * CELL + (n >> 5 & 31) as i32,
+            );
+            let big = n >> 10 & 15 == 0;
+            // Room for the rays of a large one.
+            let edge = if big { 6 } else { 2 };
+            let inside =
+                x - edge >= r.x && x + edge < r.right() && y - edge >= r.y && y + edge < r.bottom();
+            if !inside || n >> 14 & 3 == 0 {
+                continue;
+            }
+            if big {
+                c.fill_rect(Rect::new(x - 5, y, 11, 1), PAPER);
+                c.fill_rect(Rect::new(x, y - 5, 1, 11), PAPER);
+                c.fill_rect(Rect::new(x - 1, y - 1, 3, 3), PAPER);
+            } else {
+                let size = 1 + (n >> 16 & 1);
+                c.fill_rect(
+                    Rect::new(x, y, size, size),
+                    if n >> 17 & 1 == 0 { PAPER } else { LINE },
+                );
+            }
+        }
+    }
+}
+
+/// The planet of the icon, with its ring; `r` is its radius, the ring reaches twice as far.
+fn planet(c: &mut Canvas, x: f32, y: f32, r: f32, ink: u8, paper: u8) {
+    let ring = |a: f32| {
+        let (sin, cos) = a.sin_cos();
+        let (u, v) = (cos * r * 1.95, sin * r * 0.5);
+        // Tilted by 20 degrees.
+        (x + u * 0.94 + v * 0.34, y - u * 0.34 + v * 0.94)
+    };
+    let half = |c: &mut Canvas, from: f32, width: f32, grey: u8| {
+        for k in 0..24 {
+            let step = std::f32::consts::PI / 24.0;
+            let (a, b) = (
+                ring(from + k as f32 * step),
+                ring(from + (k + 1) as f32 * step),
+            );
+            c.line(a.0, a.1, b.0, b.1, width, grey);
+        }
+    };
+    let w = (r / 8.0).max(2.0);
+    half(c, std::f32::consts::PI, w, ink);
+    c.fill_circle(x, y, r + w, paper);
+    c.fill_circle(x, y, r, ink);
+    // In front of the planet the ring has an edge of its own.
+    half(c, 0.0, w * 3.0, paper);
+    half(c, 0.0, w, ink);
+}
+
+const ROUND: f32 = 18.0;
+
 /// A window's frame and its shadow, with a light edge: the table behind it is dark.
 fn frame(c: &mut Canvas, r: Rect) {
-    c.fill_rect(Rect::new(r.x - 2, r.y - 2, r.w + 12, r.h + 12), PAPER);
-    c.fill_rect(Rect::new(r.x + 8, r.y + 8, r.w, r.h), INK);
-    c.fill_rect(r, INK);
-    c.fill_rect(Rect::new(r.x + 3, r.y + 3, r.w - 6, r.h - 6), PAPER);
+    c.fill_rounded(
+        Rect::new(r.x - 2, r.y - 2, r.w + 12, r.h + 12),
+        ROUND + 2.0,
+        PAPER,
+    );
+    c.fill_rounded(Rect::new(r.x + 8, r.y + 8, r.w, r.h), ROUND, INK);
+    c.fill_rounded(r, ROUND, INK);
+    c.fill_rounded(
+        Rect::new(r.x + 3, r.y + 3, r.w - 6, r.h - 6),
+        ROUND - 3.0,
+        PAPER,
+    );
 }
 
 /// One line of text in the middle of `r`'s height.
@@ -124,46 +222,121 @@ fn line(c: &mut Canvas, t: &mut Text, s: &str, style: &TextStyle, r: Rect, align
     t.draw(c, s, style, Rect::new(r.x, y, r.w, h), align, Some(1));
 }
 
-fn push_button(c: &mut Canvas, t: &mut Text, r: Rect, label: &str) {
-    c.fill_rect(r, INK);
-    c.fill_rect(Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 4), PAPER);
-    line(c, t, label, &LABEL, r, Align::Center);
+/// A button of a dialog; the `main` one is black.
+fn push_button(c: &mut Canvas, t: &mut Text, r: Rect, label: &str, main: bool) {
+    let round = r.h as f32 / 2.0;
+    c.fill_rounded(r, round, INK);
+    if !main {
+        c.fill_rounded(
+            Rect::new(r.x + 3, r.y + 3, r.w - 6, r.h - 6),
+            round - 3.0,
+            PAPER,
+        );
+    }
+    let style = LABEL.weight(600).color(if main { PAPER } else { INK });
+    line(c, t, label, &style, r, Align::Center);
 }
 
-/// The menu bar: the menus at the left; at the right what the PC had keys for. `state`: of the
-/// table, if there is one.
+/// The strip above the bar, which is Rosie's to touch: a sky, the game's name, and the
+/// handle her quick settings are pulled down by.
+fn draw_sky(c: &mut Canvas, t: &mut Text) {
+    c.fill_rect(SKY, INK);
+    let name = Rect::new(66, 0, 250, SKY.h);
+    let handle = Rect::new(SW / 2 - 36, 10, 72, 6);
+    stars(
+        c,
+        Rect::new(
+            name.right(),
+            0,
+            (handle.x - 12 - name.right()) as u32,
+            SKY.h,
+        ),
+    );
+    stars(
+        c,
+        Rect::new(
+            handle.right() + 12,
+            0,
+            (SW - handle.right() - 12) as u32,
+            SKY.h,
+        ),
+    );
+    planet(c, 34.0, 21.0, 10.0, PAPER, INK);
+    line(
+        c,
+        t,
+        "SPACE CADET",
+        &LABEL.weight(700).color(PAPER),
+        name,
+        Align::Left,
+    );
+    c.fill_rounded(handle, 3.0, LINE);
+}
+
+/// The menu bar, under the sky: the menus at the left; at the right what the PC had keys for.
+/// `state`: of the table, if there is one.
 pub fn draw_bar(c: &mut Canvas, t: &mut Text, state: Option<State>, open: Option<Menu>) -> Hits {
-    c.fill_rect(BAR, PAPER);
-    c.fill_rect(Rect::new(0, BAR.bottom() - 2, SW as u32, 2), INK);
+    draw_sky(c, t);
+    c.fill_rect(BAR, INK);
     let mut hits = Vec::new();
-    for (m, label, x, w) in [
-        (Menu::Game, "Game", 4, 104u32),
-        (Menu::Options, "Options", 108, 128),
-        (Menu::Help, "Help", 236, 92),
-    ] {
-        let r = Rect::new(x, 0, w, BAR.h - 2);
-        let on = open == Some(m);
-        if on {
-            c.fill_rect(r, INK);
+    // What is seen of a button; the touch goes to the bar's whole height.
+    let pill = |c: &mut Canvas, r: Rect, full: bool| {
+        let r = Rect::new(r.x + 3, r.y + 6, r.w - 6, r.h - 12);
+        let round = r.h as f32 / 2.0;
+        c.fill_rounded(r, round, PAPER);
+        if !full {
+            c.fill_rounded(
+                Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h - 4),
+                round - 2.0,
+                INK,
+            );
         }
-        let style = MENU_ITEM.color(if on { PAPER } else { INK });
-        line(c, t, label, &style, r, Align::Center);
+        if full {
+            INK
+        } else {
+            PAPER
+        }
+    };
+    let bold = LABEL.weight(600);
+    for (m, label, x, w) in [
+        (Menu::Game, "Game", 6, 104u32),
+        (Menu::Options, "Options", 112, 126),
+        (Menu::Help, "Help", 240, 94),
+    ] {
+        let r = Rect::new(x, BAR.y, w, BAR.h);
+        let on = open == Some(m);
+        let ink = pill(c, r, on);
+        line(c, t, label, &bold.color(ink), r, Align::Center);
         hits.push((r, if on { Act::Close } else { Act::Open(m) }));
     }
     let on = state.unwrap_or_default();
-    let pause = if on.paused { "Resume" } else { "Pause" };
-    for (label, x, w, act) in [
-        ("New Game", 474, 150u32, Act::NewGame),
-        (pause, 632, 118, Act::Pause),
+    let (pause, icon) = if on.paused {
+        ("Resume", "play")
+    } else {
+        ("Pause", "pause")
+    };
+    for (label, icon, x, w, act) in [
+        ("New Game", "rocket-launch", 408, 196u32, Act::NewGame),
+        (pause, icon, 604, 156, Act::Pause),
     ] {
         if state.is_none() || act == Act::Pause && !on.playing {
             continue;
         }
-        push_button(c, t, Rect::new(x, 5, w, BAR.h - 12), label);
-        hits.push((Rect::new(x, 0, w, BAR.h), act));
+        let r = Rect::new(x, BAR.y, w, BAR.h);
+        let ink = pill(c, r, true);
+        icons::draw_solid(
+            c,
+            Icon::Hero(icon),
+            Rect::new(x + 16, r.y + 19, 26, 26),
+            ink,
+        );
+        let text = Rect::new(x + 42, r.y, w - 54, r.h);
+        line(c, t, label, &bold.color(ink), text, Align::Center);
+        hits.push((r, act));
     }
-    let x = Rect::new(SW - 68, 0, 64, BAR.h - 2);
-    icons::draw(c, Icon::Close, Rect::new(x.x + 14, 13, 36, 36), INK);
+    let x = Rect::new(SW - 65, BAR.y, 62, BAR.h);
+    let ink = pill(c, x, false);
+    icons::draw(c, Icon::Close, Rect::new(x.x + 16, x.y + 17, 30, 30), ink);
     hits.push((x, Act::Exit));
     hits
 }
@@ -177,38 +350,102 @@ fn arrow(i: Input) -> Icon {
     })
 }
 
-/// The column's button of `i`, held or not. Black and white, for the quick mode.
-pub fn draw_button(c: &mut Canvas, i: Input, down: bool) {
-    let Some(r) = button(i) else { return };
-    let (ink, paper) = if down { (PAPER, INK) } else { (INK, PAPER) };
-    c.fill_rect(r, INK);
-    c.fill_rect(Rect::new(r.x + 3, r.y + 3, r.w - 6, r.h - 6), paper);
-    let icon = |y: i32| Rect::new(r.x + r.w as i32 / 2 - 20, y, 40, 40);
-    if i != Input::Plunger {
-        icons::draw(c, arrow(i), icon(r.y + 26), ink);
-        return;
+/// Only black and white in `r`, for the quick mode.
+fn crisp(c: &mut Canvas, r: Rect) {
+    let w = c.width as usize;
+    for y in r.y as usize..r.bottom() as usize {
+        for p in &mut c.pixels[y * w + r.x as usize..y * w + r.right() as usize] {
+            *p = if *p < 128 { INK } else { PAPER };
+        }
     }
-    // The plunger: a knob on a rod, and the spring under it, short when it is pulled.
-    let mid = r.x + r.w as i32 / 2;
-    let top = r.y + if down { 250 } else { 40 };
-    c.fill_rect(Rect::new(mid - 22, top, 44, 20), ink);
-    c.fill_rect(Rect::new(mid - 6, top + 20, 12, 60), ink);
-    let (from, to) = (top + 80, r.bottom() - 74);
-    let turns = 9;
-    for k in 0..turns {
-        let y = from + (to - from) * k / turns;
-        let next = from + (to - from) * (k + 1) / turns;
-        let (a, b) = if k % 2 == 0 { (-20, 20) } else { (20, -20) };
-        c.line(
-            (mid + a) as f32,
-            y as f32,
-            (mid + b) as f32,
-            next as f32,
-            5.0,
-            ink,
+}
+
+/// The night the column's buttons stand in.
+pub fn draw_column(c: &mut Canvas) {
+    let x = TABLE.right();
+    c.fill_rect(Rect::new(x, TABLE.y, (SW - x) as u32, TABLE.h), INK);
+}
+
+/// One of the bumps, held or not: a round button on a ring, as on an arcade cabinet.
+pub fn draw_bump(c: &mut Canvas, i: Input, down: bool) {
+    let Some(r) = button(i).filter(|_| i != Input::Plunger) else {
+        return;
+    };
+    c.fill_rect(r, INK);
+    let (x, y) = (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0);
+    c.stroke_circle(x, y, 31.0, 3.0, PAPER);
+    if !down {
+        c.fill_circle(x, y, 26.0, PAPER);
+    }
+    let at = Rect::new(x as i32 - 17, y as i32 - 17, 34, 34);
+    icons::draw(c, arrow(i), at, if down { PAPER } else { INK });
+    crisp(c, r);
+}
+
+/// The plunger pulled `step` of [`KNOB_STEPS`]: how hard the ball will go, the knob on its
+/// scale, and the spring under it, pressed as far as the knob is down.
+pub fn draw_plunger(c: &mut Canvas, t: &mut Text, step: u8) {
+    let r = PLUNGER;
+    let step = step.min(KNOB_STEPS);
+    let percent = step as i32 * 100 / KNOB_STEPS as i32;
+    c.fill_rect(r, INK);
+    let head = Rect::new(r.x, r.y, r.w, 44);
+    if step == 0 {
+        line(
+            c,
+            t,
+            "PULL",
+            &LABEL.weight(700).color(PAPER),
+            head,
+            Align::Center,
+        );
+    } else {
+        c.fill_rounded(head, 10.0, PAPER);
+        line(
+            c,
+            t,
+            &percent.to_string(),
+            &LABEL.weight(700),
+            head,
+            Align::Center,
         );
     }
-    icons::draw(c, arrow(i), icon(r.bottom() - 56), ink);
+    let tube = Rect::new(r.x, r.y + 50, r.w, r.h - 50);
+    c.stroke_rounded(tube, 22.0, 3.0, PAPER);
+    let mid = r.x + r.w as i32 / 2 - 5;
+    let at = |s: i32| KNOB_REST + (KNOB_FULL - KNOB_REST) * s / KNOB_STEPS as i32;
+    let y = at(step as i32);
+    // The scale: what the knob has passed is lit.
+    for s in 0..=KNOB_STEPS as i32 {
+        let w = if s % 5 == 0 { 12 } else { 7 };
+        let h = if s <= step as i32 && step > 0 { 9 } else { 2 };
+        c.fill_rect(
+            Rect::new(tube.right() - 6 - w, at(s) - h / 2, w as u32, h as u32),
+            PAPER,
+        );
+    }
+    // The foot the spring stands on.
+    let foot = Rect::new(tube.x + 8, tube.bottom() - 50, tube.w - 16, 42);
+    c.fill_rounded(foot, 14.0, PAPER);
+    let icon = Rect::new(foot.x + foot.w as i32 / 2 - 15, foot.y + 6, 30, 30);
+    icons::draw(c, arrow(Input::Plunger), icon, INK);
+    // The spring: its coils' fronts lean one way, their thin backs the other.
+    let (from, to) = ((y + 22) as f32, (foot.y - 2) as f32);
+    let turns = 8;
+    let turn = (to - from) / turns as f32;
+    for k in 0..turns {
+        let top = from + turn * k as f32;
+        let (left, right) = (mid as f32 - 15.0, mid as f32 + 15.0);
+        c.line(right, top, left, top + turn * 0.4, 1.5, PAPER);
+        c.line(left, top + turn * 0.4, right, top + turn, 4.0, PAPER);
+    }
+    // The knob, with a dark edge against the spring and a shine.
+    let (x, y) = (mid as f32, y as f32);
+    c.fill_circle(x, y, 25.0, INK);
+    c.fill_circle(x, y, 22.0, PAPER);
+    c.stroke_circle(x, y, 15.0, 2.0, INK);
+    c.fill_circle(x - 5.0, y - 5.0, 3.0, INK);
+    crisp(c, r);
 }
 
 /// The side panel cut in two that stand side by side.
@@ -287,6 +524,21 @@ impl Side {
             Rect::new(0, BAR.bottom(), SW as u32, (TABLE.y - BAR.bottom()) as u32),
             INK,
         );
+        // Stars at both sides, where the panel leaves room.
+        let (left, right) = (self.halves[0].1.x, self.halves[1].1.right());
+        let band = |x: i32, w: i32| {
+            Rect::new(
+                x,
+                BAR.bottom(),
+                w.max(0) as u32,
+                (TABLE.y - BAR.bottom()) as u32,
+            )
+        };
+        for r in [band(0, left - 4), band(right + 4, SW - right - 4)] {
+            if !r.is_empty() {
+                stars(c, r);
+            }
+        }
         for (s, d) in &self.halves {
             scale(c, screen, stride, *s, *d, greys);
         }
@@ -364,6 +616,7 @@ fn message(c: &mut Canvas, t: &mut Text, s: &str, r: Rect) {
 }
 
 struct Row<'a> {
+    icon: Option<&'static str>,
     label: String,
     value: &'a str,
     checked: bool,
@@ -380,9 +633,10 @@ pub fn draw_over(c: &mut Canvas, t: &mut Text, over: &Over, s: &Shown) -> (Rect,
             let rows = [
                 ("Left flipper", "Touch the left half of the table. The page back key."),
                 ("Right flipper", "Touch the right half of the table. The page forward key."),
-                ("Plunger", "Hold the plunger beside the table, and let go. The longer, the harder."),
+                ("Plunger", "Pull the knob beside the table down, and let go. The further down, the harder the ball goes. Push it back up and the ball stays."),
                 ("Table bump", "The arrows above the plunger. Too much of it is a tilt."),
-                ("USB keyboard", "Z and / flip, Space is the plunger, X, . and Up bump. F2 new game, F3 pause."),
+                ("Quick settings", "Swipe down from the top of the screen. The game waits for you."),
+                ("USB keyboard", "Z and / flip, Space is the plunger (the longer, the harder), X, . and Up bump. F2 new game, F3 pause."),
             ];
             dialog(c, t, "Player Controls", 660, &[("OK", Act::Close)], |t, w, mut c, y| {
                 let mut h = 0;
@@ -398,7 +652,7 @@ pub fn draw_over(c: &mut Canvas, t: &mut Text, over: &Over, s: &Shown) -> (Rect,
             })
         }
         Over::Topics => paragraphs(c, t, "Help Topics", &[
-            "Launch the ball with the plunger and keep it on the table with the flippers. Three balls make a game.",
+            "Pull the plunger down, let go, and keep it on the table with the flippers. Three balls make a game.",
             "You are a cadet of the space fleet. Hit the mission targets to choose a mission, and go up the launch ramp to accept it. The panel above the table says what to do next.",
             "Missions done bring you up the ranks, from Cadet to Fleet Admiral.",
             "The lights in the middle of the table are your progress; the row of lights on the left is your fuel. Out of fuel, the mission is off.",
@@ -408,6 +662,7 @@ pub fn draw_over(c: &mut Canvas, t: &mut Text, over: &Over, s: &Shown) -> (Rect,
             "The engine is SpaceCadetPinball by Andrey Muzychenko and contributors (MIT licence), from the game by Cinematronics and Maxis.",
             "The game's own data is yours: this app comes with none.",
         ]),
+        Over::Paused => draw_paused(c, t),
         Over::NoData(why) => {
             let body = [
                 why.as_str(),
@@ -419,9 +674,58 @@ pub fn draw_over(c: &mut Canvas, t: &mut Text, over: &Over, s: &Shown) -> (Rect,
     }
 }
 
+/// The plate on a table that stands still. All of it goes on with the game.
+fn draw_paused(c: &mut Canvas, t: &mut Text) -> (Rect, Hits) {
+    const W: u32 = 440;
+    const H: u32 = 380;
+    let r = Rect::new(
+        TABLE.x + (TABLE.w - W) as i32 / 2,
+        TABLE.y + (TABLE.h - H) as i32 / 2,
+        W,
+        H,
+    );
+    c.fill_rounded(r, ROUND, PAPER);
+    let night = Rect::new(r.x + 4, r.y + 4, W - 8, H - 8);
+    c.fill_rounded(night, ROUND - 4.0, INK);
+    let middle = r.x + W as i32 / 2;
+    // (Not behind the planet and the words.)
+    stars(c, Rect::new(r.x + 14, r.y + 14, 88, H - 120));
+    stars(c, Rect::new(r.right() - 102, r.y + 14, 88, H - 120));
+    planet(c, middle as f32, (r.y + 90) as f32, 42.0, PAPER, INK);
+    let row = |y: i32, h: u32| Rect::new(r.x + 20, r.y + y, W - 40, h);
+    line(
+        c,
+        t,
+        "Paused",
+        &HEADLINE.color(PAPER),
+        row(164, 50),
+        Align::Center,
+    );
+    line(
+        c,
+        t,
+        "Your ball floats in space",
+        &CAPTION.color(PAPER),
+        row(216, 34),
+        Align::Center,
+    );
+    let go = Rect::new(middle - 120, r.y + 276, 240, 72);
+    c.fill_rounded(go, 36.0, PAPER);
+    icons::draw_solid(
+        c,
+        Icon::Hero("play"),
+        Rect::new(go.x + 36, go.y + 20, 32, 32),
+        INK,
+    );
+    let label = Rect::new(go.x + 72, go.y, go.w - 100, go.h);
+    line(c, t, "Resume", &LABEL.weight(600), label, Align::Center);
+    (r, vec![(go, Act::Pause), (r, Act::Pause)])
+}
+
 fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
-    let row = |label: &str, act: Act| {
+    let row = |icon: &'static str, label: &str, act: Act| {
         Some(Row {
+            icon: Some(icon),
             label: label.into(),
             value: "",
             checked: false,
@@ -437,13 +741,17 @@ fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
     let own = s.state.playing && !s.state.demo;
     let (x, rows): (i32, Vec<Option<Row>>) = match m {
         Menu::Game => (
-            4,
+            6,
             vec![
-                row("New Game", Act::NewGame),
-                when(own && !s.state.paused, row("Launch Ball", Act::Launch)),
+                row("rocket-launch", "New Game", Act::NewGame),
+                when(
+                    own && !s.state.paused,
+                    row("bolt", "Launch Ball", Act::Launch),
+                ),
                 when(
                     s.state.playing,
                     row(
+                        if s.state.paused { "play" } else { "pause" },
                         if s.state.paused {
                             "Resume Game"
                         } else {
@@ -453,16 +761,21 @@ fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
                     ),
                 ),
                 None,
-                row("High Scores...", Act::Scores),
-                row(if s.state.demo { "End Demo" } else { "Demo" }, Act::Demo),
+                row("trophy", "High Scores...", Act::Scores),
+                row(
+                    "film",
+                    if s.state.demo { "End Demo" } else { "Demo" },
+                    Act::Demo,
+                ),
                 None,
-                row("Exit", Act::Exit),
+                row("arrow-right-start-on-rectangle", "Exit", Act::Exit),
             ],
         ),
         Menu::Options => {
             let mut rows: Vec<Option<Row>> = (1..=4)
                 .map(|n| {
                     Some(Row {
+                        icon: None,
                         label: format!("{n} Player{}", if n == 1 { "" } else { "s" }),
                         value: "",
                         checked: s.settings.players == n,
@@ -474,6 +787,7 @@ fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
                 rows.push(None);
                 rows.extend(s.tables.iter().map(|x| {
                     Some(Row {
+                        icon: None,
                         label: x.kind.title().into(),
                         value: "",
                         checked: Some(x.kind) == s.kind,
@@ -483,27 +797,29 @@ fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
             }
             rows.push(None);
             rows.push(Some(Row {
+                icon: Some("sun"),
                 label: "Picture".into(),
                 value: s.settings.light.name(),
                 checked: false,
                 act: Some(Act::Light),
             }));
             rows.push(Some(Row {
+                icon: Some("sparkles"),
                 label: "Clean When Still".into(),
                 value: "",
                 checked: s.settings.clean,
                 act: Some(Act::Clean),
             }));
             rows.push(None);
-            rows.push(row("Player Controls...", Act::Controls));
-            (108, rows)
+            rows.push(row("hand-raised", "Player Controls...", Act::Controls));
+            (112, rows)
         }
         Menu::Help => (
-            236,
+            240,
             vec![
-                row("Help Topics", Act::Topics),
+                row("question-mark-circle", "Help Topics", Act::Topics),
                 None,
-                row("About Pinball", Act::About),
+                row("information-circle", "About Pinball", Act::About),
             ],
         ),
     };
@@ -513,7 +829,7 @@ fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
         .iter()
         .map(|r| if r.is_some() { ROW } else { RULE })
         .sum();
-    let r = Rect::new(x, BAR.bottom() - 2, 400, h as u32 + 16);
+    let r = Rect::new(x, BAR.bottom() + 2, 400, h as u32 + 16);
     frame(c, r);
     let mut hits = Vec::new();
     let mut y = r.y + 8;
@@ -524,14 +840,14 @@ fn draw_menu(c: &mut Canvas, t: &mut Text, m: Menu, s: &Shown) -> (Rect, Hits) {
             continue;
         };
         let at = Rect::new(r.x + 3, y, r.w - 6, ROW as u32);
-        if row.checked {
-            icons::draw(c, Icon::Check, Rect::new(at.x + 12, y + 15, 30, 30), INK);
+        let ink = if row.act.is_some() { INK } else { INK_3 };
+        let left = Rect::new(at.x + 12, y + 15, 30, 30);
+        match row.icon {
+            _ if row.checked => icons::draw(c, Icon::Check, left, INK),
+            Some(name) => icons::draw(c, Icon::Hero(name), left, ink),
+            None => {}
         }
-        let style = MENU_ITEM.color(if row.act.is_some() {
-            INK
-        } else {
-            rosie_app::rosie_ui::theme::INK_3
-        });
+        let style = MENU_ITEM.color(ink);
         let inner = Rect::new(at.x + 54, y, at.w - 74, ROW as u32);
         line(c, t, &row.label, &style, inner, Align::Left);
         if !row.value.is_empty() {
@@ -565,7 +881,24 @@ fn window(
     let y = (BAR.bottom() + (bottom - BAR.bottom() - h - 8) / 2).max(BAR.bottom() + 6);
     let r = Rect::new(x, y, w, h as u32);
     frame(c, r);
-    c.fill_rect(Rect::new(x, y, w, CAPTION_H as u32), INK);
+    // The caption: a piece of sky, round at the top as the frame is.
+    c.fill_rounded(Rect::new(x, y, w, CAPTION_H as u32), ROUND, INK);
+    c.fill_rect(
+        Rect::new(x, y + CAPTION_H / 2, w, CAPTION_H as u32 / 2),
+        INK,
+    );
+    let named = x + 20 + t.width(title, &LABEL.weight(600)) as i32 + 20;
+    if named < x + w as i32 - 80 {
+        stars(
+            c,
+            Rect::new(
+                named,
+                y + 4,
+                (x + w as i32 - 76 - named) as u32,
+                CAPTION_H as u32 - 8,
+            ),
+        );
+    }
     let title_at = Rect::new(x + 20, y, w - 90, CAPTION_H as u32);
     line(
         c,
@@ -588,11 +921,11 @@ fn window(
     }
     body(t, inner, Some((c, x + 28)), y + CAPTION_H + 24);
     let mut bx = r.right() - 28;
-    for (label, act) in buttons.iter().rev() {
+    for (i, (label, act)) in buttons.iter().rev().enumerate() {
         let bw = t.width(label, &LABEL) + 56;
         bx -= bw as i32;
         let b = Rect::new(bx, r.bottom() - 82, bw, 58);
-        push_button(c, t, b, label);
+        push_button(c, t, b, label, i == 0);
         hits.push((b, *act));
         bx -= 14;
     }
@@ -693,14 +1026,17 @@ fn draw_scores(
                 if mine && edit.is_none() {
                     c.fill_rect(Rect::new(*x, y + k + 2, w, ROW as u32 - 2), FILL);
                 }
-                line(
-                    c,
-                    t,
-                    &(i + 1).to_string(),
-                    &BODY,
-                    at(10, rank as u32, k),
-                    Align::Left,
-                );
+                if i == 0 {
+                    icons::draw_solid(
+                        c,
+                        Icon::Hero("trophy"),
+                        Rect::new(*x + 2, y + k + 16, 32, 32),
+                        INK,
+                    );
+                } else {
+                    let n = (i + 1).to_string();
+                    line(c, t, &n, &BODY, at(10, rank as u32, k), Align::Left);
+                }
                 let Some(e) = s.scores.get(i) else { continue };
                 let strong = if mine { BODY.weight(600) } else { BODY };
                 if let (true, Some(typed)) = (mine, edit) {
@@ -750,15 +1086,28 @@ fn draw_scores(
     }
 }
 
-/// Said in the middle of the table while it is read from the card.
+/// Shown in place of the table while it is read from the card.
 pub fn draw_loading(c: &mut Canvas, t: &mut Text) {
     c.fill_rect(TABLE, INK);
+    stars(c, Rect::new(TABLE.x, TABLE.y, TABLE.w, 200));
+    stars(c, Rect::new(TABLE.x, TABLE.bottom() - 190, TABLE.w, 190));
+    let middle = TABLE.x as f32 + TABLE.w as f32 / 2.0;
+    planet(c, middle, (TABLE.y + 330) as f32, 86.0, PAPER, INK);
+    let row = |y: i32, h: u32| Rect::new(TABLE.x, TABLE.y + y, TABLE.w, h);
     line(
         c,
         t,
         "Space Cadet",
-        &TITLE.color(PAPER),
-        TABLE,
+        &DISPLAY.color(PAPER),
+        row(480, 70),
+        Align::Center,
+    );
+    line(
+        c,
+        t,
+        "Fuelling the ship...",
+        &BODY.color(PAPER),
+        row(556, 40),
         Align::Center,
     );
 }
@@ -774,10 +1123,76 @@ mod tests {
         assert_eq!(hit(10, 100), None);
         for i in Input::ALL {
             let Some(r) = button(i) else { continue };
+            assert_eq!(hit(r.x + 5, r.bottom() - 1), Some(i));
             assert!(r.w >= 56 && r.h >= 56, "{i:?} is large enough to touch");
             assert!(r.x >= TABLE.right() && r.right() <= SW && r.bottom() <= SH);
             assert_eq!(hit(r.x + 5, r.y + 5), Some(i));
         }
+    }
+
+    #[test]
+    fn the_knob_is_where_the_finger_is() {
+        assert_eq!((pull_at(PLUNGER.y), pull_at(KNOB_REST)), (0.0, 0.0));
+        assert_eq!((pull_at(KNOB_FULL), pull_at(SH)), (1.0, 1.0));
+        assert_eq!(pull_at((KNOB_REST + KNOB_FULL) / 2), 0.5);
+        assert!((KNOB_REST..=KNOB_FULL).all(|y| hit(PLUNGER.x + 30, y) == Some(Input::Plunger)));
+        assert_eq!(
+            (knob(0.0), knob(0.5), knob(1.0)),
+            (0, KNOB_STEPS / 2, KNOB_STEPS)
+        );
+        // Every step looks different, in black and white, and stays in its place.
+        let mut t = Text::new();
+        let mut last = Vec::new();
+        for step in 0..=KNOB_STEPS {
+            let mut c = Canvas::new(SW as u32, SH as u32);
+            c.fill(FILL);
+            draw_plunger(&mut c, &mut t, step);
+            assert!(c.pixels != last, "step {step}");
+            for (i, p) in c.pixels.iter().enumerate() {
+                let inside = PLUNGER.contains(i as i32 % SW, i as i32 / SW);
+                assert!(if inside {
+                    matches!(*p, INK | PAPER)
+                } else {
+                    *p == FILL
+                });
+            }
+            last = c.pixels;
+        }
+    }
+
+    #[test]
+    fn nothing_to_touch_is_where_rosies_quick_settings_are() {
+        let mut t = Text::new();
+        let mut c = Canvas::new(SW as u32, SH as u32);
+        for (state, open) in [
+            (None, None),
+            (
+                Some(State {
+                    playing: true,
+                    ..State::default()
+                }),
+                Some(Menu::Game),
+            ),
+            (
+                Some(State {
+                    playing: true,
+                    paused: true,
+                    ..State::default()
+                }),
+                None,
+            ),
+        ] {
+            let hits = draw_bar(&mut c, &mut t, state, open);
+            for (i, (r, a)) in hits.iter().enumerate() {
+                assert!(r.y >= SKY.bottom() && r.right() <= SW, "{a:?} {r:?}");
+                assert!(r.w >= 56 && r.h >= 56, "{a:?} {r:?}");
+                assert!(
+                    hits[..i].iter().all(|(o, _)| o.right() <= r.x),
+                    "{a:?} {r:?}"
+                );
+            }
+        }
+        assert!((0..SKY.bottom()).all(|y| hit(400, y).is_none()));
     }
 
     #[test]
@@ -865,6 +1280,7 @@ mod tests {
             Over::Controls,
             Over::Topics,
             Over::About,
+            Over::Paused,
             Over::NoData("PINBALL.DAT is not whole.".into()),
         ] {
             let mut c = Canvas::new(SW as u32, SH as u32);
@@ -875,7 +1291,7 @@ mod tests {
                 SH
             };
             assert!(
-                r.x >= 0 && r.right() <= SW && r.bottom() <= low,
+                r.x >= 0 && r.y >= SKY.bottom() && r.right() <= SW && r.bottom() <= low,
                 "{over:?}: {r:?}"
             );
             assert!(!hits.is_empty());

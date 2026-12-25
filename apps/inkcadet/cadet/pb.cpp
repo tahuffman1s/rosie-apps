@@ -515,6 +515,19 @@ void pb::InputDown(GameBindings binding)
 	}
 }
 
+// eros: the plunger under a finger, `part` (0 to 1) of the way down. InputUp lets it go.
+void pb::PullPlunger(float part)
+{
+	if (game_mode != GameModes::InGame || winmain::single_step || demo_mode)
+		return;
+
+	if (CreditsActive)
+		MissTextBox->Clear(true);
+	CreditsActive = false;
+	IdleTimerMs = 0;
+	MainTable->Plunger->Pull(part);
+}
+
 // eros: letters typed on a USB keyboard, for the game's own cheats.
 void pb::InputChar(char key)
 {

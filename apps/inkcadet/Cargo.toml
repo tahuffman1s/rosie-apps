@@ -1,6 +1,6 @@
 [package]
 name = "rosie-inkcadet"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 # The app's own code is AGPL-3.0-or-later; the engine in cadet/ is MIT (SpaceCadetPinball,
 # copyright 2020-2021 Andrey Muzychenko; see cadet/LICENSE).

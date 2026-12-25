@@ -14,6 +14,8 @@ extern "C" {
     fn cadet_screen(width: *mut c_int, height: *mut c_int) -> *const u32;
     fn cadet_drawn(rows: *mut Span);
     fn cadet_input(binding: c_int, down: c_int);
+    fn cadet_pull(part: f32);
+    fn cadet_pulled() -> f32;
     fn cadet_char(key: c_int);
     fn cadet_new_game(players: c_int);
     fn cadet_demo();
@@ -170,6 +172,17 @@ impl Engine {
 
     pub fn input(&mut self, input: Input, down: bool) {
         unsafe { cadet_input(input as c_int, down as c_int) }
+    }
+
+    /// Hold the plunger `part` (0 to 1) of the way down. The ball goes as hard as it is
+    /// pulled when it is let go: `input(Input::Plunger, false)`.
+    pub fn pull(&mut self, part: f32) {
+        unsafe { cadet_pull(part) }
+    }
+
+    /// How far down the plunger is (0 to 1), whoever pulls it.
+    pub fn pulled(&self) -> f32 {
+        unsafe { cadet_pulled() }
     }
 
     /// A letter from a USB keyboard, for the game's own cheats.

@@ -7,6 +7,7 @@
 #include "pb.h"
 #include "render.h"
 #include "TPinballTable.h"
+#include "TPlunger.h"
 #include "TTextBox.h"
 
 // A data file that lacks something the engine counts on ends in an exception; none may leave
@@ -102,6 +103,19 @@ void cadet_input(int binding, int down)
 		else
 			pb::InputUp(static_cast<GameBindings>(binding));
 	});
+}
+
+// The plunger held `part` (0 to 1) of the way down; cadet_input lets it go.
+void cadet_pull(float part)
+{
+	guarded([&] { pb::PullPlunger(part); });
+}
+
+// How far down the plunger is, 0 to 1, whoever pulls it.
+float cadet_pulled()
+{
+	const auto plunger = pb::MainTable ? pb::MainTable->Plunger : nullptr;
+	return plunger ? Clamp(plunger->Boost / plunger->MaxPullback, 0.0f, 1.0f) : 0.0f;
 }
 
 void cadet_char(int key)

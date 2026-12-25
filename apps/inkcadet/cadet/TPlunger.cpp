@@ -158,6 +158,32 @@ int TPlunger::Message(MessageCode code, float value)
 	return 0;
 }
 
+// eros: a finger holds the knob: the spring is pulled `part` of the way (0 to 1), and stays
+// there until the finger moves or lets go (PlungerInputReleased).
+void TPlunger::Pull(float part)
+{
+	// The table is launching a ball by itself.
+	if (SomeCounter)
+		return;
+	if (!PullbackStartedFlag)
+	{
+		if (pb::FullTiltMode && (PinballTable->MultiballCount <= 0 || PinballTable->TiltLockFlag))
+			return;
+		PullbackStartedFlag = true;
+		Threshold = 1000000000.0;
+		loader::play_sound(HardHitSoundId, this, "TPlunger1");
+	}
+	if (PullbackTimer_)
+		timer::kill(PullbackTimer_);
+	PullbackTimer_ = 0;
+
+	const auto boost = Clamp(part, 0.0f, 1.0f) * MaxPullback;
+	if (boost == Boost)
+		return;
+	Boost = boost;
+	SpriteSet(static_cast<int>(floor(static_cast<float>(ListBitmap->size() - 1) * (Boost / MaxPullback))));
+}
+
 void TPlunger::BallFeedTimer(int timerId, void* caller)
 {
 	auto plunger = static_cast<TPlunger*>(caller);
