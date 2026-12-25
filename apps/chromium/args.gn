@@ -106,6 +106,7 @@ use_v8_context_snapshot = false
 enable_webui_generate_code_cache = false
 
 # WebGPU, WebNN and models that run on the device: not on this one.
+use_dawn = false
 skia_use_dawn = false
 dawn_use_swiftshader = false
 dawn_enable_vulkan = false

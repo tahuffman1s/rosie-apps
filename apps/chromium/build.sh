@@ -22,7 +22,8 @@
 #   apps/chromium/build.sh version    the app's version for that release
 #
 # Needs: curl, tar, xz, zstd, unzip, patch, python3, go (1.26 or later, or one that fetches
-# it), ninja, gperf; about 30 GB in CHROMIUM_WORK (default target/chromium) for the engine. Downloads are checked against
+# it), ninja, gperf, the 32-bit libgcc and libc (lib32gcc-s1) for the parts of V8 that run
+# while it is built; about 30 GB in CHROMIUM_WORK (default target/chromium) for the engine. Downloads are checked against
 # sha256 sums: those of the source and the fonts are here and in upstream.env, those of the
 # compilers are in the source itself.
 set -eu
