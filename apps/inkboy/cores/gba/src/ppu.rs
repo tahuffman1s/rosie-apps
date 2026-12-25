@@ -252,8 +252,22 @@ impl Ppu {
             self.objects(io, line, dispcnt);
         }
         let drawn = kinds.map(|k| k != 0);
-        if dispcnt & 0xE000 == 0 && (r16(io, 0x50) >> 6) & 3 == 0 && !self.any_semi {
-            return self.lay(io, line, dispcnt, kinds);
+        let bldcnt = r16(io, 0x50);
+        let effect = (bldcnt >> 6) & 3;
+        if dispcnt & 0xE000 == 0 && !self.any_semi {
+            if effect == 0 {
+                return self.lay(io, line, dispcnt, kinds);
+            }
+            if effect >= 2 && bldcnt & 0x3F == 0x3F {
+                // The whole screen fades to white or black (every layer is a first
+                // target): the line laid as ever, then each dot of it faded.
+                self.lay(io, line, dispcnt, kinds);
+                let evy = ((r16(io, 0x54) & 31) as u32).min(16);
+                for c in &mut self.frame[out..out + W] {
+                    *c = fade(*c, evy, effect == 2);
+                }
+                return;
+            }
         }
         for bg in 0..4 {
             if drawn[bg] {
@@ -1370,6 +1384,67 @@ mod tests {
             fnv(&mut h, &p.frame);
         }
         h
+    }
+
+    /// A line laid from the back (nothing blended or cut out, or the whole screen
+    /// fading) is the line the way for any line makes: over the usual screen with the
+    /// priorities, the backgrounds switched on and the fade at random.
+    #[test]
+    fn a_line_laid_is_the_line_put_together() {
+        let mut seed = 99u64;
+        let mut rnd = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let mut p = Ppu::new();
+        let mut io = vec![0u8; 0x60];
+        usual(&mut p, &mut io, 3);
+        for round in 0..400 {
+            let mut w = |at: usize, v: u16| io[at..at + 2].copy_from_slice(&v.to_le_bytes());
+            let dispcnt = 0x1040 | ((rnd() & 15) as u16) << 8;
+            w(0x00, dispcnt);
+            for bg in 0..4 {
+                let chars = [0x0008, 0x0005, 0x0002, 0x0008][bg];
+                w(
+                    0x08 + bg * 2,
+                    chars | (0x1800 + (bg as u16) * 0x100) | (rnd() & 3) as u16,
+                );
+                w(0x10 + bg * 4, rnd() as u16 & 0x1FF);
+                w(0x12 + bg * 4, rnd() as u16 & 0x1FF);
+            }
+            // No effect, or a fade of everything.
+            w(0x50, [0, 0x00BF, 0x00FF][round % 3]);
+            w(0x54, (rnd() % 20) as u16);
+            for line in 0..H {
+                p.draw_line(&io, line);
+                let laid = p.frame[line * W..line * W + W].to_vec();
+                // The way for any line.
+                p.obj.fill(CLEAR);
+                p.obj_prio.fill(4);
+                p.obj_semi.fill(false);
+                p.obj_win.fill(false);
+                p.any_semi = false;
+                p.obj_used = true;
+                if dispcnt & 0x1000 != 0 {
+                    p.objects(&io, line, dispcnt);
+                }
+                let drawn = [0, 1, 2, 3].map(|bg| dispcnt & (0x100 << bg) != 0);
+                for bg in 0..4 {
+                    if drawn[bg] {
+                        p.bg[bg].fill(CLEAR);
+                        p.background(&io, bg, line, 1, dispcnt, false);
+                    }
+                }
+                p.compose(&io, line, dispcnt, drawn);
+                assert_eq!(
+                    laid,
+                    p.frame[line * W..line * W + W],
+                    "round {round} line {line}"
+                );
+            }
+        }
     }
 
     /// The usual screen comes out as it did when this was written (before its ways were
