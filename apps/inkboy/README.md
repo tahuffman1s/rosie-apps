@@ -122,7 +122,8 @@ time the quick mode takes, so that none is lost on the way. The buttons below it
     tests have it, or FAST, where the recompiler keeps less exactly to it: a game that
     minds its timing may go wrong), WAIT STATES (NORMAL or NONE), RECOMPILER and SPEED
     METER (OFF; SIMPLE, a percentage; FPS; ADVANCED, the percentage and where the time
-    went, as `detail` in `src/play.rs` tells it apart).
+    went, as `detail` in `src/play.rs` tells it apart: the Advance only measures that
+    while ADVANCED shows it, as reading the clock is dear on the reader).
 - **The first start** asks three things, each answered by choosing a picture of it: which
   thumb takes the pad, whether the picture is to be pretty, balanced or speedy, and
   whether the page keys press A and B. B skips them; the options hold all three.
@@ -371,7 +372,9 @@ drew before. `INKBOY_PICTURE_TIME=1` prints how long their pictures take: the ga
 screen, a hard one, in two thirds of the time it took. An affine background or a bitmap
 that is neither turned nor scaled on a line (most are) goes straight across, a tile or a
 row of the bitmap at a time: such a line in a half to a quarter of the time. A turned or scaled line passes by the dots before the map and is done at the first dot after it (the same dots, a little sooner; a test holds both ways to a dot at a time). A picture's greys are looked up in
-a table made once for each step of DARKNESS.
+a table made once for each step of DARKNESS. An object that is not turned is read a tile's
+row at a time, and a row with nothing in it passed by; where layers blend, the layer
+under the top one is only looked for under a top layer that blends.
 
 A line is only drawn again when something it is drawn from changed since it was drawn:
 video memory, the palettes, the objects or a display register, written with another value
@@ -563,6 +566,13 @@ app itself goes on choosing by the cartridge alone.
 build machine (a 2.3 GHz Xeon core) it runs a busy colour program at about 80 times real
 speed when every frame is drawn and 130 times when none is; the closer timing of 0.3.0 cost
 a few percent.
+
+A halted processor, which is how most games wait for the next picture, does not go a cycle
+at a time: the cycles in which nothing happens but the divider and the picture's dots
+counting on (no timer, copy or cable at work, no step of the sound chip's sequencer, no
+change of the picture's nor one near enough to wake for) go by at once, never past the
+picture's end. A program that waits halted runs in a sixth of the time undrawn and a little
+over half drawn; a test in the core holds it to going a cycle at a time, to the state.
 
 ## What is not known yet
 

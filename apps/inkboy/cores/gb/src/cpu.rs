@@ -370,6 +370,8 @@ impl Cpu {
                 // waiting by then and interrupts off, the byte is run without moving
                 // on from it, as when the interrupt was there from the start.
                 self.halt_bug = self.halt_first && !self.ime && bus.ie & bus.iflag & 0x1F != 0;
+            } else {
+                bus.doze();
             }
             self.halt_first = false;
             return;

@@ -379,6 +379,7 @@ impl Console {
                 let s = Settings::load(&env.data);
                 crate::machine::set_recompile(s.recompile, s.recompile_check);
                 crate::machine::set_tuning(s.fast, s.half_lines, s.no_waits);
+                crate::machine::set_timed(s.speed_view == 3);
                 crate::machine::set_shade(s.shade);
                 crate::machine::set_greys(s.greys);
                 crate::machine::set_contrast(s.contrast);
@@ -513,6 +514,7 @@ impl Console {
             self.settings.half_lines,
             self.settings.no_waits,
         );
+        crate::machine::set_timed(self.settings.speed_view == 3);
         crate::machine::set_shade(self.settings.shade);
         crate::machine::set_greys(self.settings.greys);
         crate::machine::set_contrast(self.settings.contrast);

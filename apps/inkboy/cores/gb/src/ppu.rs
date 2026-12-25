@@ -429,6 +429,26 @@ impl Ppu {
         hblank
     }
 
+    /// How many dots can go by with nothing changing, nor anything coming near enough
+    /// for a halted processor to wake for (see [`Ppu::irq_soon`]; the colour consoles do
+    /// not look ahead).
+    pub fn quiet_dots(&self, hw_cgb: bool) -> u32 {
+        if !self.on() {
+            return (FRAME - 1).saturating_sub(self.off_dots);
+        }
+        let ahead = if hw_cgb { 0 } else { HALT_AHEAD };
+        self.next.saturating_sub(self.dots + ahead + 1)
+    }
+
+    /// `n` dots go by, no more than [`Ppu::quiet_dots`] says.
+    pub fn pass(&mut self, n: u32) {
+        if self.on() {
+            self.dots += n;
+        } else {
+            self.off_dots += n;
+        }
+    }
+
     /// Whether an interrupt the program has enabled (`ie`) is about to be asked for: a
     /// halted processor wakes for it already.
     pub fn irq_soon(&self, ie: u8) -> bool {

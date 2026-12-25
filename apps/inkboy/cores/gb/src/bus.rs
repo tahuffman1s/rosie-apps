@@ -72,6 +72,9 @@ pub struct Bus {
     /// The processor is halted (a line-by-line copy waits for it).
     pub halted: bool,
     misc: [u8; 4],
+    /// A halted processor goes a cycle at a time (a test holds [`Bus::doze`] to that).
+    #[cfg(test)]
+    pub no_doze: bool,
 }
 
 impl Bus {
@@ -167,6 +170,8 @@ impl Bus {
             div_hold: 0,
             halted: false,
             misc: [0; 4],
+            #[cfg(test)]
+            no_doze: false,
         }
     }
 
@@ -321,6 +326,35 @@ impl Bus {
             if self.dma_pos == 0xA0 {
                 self.dma_on = false;
             }
+        }
+    }
+
+    /// The processor is halted with nothing to wake it: the cycles to come in which
+    /// nothing happens but the divider and the picture's dots counting on (no timer, copy
+    /// or cable at work, no step of the sound chip's sequencer, no change of the picture's,
+    /// nor one near enough to wake for) go by at once.
+    pub fn doze(&mut self) {
+        #[cfg(test)]
+        if self.no_doze {
+            return;
+        }
+        // (Not past the picture's end: whoever runs a picture at a time goes on from
+        // there.)
+        if self.busy || self.pause != 0 || self.ppu.frame_done {
+            return;
+        }
+        // Up to the cycle before the sequencer's bit changes.
+        let low = self.div & self.seq_mask;
+        let by_clock = if low & 3 != 0 {
+            u32::MAX
+        } else {
+            ((self.seq_mask as u32 + 1 - low as u32) / 4).saturating_sub(1)
+        };
+        let dots = if self.double { 2 } else { 4 };
+        let n = by_clock.min(self.ppu.quiet_dots(self.hw_cgb) / dots);
+        if n != 0 {
+            self.div = self.div.wrapping_add((n * 4) as u16);
+            self.ppu.pass(n * dots);
         }
     }
 

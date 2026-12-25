@@ -205,11 +205,21 @@ impl GameBoy {
             // palette, as the first console's games are). The colours' own brightness would
             // be washed out: they are mostly light.
             let tones = tones(self.bus.ppu.colour_palettes());
+            // (Dots come in runs of a colour: the one before is looked at first.)
+            let mut last = None;
             for (o, p) in out.iter_mut().zip(self.frame()) {
-                *o = match tones.binary_search_by_key(p, |t| t.0) {
-                    Ok(i) => tones[i].1,
-                    // A colour of a palette changed since it was drawn: its nearest grey.
-                    Err(_) => [0, 85, 170, 255][(luma(*p) as usize * 3 + 127) / 255],
+                *o = match last {
+                    Some((c, grey)) if c == *p => grey,
+                    _ => {
+                        let grey = match tones.binary_search_by_key(p, |t| t.0) {
+                            Ok(i) => tones[i].1,
+                            // A colour of a palette changed since it was drawn: its
+                            // nearest grey.
+                            Err(_) => [0, 85, 170, 255][(luma(*p) as usize * 3 + 127) / 255],
+                        };
+                        last = Some((*p, grey));
+                        grey
+                    }
                 };
             }
         } else {
@@ -466,6 +476,52 @@ mod tone_tests {
 
     fn rgb(r: u16, g: u16, b: u16) -> u16 {
         r | g << 5 | b << 10
+    }
+
+    /// A program that waits, halted, for each picture's blank; with `timer`, the timer runs
+    /// and interrupts too.
+    fn waiting(colour: bool, timer: bool) -> Vec<u8> {
+        let mut rom = vec![0u8; 0x8000];
+        rom[0x40] = 0xD9; // the blank's interrupt: RETI
+        rom[0x50] = 0xD9; // the timer's
+        rom[0x100..0x103].copy_from_slice(&[0xC3, 0x50, 0x01]); // JP 0x150
+        rom[0x143] = if colour { 0x80 } else { 0 };
+        let mut sum = 0u8;
+        for b in &rom[0x134..=0x14C] {
+            sum = sum.wrapping_sub(*b).wrapping_sub(1);
+        }
+        rom[0x14D] = sum;
+        let ie = if timer { 5 } else { 1 };
+        #[rustfmt::skip]
+        let program = [
+            0x3E, 0x05, 0xE0, 0x07,   // LD A,5; LDH (07),A: the timer, at its quickest
+            0x3E, ie, 0xE0, 0xFF,     // LDH (FF),A: the interrupts let in
+            0xFB,                     // EI
+            0x76, 0x18, 0xFD,         // HALT; JR to it
+        ];
+        let at = if timer { 0 } else { 4 };
+        rom[0x150..0x150 + program.len() - at].copy_from_slice(&program[at..]);
+        rom
+    }
+
+    #[test]
+    fn a_halted_processor_passes_its_idle_cycles_at_once_as_one_by_one() {
+        for (colour, timer) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut quick = GameBoy::new(waiting(colour, timer), None).unwrap();
+            let mut slow = GameBoy::new(waiting(colour, timer), None).unwrap();
+            slow.bus.no_doze = true;
+            for picture in 0..40 {
+                quick.run_frame(picture % 2 == 0);
+                slow.run_frame(picture % 2 == 0);
+                assert!(
+                    quick.save_state() == slow.save_state(),
+                    "picture {picture}, colour {colour}, timer {timer}"
+                );
+            }
+            // (A picture ends as its blank wakes the program: it is in its loop, or in
+            // the interrupt.)
+            assert!(quick.cpu.pc < 0x160, "the program waits in its loop");
+        }
     }
 
     #[test]

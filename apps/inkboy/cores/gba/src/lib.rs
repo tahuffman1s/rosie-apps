@@ -219,6 +219,12 @@ impl Gba {
     /// Run until the next picture is finished; `draw`: draw it (else only run, quicker).
     /// Draw the picture on a thread of its own while the game runs on (see `ppu::Aside`),
     /// or line by line in the game's own time. The pictures are the same.
+    /// Whether where the time goes is measured for [`take_tally`](Self::take_tally) (its
+    /// `spent_ns`): off, the clock is not read while the game runs.
+    pub fn set_timed(&mut self, on: bool) {
+        self.bus.timed = on;
+    }
+
     pub fn draw_aside(&mut self, on: bool) {
         self.bus.ppu.set_aside(on);
     }
@@ -230,11 +236,13 @@ impl Gba {
         }
         self.bus.frame_done = false;
         let limit = self.bus.cycles + FRAME_CLOCKS * 2;
-        let t = std::time::Instant::now();
+        let t = self.bus.timed.then(std::time::Instant::now);
         while !self.bus.frame_done && self.bus.cycles < limit {
             self.step();
         }
-        self.bus.spent[3] += t.elapsed().as_nanos() as u64;
+        if let Some(t) = t {
+            self.bus.spent[3] += t.elapsed().as_nanos() as u64;
+        }
     }
 
     #[inline]
@@ -318,7 +326,7 @@ impl Gba {
                     }
                     _ => {
                         bus.sample = bus.sample.wrapping_add(1);
-                        let t = (bus.sample & 7 == 0).then(std::time::Instant::now);
+                        let t = (bus.timed && bus.sample & 7 == 0).then(std::time::Instant::now);
                         interpret(cpu, bus, jit_ran);
                         // And on, while the next turn would come here again: in the BIOS
                         // (never recompiled), or with no recompiler at all. Whatever else
@@ -347,7 +355,7 @@ impl Gba {
         }
         if bus.cycles >= bus.next_event {
             bus.sample = bus.sample.wrapping_add(1);
-            if bus.sample & 7 == 0 {
+            if bus.timed && bus.sample & 7 == 0 {
                 let t = std::time::Instant::now();
                 bus.events();
                 bus.spent[4] += t.elapsed().as_nanos() as u64 * 8;

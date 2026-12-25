@@ -52,6 +52,10 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Inkboy's Advance core is the one place where speed is worth its size.
+# Inkboy's cores are the one place where speed is worth its size (the Game Boy's costs
+# the app 16 KB).
 [profile.release.package.inkboy-gba]
+opt-level = 3
+
+[profile.release.package.inkboy-gb]
 opt-level = 3

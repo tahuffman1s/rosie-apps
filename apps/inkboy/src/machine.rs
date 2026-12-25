@@ -81,6 +81,14 @@ pub fn set_tuning(fast: bool, half_lines: bool, no_waits: bool) {
     );
 }
 
+/// Whether the Advance measures where its time goes (the speed meter's ADVANCED view
+/// shows it): otherwise it leaves the clock alone, which is dear to read on the reader.
+static TIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_timed(on: bool) {
+    TIMED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn set_recompile(on: bool, checked: bool) {
     RECOMPILE.store(
         if !on {
@@ -303,6 +311,7 @@ impl Machine for Gba {
         self.set_fast(tuning & 1 != 0);
         self.set_half_lines(tuning & 2 != 0);
         self.set_no_waits(tuning & 4 != 0);
+        self.set_timed(TIMED.load(std::sync::atomic::Ordering::Relaxed));
         Gba::run_frame(self, draw)
     }
     fn grey(&self, out: &mut [u8]) {

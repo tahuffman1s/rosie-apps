@@ -551,7 +551,7 @@ fn at_site<R>(bus: &mut Bus, site: *const Site, addr: u32, f: impl FnOnce(&mut B
     // One in sixteen is timed whole; one in sixty-four, only its finding where it was
     // called from; another, only the bus's own part. (Reading the clock is dear.)
     let part = bus.sample & 63;
-    if part & 15 != 0 {
+    if part & 15 != 0 || !bus.timed {
         return at_site_untimed(bus, site, addr, f, part);
     }
     let t = std::time::Instant::now();
@@ -593,7 +593,7 @@ fn at_site_untimed<R>(
         bus.events();
         bus.cycles += site.fetch as u64;
     }
-    let t = (part == 42).then(std::time::Instant::now);
+    let t = (part == 42 && bus.timed).then(std::time::Instant::now);
     let v = f(bus);
     if let Some(t) = t {
         bus.spent[7] += t.elapsed().as_nanos() as u64 * 64;
@@ -3012,7 +3012,7 @@ impl Jit {
         bus.prefetch_thumb = cpu.thumb();
         self.began = bus.cycles;
         let f: Entry = unsafe { std::mem::transmute(self.exec.at(at)) };
-        let back = if bus.tally[1] & 15 == 0 {
+        let back = if bus.timed && bus.tally[1] & 15 == 0 {
             let t = std::time::Instant::now();
             let back = f(cpu, bus);
             bus.spent[0] += t.elapsed().as_nanos() as u64 * 16;

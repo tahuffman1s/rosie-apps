@@ -938,6 +938,29 @@ impl Ppu {
             } else {
                 (tile + (ty / 8) * stride, 1, (ty % 8) * 4, 4)
             };
+            if !mosaic {
+                // A tile's row at a time (a tile is eight dots across the object whichever
+                // way it faces), and one with nothing in it passed by.
+                let mut i = from;
+                while i < to {
+                    let end = ((i | 7) + 1).min(to);
+                    let a = 0x10000 + ((first + ((i ^ flip) / 8) * across) & 0x3FF) * 32 + row_in;
+                    let dots = if deep {
+                        u64::from_le_bytes(vram[a..a + 8].try_into().unwrap())
+                    } else {
+                        u32::from_le_bytes(vram[a..a + 4].try_into().unwrap()) as u64
+                    };
+                    if dots != 0 {
+                        for j in i..end {
+                            let idx =
+                                (dots >> (((j ^ flip) % 8) * bits)) as usize & ((1 << bits) - 1);
+                            put((x + j as i32) as usize, idx);
+                        }
+                    }
+                    i = end;
+                }
+                continue;
+            }
             let mut have = (usize::MAX, 0u64);
             for i in from..to {
                 let tx = (if mosaic { i - (i % mw) } else { i }) ^ flip;
@@ -1031,26 +1054,31 @@ impl Ppu {
             ..
         } = self;
         let frame = &mut frame[out..out + W];
+        // The layers a blend takes the layer below for: the first targets of an alpha
+        // blend. (An object that blends takes it too.) Under any other top layer the
+        // layer below shows nowhere, and is not looked for.
+        let firsts = if effect == 1 { bldcnt & 0x3F } else { 0 };
         for x in 0..W {
             let enable = if windows { win[x] } else { 0x3F };
+            let fx = enable & 0x20 != 0;
+            let looks = blends && fx;
             // The top two layers here: (colour, layer), layer 4 the objects, 5 the backdrop.
             let mut top = (backdrop, 5usize);
             let mut below = (backdrop, 5usize);
-            let most = if blends && enable & 0x20 != 0 { 2 } else { 1 };
-            let mut found = 0;
+            let mut found = false;
             // An object is in front of the backgrounds of its priority.
             let mut object = enable & 0x10 != 0 && obj[x] != CLEAR;
             'layers: {
                 for &(b, p) in order {
                     if object && obj_prio[x] <= p {
                         object = false;
-                        if found == 0 {
-                            top = (obj[x], 4);
-                        } else {
+                        if found {
                             below = (obj[x], 4);
+                            break 'layers;
                         }
-                        found += 1;
-                        if found == most {
+                        top = (obj[x], 4);
+                        found = true;
+                        if !(looks && (obj_semi[x] || firsts & 0x10 != 0)) {
                             break 'layers;
                         }
                     }
@@ -1058,25 +1086,24 @@ impl Ppu {
                     if c == CLEAR || enable & (1 << b) == 0 {
                         continue;
                     }
-                    if found == 0 {
-                        top = (c, b);
-                    } else {
+                    if found {
                         below = (c, b);
+                        break 'layers;
                     }
-                    found += 1;
-                    if found == most {
+                    top = (c, b);
+                    found = true;
+                    if !(looks && firsts & (1 << b) != 0) {
                         break 'layers;
                     }
                 }
                 if object {
-                    if found == 0 {
-                        top = (obj[x], 4);
-                    } else {
+                    if found {
                         below = (obj[x], 4);
+                    } else {
+                        top = (obj[x], 4);
                     }
                 }
             }
-            let fx = enable & 0x20 != 0;
             let c = if !fx {
                 top.0
             } else {

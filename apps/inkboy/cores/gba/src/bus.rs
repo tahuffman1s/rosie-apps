@@ -225,6 +225,12 @@ pub struct Bus {
     n32: [u8; 16],
     s16: [u8; 16],
     s32: [u8; 16],
+    /// How far past its first 256 bytes (where a clock's pins may answer) the cartridge
+    /// goes on, less a word: code fetched from there is read straight from it.
+    rom_plain: usize,
+    /// Where the time goes is measured (`spent`): only while someone reads it, as reading
+    /// the clock is dear on the reader.
+    pub timed: bool,
 }
 
 impl Bus {
@@ -236,7 +242,10 @@ impl Bus {
         for (i, w) in BIOS_IRQ.iter().enumerate() {
             bios[0x128 + i * 4..0x128 + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
         }
+        let rom_plain = rom.len().min(0x0200_0000).saturating_sub(0x103);
         let mut b = Bus {
+            rom_plain,
+            timed: false,
             bios,
             ewram: vec![0; 0x40000],
             iwram: vec![0; 0x8000],
@@ -709,6 +718,11 @@ impl Bus {
             return self.bios_latch;
         }
         self.in_bios = false;
+        let off = (addr & !3).wrapping_sub(0x0800_0100) as usize;
+        if off < self.rom_plain {
+            let a = off + 0x100;
+            return u32::from_le_bytes(self.rom[a..a + 4].try_into().unwrap());
+        }
         self.load32(addr)
     }
 
@@ -725,6 +739,12 @@ impl Bus {
             return (v >> ((addr & 2) * 8)) as u16;
         }
         self.in_bios = false;
+        // Mostly the cartridge's own bytes (its first two regions, never the save's).
+        let off = (addr & !1).wrapping_sub(0x0800_0100) as usize;
+        if off < self.rom_plain {
+            let a = off + 0x100;
+            return u16::from_le_bytes([self.rom[a], self.rom[a + 1]]);
+        }
         self.load16(addr)
     }
 
@@ -1723,9 +1743,11 @@ impl Bus {
             self.in_hblank = true;
             if self.vcount < VISIBLE {
                 if self.draw {
-                    let t = std::time::Instant::now();
+                    let t = self.timed.then(std::time::Instant::now);
                     self.ppu.render_line(&self.io, self.vcount);
-                    self.spent[2] += t.elapsed().as_nanos() as u64;
+                    if let Some(t) = t {
+                        self.spent[2] += t.elapsed().as_nanos() as u64;
+                    }
                 }
                 self.ppu.next_line(&self.io);
                 // (Its DMA takes the bus six clocks after the flag, as its interrupt is asked
@@ -1744,9 +1766,11 @@ impl Bus {
         if self.vcount == VISIBLE {
             self.frame_done = true;
             if self.draw {
-                let t = std::time::Instant::now();
+                let t = self.timed.then(std::time::Instant::now);
                 self.ppu.picture_done();
-                self.spent[2] += t.elapsed().as_nanos() as u64;
+                if let Some(t) = t {
+                    self.spent[2] += t.elapsed().as_nanos() as u64;
+                }
             }
             self.ppu.vblank(&self.io);
             if self.io[4] & 0x08 != 0 {
