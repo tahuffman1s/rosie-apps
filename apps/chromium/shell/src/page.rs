@@ -163,8 +163,7 @@ impl Page {
 
     pub fn can_go(&self, by: i32) -> bool {
         let to = self.at as i64 + by as i64;
-        // The first entry is the empty page the engine starts with.
-        to >= 1 && (to as usize) < self.history.len()
+        to >= 0 && (to as usize) < self.history.len()
     }
 
     pub fn go(&mut self, by: i32) {
@@ -449,14 +448,29 @@ impl Page {
             }
             Want::History => {
                 let could = (self.can_go(-1), self.can_go(1));
-                self.at = r["currentIndex"].as_u64().unwrap_or(0) as usize;
-                let list = r["entries"]
+                let mut list = r["entries"]
                     .as_array()
                     .map(Vec::as_slice)
                     .unwrap_or_default();
+                let mut at = r["currentIndex"].as_u64().unwrap_or(0) as usize;
+                // The empty page the engine starts with, unless the first one took its place.
+                if let ([first, rest @ ..], 1..) = (list, at) {
+                    if first["url"] == "about:blank" {
+                        list = rest;
+                        at -= 1;
+                    }
+                }
+                self.at = at;
                 self.history = list.iter().filter_map(|e| e["id"].as_i64()).collect();
+                // Often the only place that says the title: a page has it after its target
+                // was announced.
+                let title = list.get(at).and_then(|e| e["title"].as_str()).unwrap_or("");
+                let named = !title.is_empty() && title != self.title;
+                if named {
+                    self.title = title.to_string();
+                }
                 return Changed {
-                    bars: could != (self.can_go(-1), self.can_go(1)),
+                    bars: named || could != (self.can_go(-1), self.can_go(1)),
                     ..Changed::default()
                 };
             }
@@ -519,7 +533,11 @@ impl Page {
         if id == self.target.as_deref() {
             let title = t["title"].as_str().unwrap_or_default();
             // Before a page says its title, the engine gives its address.
-            let title = if url.ends_with(title) { "" } else { title };
+            let title = if url.trim_end_matches('/').ends_with(title) {
+                ""
+            } else {
+                title
+            };
             let bars = self.title != title;
             self.title = title.to_string();
             return Changed {
@@ -679,7 +697,7 @@ mod tests {
         let ask = |p: &mut Page| find(&sent(p), "Page.getNavigationHistory")["id"].clone();
         let id = ask(&mut p);
         p.heard(
-            &json!({"id": id, "result": {"currentIndex": 1, "entries": [{"id": 1}, {"id": 2}]}}),
+            &json!({"id": id, "result": {"currentIndex": 1, "entries": [{"id": 1, "url": "about:blank"}, {"id": 2}]}}),
         );
         assert!(!p.can_go(-1) && !p.can_go(1));
         p.heard(&event(
@@ -687,13 +705,19 @@ mod tests {
             json!({"frameId": "F", "url": "https://a.test/#b"}),
         ));
         let id = ask(&mut p);
-        assert!(p.heard(&json!({"id": id, "result": {"currentIndex": 2, "entries": [{"id": 1}, {"id": 2}, {"id": 9}]}})).bars);
+        assert!(p.heard(&json!({"id": id, "result": {"currentIndex": 2, "entries": [{"id": 1, "url": "about:blank"}, {"id": 2}, {"id": 9}]}})).bars);
         assert!(p.can_go(-1) && !p.can_go(1));
         p.go(-1);
         assert_eq!(
             find(&sent(&mut p), "Page.navigateToHistoryEntry")["params"]["entryId"],
             2
         );
+        // Or there is no empty one: the first page took its place.
+        p.ask(Want::History, "Page.getNavigationHistory", json!({}));
+        let id = ask(&mut p);
+        p.heard(&json!({"id": id, "result": {"currentIndex": 1, "entries": [{"id": 2, "url": "https://a.test/"}, {"id": 9, "title": "Nine"}]}}));
+        assert!(p.can_go(-1) && !p.can_go(1));
+        assert_eq!(p.title, "Nine");
     }
 
     #[test]

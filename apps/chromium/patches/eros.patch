@@ -60,6 +60,17 @@
  
  #if BUILDFLAG(IS_WIN)
    HWND child_hwnd;
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -3436,8 +3436,6 @@
+ 
+     if (!is_fuchsia) {
+       sources += [
+-        "speech/on_device_speech_recognition_engine_impl.cc",
+-        "speech/on_device_speech_recognition_engine_impl.h",
+         "speech/soda_speech_recognition_engine_impl.cc",
+         "speech/soda_speech_recognition_engine_impl.h",
+       ]
 --- a/content/browser/devtools/features.gni
 +++ b/content/browser/devtools/features.gni
 @@ -5,4 +5,5 @@
@@ -69,6 +80,29 @@
 -enable_devtools_frontend = !is_ios && !is_fuchsia
 +# eros: nor here (nobody opens DevTools on the reader).
 +enable_devtools_frontend = false
+--- a/content/browser/speech/speech_recognition_manager_impl.cc
++++ b/content/browser/speech/speech_recognition_manager_impl.cc
+@@ -64,7 +64,6 @@
+ #elif !BUILDFLAG(IS_FUCHSIA)
+ #include "components/soda/constants.h"
+ #include "components/soda/soda_util.h"
+-#include "content/browser/speech/on_device_speech_recognition_engine_impl.h"
+ #include "content/browser/speech/soda_speech_recognition_engine_impl.h"
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
+@@ -885,10 +884,8 @@
+ 
+ #if !BUILDFLAG(IS_FUCHSIA)
+   if (UseOnDeviceSpeechRecognition(config)) {
+-    if (IsOptimizationGuideSpeechModel(config)) {
+-      speech_recognition_engine =
+-          std::make_unique<OnDeviceSpeechRecognitionEngine>(config);
+-    } else {
++    // eros: built without models that run on the device.
++    if (!IsOptimizationGuideSpeechModel(config)) {
+       std::unique_ptr<SodaSpeechRecognitionEngineImpl>
+           soda_speech_recognition_engine =
+               std::make_unique<SodaSpeechRecognitionEngineImpl>(config);
 --- a/headless/BUILD.gn
 +++ b/headless/BUILD.gn
 @@ -101,7 +101,8 @@

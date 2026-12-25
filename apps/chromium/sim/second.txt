@@ -8,3 +8,7 @@ typed 35 h
 wait 2000
 typed 23 i
 wait 8000
+
+# And back, with the arrow.
+tap 44 76
+wait 20000

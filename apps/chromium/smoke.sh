@@ -46,6 +46,7 @@ grep -q 'agent=.*Headless' "$OUT/smoke.log" && fail "it calls itself a robot"
 "$HERE/sim.sh" -s "$HERE/sim/second.txt" -o "$OUT/smoke-second.png" "$url" || fail "the app did not leave well"
 asked '/second	cookie=seen=yes' || fail "the tap did not follow the link, or the cookie is gone"
 asked '/typed\?hi&' || fail "what was typed did not arrive"
+[ "$(grep -c '^/drawn' "$OUT/smoke.log")" -ge 3 ] || fail "the arrow did not go back to the first page"
 
 # The box that the first page's script draws, black beside white, just below the bar.
 python3 "$HERE/sim/look.py" "$OUT/smoke-first.png" || fail "the page is not on the panel"

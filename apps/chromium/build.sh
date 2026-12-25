@@ -21,7 +21,7 @@
 #   apps/chromium/build.sh manifest   app.toml from app.toml.in, for upstream.env's release
 #   apps/chromium/build.sh version    the app's version for that release
 #
-# Needs: curl, tar, xz, zstd, unzip, patch, python3, go (1.26 or later, or one that fetches
+# Needs: curl, tar, ar, xz, zstd, unzip, patch, python3, go (1.26 or later, or one that fetches
 # it), ninja, gperf, the 32-bit libgcc and libc (lib32gcc-s1) for the parts of V8 that run
 # while it is built; about 30 GB in CHROMIUM_WORK (default target/chromium) for the engine. Downloads are checked against
 # sha256 sums: those of the source and the fonts are here and in upstream.env, those of the
@@ -46,6 +46,13 @@ STORE_LIMIT=$((64 * 1024 * 1024))
 # Only for a network that does not reach Chromium's own package server.
 GN_CONDA=gn-0.0.20261028191142-hee9eb32_0.conda
 GN_CONDA_SHA256=3621cc915e61ae77f5784e1e2db9b07505eea3de3947dd1da577eb7365e1895f
+
+# Ubuntu 22.04 as it was on a day, for the C library. For its security updates: a newer day
+# with the packages of that day (dists/jammy-updates/main/binary-armhf/Packages.xz).
+UBUNTU=https://snapshot.ubuntu.com/ubuntu/20261224T000000Z
+UBUNTU_DEBS='g/glibc/libc6_2.35-0ubuntu3.19_armhf.deb 2d2979db5a5a14ebcf0b8609e8fc722fcfcabc9ecc5954107d8cc9b3d3bab745
+e/expat/libexpat1_2.4.7-1ubuntu0.13_armhf.deb 2a46d5e1f71e4307f54e4091c225afa1b40fa46005bacd227e696ecd856ee2fd
+g/gcc-12/libgcc-s1_12.3.0-1ubuntu1~22.04.5_armhf.deb 4ef652b34a0311eafe06fd127b69eac4ae666e84df7c98d8015c39dacd21100f'
 
 # shellcheck disable=SC1091
 . "$HERE/upstream.env"
@@ -177,30 +184,43 @@ engine() {
     exit "$code"
 }
 
-# Libraries from the sysroot the engine was linked against, each with what it needs itself.
+# The libraries the engine needs, each with what it needs itself. Not the sysroot's: those
+# are stubs to link against, names without code.
 libraries() {
-    python3 -I - "$SRC/build/linux/debian_bullseye_armhf-sysroot" "$TREE" "$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-readelf" <<'PY'
+    rm -rf "${W:?}/lib"
+    mkdir -p "$W/lib"
+    while read -r path sum; do
+        name=$(basename "$path")
+        fetch "$name" "$UBUNTU/pool/main/$path" "$sum"
+        ar p "$DL/$name" data.tar.zst | zstd -dc | tar -C "$W/lib" -xf -
+    done <<EOF
+$UBUNTU_DEBS
+EOF
+    python3 -I - "$W/lib" "$TREE" "$SRC/third_party/llvm-build/Release+Asserts/bin/llvm-readelf" <<'PY'
 import os, shutil, subprocess, sys
 root, tree, readelf = sys.argv[1:]
 where = {}
-for d in ("lib/arm-linux-gnueabihf", "usr/lib/arm-linux-gnueabihf"):
-    for f in os.listdir(os.path.join(root, d)):
-        where.setdefault(f, os.path.join(root, d, f))
+for d, _, names in os.walk(root):
+    if d.endswith("/arm-linux-gnueabihf"):
+        for f in names:
+            where.setdefault(f, os.path.join(d, f))
+def run(*args):
+    return subprocess.run([readelf, *args], capture_output=True, text=True, check=True).stdout
 def needed(path):
-    out = subprocess.run([readelf, "-d", path], capture_output=True, text=True, check=True).stdout
-    return [l.split("[", 1)[1].rstrip("]") for l in out.splitlines() if "(NEEDED)" in l]
-# What glibc opens by name for host names is in nobody's list.
-todo = needed(os.path.join(tree, "headless_shell")) + ["ld-linux-armhf.so.3", "libnss_files.so.2", "libnss_dns.so.2", "libresolv.so.2"]
+    return [l.split("[", 1)[1].rstrip("]") for l in run("-d", path).splitlines() if "(NEEDED)" in l]
+todo = needed(os.path.join(tree, "headless_shell")) + ["ld-linux-armhf.so.3"]
 have = set()
 while todo:
     n = todo.pop()
     if n in have:
         continue
     if n not in where:
-        sys.exit("%s is not in the sysroot" % n)
+        sys.exit("%s is in none of the packages" % n)
     have.add(n)
     dst = os.path.join(tree, n)
     shutil.copyfile(os.path.realpath(where[n]), dst)
+    if " .text " not in run("-SW", dst):
+        sys.exit("%s has no code in it" % n)
     todo += needed(dst)
 print("libraries: " + " ".join(sorted(have)))
 PY
@@ -237,8 +257,14 @@ payload() {
     # The licences of everything that is linked in, by upstream's own tool.
     (cd "$SRC" && PATH="$W/gn:$PATH" python3 tools/licenses/licenses.py license_file "$TREE/LICENSES-third-party.txt" \
         --gn-target //headless:headless_shell --gn-out-dir out/eros)
-    echo "glibc and libgcc are Debian 11's, unchanged (LGPL-2.1-or-later; GPL-3.0 with the GCC
-Runtime Library Exception). Source: https://snapshot.debian.org/package/glibc/ and .../gcc-10/" >"$TREE/LICENSE-libraries"
+    {
+        echo "glibc, libgcc and expat are Ubuntu 22.04's, unchanged. Source: https://launchpad.net/ubuntu/+source/glibc,
+.../gcc-12 and .../expat, in the versions of these packages:"
+        echo "$UBUNTU_DEBS" | cut -d' ' -f1
+        for l in libc6 gcc-12-base libexpat1; do
+            [ ! -f "$W/lib/usr/share/doc/$l/copyright" ] || cat "$W/lib/usr/share/doc/$l/copyright"
+        done
+    } >"$TREE/LICENSE-libraries"
     echo "$CHROMIUM_VERSION" >"$TREE/version"
     chmod -R u=rwX,go=rX "$TREE"
     # The same bytes from the same inputs: sorted, no times, no owners.

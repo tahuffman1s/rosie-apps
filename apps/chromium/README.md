@@ -6,8 +6,9 @@ App id `eros.chromium`, role `browser` (it can be chosen in Settings, Default ap
 browser, and then opens the links that other apps hand to Rosie), permissions `wifi`,
 `network`, `books-read`, `books-write`, `power`.
 
-Status: in the making. The app is tested on Rosie's simulated panel with a page painted by the
-tests; the engine is still being built for the first time. It has **not run on the device**.
+Status: the engine is built and `smoke.sh` passes with it: the ARM engine under qemu-arm, the
+app on Rosie's simulated panel. It has **not run on the device**, so nothing is known yet of its
+speed there or of whether 512 MB are enough for heavy pages.
 
 ## Using it
 
@@ -39,12 +40,13 @@ title and "page / pages".
 ## What is cut
 
 `args.gn` is the whole of it, with reasons. Compared with the same source and the same
-target with upstream's defaults, 39,005 build steps are left of 67,874. Left out: GPU
+target with upstream's defaults, 39,007 build steps are left of 67,874. Left out: GPU
 drivers (Vulkan, WebGPU, OpenGL, SwiftShader), video and sound codecs and devices, printing
 and the PDF viewer (PDFs go to the reader), WebNN and models that run on the device, WebXR,
 the DevTools front end, D-Bus, the desktop. What there is of a browser around the page
 upstream (`//chrome`: tabs, extensions, sync, the updater) is not in it at all: the engine is
-upstream's headless shell.
+upstream's headless shell. The engine is 91 MB, 110 MB with its data and fonts; the package is
+51 MB.
 
 Kept: all of Blink and V8 with its compilers and WebAssembly, HTTP/2 and HTTP/3, the
 certificate checks.
@@ -65,7 +67,7 @@ And while it runs:
 |---|---|
 | `shell/` | the app that Rosie starts (Rust, static musl): Rosie's SDK, the panel, the DevTools protocol on a pipe |
 | `overlay/` | files added to Chromium's source: one output device for the compositor |
-| `patches/eros.patch` | what is changed in it: a few lines in ten files, to use that device, draw at a scale, tune for the Cortex-A7, leave out the DevTools front end, and find the package's glibc |
+| `patches/eros.patch` | what is changed in it: a few lines in twelve files, to use that device, draw at a scale, tune for the Cortex-A7, leave out the DevTools front end and speech recognition by a model, and find the package's glibc |
 | `args.gn` | the build's switches |
 | `upstream.env` | the release of Chromium, and the built engine |
 | `app.toml.in` | the manifest; `app.toml` is made from it once there is an engine |
@@ -136,7 +138,7 @@ After a change to `patches/`, `overlay/` or `args.gn`, start the workflow by han
 | `bin/chromium` | the app, static armv7 musl |
 | `payload.tar.zst` | the engine, packed; unpacked to `engine/` at the first start after an install or an update, then removed (Rosie's store takes no package of more than 64 MiB) |
 | `engine/headless_shell` | Chromium |
-| `engine/*.so*` | glibc and what else it was linked against, from Debian 11, as upstream's own builds are. eros has musl; the engine names its loader by its full path, and nothing else on the system sees these |
+| `engine/*.so*` | glibc, libgcc and expat of Ubuntu 22.04 (`UBUNTU` in `build.sh`): the ones in upstream's sysroot are stubs without code. eros has musl; the engine names its loader by its full path, and nothing else on the system sees these |
 | `engine/fonts/` | Inter (Rosie's interface font) and DejaVu Serif and Sans Mono. Fonts from the Fonts app (`/mnt/ext1/fonts`) are used too; Chinese, Japanese and Korean need one |
 
 ## Trying it off the device
