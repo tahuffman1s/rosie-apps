@@ -1239,6 +1239,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rosie-inkcadet"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "rosie-app",
+ "tempfile",
+ "tusche",
+ "tusche-rosie",
+]
+
+[[package]]
 name = "rosie-inkfiend"
 version = "0.1.4"
 dependencies = [
