@@ -52,8 +52,10 @@ fn app_dirs(root: &Path) -> Result<Vec<PathBuf>> {
 pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<PathBuf> {
     let name = dir.file_name().unwrap().to_string_lossy().into_owned();
     let mf = Manifest::load(dir).map_err(|x| format!("apps/{name}/app.toml: {x}"))?;
-    // An app that is not a crate (apps/netsurf: C, built by its build.sh) has only app.toml.
-    if dir.join("Cargo.toml").is_file() {
+    // An app that is not a crate (NetSurf, KOReader) has only app.toml; Chromium's version is
+    // not that of the crate around it, and its Cargo.toml names only a workspace.
+    let crate_toml = fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+    if crate_toml.lines().any(|l| l.trim() == "[package]") {
         let cv = crate_version(root, dir)?;
         if cv != mf.version {
             return Err(format!(
