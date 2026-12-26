@@ -103,7 +103,9 @@ Read this before you log in anywhere with it.
 `a.c.(d*100 + n)`, `n` counting our packages of it (`PACKAGE_BUILD`), so `159.8154.11201` is the first of
 `159.0.8154.112`.
 
-`.github/workflows/chromium.yml` runs every day:
+Nothing builds the engine by itself. `.github/workflows/chromium.yml`, started by hand
+(Actions, chromium, Run workflow), does all of it; until then the app stays on the release it
+has, without upstream's later security fixes:
 
 1. `track.sh` asks Google's version history for the stable release that everybody gets on
    Linux. Nothing newer: done.
@@ -119,13 +121,12 @@ Read this before you log in anywhere with it.
    apps'), the new pin and `app.toml` are committed to `main`, and the release workflow is
    started. Devices then see an update in the App Store.
 
-A release that fails is not committed; the run fails, and the next day tries again. If that
-is for a patch that no longer fits, switch the workflow off until it is mended: each try takes
-hours of machines.
+A release that fails is not committed and the run fails: the store keeps what it had.
 
-**The first run.** As long as there is no `app.toml` there is no app: `release.yml` and the
-packaging leave this folder alone. The workflow's first run on `main` builds the engine and
-adds it.
+The engine can also be built on another machine: `track.sh`, then `build.sh engine` and
+`build.sh payload` and `smoke.sh`, upload `payload.tar.zst` as the pre-release that `track.sh`
+named, and commit its sha256 as `ENGINE_SHA256` with the new `app.toml` (`build.sh manifest`).
+The first one was made that way.
 
 After a change to `patches/`, `overlay/` or `args.gn`, start the workflow by hand with
 "rebuild". A change to `shell/` alone needs no new engine: raise `PACKAGE_BUILD` in

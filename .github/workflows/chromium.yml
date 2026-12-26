@@ -1,5 +1,5 @@
-# Keeps the Chromium app on upstream's stable release (apps/chromium/README.md, "Following
-# upstream"). Every day: ask for the stable version; if it is newer than the one in
+# Started by hand only: moves the Chromium app to upstream's stable release (apps/chromium/README.md, "Following
+# upstream"). It asks for the stable version; if it is newer than the one in
 # apps/chromium/upstream.env, build the engine from its source, try it (smoke.sh, the ARM
 # program under qemu-arm), publish the engine as a release of its own, and only then commit
 # the new pin and version to main and start the release workflow, which packs the app and
@@ -14,8 +14,6 @@
 name: chromium
 
 on:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -30,7 +28,7 @@ on:
 permissions:
   contents: read
 
-# A build takes most of a day: the next day's run waits for it.
+# A build takes most of a day: a second run waits for it.
 concurrency:
   group: chromium
   cancel-in-progress: false
