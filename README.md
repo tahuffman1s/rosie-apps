@@ -40,8 +40,10 @@ Nothing here is installed by default; Rosie's App Store lists these and installs
   new, it makes an index with the address, size and sha256 of every package, signs it with Rosie's
   release key and releases it here. Rosie reads that index and downloads the apps from their own
   repositories.
+- When the [Rosie SDK](https://github.com/tahuffman1s/rosie-sdk) changes, the apps that use the changed
+  part of it are tested with it and released again by themselves.
 
-[docs/release.md](docs/release.md) has the formats, and how to add an app. The app format and the SDK are
-in Rosie's `docs/apps.md`.
+[docs/release.md](docs/release.md) has the formats, and how to add an app. The app format and how to
+make an app are in the SDK's [docs/apps.md](https://github.com/tahuffman1s/rosie-sdk/blob/main/docs/apps.md).
 
 Licence: AGPL-3.0, like Rosie.
