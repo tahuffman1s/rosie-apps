@@ -50,6 +50,7 @@ jobs:
           bin="$HOME/toolchain/$TC_NAME/bin"
           # These override the repository's .cargo/config.toml, which points at ../eros.
           {
+            echo "TC=$HOME/toolchain/$TC_NAME"
             echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=$bin/arm-linux-gcc"
             echo "CC_armv7_unknown_linux_musleabihf=$bin/arm-linux-gcc"
             echo "CXX_armv7_unknown_linux_musleabihf=$bin/arm-linux-g++"
@@ -62,15 +63,17 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ hashFiles('Cargo.lock') }}
+          key: app-${{ hashFiles('Cargo.lock', 'build.sh', 'upstream.env') }}
 
       - name: Host tests
+        if: hashFiles('Cargo.toml') != ''
         run: cargo test --workspace --locked
 
       - name: Build for the device
         run: |
           set -eu
-          cargo build --release --locked --target "$TARGET"
+          # What cargo alone does not build brings its own ci.sh.
+          if [ -x ci.sh ]; then ./ci.sh; else cargo build --release --locked --target "$TARGET"; fi
           exe=$(basename "$(sed -n 's/^exec *= *"\(.*\)"/\1/p' app.toml)")
           file "target/$TARGET/release/$exe" | tee /dev/stderr | grep -q "statically linked"
 
@@ -86,6 +89,10 @@ jobs:
           mv store "$RUNNER_TEMP/store"
           cargo run --locked --manifest-path "$RUNNER_TEMP/store/Cargo.toml" -p xtask -- \
             package --app . --target "$TARGET" --out dist
+          # The lists that Fonts and Dictionaries refresh from the store; it signs them.
+          if [ -f catalogue.json ]; then
+            cp catalogue.json "dist/$(sed -n 's/^id *= *"eros\.\(.*\)"/\1/p' app.toml)-catalogue.json"
+          fi
           ls -l dist
 
       - uses: actions/upload-artifact@v4
@@ -103,5 +110,5 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "$tag is released already."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*.tar.gz
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*
           fi
