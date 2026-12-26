@@ -9,7 +9,7 @@ type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "usage:
   xtask package --app <the app's repository> --target <triple> --out <dir>
-  xtask index --out <dir>
+  xtask index --out <dir> [--last <index.json> --keep <file of ids>]
   xtask sign --key <secret key file> <files...>
   xtask verify --pubkey <pub file> <files...>
   xtask keygen <dir>";
@@ -54,7 +54,12 @@ fn run(args: Vec<String>) -> Result<()> {
             println!("{}", p.display());
         }
         "index" => {
-            let p = package::write_index(&PathBuf::from(flag(&flags, "out")?))?;
+            let out = PathBuf::from(flag(&flags, "out")?);
+            let kept = match flag(&flags, "keep") {
+                Ok(ids) => package::kept(&PathBuf::from(flag(&flags, "last")?), &PathBuf::from(ids))?,
+                Err(_) => Vec::new(),
+            };
+            let p = package::write_index(&out, kept)?;
             println!("{}", p.display());
         }
         "sign" => {

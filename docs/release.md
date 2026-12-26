@@ -6,8 +6,14 @@ In the app's repository: raise `version` in `app.toml` (and in `Cargo.toml`, whe
 number; the packer checks) and push to `main`. The shared workflow (`.github/workflows/app.yml` here)
 tests it, builds it static for `armv7-unknown-linux-musleabihf`, packs it with `xtask package` and
 releases it as `v<version>`. A push with a version that is released already is only built and
-tested. Within the hour the store has it; to have it at once, start the `store` workflow here by
-hand (Actions, store, Run workflow).
+tested.
+
+After a release the workflow starts the `store` workflow here, and minutes later the store has it. For
+that the app's repository needs the secret `STORE_TOKEN`, a fine-grained personal access token for
+`rosie-apps` alone, with the one permission Actions: read and write. It cannot sign or change anything
+here. Without it the store has the release when it looks next, which should be within the hour (GitHub
+starts scheduled workflows late, or not at all, when it is busy), or when `store` is started by hand
+(Actions, store, Run workflow).
 
 What cargo alone does not build has a `ci.sh` in its repository, which the workflow runs instead
 (NetSurf, KOReader, Chromium).
@@ -29,22 +35,31 @@ What cargo alone does not build has a `ci.sh` in its repository, which the workf
    jobs:
      app:
        uses: tahuffman1s/rosie-apps/.github/workflows/app.yml@main
+       secrets:
+         STORE_TOKEN: ${{ secrets.STORE_TOKEN }}
    ```
    and, for an app made with the SDK, `sdk.yml`, which follows it: copy the one of
    [rosie-notes](https://github.com/tahuffman1s/rosie-notes/blob/main/.github/workflows/sdk.yml).
 2. It has to be public: the reader downloads from it.
 3. When it has a release, a line in `store/apps.txt` here.
 
+## Holding an app at a version
+
+A line of `store/apps.txt` is `id repository [version]`. Without a version (or with `latest`) the store
+has the latest release; with `0.1.2` it has the release `v0.1.2` until the line is changed. Readers with
+an older version are offered that one, and readers with a newer one keep what they have.
+
 ## The index
 
-`.github/workflows/store.yml` runs every hour and on a push to `main`. `store/fetch.sh` asks each
-repository of `store/apps.txt` for its latest release. When an id, version or address differs from
+`.github/workflows/store.yml` runs after an app's release, on a push to `main` and every hour.
+`store/fetch.sh` asks each repository of `store/apps.txt` for its latest release, or the one named. When an id, version or address differs from
 `index.json` of the latest release here, the packages are downloaded (without a token, as the reader
 does), checked against their own `app.toml`, and written into a new index with address, size and
 sha256. The index is signed and released under the last tag with its last number raised by one.
 
-If one app of the list has no release, or cannot be downloaded, the run fails and the store stays as
-it was.
+An app that has no such release, or whose package is broken or cannot be downloaded, keeps the entry it
+has in the last index, whose signature is checked first; one that is not in it yet is left out. The run
+says so in a warning and goes on with the others. In a pull request it fails instead.
 
 `ROSIE_SIGNING_KEY` is a repository secret holding the full text of the unencrypted minisign secret key
 file. It is only here: the apps' repositories cannot sign anything. The public key in

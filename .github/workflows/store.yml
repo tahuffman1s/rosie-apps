@@ -1,7 +1,8 @@
-# Rosie's store: the signed index of the latest release of every app in store/apps.txt. The apps
-# are built and released in their own repositories (app.yml here is the workflow they share);
-# this one only looks, every hour and on a push, and when an app has a release that the index
-# does not have, makes a new index, signs it and releases it. Rosie reads it from releases/latest
+# Rosie's store: the signed index of the apps in store/apps.txt, each in its latest release or in
+# the version named there. The apps are built and released in their own repositories (app.yml here
+# is the workflow they share, and starts this one after a release); this one only looks, then, on a
+# push and every hour, and when an app has a release that the index does not have, makes a new
+# index, signs it and releases it. An app whose release is broken stays as it is in the index. Rosie reads it from releases/latest
 # and downloads the packages from the apps' repositories. See docs/release.md.
 name: store
 
@@ -32,6 +33,8 @@ jobs:
       actions: write # staying switched on
     env:
       GH_TOKEN: ${{ github.token }}
+      # A pull request that names a version which is not there should not pass.
+      STRICT: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,12 +42,17 @@ jobs:
         id: new
         run: |
           set -eu
+          # What the store has now.
+          LAST_DIR=$RUNNER_TEMP/last
+          export LAST="$LAST_DIR/index.json"
+          echo "LAST=$LAST" >>"$GITHUB_ENV"
           # GitHub switches a schedule off after 60 days without a commit; this starts the count again.
           [ "$GITHUB_EVENT_NAME" = pull_request ] || gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/store.yml/enable" || true
-          store/fetch.sh list | sort >"$RUNNER_TEMP/now"
           last=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern index.json --dir "$RUNNER_TEMP"
-          jq -r '.apps[] | "\(.id) \(.version) \(.url)"' "$RUNNER_TEMP/index.json" | sort >"$RUNNER_TEMP/was"
+          gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern '*.json' --pattern '*.json.minisig' --dir "$LAST_DIR"
+          jq -r '.apps[] | "\(.id) \(.version) \(.url)"' "$LAST" | sort >"$RUNNER_TEMP/was"
+          store/fetch.sh list >"$RUNNER_TEMP/list"
+          sort "$RUNNER_TEMP/list" >"$RUNNER_TEMP/now"
           release=false
           if diff "$RUNNER_TEMP/was" "$RUNNER_TEMP/now"; then
             echo "Nothing new since $last."
@@ -67,22 +75,37 @@ jobs:
 
       - name: Tests
         if: steps.new.outputs.release == 'true' || github.event_name != 'schedule'
-        run: cargo test --workspace --locked
+        run: |
+          set -eu
+          store/test.sh
+          cargo test --workspace --locked
 
       - name: Index
+        id: index
         if: steps.new.outputs.release == 'true' || github.event_name != 'schedule'
         run: |
           set -eu
           store/fetch.sh dist
-          cargo run --locked -p xtask -- index --out dist
-          # The packages stay where they are; the index has their address, size and sha256.
-          rm dist/*.tar.gz dist/*.tar.gz.url
+          # What is kept from the last index is signed again: only if it was signed.
+          last=$(dirname "$LAST")
+          cargo run --locked -p xtask -- verify --pubkey keys/rosie-release.pub "$last"/*.json
+          cargo run --locked -p xtask -- index --out dist --last "$LAST" --keep dist/keep
           # Fonts and Dictionaries refresh these from here.
-          for c in fonts dictionaries; do [ -s "dist/$c-catalogue.json" ]; done
+          for c in fonts dictionaries; do
+            if grep -qx "eros.$c" dist/keep; then cp "$last/$c-catalogue.json" dist/; fi
+            [ -s "dist/$c-catalogue.json" ]
+          done
+          # The packages stay where they are; the index has their address, size and sha256.
+          rm -f dist/*.tar.gz dist/*.tar.gz.url dist/keep
           ls -l dist
+          # The package of a new release can turn out to be broken, and then nothing is new.
+          jq -r '.apps[] | "\(.id) \(.version) \(.url)"' dist/index.json | sort >"$RUNNER_TEMP/now"
+          release=${{ steps.new.outputs.release }}
+          if diff "$RUNNER_TEMP/was" "$RUNNER_TEMP/now"; then release=false; fi
+          echo "release=$release" >>"$GITHUB_OUTPUT"
 
       - name: Sign
-        if: steps.new.outputs.release == 'true'
+        if: steps.index.outputs.release == 'true'
         env:
           ROSIE_SIGNING_KEY: ${{ secrets.ROSIE_SIGNING_KEY }}
         run: |
@@ -101,7 +124,7 @@ jobs:
           fi
 
       - name: Release
-        if: steps.new.outputs.release == 'true'
+        if: steps.index.outputs.release == 'true'
         env:
           TAG: ${{ steps.new.outputs.tag }}
         run: |

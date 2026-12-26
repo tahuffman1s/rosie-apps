@@ -225,14 +225,36 @@ pub fn build_index(dir: &Path, now: u64) -> Result<Index> {
     })
 }
 
+/// The entries of `last`, the store's index until now, for the ids in the file `ids`: apps that
+/// stay as they are. They are signed again, so the caller has verified `last`.
+pub fn kept(last: &Path, ids: &Path) -> Result<Vec<IndexEntry>> {
+    let idx: Index = serde_json::from_slice(&fs::read(last).map_err(e)?)
+        .map_err(|x| format!("{}: {x}", last.display()))?;
+    fs::read_to_string(ids)
+        .map_err(|x| format!("{}: {x}", ids.display()))?
+        .split_whitespace()
+        .map(|id| {
+            let found = idx.apps.iter().find(|a| a.id == id);
+            found.cloned().ok_or(format!("{id} is not in {}", last.display()))
+        })
+        .collect()
+}
+
 /// index.json of the packages in `dir`, each with a `<package>.url` that says where it is
-/// (store/fetch.sh).
-pub fn write_index(dir: &Path) -> Result<PathBuf> {
+/// (store/fetch.sh), and of the entries `kept`.
+pub fn write_index(dir: &Path, kept: Vec<IndexEntry>) -> Result<PathBuf> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(e)?
         .as_secs();
-    let idx = build_index(dir, now)?;
+    let mut idx = build_index(dir, now)?;
+    for k in kept {
+        if idx.apps.iter().any(|a| a.id == k.id) {
+            return Err(format!("{}: kept, and there is a package of it", k.id));
+        }
+        idx.apps.push(k);
+    }
+    idx.apps.sort_by(|a, b| a.id.cmp(&b.id));
     let path = dir.join("index.json");
     fs::write(&path, serde_json::to_string_pretty(&idx).map_err(e)? + "\n").map_err(e)?;
     Ok(path)
@@ -301,13 +323,13 @@ mod tests {
             .starts_with(".stage")));
 
         // Without its .url a package has no place in the index.
-        assert!(write_index(&out).unwrap_err().contains(".url"));
+        assert!(write_index(&out, vec![]).unwrap_err().contains(".url"));
         fs::write(
             out.join("eros.demo-1.2.3.tar.gz.url"),
             "https://x.test/dl/eros.demo-1.2.3.tar.gz\n",
         )
         .unwrap();
-        let ip = write_index(&out).unwrap();
+        let ip = write_index(&out, vec![]).unwrap();
         let json = fs::read(&ip).unwrap();
         let idx: Index = serde_json::from_slice(&json).unwrap();
         assert_eq!(idx.format, 1);
@@ -335,6 +357,40 @@ mod tests {
         assert!(verify(&pkgs[0], &pk_text).is_err());
         fs::write(&ip, [json.clone(), b" ".to_vec()].concat()).unwrap();
         assert!(verify(&ip, &pk_text).is_err());
+    }
+
+    #[test]
+    fn an_app_can_stay_as_it_was() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let out = d.path().join("dist");
+        packed(d.path(), &out);
+        let mut last = build_index(&out, 0).unwrap();
+        let demo = last.apps[0].clone();
+        for (id, version) in [("eros.aaa", "4.5.6"), ("eros.zzz", "7.8.9")] {
+            last.apps.push(IndexEntry {
+                id: id.into(),
+                version: version.into(),
+                ..demo.clone()
+            });
+        }
+        let (lp, ids) = (d.path().join("last.json"), d.path().join("keep"));
+        fs::write(&lp, serde_json::to_vec(&last).unwrap()).unwrap();
+
+        // Only what is asked for, whole, and in its place.
+        fs::write(&ids, "eros.aaa\n").unwrap();
+        let k = kept(&lp, &ids).unwrap();
+        assert_eq!(k, [last.apps[1].clone()]);
+        let p = write_index(&out, k).unwrap();
+        let idx: Index = serde_json::from_slice(&fs::read(p).unwrap()).unwrap();
+        assert_eq!(idx.apps, [last.apps[1].clone(), demo]);
+
+        fs::write(&ids, "").unwrap();
+        assert!(kept(&lp, &ids).unwrap().is_empty());
+        fs::write(&ids, "eros.nobody\n").unwrap();
+        assert!(kept(&lp, &ids).unwrap_err().contains("eros.nobody"));
+        fs::write(&ids, "eros.demo\n").unwrap();
+        assert!(write_index(&out, kept(&lp, &ids).unwrap()).is_err());
     }
 
     #[test]

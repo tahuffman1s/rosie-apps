@@ -35,8 +35,9 @@ Nothing here is installed by default; Rosie's App Store lists these and installs
 
 - Each app is tested, built and released in its own repository, by the workflow they share
   ([app.yml](.github/workflows/app.yml)): a push to its `main` with a new version becomes a release.
-- [store/apps.txt](store/apps.txt) is the list of apps and their repositories.
-- Every hour [store.yml](.github/workflows/store.yml) looks at the latest release of each. If one is
+- [store/apps.txt](store/apps.txt) is the list of apps and their repositories, and of the
+  version of an app that should not be in its latest one.
+- After a release, and every hour, [store.yml](.github/workflows/store.yml) looks at the releases. If one is
   new, it makes an index with the address, size and sha256 of every package, signs it with Rosie's
   release key and releases it here. Rosie reads that index and downloads the apps from their own
   repositories.

@@ -1,12 +1,17 @@
 # What an app in a repository of its own does with a push: tests, a static build for the
 # device, the package, and on main a release `v<version>` when app.toml has a new version.
 # The app's repository calls it (its .github/workflows/app.yml); the store takes the release
-# from there (store/apps.txt, store.yml). Nothing is signed here: the key is the store's, and
+# from there (store/apps.txt, store.yml), at once if the app has the secret STORE_TOKEN
+# (docs/release.md), or else when it looks next. Nothing is signed here: the key is the store's, and
 # its signed index has the package's sha256.
 name: app
 
 on:
   workflow_call:
+    secrets:
+      STORE_TOKEN:
+        description: "May start workflows in rosie-apps, and nothing else"
+        required: false
 
 permissions:
   contents: read
@@ -101,6 +106,7 @@ jobs:
           path: dist/
 
       - name: Release a new version
+        id: release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,4 +117,17 @@ jobs:
             echo "$tag is released already."
           else
             gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*
+            echo "new=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      # The app is released, whatever comes of this: the store also looks by itself.
+      - name: Tell the store
+        if: steps.release.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.STORE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::No secret STORE_TOKEN: the store takes this release when it looks next."
+          elif ! gh api -X POST repos/tahuffman1s/rosie-apps/actions/workflows/store.yml/dispatches -f ref=main; then
+            echo "::warning::The store could not be started (has STORE_TOKEN expired?); it takes this release when it looks next."
           fi

@@ -1,5 +1,6 @@
-# The apps of Rosie's store: id, repository. The latest release of each goes into the store's
-# signed index (fetch.sh). The repositories have to be public: the reader downloads from them.
+# The apps of Rosie's store: id, repository and, if it should not be the latest release, the
+# version (0.1.2). They go into the store's signed index (fetch.sh). A reader that has a newer
+# version than the one named here keeps it. The repositories have to be public: the reader downloads from them.
 eros.almanac       tahuffman1s/rosie-almanac
 eros.buttons       tahuffman1s/rosie-buttons
 eros.calculator    tahuffman1s/rosie-calculator
