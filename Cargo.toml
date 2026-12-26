@@ -8,5 +8,5 @@ license = "AGPL-3.0-or-later"
 
 # Rosie's own code for the store: packing, signing, checking.
 [workspace.dependencies]
-rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
-rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
+rosie-app = { git = "https://github.com/tahuffman1s/rosie-sdk", rev = "abc613b42f15" }
+rosie-update = { git = "https://github.com/tahuffman1s/rosie-sdk", rev = "abc613b42f15" }

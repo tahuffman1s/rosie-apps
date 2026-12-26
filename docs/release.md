@@ -30,6 +30,8 @@ What cargo alone does not build has a `ci.sh` in its repository, which the workf
      app:
        uses: tahuffman1s/rosie-apps/.github/workflows/app.yml@main
    ```
+   and, for an app made with the SDK, `sdk.yml`, which follows it: copy the one of
+   [rosie-notes](https://github.com/tahuffman1s/rosie-notes/blob/main/.github/workflows/sdk.yml).
 2. It has to be public: the reader downloads from it.
 3. When it has a release, a line in `store/apps.txt` here.
 
@@ -50,7 +52,7 @@ file. It is only here: the apps' repositories cannot sign anything. The public k
 
 ## Package layout
 
-`<id>-<version>.tar.gz`, a gzip tar built by Rosie's `store::pack` (files at the top level, sorted, mtime 0; the exec is 0755). Layout, per `rosie/docs/apps.md`: `app.toml` (`id` like `eros.<name>`, `exec = "bin/<name>"`), `icon.svg` (or `.png`), and the binary at the `exec` path. `xtask package` stages the app and packs it, with whatever its build left in
+`<id>-<version>.tar.gz`, a gzip tar built by Rosie's `store::pack` (files at the top level, sorted, mtime 0; the exec is 0755). Layout, per `docs/apps.md` of the SDK: `app.toml` (`id` like `eros.<name>`, `exec = "bin/<name>"`), `icon.svg` (or `.png`), and the binary at the `exec` path. `xtask package` stages the app and packs it, with whatever its build left in
 `<binary>.files/`. Packages are not signed: the signed index has their sha256.
 
 ## index.json
