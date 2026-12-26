@@ -9,7 +9,7 @@ use std::process::ExitCode;
 type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "usage:
-  xtask package --target <triple> --out <dir> [--root <repo>]
+  xtask package --target <triple> --out <dir> [--root <repo> | --app <repo of one app>]
   xtask index --out <dir> --base-url <url>
   xtask sign --key <secret key file> <files...>
   xtask verify --pubkey <pub file> <files...>
@@ -52,11 +52,16 @@ fn run(args: Vec<String>) -> Result<()> {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
     match cmd.as_str() {
         "package" => {
-            let out = package::package_all(
-                &root,
-                &flag(&flags, "target")?,
-                &PathBuf::from(flag(&flags, "out")?),
-            )?;
+            let target = flag(&flags, "target")?;
+            let to = PathBuf::from(flag(&flags, "out")?);
+            // An app in a repository of its own: app.toml and target/ at the top.
+            let out = match flag(&flags, "app") {
+                Ok(app) => {
+                    let app = std::fs::canonicalize(&app).map_err(|e| format!("{app}: {e}"))?;
+                    vec![package::package_app(&app, &app, &target, &to)?]
+                }
+                Err(_) => package::package_all(&root, &target, &to)?,
+            };
             for p in out {
                 println!("{}", p.display());
             }

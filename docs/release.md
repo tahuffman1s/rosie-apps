@@ -40,9 +40,25 @@ The Chromium app (`apps/chromium`) follows upstream's stable releases in the sam
 in stages and keeps it as a pre-release of this repository
 (`chromium-engine-<version>-<n>`); `apps/chromium/upstream.env` has its sha256 sum, and the
 release workflow only fetches it. Pre-releases do not count as the latest release, so the
-store's index stays where it is. Until the workflow has run once there is no
-`apps/chromium/app.toml`, and the release workflow leaves the app out. Details:
+store's index stays where it is. The
+first engine, 159.0.8154.112, was built by hand with the same `build.sh`. Details:
 [apps/chromium/README.md](../apps/chromium/README.md).
+
+## Apps with a repository of their own
+
+An app can live in its own repository instead of `apps/`, with its crate, `app.toml` and icon at
+the top. Its `.github/workflows/app.yml` only calls the shared one here
+(`.github/workflows/app.yml`), which tests and builds it and, on `main`, makes a release
+`v<version>` with the package when `app.toml` has a new version.
+
+`store/apps.txt` lists these apps (id and repository). `store.yml` looks every hour whether one of
+them has a release the store does not have yet and starts the release workflow, which downloads
+the package without a token, as the reader does (the repository has to be public), and writes its
+address, size and sha256 into the signed index. The package itself stays where it is, and the
+signing key stays here.
+
+To move an app out: make the repository, release it there, make it public, and only then, in one
+change, remove it from `apps/` and the root `Cargo.toml` and add it to `store/apps.txt`.
 
 ## Package layout
 

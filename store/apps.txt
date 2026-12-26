@@ -1,0 +1,3 @@
+# Apps with a repository of their own: id, repository. Their latest releases go into the
+# store's index (store/fetch.sh). The repositories have to be public: the reader downloads
+# from them. An app is either here or in apps/, not in both.

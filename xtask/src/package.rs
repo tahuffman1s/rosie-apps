@@ -220,6 +220,11 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
         };
         let bytes = fs::read(&p).map_err(e)?;
         let file = p.file_name().unwrap().to_string_lossy().into_owned();
+        // A package of another repository's release (store/fetch.sh) says where it is.
+        let url = match fs::read_to_string(p.with_file_name(format!("{file}.url"))) {
+            Ok(u) => u.trim().to_string(),
+            Err(_) => format!("{base}/{file}"),
+        };
         let permissions = mf
             .permissions
             .iter()
@@ -237,7 +242,7 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
             author: mf.author,
             min_rosie: mf.min_rosie,
             permissions,
-            url: format!("{base}/{file}"),
+            url,
             sha256: store::sha256_hex(&bytes),
             size: bytes.len() as u64,
             icon_png,
@@ -307,6 +312,28 @@ mod tests {
     }
 
     #[test]
+    fn an_app_in_its_own_repository() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let app = d.path().join("apps/demo");
+        fs::rename(d.path().join("target"), app.join("target")).unwrap();
+        let out = d.path().join("dist");
+        let p = package_app(&app, &app, "t", &out).unwrap();
+        fs::write(
+            out.join("eros.demo-1.2.3.tar.gz.url"),
+            "https://y.test/v1.2.3/eros.demo-1.2.3.tar.gz\n",
+        )
+        .unwrap();
+        assert_eq!(p, out.join("eros.demo-1.2.3.tar.gz"));
+        let idx = build_index(&out, "https://x.test/dl", 0).unwrap();
+        assert_eq!(idx.apps.len(), 1);
+        assert_eq!(
+            idx.apps[0].url,
+            "https://y.test/v1.2.3/eros.demo-1.2.3.tar.gz"
+        );
+    }
+
+    #[test]
     fn package_index_sign_install() {
         let d = tempfile::tempdir().unwrap();
         fixture(d.path());
@@ -323,6 +350,7 @@ mod tests {
         let json = fs::read(&ip).unwrap();
         let idx: Index = serde_json::from_slice(&json).unwrap();
         assert_eq!(idx.format, 1);
+        assert_eq!(idx.apps[0].url, "https://x.test/dl/eros.demo-1.2.3.tar.gz");
         assert!(idx.generated.ends_with('Z'));
         let a = &idx.apps[0];
         assert_eq!(

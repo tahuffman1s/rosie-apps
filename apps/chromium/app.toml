@@ -1,0 +1,11 @@
+id = "eros.chromium"
+name = "Chromium"
+version = "159.8154.11201"
+description = "Web browser: upstream Chromium's own engine, cut down for the reader, with Rosie's look and keyboard. Can be the app that opens links"
+author = "eros (Chromium by the Chromium authors, BSD-3-Clause)"
+exec = "bin/chromium"
+icon = "icon.svg"
+min_rosie = "0.2.6"
+permissions = ["wifi", "network", "books-read", "books-write", "power"]
+# Listed under Settings, Default apps, Web browser as "Made for this".
+roles = ["browser"]
