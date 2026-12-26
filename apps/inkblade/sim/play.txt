@@ -1,5 +1,0 @@
-# A new run: the first blots, and a line towards them.
-wait 300
-tap 400 800
-wait 1500
-swipe 420 800 300 300

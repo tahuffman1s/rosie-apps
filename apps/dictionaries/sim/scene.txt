@@ -1,2 +1,0 @@
-# One frame of a DICTIONARIES_DEMO scene (see render.sh).
-wait 100

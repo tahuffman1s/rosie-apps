@@ -1,4 +1,0 @@
-# INKBOY_DEMO=achievements
-# The game's achievements: three earned, the rest pale.
-wait 10
-wait 500

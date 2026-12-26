@@ -1,3 +1,0 @@
-# INKBOY_DEMO=hello
-wait 10
-wait 500

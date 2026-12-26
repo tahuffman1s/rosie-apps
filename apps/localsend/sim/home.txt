@@ -1,2 +1,0 @@
-# LOCALSEND_DEMO=home: static scene
-tap 1 1

@@ -1,2 +1,0 @@
-# No game files: the list says where to put them and offers Freedoom.
-wait 500

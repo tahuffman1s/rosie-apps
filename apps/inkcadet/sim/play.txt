@@ -1,9 +1,0 @@
-# The controls are explained on the first start: OK, then the plunger and the flippers.
-wait 500
-key back
-wait 1500
-long 789 900
-wait 900
-tap 200 1000
-tap 500 1000
-wait 700

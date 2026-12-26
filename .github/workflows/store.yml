@@ -1,46 +1,111 @@
-# Looks every hour whether an app with a repository of its own (store/apps.txt) has a release
-# that the store's index does not have yet, and then starts the release workflow.
+# Rosie's store: the signed index of the latest release of every app in store/apps.txt. The apps
+# are built and released in their own repositories (app.yml here is the workflow they share);
+# this one only looks, every hour and on a push, and when an app has a release that the index
+# does not have, makes a new index, signs it and releases it. Rosie reads it from releases/latest
+# and downloads the packages from the apps' repositories. See docs/release.md.
 name: store
 
 on:
   schedule:
     - cron: "17 * * * *"
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: store
+  group: store-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  look:
+  index:
     runs-on: ubuntu-24.04
     if: github.repository == 'tahuffman1s/rosie-apps'
     permissions:
-      contents: read
-      actions: write # starting the release workflow
+      contents: write # the release
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: Compare
+
+      - name: Anything new?
+        id: new
         run: |
           set -eu
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern index.json --dir "$RUNNER_TEMP"
-          store/fetch.sh versions >"$RUNNER_TEMP/now"
-          jq -r '.apps[] | "\(.id) \(.version)"' "$RUNNER_TEMP/index.json" >"$RUNNER_TEMP/was"
-          if new=$(grep -vxFf "$RUNNER_TEMP/was" "$RUNNER_TEMP/now"); then
-            echo "New: $new"
-            busy=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch main --json status \
-              --jq '[.[] | select(.status != "completed")] | length')
-            if [ "$busy" = 0 ]; then
-              gh workflow run release.yml --ref main -f release=true
-            else
-              echo "A release is running already."
-            fi
-          else
-            echo "Nothing new."
+          store/fetch.sh list | sort >"$RUNNER_TEMP/now"
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern index.json --dir "$RUNNER_TEMP"
+          jq -r '.apps[] | "\(.id) \(.version) \(.url)"' "$RUNNER_TEMP/index.json" | sort >"$RUNNER_TEMP/was"
+          release=false
+          if diff "$RUNNER_TEMP/was" "$RUNNER_TEMP/now"; then
+            echo "Nothing new since $last."
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            release=true
           fi
+          n="${last##*.}"
+          case "$n" in ''|*[!0-9]*) echo "::error::Cannot count up from tag $last"; exit 1 ;; esac
+          echo "tag=${last%.*}.$((n + 1))" >>"$GITHUB_OUTPUT"
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        if: steps.new.outputs.release == 'true' || github.event_name != 'schedule'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: store-${{ hashFiles('Cargo.lock') }}
+
+      - name: Tests
+        if: steps.new.outputs.release == 'true' || github.event_name != 'schedule'
+        run: cargo test --workspace --locked
+
+      - name: Index
+        if: steps.new.outputs.release == 'true' || github.event_name != 'schedule'
+        run: |
+          set -eu
+          store/fetch.sh dist
+          cargo run --locked -p xtask -- index --out dist
+          # The packages stay where they are; the index has their address, size and sha256.
+          rm dist/*.tar.gz dist/*.tar.gz.url
+          # Fonts and Dictionaries refresh these from here.
+          for c in fonts dictionaries; do [ -s "dist/$c-catalogue.json" ]; done
+          ls -l dist
+
+      - name: Sign
+        if: steps.new.outputs.release == 'true'
+        env:
+          ROSIE_SIGNING_KEY: ${{ secrets.ROSIE_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "${ROSIE_SIGNING_KEY:-}" ]; then
+            echo "::error::Repository secret ROSIE_SIGNING_KEY is missing. Add the full text of the minisign secret key file (unencrypted) under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/rosie.key"
+          (umask 077; printf '%s\n' "$ROSIE_SIGNING_KEY" > "$key")
+          cargo run --locked -p xtask -- sign --key "$key" dist/*.json
+          rm -f "$key"
+          if ! cargo run --locked -p xtask -- verify --pubkey keys/rosie-release.pub dist/*.json; then
+            echo "::error::The signatures do not verify with keys/rosie-release.pub: ROSIE_SIGNING_KEY is not the Rosie release key."
+            exit 1
+          fi
+
+      - name: Release
+        if: steps.new.outputs.release == 'true'
+        env:
+          TAG: ${{ steps.new.outputs.tag }}
+        run: |
+          set -eu
+          {
+            echo "Apps that are new in the store or changed:"
+            echo
+            comm -13 "$RUNNER_TEMP/was" "$RUNNER_TEMP/now" | awk '{ print "- " $1 " " $2 }'
+          } >"$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Rosie's store $TAG" --notes-file "$RUNNER_TEMP/notes.md" dist/*

@@ -1,7 +1,0 @@
-# INKBOY_DEMO=popup
-# An achievement earned: its box springs up over the game.
-wait 10
-long 30 900
-long 30 900
-long 30 900
-wait 100

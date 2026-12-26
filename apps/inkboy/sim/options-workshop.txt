@@ -1,3 +1,0 @@
-# INKBOY_DEMO=options-workshop
-wait 10
-wait 500

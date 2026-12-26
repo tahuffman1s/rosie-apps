@@ -1,3 +1,0 @@
-# INKBOY_DEMO=options-picture
-wait 10
-wait 500

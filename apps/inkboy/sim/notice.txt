@@ -1,3 +1,0 @@
-# INKBOY_DEMO=notice
-wait 10
-wait 500

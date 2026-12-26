@@ -1,3 +1,0 @@
-# INKBOY_DEMO=shelf
-wait 10
-wait 500
