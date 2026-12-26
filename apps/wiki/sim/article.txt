@@ -1,3 +1,0 @@
-# WIKI_DEMO=article
-tap 1 1
-wait 1500

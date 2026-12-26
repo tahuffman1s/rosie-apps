@@ -1,5 +1,0 @@
-# INKBOY_DEMO=boot
-# Switching on: the light comes on, the name drops in, bounces, shines and sparkles.
-wait 10
-wait 10
-wait 1100

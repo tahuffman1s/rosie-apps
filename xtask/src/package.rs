@@ -13,50 +13,30 @@ fn e<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-/// Crate version from apps/<dir>/Cargo.toml (literal or workspace-inherited).
-fn crate_version(root: &Path, dir: &Path) -> Result<String> {
+/// Crate version from Cargo.toml.
+fn crate_version(dir: &Path) -> Result<String> {
     let p = dir.join("Cargo.toml");
     let t: toml::Table = fs::read_to_string(&p)
         .map_err(|x| format!("{}: {x}", p.display()))?
         .parse()
         .map_err(e)?;
-    match t.get("package").and_then(|p| p.get("version")) {
-        Some(toml::Value::String(s)) => Ok(s.clone()),
-        Some(v) if v.get("workspace").is_some() => {
-            let w: toml::Table = fs::read_to_string(root.join("Cargo.toml"))
-                .map_err(e)?
-                .parse()
-                .map_err(e)?;
-            w.get("workspace")
-                .and_then(|w| w.get("package"))
-                .and_then(|p| p.get("version"))
-                .and_then(|v| v.as_str())
-                .map(String::from)
-                .ok_or(format!("{}: workspace version not set", p.display()))
-        }
-        _ => Err(format!("{}: no package.version", p.display())),
-    }
+    t.get("package")
+        .and_then(|p| p.get("version"))
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .ok_or(format!("{}: no package.version", p.display()))
 }
 
-fn app_dirs(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut v: Vec<PathBuf> = fs::read_dir(root.join("apps"))
-        .map_err(|x| format!("apps/: {x}"))?
-        .filter_map(|d| d.ok().map(|d| d.path()))
-        .filter(|p| p.join("app.toml").is_file())
-        .collect();
-    v.sort();
-    Ok(v)
-}
-
-/// Build one package; returns its path.
-pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<PathBuf> {
+/// The package of the app in `dir`, a repository with app.toml and target/ at the top;
+/// returns its path.
+pub fn package_app(dir: &Path, target: &str, out: &Path) -> Result<PathBuf> {
     let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-    let mf = Manifest::load(dir).map_err(|x| format!("apps/{name}/app.toml: {x}"))?;
+    let mf = Manifest::load(dir).map_err(|x| format!("{name}/app.toml: {x}"))?;
     // An app that is not a crate (NetSurf, KOReader) has only app.toml; Chromium's version is
     // not that of the crate around it, and its Cargo.toml names only a workspace.
     let crate_toml = fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
     if crate_toml.lines().any(|l| l.trim() == "[package]") {
-        let cv = crate_version(root, dir)?;
+        let cv = crate_version(dir)?;
         if cv != mf.version {
             return Err(format!(
                 "{name}: app.toml version {} != crate version {cv}",
@@ -72,7 +52,7 @@ pub fn package_app(root: &Path, dir: &Path, target: &str, out: &Path) -> Result<
     let bin_name = Path::new(&mf.exec)
         .file_name()
         .ok_or(format!("{name}: bad exec"))?;
-    let bin = root
+    let bin = dir
         .join("target")
         .join(target)
         .join("release")
@@ -118,16 +98,6 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub fn package_all(root: &Path, target: &str, out: &Path) -> Result<Vec<PathBuf>> {
-    let dirs = app_dirs(root)?;
-    if dirs.is_empty() {
-        return Err("no apps/*/app.toml found".into());
-    }
-    dirs.iter()
-        .map(|d| package_app(root, d, target, out))
-        .collect()
 }
 
 fn rfc3339_utc(secs: u64) -> String {
@@ -199,14 +169,13 @@ fn rasterise_svg(svg: &[u8], size: u32) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
+pub fn build_index(dir: &Path, now: u64) -> Result<Index> {
     let mut pkgs: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(e)?
         .filter_map(|d| d.ok().map(|d| d.path()))
         .filter(|p| p.to_string_lossy().ends_with(".tar.gz"))
         .collect();
     pkgs.sort();
-    let base = base_url.trim_end_matches('/');
     let mut apps = Vec::new();
     for p in pkgs {
         let (mf, icon) = read_package(&p)?;
@@ -222,11 +191,9 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
         };
         let bytes = fs::read(&p).map_err(e)?;
         let file = p.file_name().unwrap().to_string_lossy().into_owned();
-        // A package of another repository's release (store/fetch.sh) says where it is.
-        let url = match fs::read_to_string(p.with_file_name(format!("{file}.url"))) {
-            Ok(u) => u.trim().to_string(),
-            Err(_) => format!("{base}/{file}"),
-        };
+        let u = p.with_file_name(format!("{file}.url"));
+        let url = fs::read_to_string(&u).map_err(|x| format!("{}: {x}", u.display()))?;
+        let url = url.trim().to_string();
         let permissions = mf
             .permissions
             .iter()
@@ -258,12 +225,14 @@ pub fn build_index(dir: &Path, base_url: &str, now: u64) -> Result<Index> {
     })
 }
 
-pub fn write_index(dir: &Path, base_url: &str) -> Result<PathBuf> {
+/// index.json of the packages in `dir`, each with a `<package>.url` that says where it is
+/// (store/fetch.sh).
+pub fn write_index(dir: &Path) -> Result<PathBuf> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(e)?
         .as_secs();
-    let idx = build_index(dir, base_url, now)?;
+    let idx = build_index(dir, now)?;
     let path = dir.join("index.json");
     fs::write(&path, serde_json::to_string_pretty(&idx).map_err(e)? + "\n").map_err(e)?;
     Ok(path)
@@ -299,8 +268,7 @@ mod tests {
     const TOML: &str = "id=\"eros.demo\"\nname=\"Demo\"\nversion=\"1.2.3\"\nexec=\"bin/demo\"\nicon=\"icon.png\"\nmin_rosie=\"0.1.0\"\ndescription=\"d\"\nauthor=\"me\"\npermissions=[\"wifi\"]\n";
 
     fn fixture(root: &Path) {
-        let app = root.join("apps/demo");
-        fs::create_dir_all(&app).unwrap();
+        let app = root;
         fs::write(
             app.join("Cargo.toml"),
             "[package]\nname=\"rosie-demo\"\nversion=\"1.2.3\"\n",
@@ -313,26 +281,10 @@ mod tests {
         fs::write(rel.join("demo"), b"ELF").unwrap();
     }
 
-    #[test]
-    fn an_app_in_its_own_repository() {
-        let d = tempfile::tempdir().unwrap();
-        fixture(d.path());
-        let app = d.path().join("apps/demo");
-        fs::rename(d.path().join("target"), app.join("target")).unwrap();
-        let out = d.path().join("dist");
-        let p = package_app(&app, &app, "t", &out).unwrap();
-        fs::write(
-            out.join("eros.demo-1.2.3.tar.gz.url"),
-            "https://y.test/v1.2.3/eros.demo-1.2.3.tar.gz\n",
-        )
-        .unwrap();
-        assert_eq!(p, out.join("eros.demo-1.2.3.tar.gz"));
-        let idx = build_index(&out, "https://x.test/dl", 0).unwrap();
-        assert_eq!(idx.apps.len(), 1);
-        assert_eq!(
-            idx.apps[0].url,
-            "https://y.test/v1.2.3/eros.demo-1.2.3.tar.gz"
-        );
+    fn packed(root: &Path, out: &Path) -> PathBuf {
+        let p = package_app(root, "t", out).unwrap();
+        fs::write(out.join("eros.demo-1.2.3.tar.gz.url"), "https://x.test/p").unwrap();
+        p
     }
 
     #[test]
@@ -340,15 +292,22 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fixture(d.path());
         let out = d.path().join("dist");
-        let pkgs = package_all(d.path(), "t", &out).unwrap();
-        assert_eq!(pkgs, vec![out.join("eros.demo-1.2.3.tar.gz")]);
+        let pkgs = [package_app(d.path(), "t", &out).unwrap()];
+        assert_eq!(pkgs, [out.join("eros.demo-1.2.3.tar.gz")]);
         assert!(fs::read_dir(&out).unwrap().all(|f| !f
             .unwrap()
             .file_name()
             .to_string_lossy()
             .starts_with(".stage")));
 
-        let ip = write_index(&out, "https://x.test/dl/").unwrap();
+        // Without its .url a package has no place in the index.
+        assert!(write_index(&out).unwrap_err().contains(".url"));
+        fs::write(
+            out.join("eros.demo-1.2.3.tar.gz.url"),
+            "https://x.test/dl/eros.demo-1.2.3.tar.gz\n",
+        )
+        .unwrap();
+        let ip = write_index(&out).unwrap();
         let json = fs::read(&ip).unwrap();
         let idx: Index = serde_json::from_slice(&json).unwrap();
         assert_eq!(idx.format, 1);
@@ -383,13 +342,13 @@ mod tests {
         const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\"><rect width=\"96\" height=\"96\" fill=\"black\"/></svg>";
         let d = tempfile::tempdir().unwrap();
         fixture(d.path());
-        let app = d.path().join("apps/demo");
+        let app = d.path();
         fs::remove_file(app.join("icon.png")).unwrap();
         fs::write(app.join("icon.svg"), SVG).unwrap();
         fs::write(app.join("app.toml"), TOML.replace("icon.png", "icon.svg")).unwrap();
         let out = d.path().join("dist");
-        package_all(d.path(), "t", &out).unwrap();
-        let idx = build_index(&out, "https://x.test", 0).unwrap();
+        packed(d.path(), &out);
+        let idx = build_index(&out, 0).unwrap();
         let a = &idx.apps[0];
         let b64 = base64::engine::general_purpose::STANDARD;
         assert_eq!(
@@ -412,8 +371,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fixture(d.path());
         let out = d.path().join("dist");
-        let pkgs = package_all(d.path(), "t", &out).unwrap();
-        let idx = build_index(&out, "https://x.test", 0).unwrap();
+        let pkgs = [packed(d.path(), &out)];
+        let idx = build_index(&out, 0).unwrap();
         let (apps, data) = (d.path().join("apps-root"), d.path().join("data"));
         let m = store::install(
             &idx.apps[0],
@@ -434,7 +393,7 @@ mod tests {
     fn an_app_without_a_crate_takes_its_extra_files_along() {
         let d = tempfile::tempdir().unwrap();
         fixture(d.path());
-        fs::remove_file(d.path().join("apps/demo/Cargo.toml")).unwrap();
+        fs::remove_file(d.path().join("Cargo.toml")).unwrap();
         let extra = d.path().join("target/t/release/demo.files/res/fonts");
         fs::create_dir_all(&extra).unwrap();
         fs::write(extra.join("a.ttf"), b"font").unwrap();
@@ -444,8 +403,8 @@ mod tests {
         )
         .unwrap();
         let out = d.path().join("dist");
-        let pkgs = package_all(d.path(), "t", &out).unwrap();
-        assert_eq!(pkgs, vec![out.join("eros.demo-1.2.3.tar.gz")]);
+        let pkgs = [package_app(d.path(), "t", &out).unwrap()];
+        assert_eq!(pkgs, [out.join("eros.demo-1.2.3.tar.gz")]);
         let gz = flate2::read::GzDecoder::new(fs::File::open(&pkgs[0]).unwrap());
         let mut names: Vec<String> = tar::Archive::new(gz)
             .entries()
@@ -470,17 +429,17 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fixture(d.path());
         let out = d.path().join("dist");
-        fs::remove_file(d.path().join("apps/demo/icon.png")).unwrap();
-        assert!(package_all(d.path(), "t", &out)
+        fs::remove_file(d.path().join("icon.png")).unwrap();
+        assert!(package_app(d.path(), "t", &out)
             .unwrap_err()
             .contains("missing icon"));
-        fs::write(d.path().join("apps/demo/icon.png"), b"p").unwrap();
+        fs::write(d.path().join("icon.png"), b"p").unwrap();
         fs::write(
-            d.path().join("apps/demo/Cargo.toml"),
+            d.path().join("Cargo.toml"),
             "[package]\nname=\"x\"\nversion=\"9.9.9\"\n",
         )
         .unwrap();
-        assert!(package_all(d.path(), "t", &out)
+        assert!(package_app(d.path(), "t", &out)
             .unwrap_err()
             .contains("!= crate version"));
     }

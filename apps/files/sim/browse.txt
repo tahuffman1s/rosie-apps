@@ -1,2 +1,0 @@
-# open internal storage
-tap 400 175

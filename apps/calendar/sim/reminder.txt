@@ -1,3 +1,0 @@
-# Banner: run with ROSIE_APP_DATA containing last-check = 1796719260 (one hour before the sim clock).
-# The first tick (after 1 s) syncs the clock and collects due alarms.
-wait 1500

@@ -1,4 +1,0 @@
-# MTG_DEMO=live:lightning   (needs the network: the real Scryfall)
-tap 1 1
-wait 3000
-wait 3000

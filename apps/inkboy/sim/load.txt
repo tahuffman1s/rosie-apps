@@ -1,3 +1,0 @@
-# INKBOY_DEMO=load
-wait 10
-wait 500

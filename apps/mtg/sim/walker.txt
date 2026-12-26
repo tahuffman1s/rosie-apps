@@ -1,7 +1,0 @@
-# MTG_DEMO=live:jace, the mind sc   (needs the network: the real Scryfall)
-tap 1 1
-wait 3000
-wait 3000
-tap 300 272
-wait 3000
-wait 3000

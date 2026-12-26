@@ -1,4 +1,0 @@
-tap 600 955
-key pageforward
-key power
-key home

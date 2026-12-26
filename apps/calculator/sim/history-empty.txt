@@ -1,3 +1,0 @@
-# CALCULATOR_DEMO=history-empty
-tap 1 1
-wait 500

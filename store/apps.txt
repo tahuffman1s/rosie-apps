@@ -1,3 +1,26 @@
-# Apps with a repository of their own: id, repository. Their latest releases go into the
-# store's index (store/fetch.sh). The repositories have to be public: the reader downloads
-# from them. An app is either here or in apps/, not in both.
+# The apps of Rosie's store: id, repository. The latest release of each goes into the store's
+# signed index (fetch.sh). The repositories have to be public: the reader downloads from them.
+eros.almanac       tahuffman1s/rosie-almanac
+eros.buttons       tahuffman1s/rosie-buttons
+eros.calculator    tahuffman1s/rosie-calculator
+eros.calendar      tahuffman1s/rosie-calendar
+eros.chromium      tahuffman1s/rosie-chromium
+eros.dictionaries  tahuffman1s/rosie-dictionaries
+eros.feeds         tahuffman1s/rosie-feeds
+eros.files         tahuffman1s/rosie-files
+eros.fonts         tahuffman1s/rosie-fonts
+eros.hiddenword    tahuffman1s/rosie-hiddenword
+eros.inkblade      tahuffman1s/rosie-inkblade
+eros.inkblot       tahuffman1s/rosie-inkblot
+eros.inkboy        tahuffman1s/rosie-inkboy
+eros.inkcadet      tahuffman1s/rosie-inkcadet
+eros.inkfiend      tahuffman1s/rosie-inkfiend
+eros.koreader      tahuffman1s/rosie-koreader
+eros.localsend     tahuffman1s/rosie-localsend
+eros.mtg           tahuffman1s/rosie-mtg
+eros.netsurf       tahuffman1s/rosie-netsurf
+eros.notes         tahuffman1s/rosie-notes
+eros.opds          tahuffman1s/rosie-opds
+eros.terminal      tahuffman1s/rosie-terminal
+eros.weather       tahuffman1s/rosie-weather
+eros.wiki          tahuffman1s/rosie-wiki

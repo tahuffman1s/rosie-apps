@@ -1,3 +1,0 @@
-# FEEDS_DEMO=error
-tap 1 1
-wait 1500

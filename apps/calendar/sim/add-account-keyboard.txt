@@ -1,4 +1,0 @@
-# Add-account form with the on-screen keyboard on the server field (tap the first field).
-tap 757 148
-tap 412 1150
-tap 412 183

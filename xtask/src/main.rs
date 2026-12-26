@@ -1,6 +1,5 @@
 //! Release tooling: package, index, sign, verify, keygen.
 
-mod fonts;
 mod package;
 
 use std::path::PathBuf;
@@ -9,13 +8,11 @@ use std::process::ExitCode;
 type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "usage:
-  xtask package --target <triple> --out <dir> [--root <repo> | --app <repo of one app>]
-  xtask index --out <dir> --base-url <url>
+  xtask package --app <the app's repository> --target <triple> --out <dir>
+  xtask index --out <dir>
   xtask sign --key <secret key file> <files...>
   xtask verify --pubkey <pub file> <files...>
-  xtask keygen <dir>
-  xtask fonts-catalogue [--cache <dir>] [--root <repo>]
-  xtask fonts-verify [--cache <dir>] [--root <repo>]";
+  xtask keygen <dir>";
 
 /// Split args into `--flag value` pairs and positionals.
 type Flags = Vec<(String, String)>;
@@ -45,32 +42,19 @@ fn flag(flags: &[(String, String)], name: &str) -> Result<String> {
 fn run(args: Vec<String>) -> Result<()> {
     let cmd = args.first().ok_or(USAGE.to_string())?.clone();
     let (flags, pos) = parse(&args[1..])?;
-    let root = flags
-        .iter()
-        .find(|(k, _)| k == "root")
-        .map(|(_, v)| PathBuf::from(v))
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
     match cmd.as_str() {
         "package" => {
-            let target = flag(&flags, "target")?;
-            let to = PathBuf::from(flag(&flags, "out")?);
-            // An app in a repository of its own: app.toml and target/ at the top.
-            let out = match flag(&flags, "app") {
-                Ok(app) => {
-                    let app = std::fs::canonicalize(&app).map_err(|e| format!("{app}: {e}"))?;
-                    vec![package::package_app(&app, &app, &target, &to)?]
-                }
-                Err(_) => package::package_all(&root, &target, &to)?,
-            };
-            for p in out {
-                println!("{}", p.display());
-            }
+            let app = flag(&flags, "app")?;
+            let app = std::fs::canonicalize(&app).map_err(|e| format!("{app}: {e}"))?;
+            let p = package::package_app(
+                &app,
+                &flag(&flags, "target")?,
+                &PathBuf::from(flag(&flags, "out")?),
+            )?;
+            println!("{}", p.display());
         }
         "index" => {
-            let p = package::write_index(
-                &PathBuf::from(flag(&flags, "out")?),
-                &flag(&flags, "base-url")?,
-            )?;
+            let p = package::write_index(&PathBuf::from(flag(&flags, "out")?))?;
             println!("{}", p.display());
         }
         "sign" => {
@@ -98,8 +82,6 @@ fn run(args: Vec<String>) -> Result<()> {
             let (p, s) = rosie_update::keygen(&PathBuf::from(d)).map_err(|e| e.to_string())?;
             println!("{}\n{}", p.display(), s.display());
         }
-        "fonts-catalogue" => fonts::catalogue(&root, &fonts::cache_dir(&root, &flags))?,
-        "fonts-verify" => fonts::verify(&root, &fonts::cache_dir(&root, &flags))?,
         _ => return Err(USAGE.into()),
     }
     Ok(())

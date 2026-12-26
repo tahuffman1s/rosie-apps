@@ -1,3 +1,0 @@
-# HIDDENWORD_DEMO=typing
-tap 1 1
-wait 1500

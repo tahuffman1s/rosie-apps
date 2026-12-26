@@ -1,63 +1,12 @@
 [workspace]
 resolver = "2"
-members = [
-    "apps/terminal",
-    "apps/calendar",
-    "apps/notes",
-    "apps/files",
-    "apps/localsend",
-    "apps/fonts",
-    "apps/buttons",
-    "apps/dictionaries",
-    "apps/weather",
-    "apps/feeds",
-    "apps/mtg",
-    "apps/opds",
-    "apps/hiddenword",
-    "apps/inkblot",
-    "apps/inkboy",
-    "apps/inkboy/cores/gb",
-    "apps/inkboy/cores/gba",
-    "apps/wiki",
-    "apps/calculator",
-    "apps/almanac",
-    "apps/inkfiend",
-    "apps/inkblade",
-    "apps/inkcadet",
-    "apps/chromium/shell",
-    "crates/tusche-rosie",
-    "xtask",
-]
+members = ["xtask"]
 
 [workspace.package]
 edition = "2021"
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/tahuffman1s/rosie-apps"
 
-# The Rosie SDK. Switch between the path and the git form here only; apps use
-# `rosie-app.workspace = true`, xtask uses it with the `store` feature.
+# Rosie's own code for the store: packing, signing, checking.
 [workspace.dependencies]
 rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
 rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
-rosie-dict = { git = "https://github.com/tahuffman1s/rosie", rev = "f7861f5" }
-# Tusche, the dot renderer of Inkboy, Inkfiend and Inkblade (pinned to a commit, as Rosie
-# is), and Rosie's display as its panel.
-tusche = { git = "https://github.com/tahuffman1s/tusche", rev = "2d0c7e7" }
-tusche-rosie = { path = "crates/tusche-rosie" }
-# rosie-app = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
-# rosie-update = { git = "https://github.com/tahuffman1s/rosie", rev = "<commit>" }
-
-[profile.release]
-opt-level = "s"
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true
-
-# Inkboy's cores are the one place where speed is worth its size (the Game Boy's costs
-# the app 16 KB).
-[profile.release.package.inkboy-gba]
-opt-level = 3
-
-[profile.release.package.inkboy-gb]
-opt-level = 3

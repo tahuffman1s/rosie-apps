@@ -1,3 +1,0 @@
-# CALCULATOR_DEMO=confirm
-tap 1 1
-wait 500

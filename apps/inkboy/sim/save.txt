@@ -1,3 +1,0 @@
-# INKBOY_DEMO=save
-wait 10
-wait 500

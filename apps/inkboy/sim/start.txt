@@ -1,5 +1,0 @@
-# INKBOY_DEMO=start
-# A colour game starting: the console's intro, and "COLOR" dropping in after it.
-wait 10
-wait 10
-wait 1700

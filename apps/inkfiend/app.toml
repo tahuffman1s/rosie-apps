@@ -1,9 +1,0 @@
-id          = "eros.inkfiend"
-name        = "Inkfiend"
-version     = "0.1.4"
-exec        = "bin/inkfiend"
-icon        = "icon.svg"
-min_rosie   = "0.1.0"
-description = "The Doom engine (doomgeneric, GPL-2.0) on the e-ink screen, drawn in black and white dots made for the panel: plays your own WAD files, or Freedoom, a free game for the engine, fetched on request. On-screen buttons you can hold, page keys fire and use, USB keyboard. Comes with no game data. No sound."
-author      = "eros (engine: id Software, Chocolate Doom and doomgeneric authors, GPL-2.0)"
-permissions = ["wifi", "network", "books-read"]

@@ -1,9 +1,0 @@
-id          = "eros.inkblade"
-name        = "Inkblade"
-version     = "0.1.4"
-exec        = "bin/inkblade"
-icon        = "icon.svg"
-min_rosie   = "0.1.0"
-description = "A 3D sword-fighting game played with a pen: draw a line and the knight of ink runs it, cutting what it crosses; draw a ring and that piece of the paper island falls out; turn the page and fight on its back. Time nearly stands still while you draw. Made for the e-ink screen, in black and white dots. Runs are kept between floors. No network, no sound."
-author      = "eros"
-permissions = []
