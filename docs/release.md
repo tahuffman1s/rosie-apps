@@ -40,8 +40,8 @@ The Chromium app (`apps/chromium`) follows upstream's stable releases in the sam
 in stages and keeps it as a pre-release of this repository
 (`chromium-engine-<version>-<n>`); `apps/chromium/upstream.env` has its sha256 sum, and the
 release workflow only fetches it. Pre-releases do not count as the latest release, so the
-store's index stays where it is. Until the workflow has run once there is no
-`apps/chromium/app.toml`, and the release workflow leaves the app out. Details:
+store's index stays where it is. The
+first engine, 159.0.8154.112, was built by hand with the same `build.sh`. Details:
 [apps/chromium/README.md](../apps/chromium/README.md).
 
 ## Package layout
