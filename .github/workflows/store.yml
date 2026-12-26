@@ -1,0 +1,46 @@
+# Looks every hour whether an app with a repository of its own (store/apps.txt) has a release
+# that the store's index does not have yet, and then starts the release workflow.
+name: store
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    if: github.repository == 'tahuffman1s/rosie-apps'
+    permissions:
+      contents: read
+      actions: write # starting the release workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Compare
+        run: |
+          set -eu
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern index.json --dir "$RUNNER_TEMP"
+          store/fetch.sh versions >"$RUNNER_TEMP/now"
+          jq -r '.apps[] | "\(.id) \(.version)"' "$RUNNER_TEMP/index.json" >"$RUNNER_TEMP/was"
+          if new=$(grep -vxFf "$RUNNER_TEMP/was" "$RUNNER_TEMP/now"); then
+            echo "New: $new"
+            busy=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch main --json status \
+              --jq '[.[] | select(.status != "completed")] | length')
+            if [ "$busy" = 0 ]; then
+              gh workflow run release.yml --ref main -f release=true
+            else
+              echo "A release is running already."
+            fi
+          else
+            echo "Nothing new."
+          fi

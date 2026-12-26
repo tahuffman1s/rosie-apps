@@ -1,0 +1,107 @@
+# What an app in a repository of its own does with a push: tests, a static build for the
+# device, the package, and on main a release `v<version>` when app.toml has a new version.
+# The app's repository calls it (its .github/workflows/app.yml); the store takes the release
+# from there (store/apps.txt, store.yml). Nothing is signed here: the key is the store's, and
+# its signed index has the package's sha256.
+name: app
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  TARGET: armv7-unknown-linux-musleabihf
+  TC_NAME: armv7-eabihf--musl--stable-2026.08-1
+  TC_SHA256: 9147bafae4aa272321a3c6440d04d83b7e23411b2d344f875541d84c4444ba9b
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$TARGET"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/toolchain
+          key: bootlin-${{ env.TC_NAME }}
+
+      - name: Bootlin armv7 musl toolchain
+        run: |
+          set -eu
+          if [ ! -x "$HOME/toolchain/$TC_NAME/bin/arm-linux-gcc" ]; then
+            mkdir -p "$HOME/toolchain"
+            curl -fsSL -o /tmp/tc.tar.xz \
+              "https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/$TC_NAME.tar.xz"
+            echo "$TC_SHA256  /tmp/tc.tar.xz" | sha256sum -c -
+            tar -xJf /tmp/tc.tar.xz -C "$HOME/toolchain"
+            "$HOME/toolchain/$TC_NAME/relocate-sdk.sh" || true
+          fi
+          bin="$HOME/toolchain/$TC_NAME/bin"
+          # These override the repository's .cargo/config.toml, which points at ../eros.
+          {
+            echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=$bin/arm-linux-gcc"
+            echo "CC_armv7_unknown_linux_musleabihf=$bin/arm-linux-gcc"
+            echo "CXX_armv7_unknown_linux_musleabihf=$bin/arm-linux-g++"
+            echo "AR_armv7_unknown_linux_musleabihf=$bin/arm-linux-ar"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Host tests
+        run: cargo test --workspace --locked
+
+      - name: Build for the device
+        run: |
+          set -eu
+          cargo build --release --locked --target "$TARGET"
+          exe=$(basename "$(sed -n 's/^exec *= *"\(.*\)"/\1/p' app.toml)")
+          file "target/$TARGET/release/$exe" | tee /dev/stderr | grep -q "statically linked"
+
+      # The packer, outside of this repository: cargo would take it for a part of the app.
+      - uses: actions/checkout@v4
+        with:
+          repository: tahuffman1s/rosie-apps
+          ref: main
+          path: store
+      - name: Package
+        run: |
+          set -eu
+          mv store "$RUNNER_TEMP/store"
+          cargo run --locked --manifest-path "$RUNNER_TEMP/store/Cargo.toml" -p xtask -- \
+            package --app . --target "$TARGET" --out dist
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/
+
+      - name: Release a new version
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=v$(sed -n 's/^version *= *"\(.*\)"/\1/p' app.toml)
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag is released already."
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes dist/*.tar.gz
+          fi

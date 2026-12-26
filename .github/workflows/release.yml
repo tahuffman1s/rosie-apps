@@ -57,7 +57,10 @@ jobs:
           elif { [ "$GITHUB_EVENT_NAME" = push ] || [ "$RELEASE_INPUT" = true ]; } && [ "$GITHUB_REF" = refs/heads/main ]; then
             now=$(for t in apps/*/app.toml; do
               printf '%s %s\n' "$(sed -n 's/^id *= *"\(.*\)"/\1/p' "$t")" "$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$t")"
-            done | sort)
+            done)
+            # And the apps with a repository of their own.
+            also=$(store/fetch.sh versions)
+            now=$(printf '%s\n%s\n' "$now" "$also" | sed '/^$/d' | sort)
             if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>&1); then
               last="$out"
               gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern index.json --dir "$RUNNER_TEMP/last"
@@ -189,15 +192,23 @@ jobs:
       - name: Package and index
         env:
           TAG: ${{ steps.rel.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           cargo run --locked -p xtask -- package --target "$TARGET" --out dist
+          store/fetch.sh dist
+          twice=$(ls dist | sed -n 's/-[0-9][^-]*\.tar\.gz$//p' | sort | uniq -d)
+          [ -z "$twice" ] || { echo "::error::In apps/ and in store/apps.txt: $twice"; exit 1; }
           cargo run --locked -p xtask -- index --out dist \
             --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
           # The Fonts app's catalogue, fetched by the app from releases/latest (signed below).
           cp apps/fonts/catalogue.json dist/fonts-catalogue.json
           # The Dictionaries app's catalogue, likewise (apps/dictionaries/catalogue.json).
           cp apps/dictionaries/catalogue.json dist/dictionaries-catalogue.json
+          # Those of other repositories stay where they are; the index has their sums.
+          for u in dist/*.tar.gz.url; do
+            [ ! -e "$u" ] || rm "$u" "${u%.url}"
+          done
           cat dist/index.json
 
       - name: Sign
