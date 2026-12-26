@@ -35,7 +35,7 @@ as before.
 
 ## Chromium: an engine built apart
 
-The Chromium app (`apps/chromium`) follows upstream's stable releases in the same way, by
+The Chromium app (`apps/chromium`) moves to upstream's stable releases in the same way, but only when started by hand, by
 `.github/workflows/chromium.yml`. Its engine takes hours to build, so that workflow builds it
 in stages and keeps it as a pre-release of this repository
 (`chromium-engine-<version>-<n>`); `apps/chromium/upstream.env` has its sha256 sum, and the
