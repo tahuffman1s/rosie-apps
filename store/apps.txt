@@ -16,6 +16,7 @@ eros.inkblot       tahuffman1s/rosie-inkblot
 eros.inkboy        tahuffman1s/rosie-inkboy
 eros.inkcadet      tahuffman1s/rosie-inkcadet
 eros.inkfiend      tahuffman1s/rosie-inkfiend
+eros.inksaga       tahuffman1s/rosie-inksaga
 eros.koreader      tahuffman1s/rosie-koreader
 eros.localsend     tahuffman1s/rosie-localsend
 eros.mtg           tahuffman1s/rosie-mtg
